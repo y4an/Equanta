@@ -1,6 +1,8 @@
 # Screenr settings. Every number the tool uses lives here; nothing is
-# hardcoded. Sources are noted next to researched values; "ASSUMPTION"
-# marks values with no source yet. Last researched: 2026-11-26.
+# hardcoded. Sources are noted next to researched values. "OWNER'S CHOICE"
+# marks values with no outside source that the owner has reviewed and
+# confirmed; "ASSUMPTION" marks anything not yet confirmed.
+# Last researched: 2026-11-26.
 
 [assumptions]
 down_payment = 0.20       # share of price paid in cash. SBA 7(a) minimum
@@ -35,8 +37,9 @@ up_to = inf
 spread = 0.03
 
 [seller_note]
-annual_rate = 0.07        # ASSUMPTION: seller notes are negotiated; verify
-term_years = 7            # ASSUMPTION: verify per deal
+annual_rate = 0.07        # OWNER'S CHOICE (2026-11-26). Seller notes are
+                          # negotiated; use the real terms per deal
+term_years = 7            # OWNER'S CHOICE (2026-11-26)
 standby_years = 2         # lenders typically require 24-36 months of no
                           # payments on non-equity seller notes
 include_in_dscr = true    # true: DSCR counts the note's payments (after
@@ -45,9 +48,9 @@ include_in_dscr = true    # true: DSCR counts the note's payments (after
 [manager_salary]
 mode = "scaled"           # "scaled" or "fixed"
 fixed = 80000             # used when mode = "fixed", or revenue is missing
-pct_of_revenue = 0.08     # ASSUMPTION: replacement manager cost as a share
-                          # of revenue; verify
-min = 50000               # ASSUMPTION: floor for very small businesses
+pct_of_revenue = 0.08     # OWNER'S CHOICE (2026-11-26): replacement manager
+                          # cost as a share of revenue
+min = 50000               # OWNER'S CHOICE (2026-11-26): floor for small businesses
 max = 105770              # BLS median, general & operations managers,
                           # May 2025
 
