@@ -2,7 +2,12 @@
 
 Used when a listing is added from a web page by an AI. Every number must
 come with the exact text it was copied from, and that text must contain
-the same number. This stops misread, rounded, converted or invented values.
+the same number (same sign, and a percent for percentages). This stops
+misread, rounded, converted or invented values.
+
+Known limit: a number can appear in the quote but mean something else
+(for example the other figure in "$1.1M or best offer over 1.2M"). The
+quote is shown in the memo so a person can check it.
 """
 
 import math
@@ -11,12 +16,16 @@ import re
 from .ingest import _to_number
 
 NUMBER_FIELDS = ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct")
+MAX_QUOTE = 500  # characters; a quote should be the one relevant line
 
-# An amount as written in a listing: $1,100,000  1.1M  $380K  2.4 million  10%
+# An amount as written in a listing: $1,100,000  1.1M  $380K  2.4 million  10%  -$5,000  ($5,000)
 AMOUNT = re.compile(
-    r"\$?\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:mm|thousand|million|billion|k|m|b)\b)?\s?%?",
-    re.IGNORECASE,
+    r"(?P<minus>[-−]\s?)?(?P<open>\(\s?)?"
+    r"(?P<num>\$?\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:mm|thousand|million|billion|k|m|b)\b)?)"
+    r"(?P<pct>\s?(?:%|percent\b|pct\b))?(?P<close>\s?\))?",
+    re.IGNORECASE | re.ASCII,
 )
+LOSS_WORDS = re.compile(r"\b(loss|losses|negative|deficit)\b", re.IGNORECASE)
 
 
 def _pct(text: str) -> float | None:
@@ -36,6 +45,27 @@ def _same(a: float, b: float) -> bool:
     return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
 
 
+def _candidates(field: str, quote: str) -> list[float]:
+    """Every value the quote states for this field, with its sign."""
+    out = []
+    loss = bool(LOSS_WORDS.search(quote))
+    for m in AMOUNT.finditer(quote):
+        if field == "seller_financing_pct":
+            if not m.group("pct"):
+                continue  # a percentage must be written as one
+            v = _to_number(m.group("num"))
+            v = None if v is None else v / 100
+        else:
+            v = _to_number(m.group("num"))
+        if v is None:
+            continue
+        negative = bool(m.group("minus")) or bool(m.group("open") and m.group("close"))
+        out.append(-v if negative else v)
+        if loss and not negative:
+            out.append(-v)  # "a loss of $300,000"
+    return out
+
+
 def check_quotes(fields: dict[str, str], quotes: dict[str, str]) -> list[str]:
     """Return one problem per number that its quote doesn't back up."""
     problems = []
@@ -43,6 +73,9 @@ def check_quotes(fields: dict[str, str], quotes: dict[str, str]) -> list[str]:
         value_text = (fields.get(field) or "").strip()
         if not value_text:
             continue  # missing is fine; it gets flagged
+        if any(ch.isdigit() and not ch.isascii() for ch in value_text):
+            problems.append(f"{field}: write the number with the digits 0-9.")
+            continue
         value = _read(field, value_text)
         if value is None:
             continue  # not a number; ingest flags it
@@ -53,11 +86,15 @@ def check_quotes(fields: dict[str, str], quotes: dict[str, str]) -> list[str]:
                 "or leave the field blank."
             )
             continue
-        found = [_read(field, m.group()) for m in AMOUNT.finditer(quote)]
-        if not any(f is not None and _same(f, value) for f in found):
+        if len(quote) > MAX_QUOTE:
+            problems.append(f"{field}: quote too long. Quote only the line the number is on.")
+            continue
+        if not any(_same(c, value) for c in _candidates(field, quote)):
+            shown = quote if len(quote) <= 200 else quote[:200] + "..."
             problems.append(
-                f'{field}: "{value_text}" does not appear in the quote "{quote}". '
-                "Copy the number exactly as the listing states it. Don't convert or "
-                "compute it; if the listing doesn't state it, leave the field blank."
+                f'{field}: "{value_text}" does not appear in the quote "{shown}". '
+                "Copy the number exactly as the listing states it, with its sign"
+                + (" and % sign" if field == "seller_financing_pct" else "")
+                + ". Don't convert or compute it; if the listing doesn't state it, leave the field blank."
             )
     return problems

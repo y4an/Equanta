@@ -80,6 +80,8 @@ Tools: `add_listing`, `show_portfolio`, `get_memo`, `remove_listing`, `write_por
 
 **Numbers must be backed by the listing's own words.** `add_listing` takes a quote for every number, the exact listing text it came from, and refuses any number that doesn't appear in its quote. A misread, converted or estimated value is never saved; a value the listing doesn't state is left blank and flagged. Claude reads the page; Screenr does all the math.
 
+The check also requires the same sign (a loss stays a loss) and a written percentage for seller financing. One limit remains: a number can appear in the quote but mean something else, so each memo shows the quotes for you to check.
+
 ## Input CSV
 
 | Column | Required | Notes |

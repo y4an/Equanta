@@ -6,6 +6,9 @@ anything. All listing text is escaped, since it may come from web pages.
 
 import datetime
 import math
+import os
+import tempfile
+from pathlib import Path
 from html import escape
 from urllib.parse import quote
 
@@ -16,6 +19,19 @@ from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
 MAX_LANES = 5
+
+
+def write_page(path: Path, html: str) -> None:
+    """Write the page all at once, so a crash never leaves half a page."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".page-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(html)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def e(text: object) -> str:

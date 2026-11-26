@@ -41,3 +41,24 @@ def test_text_fields_and_blanks_need_no_quote():
 def test_unparseable_value_is_left_for_ingest_to_flag():
     # ingest flags "call for price" as not a number; no quote check needed
     assert check_quotes({"asking_price": "call for price"}, {}) == []
+
+
+@pytest.mark.parametrize("field,value,quote,ok", [
+    ("sde", "300000", "Cash flow: -$300,000", False),        # loss saved as profit
+    ("sde", "300000", "SDE ($300,000)", False),               # accounting negative
+    ("sde", "-300000", "SDE: -$300,000", True),
+    ("sde", "-300000", "Net loss of $300,000 last year", True),
+    ("sde", "-300000", "SDE: $300,000", False),
+    ("seller_financing_pct", "10", "Staff: 10 employees", False),   # count, not percent
+    ("seller_financing_pct", "0.5", "Lot size 0.5 acres", False),
+    ("seller_financing_pct", "10", "Seller financing of 10 percent", True),
+    ("seller_financing_pct", "0.10", "10% seller note", True),
+    ("asking_price", "٣٠٠٠٠٠", "Price ٣٠٠٠٠٠", False),               # non-ASCII digits
+])
+def test_review_cases(field, value, quote, ok):
+    assert (check_quotes({field: value}, {field: quote}) == []) is ok
+
+
+def test_overlong_quote_refused():
+    problems = check_quotes({"sde": "380k"}, {"sde": "SDE $380K " + "x" * 600})
+    assert problems and "too long" in problems[0]
