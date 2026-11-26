@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .config import ConfigError, load_config
 from .ingest import EmptyCSVError, IngestError, read_listings
+from .memo import MEMO_NAME, memo_filename, render_memo
 from .report import ranked_table
 from .scoring import score_all
 
@@ -47,15 +48,26 @@ def main(argv: list[str] | None = None) -> int:
         return BAD_INPUT
 
     results = score_all(listings, cfg)
-    table = ranked_table(results, cfg, source=str(args.csv))
+    names = [memo_filename(i, r) for i, r in enumerate(results, 1)]
+    table = ranked_table(results, cfg, source=str(args.csv), memo_names=names)
 
     args.out.mkdir(parents=True, exist_ok=True)
+    # remove memos from an earlier run so stale ones don't linger
+    for old in args.out.iterdir():
+        if old.is_file() and MEMO_NAME.match(old.name):
+            old.unlink()
+
     out_file = args.out / "ranked.md"
     out_file.write_text(table, encoding="utf-8")
+    for i, (r, name) in enumerate(zip(results, names), 1):
+        (args.out / name).write_text(render_memo(i, len(results), r, cfg), encoding="utf-8")
 
     print(table)
     messy = sum(1 for r in results if r.has_data_issues)
-    print(f"Wrote {out_file} ({len(results)} listings, {messy} with data issues).")
+    print(
+        f"Wrote {out_file} and {len(results)} memos to {args.out}/ "
+        f"({len(results)} listings, {messy} with data issues)."
+    )
     return OK
 
 

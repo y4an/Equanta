@@ -40,7 +40,12 @@ def assumptions_line(cfg: Config) -> str:
     )
 
 
-def ranked_table(results: list[ScoreResult], cfg: Config, source: str = "") -> str:
+def ranked_table(
+    results: list[ScoreResult],
+    cfg: Config,
+    source: str = "",
+    memo_names: list[str] | None = None,
+) -> str:
     lines = ["# Screenr shortlist", ""]
     if source:
         lines.append(f"Source: `{source}`  ")
@@ -51,8 +56,11 @@ def ranked_table(results: list[ScoreResult], cfg: Config, source: str = "") -> s
     ]
     for i, r in enumerate(results, 1):
         m = r.metrics
+        name = md(r.listing.label)
+        if memo_names:
+            name = f"[{name.replace(']', '')}]({memo_names[i - 1]})"
         lines.append(
-            f"| {i} | {md(r.listing.label)} | {r.total:.1f}{'*' if r.capped else ''} | "
+            f"| {i} | {name} | {r.total:.1f}{'*' if r.capped else ''} | "
             f"{ratio(m.multiple, 'x')} | "
             f"{ratio(m.price_to_revenue)} | {dscr_text(r)} | {len(r.red_flags)} | "
             f"{'⚠' if r.has_data_issues else ''} |"
