@@ -1,0 +1,11 @@
+name,asking_price,revenue,sde,industry,years_in_business,reason_for_sale,seller_financing_pct
+Sample Co A - HVAC Service,"$600,000","$1,500,000","$200,000",HVAC,18,Owner retiring,10%
+Sample Co B - Residential Plumbing,450000,900000,160000,Plumbing,12,Relocating out of state,
+Sample Co C - Commercial Cleaning,320000,700000,120000,Commercial Cleaning,7,Owner retiring,15
+Sample Co D - Neighborhood Cafe,250000,600000,90000,Restaurant,5,Burnout,
+Sample Co E - Online Pet Supplies,800000,1100000,180000,E-commerce,4,Pursuing other ventures,0.20
+Sample Co F - Landscaping,550000,1200000,150000,Landscaping,9,Partner dispute,
+Sample Co G - Gift Shop,180000,400000,230000,Retail,2,Health reasons,
+Sample Co H - Auto Repair,,850000,210000,Auto Repair,15,,
+Sample Co I - Dog Grooming,"call for price",500000,140000,Pet Services,,Owner retiring,
+Sample Co J - Mobile Detailing,150000,$1.1M,,,1,Moving,abc
