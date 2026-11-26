@@ -82,10 +82,22 @@ class ScoreResult:
     metrics: Metrics
     parts: list[ScorePart]
     red_flags: list[str]
+    cap: float | None = None  # max total, if a cap rule applies
+    cap_reason: str = ""
+
+    @property
+    def raw_total(self) -> float:
+        return sum(p.points for p in self.parts)
 
     @property
     def total(self) -> float:
-        return sum(p.points for p in self.parts)
+        if self.cap is None:
+            return self.raw_total
+        return min(self.raw_total, self.cap)
+
+    @property
+    def capped(self) -> bool:
+        return self.cap is not None and self.raw_total > self.cap
 
     @property
     def has_data_issues(self) -> bool:

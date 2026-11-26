@@ -19,12 +19,19 @@ def linear_high_is_good(x: float, best: float, worst: float) -> float:
     return _clamp(100 * (x - worst) / (best - worst))
 
 
+def sde_share(listing: Listing) -> float | None:
+    # sde as a share of revenue, or None if it can't be worked out
+    if listing.sde is None or not listing.revenue:
+        return None
+    return listing.sde / listing.revenue
+
+
 def risk_flags(listing: Listing, cfg: Config) -> list[str]:
     """The three spec risk checks. A check is skipped if its inputs are missing."""
     s = cfg.scoring
     flags = []
-    if listing.sde is not None and listing.revenue:
-        share = listing.sde / listing.revenue
+    share = sde_share(listing)
+    if share is not None:
         if share > s.sde_revenue_max:
             flags.append(
                 f"SDE is {share:.0%} of revenue (over {s.sde_revenue_max:.0%}); "
@@ -105,12 +112,21 @@ def red_flags(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> li
 def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
     m = compute_metrics(listing, cfg.assumptions)
     risks = risk_flags(listing, cfg)
-    return ScoreResult(
+    result = ScoreResult(
         listing=listing,
         metrics=m,
         parts=score_parts(listing, m, risks, cfg),
         red_flags=red_flags(listing, m, risks, cfg),
     )
+    # Inflated sde makes multiple and dscr look too good, so cap the total.
+    share, s = sde_share(listing), cfg.scoring
+    if share is not None and share > s.sde_revenue_max:
+        result.cap = s.suspect_sde_cap
+        result.cap_reason = (
+            f"SDE is {share:.0%} of revenue, so multiple and DSCR may be "
+            f"inflated; total capped at {s.suspect_sde_cap:g}"
+        )
+    return result
 
 
 def rank(results: list[ScoreResult]) -> list[ScoreResult]:

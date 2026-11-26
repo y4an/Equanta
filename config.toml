@@ -23,6 +23,9 @@ risk_flag_penalty = 33.34 # points off per risk flag (3 flags -> 0)
 sde_revenue_max = 0.50    # sde above this share of revenue is a risk flag
 min_years = 3             # fewer years in business is a risk flag
 industry_default = 50     # score for industries not in the table
+suspect_sde_cap = 50      # max total score when sde is over sde_revenue_max of
+                          # revenue (inflated sde makes multiple and dscr look
+                          # too good); set to 100 to turn off
 
 [industry_scores]         # 0-100, keys are matched lower-case
 # Starter values only. Replace with your own view.

@@ -38,6 +38,7 @@ class ScoringSettings:
     sde_revenue_max: float
     min_years: float
     industry_default: float
+    suspect_sde_cap: float
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,8 @@ def parse_config(data: dict) -> Config:
 
     if scoring.multiple_best >= scoring.multiple_worst:
         raise ConfigError("scoring.multiple_best must be below multiple_worst")
+    if not 0 <= scoring.suspect_sde_cap <= 100:
+        raise ConfigError("scoring.suspect_sde_cap must be between 0 and 100")
     if scoring.dscr_best <= scoring.dscr_worst:
         raise ConfigError("scoring.dscr_best must be above dscr_worst")
 

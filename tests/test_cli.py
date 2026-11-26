@@ -31,7 +31,7 @@ def test_fixture_run_writes_ranked_table(tmp_path, capsys):
 def test_ranked_scores_descend_within_groups(tmp_path):
     _, out = run(tmp_path, FIXTURE)
     rows = [l for l in (out / "ranked.md").read_text().splitlines() if l.startswith("| ") and l[2].isdigit()]
-    scores = [float(r.split("|")[3]) for r in rows]
+    scores = [float(r.split("|")[3].strip().rstrip("*")) for r in rows]
     assert scores[:7] == sorted(scores[:7], reverse=True)
     assert scores[7:] == sorted(scores[7:], reverse=True)
 
@@ -74,3 +74,11 @@ def test_pipe_in_name_is_escaped(tmp_path):
     )
     _, out = run(tmp_path, csv)
     assert "A\\|B Co" in (out / "ranked.md").read_text()
+
+
+def test_capped_score_is_marked(tmp_path):
+    _, out = run(tmp_path, FIXTURE)
+    text = (out / "ranked.md").read_text()
+    gift = next(l for l in text.splitlines() if "Gift Shop" in l and l.startswith("| "))
+    assert "| 50.0* |" in gift
+    assert "Score capped" in text

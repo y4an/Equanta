@@ -52,10 +52,15 @@ def ranked_table(results: list[ScoreResult], cfg: Config, source: str = "") -> s
     for i, r in enumerate(results, 1):
         m = r.metrics
         lines.append(
-            f"| {i} | {md(r.listing.label)} | {r.total:.1f} | {ratio(m.multiple, 'x')} | "
+            f"| {i} | {md(r.listing.label)} | {r.total:.1f}{'*' if r.capped else ''} | "
+            f"{ratio(m.multiple, 'x')} | "
             f"{ratio(m.price_to_revenue)} | {dscr_text(r)} | {len(r.red_flags)} | "
             f"{'⚠' if r.has_data_issues else ''} |"
         )
+
+    if any(r.capped for r in results):
+        lines += ["", "\\* Score capped: SDE is over the configured share of revenue, "
+                  "so multiple and DSCR may be inflated."]
 
     messy = [(i, r) for i, r in enumerate(results, 1) if r.has_data_issues]
     if messy:

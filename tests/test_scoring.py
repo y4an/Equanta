@@ -117,3 +117,23 @@ def test_rank_puts_data_issues_last():
     messy.listing.issues = [Issue("reason_for_sale", "", "missing")]
     ranked = rank([messy, weak, good])
     assert [r.listing.name for r in ranked] == ["Good", "Weak", "Messy"]
+
+
+def test_suspect_sde_caps_total():
+    # sde 57% of revenue: great multiple and dscr, but capped
+    r = score_listing(listing(revenue=400_000, sde=230_000, asking_price=180_000), CFG)
+    assert r.raw_total > 50
+    assert r.capped and r.total == 50
+    assert "capped at 50" in r.cap_reason
+
+
+def test_cap_not_applied_at_or_under_limit():
+    r = score_listing(listing(revenue=400_000, sde=200_000), CFG)  # exactly 50%
+    assert r.cap is None and not r.capped
+    assert r.total == r.raw_total
+
+
+def test_cap_of_100_turns_rule_off():
+    cfg = replace(CFG, scoring=replace(CFG.scoring, suspect_sde_cap=100))
+    r = score_listing(listing(revenue=400_000, sde=230_000, asking_price=180_000), cfg)
+    assert not r.capped
