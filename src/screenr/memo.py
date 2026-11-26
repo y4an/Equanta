@@ -7,6 +7,9 @@ from .models import ScoreResult
 from .portfolio import safe_url
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
 
+# Hidden first line in every memo, so cleanup knows the file is ours
+MEMO_MARKER = "<!-- screenr-memo -->"
+
 # Matches memo files this tool writes, e.g. 03-sample-co-c.md
 MEMO_NAME = re.compile(r"^\d{2,}-[a-z0-9-]*\.md$")
 
@@ -111,6 +114,7 @@ def _score_rows(result: ScoreResult) -> list[str]:
 def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
     l = result.listing
     lines = [
+        MEMO_MARKER,
         f"# {md(l.label)}",
         "",
         f"Rank {rank} of {count} · Score **{result.total:.1f}** / 100 · {md(l.where)}",

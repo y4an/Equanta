@@ -84,3 +84,15 @@ def test_cli_clears_stale_memos_only(tmp_path):
     assert not (out / "99-old-listing.md").exists()
     assert (out / "notes.md").read_text() == "mine"
     assert (out / "01-my-notes.md").read_text() == "mine too"
+
+
+def test_memos_carry_marker_and_old_marked_memos_are_cleared(tmp_path):
+    from screenr.memo import MEMO_MARKER
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "98-old.md").write_text(MEMO_MARKER + "\n# old memo, older disclaimer wording\n")
+    main([str(FIXTURE), "--config", str(ROOT / "config.toml"), "--out", str(out)])
+    assert not (out / "98-old.md").exists()
+    assert (out / "01-" + "x").name  # sanity
+    first = sorted(out.glob("01-*.md"))[0].read_text().splitlines()[0]
+    assert first == MEMO_MARKER

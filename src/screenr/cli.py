@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .config import Config, ConfigError, load_config
 from .ingest import EmptyCSVError, IngestError, read_listings
-from .memo import MEMO_NAME, memo_filename, render_memo
+from .memo import MEMO_MARKER, MEMO_NAME, memo_filename, render_memo
 from .models import ScoreResult
 from .portfolio import (
     FILE_NAME,
@@ -38,7 +38,9 @@ COMMANDS = ("add", "import", "list", "remove", "report")
 
 def _is_our_memo(path: Path) -> bool:
     try:
-        return DISCLAIMER in path.read_text(encoding="utf-8", errors="ignore")
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        # the marker, or the disclaimer for memos written before the marker
+        return text.startswith(MEMO_MARKER) or DISCLAIMER in text
     except OSError:
         return False
 
