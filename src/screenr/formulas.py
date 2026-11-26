@@ -1,0 +1,116 @@
+"""Deal math. Formulas match the spec exactly.
+
+Each formula returns None when it can't be computed, instead of raising.
+compute_metrics() runs them all and records why a value is n/a.
+"""
+
+from .config import Assumptions
+from .models import Listing, Metrics
+
+
+def multiple(asking_price: float, sde: float) -> float | None:
+    # asking_price / sde; no meaning when sde is zero or negative
+    if sde <= 0:
+        return None
+    return asking_price / sde
+
+
+def price_to_revenue(asking_price: float, revenue: float) -> float | None:
+    # asking_price / revenue
+    if revenue <= 0:
+        return None
+    return asking_price / revenue
+
+
+def cash_flow_for_debt(sde: float, manager_salary: float) -> float:
+    # sde - manager_salary
+    return sde - manager_salary
+
+
+def seller_financing(asking_price: float, seller_financing_pct: float) -> float:
+    # seller note as a share of asking price
+    return asking_price * seller_financing_pct
+
+
+def loan(asking_price: float, down_payment: float, seller_note: float) -> float:
+    # asking_price * (1 - down_payment) - seller_financing; can go negative
+    return asking_price * (1 - down_payment) - seller_note
+
+
+def monthly_payment(principal: float, annual_rate: float, term_years: int) -> float:
+    # L * r / (1 - (1 + r)^(-n)), r = annual_rate / 12, n = term_years * 12
+    n = term_years * 12
+    if principal <= 0:
+        return 0.0
+    r = annual_rate / 12
+    if r == 0:
+        return principal / n  # no interest: straight split
+    return principal * r / (1 - (1 + r) ** (-n))
+
+
+def annual_debt_service(monthly: float) -> float:
+    return monthly * 12
+
+
+def dscr(cash_flow: float, debt_service: float) -> float | None:
+    # cash_flow_for_debt / annual_debt_service; n/a with no debt
+    if debt_service <= 0:
+        return None
+    return cash_flow / debt_service
+
+
+def compute_metrics(listing: Listing, a: Assumptions) -> Metrics:
+    """Run every formula on one listing. Missing inputs give n/a."""
+    m = Metrics()
+    price, sde, revenue = listing.asking_price, listing.sde, listing.revenue
+
+    # multiple
+    if price is None or sde is None:
+        m.notes["multiple"] = "missing asking_price or sde"
+    elif sde == 0:
+        m.notes["multiple"] = "sde is 0, cannot divide"
+    elif sde < 0:
+        m.notes["multiple"] = "sde is negative (business loses money)"
+    else:
+        m.multiple = multiple(price, sde)
+
+    # price to revenue
+    if price is None or revenue is None:
+        m.notes["price_to_revenue"] = "missing asking_price or revenue"
+    elif revenue <= 0:
+        m.notes["price_to_revenue"] = "revenue is 0 or negative"
+    else:
+        m.price_to_revenue = price_to_revenue(price, revenue)
+
+    # cash flow left for debt
+    if sde is None:
+        m.notes["cash_flow_for_debt"] = "missing sde"
+    else:
+        m.cash_flow_for_debt = cash_flow_for_debt(sde, a.manager_salary)
+
+    # loan and payments
+    if price is None:
+        m.notes["loan"] = "missing asking_price"
+    else:
+        pct = listing.seller_financing_pct or 0.0  # blank means none
+        m.seller_financing = seller_financing(price, pct)
+        raw_loan = loan(price, a.down_payment, m.seller_financing)
+        if raw_loan < 0:
+            m.notes["loan"] = (
+                f"down payment plus seller financing exceed price; "
+                f"loan of {raw_loan:,.0f} set to 0"
+            )
+            raw_loan = 0.0
+        m.loan = raw_loan
+        m.monthly_payment = monthly_payment(m.loan, a.annual_rate, a.term_years)
+        m.annual_debt_service = annual_debt_service(m.monthly_payment)
+
+    # dscr
+    if m.cash_flow_for_debt is None or m.annual_debt_service is None:
+        m.notes["dscr"] = "missing inputs"
+    elif m.annual_debt_service == 0:
+        m.notes["dscr"] = "no bank debt"
+    else:
+        m.dscr = dscr(m.cash_flow_for_debt, m.annual_debt_service)
+
+    return m
