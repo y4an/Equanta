@@ -84,6 +84,8 @@ def parse_row(row_number: int, row: dict[str, str]) -> Listing:
     for field in NUMBER_FIELDS:
         _parse_number(listing, field, raw[field])
     _parse_pct(listing, raw["seller_financing_pct"])
+    # list issues in CSV column order
+    listing.issues.sort(key=lambda i: FIELDS.index(i.field))
     return listing
 
 

@@ -1,0 +1,71 @@
+"""Ranked shortlist as a markdown table."""
+
+from .config import Config
+from .models import ScoreResult
+
+DISCLAIMER = (
+    "Screening only. Verify tax returns, bank statements, and quality of "
+    "earnings with a lawyer and accountant before any purchase."
+)
+
+
+def md(text: str) -> str:
+    # keep user text from breaking table cells
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def money(x: float | None) -> str:
+    if x is None:
+        return "n/a"
+    sign = "-" if x < 0 else ""
+    return f"{sign}${abs(x):,.0f}"
+
+
+def ratio(x: float | None, suffix: str = "") -> str:
+    return "n/a" if x is None else f"{x:.2f}{suffix}"
+
+
+def dscr_text(r: ScoreResult) -> str:
+    if r.metrics.dscr is None and r.metrics.notes.get("dscr") == "no bank debt":
+        return "no debt"
+    return ratio(r.metrics.dscr)
+
+
+def assumptions_line(cfg: Config) -> str:
+    a = cfg.assumptions
+    return (
+        f"{a.down_payment:.0%} down, {a.annual_rate:.2%} rate, "
+        f"{a.term_years:g}-year term, {money(a.manager_salary)} manager salary, "
+        f"DSCR threshold {a.dscr_threshold:g}"
+    )
+
+
+def ranked_table(results: list[ScoreResult], cfg: Config, source: str = "") -> str:
+    lines = ["# Screenr shortlist", ""]
+    if source:
+        lines.append(f"Source: `{source}`  ")
+    lines += [f"Assumptions: {assumptions_line(cfg)}", ""]
+    lines += [
+        "| Rank | Listing | Score | Multiple | Price/Revenue | DSCR | Red flags | Data |",
+        "|---:|---|---:|---:|---:|---:|---:|:---:|",
+    ]
+    for i, r in enumerate(results, 1):
+        m = r.metrics
+        lines.append(
+            f"| {i} | {md(r.listing.label)} | {r.total:.1f} | {ratio(m.multiple, 'x')} | "
+            f"{ratio(m.price_to_revenue)} | {dscr_text(r)} | {len(r.red_flags)} | "
+            f"{'⚠' if r.has_data_issues else ''} |"
+        )
+
+    messy = [(i, r) for i, r in enumerate(results, 1) if r.has_data_issues]
+    if messy:
+        lines += ["", "⚠ = missing or invalid data. These rows rank below clean rows.", ""]
+        lines.append("## Data issues")
+        for i, r in messy:
+            lines += ["", f"**{i}. {md(r.listing.label)}** (CSV line {r.listing.row})"]
+            for issue in r.listing.issues:
+                raw = f': "{md(issue.raw)}"' if issue.raw.strip() else ""
+                lines.append(f"- {issue.field} {issue.message}{raw}")
+
+    lines += ["", f"_{DISCLAIMER}_", ""]
+    return "\n".join(lines)
