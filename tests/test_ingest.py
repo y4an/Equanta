@@ -45,7 +45,7 @@ def test_missing_fields_are_flagged_not_dropped(tmp_path):
 
 
 def test_non_numeric_values_are_flagged(tmp_path):
-    p = write(tmp_path, HEADER + "Co,lots,1.2M,100k,HVAC,ten,Retiring,abc\n")
+    p = write(tmp_path, HEADER + "Co,lots,1.2X,1e,HVAC,ten,Retiring,abc\n")
     [row] = read_listings(p)
     assert row.asking_price is None and row.sde is None
     assert issues(row) == {
@@ -120,3 +120,21 @@ def test_header_case_and_bom(tmp_path):
     p.write_text("﻿" + HEADER.upper() + "Co,500000,900000,100000,HVAC,5,Retiring,\n")
     [row] = read_listings(p)
     assert row.name == "Co" and row.issues == []
+
+
+@pytest.mark.parametrize("raw,value", [
+    ("$1.1M", 1_100_000), ("1.2mm", 1_200_000), ("250k", 250_000),
+    ("$250K", 250_000), ("1B", 1_000_000_000), ("$ 1.5 M", 1_500_000),
+])
+def test_shorthand_amounts(tmp_path, raw, value):
+    p = write(tmp_path, HEADER + f'Co,"{raw}",900000,100000,HVAC,5,Retiring,\n')
+    [row] = read_listings(p)
+    assert row.asking_price == pytest.approx(value)
+    assert row.issues == []
+
+
+@pytest.mark.parametrize("raw", ["k", "M", "1.2X", "1.2 million"])
+def test_bad_shorthand_flagged(tmp_path, raw):
+    p = write(tmp_path, HEADER + f'Co,"{raw}",900000,100000,HVAC,5,Retiring,\n')
+    [row] = read_listings(p)
+    assert ("asking_price", "not a number") in issues(row)
