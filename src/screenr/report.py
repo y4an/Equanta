@@ -26,17 +26,31 @@ def ratio(x: float | None, suffix: str = "") -> str:
 
 
 def dscr_text(r: ScoreResult) -> str:
-    if r.metrics.dscr is None and r.metrics.notes.get("dscr") == "no bank debt":
+    if r.metrics.dscr is None and r.metrics.notes.get("dscr") == "no debt":
         return "no debt"
     return ratio(r.metrics.dscr)
 
 
 def assumptions_line(cfg: Config) -> str:
-    a = cfg.assumptions
+    a, lr, ms, sn = cfg.assumptions, cfg.loan_rate, cfg.manager_salary, cfg.seller_note
+    if lr.mode == "fixed":
+        rate = f"{lr.fixed_rate:.2%} bank rate"
+    else:
+        rate = f"bank rate prime {lr.prime_rate:.2%} + spread by loan size"
+    if ms.mode == "fixed":
+        salary = f"{money(ms.fixed)} manager salary"
+    else:
+        salary = (
+            f"manager salary {ms.pct_of_revenue:.0%} of revenue "
+            f"({money(ms.min)}-{money(ms.max)})"
+        )
+    note = (
+        f"seller note {sn.annual_rate:.2%} over {sn.term_years:g} yrs"
+        f"{' counted in DSCR' if sn.include_in_dscr else ' not counted in DSCR'}"
+    )
     return (
-        f"{a.down_payment:.0%} down, {a.annual_rate:.2%} rate, "
-        f"{a.term_years:g}-year term, {money(a.manager_salary)} manager salary, "
-        f"DSCR threshold {a.dscr_threshold:g}"
+        f"{a.down_payment:.0%} down, {rate}, {a.term_years:g}-year term, "
+        f"{salary}, {note}, DSCR threshold {a.dscr_threshold:g}"
     )
 
 

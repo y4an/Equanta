@@ -1,10 +1,10 @@
-"""Deal math. Formulas match the spec exactly.
+"""Deal math. Core formulas match the spec exactly.
 
 Each formula returns None when it can't be computed, instead of raising.
 compute_metrics() runs them all and records why a value is n/a.
 """
 
-from .config import Assumptions
+from .config import Config, LoanRate, ManagerSalary
 from .models import Listing, Metrics
 
 
@@ -37,7 +37,7 @@ def loan(asking_price: float, down_payment: float, seller_note: float) -> float:
     return asking_price * (1 - down_payment) - seller_note
 
 
-def monthly_payment(principal: float, annual_rate: float, term_years: int) -> float:
+def monthly_payment(principal: float, annual_rate: float, term_years: float) -> float:
     # L * r / (1 - (1 + r)^(-n)), r = annual_rate / 12, n = term_years * 12
     n = term_years * 12
     if principal <= 0:
@@ -59,14 +59,42 @@ def dscr(cash_flow: float, debt_service: float) -> float | None:
     return cash_flow / debt_service
 
 
+def bank_rate(loan_amount: float, lr: LoanRate) -> float:
+    # fixed rate, or prime + the spread for this loan size
+    if lr.mode == "fixed":
+        return lr.fixed_rate
+    for tier in lr.tiers:
+        if loan_amount <= tier.up_to:
+            return lr.prime_rate + tier.spread
+    return lr.prime_rate + lr.tiers[-1].spread  # config check makes this unreachable
+
+
+def manager_salary(revenue: float | None, ms: ManagerSalary) -> tuple[float, str]:
+    """Salary to replace the owner, and how it was picked."""
+    if ms.mode == "fixed":
+        return ms.fixed, "fixed"
+    if revenue is None or revenue <= 0:
+        return ms.fixed, "fixed (revenue unknown, can't scale)"
+    raw = revenue * ms.pct_of_revenue
+    salary = min(max(raw, ms.min), ms.max)
+    if salary == ms.min and raw < ms.min:
+        how = f"{ms.pct_of_revenue:.0%} of revenue, raised to floor"
+    elif salary == ms.max and raw > ms.max:
+        how = f"{ms.pct_of_revenue:.0%} of revenue, capped at max"
+    else:
+        how = f"{ms.pct_of_revenue:.0%} of revenue"
+    return salary, how
+
+
 def _missing(listing: Listing, *fields: str) -> str | None:
     # "missing sde" or "missing asking_price, revenue"; None if all there
     gone = [f for f in fields if getattr(listing, f) is None]
     return f"missing {', '.join(gone)}" if gone else None
 
 
-def compute_metrics(listing: Listing, a: Assumptions) -> Metrics:
+def compute_metrics(listing: Listing, cfg: Config) -> Metrics:
     """Run every formula on one listing. Missing inputs give n/a."""
+    a, note_cfg = cfg.assumptions, cfg.seller_note
     m = Metrics()
     price, sde, revenue = listing.asking_price, listing.sde, listing.revenue
     bad_pct = any(i.field == "seller_financing_pct" for i in listing.issues)
@@ -89,13 +117,14 @@ def compute_metrics(listing: Listing, a: Assumptions) -> Metrics:
     else:
         m.price_to_revenue = price_to_revenue(price, revenue)
 
-    # cash flow left for debt
+    # cash flow left for debt, after paying a manager
+    m.manager_salary, m.manager_salary_how = manager_salary(revenue, cfg.manager_salary)
     if sde is None:
         m.notes["cash_flow_for_debt"] = "missing sde"
     else:
-        m.cash_flow_for_debt = cash_flow_for_debt(sde, a.manager_salary)
+        m.cash_flow_for_debt = cash_flow_for_debt(sde, m.manager_salary)
 
-    # loan and payments
+    # bank loan, seller note, and payments
     if price is None:
         m.notes["loan"] = "missing asking_price"
     elif bad_pct:
@@ -112,15 +141,23 @@ def compute_metrics(listing: Listing, a: Assumptions) -> Metrics:
             )
             raw_loan = 0.0
         m.loan = raw_loan
-        m.monthly_payment = monthly_payment(m.loan, a.annual_rate, a.term_years)
+        m.annual_rate = bank_rate(m.loan, cfg.loan_rate)
+        m.monthly_payment = monthly_payment(m.loan, m.annual_rate, a.term_years)
         m.annual_debt_service = annual_debt_service(m.monthly_payment)
+        seller_monthly = monthly_payment(m.seller_financing, note_cfg.annual_rate, note_cfg.term_years)
+        m.seller_annual_debt_service = annual_debt_service(seller_monthly)
+        m.total_debt_service = m.annual_debt_service + (
+            m.seller_annual_debt_service if note_cfg.include_in_dscr else 0.0
+        )
 
-    # dscr
-    if m.cash_flow_for_debt is None or m.annual_debt_service is None:
+    # dscr: all debt (if configured) and bank only
+    if m.cash_flow_for_debt is None or m.total_debt_service is None:
         m.notes["dscr"] = "needs cash flow and debt service, see above"
-    elif m.annual_debt_service == 0:
-        m.notes["dscr"] = "no bank debt"
+    elif m.total_debt_service == 0:
+        m.notes["dscr"] = "no debt"
     else:
-        m.dscr = dscr(m.cash_flow_for_debt, m.annual_debt_service)
+        m.dscr = dscr(m.cash_flow_for_debt, m.total_debt_service)
+    if m.cash_flow_for_debt is not None and m.annual_debt_service:
+        m.dscr_bank_only = dscr(m.cash_flow_for_debt, m.annual_debt_service)
 
     return m

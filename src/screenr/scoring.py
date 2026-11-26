@@ -1,6 +1,6 @@
 """Weighted 0-100 score and red flags for each listing."""
 
-from .config import Config
+from .config import Config, Industry
 from .formulas import compute_metrics
 from .models import FIELDS, Listing, Metrics, ScorePart, ScoreResult
 
@@ -19,6 +19,36 @@ def linear_high_is_good(x: float, best: float, worst: float) -> float:
     return _clamp(100 * (x - worst) / (best - worst))
 
 
+def industry_for(listing: Listing, cfg: Config) -> Industry | None:
+    if listing.industry is None:
+        return None
+    return cfg.industries.get(listing.industry.strip().lower())
+
+
+def multiple_range(ind: Industry | None, cfg: Config) -> tuple[float, float, str]:
+    """(best, worst, where from). Industry median if known, else defaults."""
+    s = cfg.scoring
+    if ind is not None and ind.multiple_median is not None:
+        med = ind.multiple_median
+        return (
+            med * s.benchmark_best_ratio,
+            med * s.benchmark_worst_ratio,
+            f"industry median {med:g}x",
+        )
+    return s.multiple_best, s.multiple_worst, "default range"
+
+
+def margin_limit(ind: Industry | None, cfg: Config) -> tuple[float, str]:
+    """SDE / revenue above this is suspicious."""
+    s = cfg.scoring
+    if ind is not None and ind.sde_margin_typical is not None:
+        return (
+            ind.sde_margin_typical * s.margin_flag_ratio,
+            f"typical {ind.sde_margin_typical:.0%} for the industry",
+        )
+    return s.sde_revenue_max, "default limit"
+
+
 def sde_share(listing: Listing) -> float | None:
     # sde as a share of revenue, or None if it can't be worked out
     if listing.sde is None or not listing.revenue:
@@ -26,17 +56,24 @@ def sde_share(listing: Listing) -> float | None:
     return listing.sde / listing.revenue
 
 
+def margin_suspect(listing: Listing, cfg: Config) -> str | None:
+    # text explaining the high margin, or None if it looks normal
+    share = sde_share(listing)
+    if share is None:
+        return None
+    limit, why = margin_limit(industry_for(listing, cfg), cfg)
+    if share <= limit:
+        return None
+    return f"SDE is {share:.0%} of revenue (over {limit:.0%}; {why})"
+
+
 def risk_flags(listing: Listing, cfg: Config) -> list[str]:
     """The three spec risk checks. A check is skipped if its inputs are missing."""
     s = cfg.scoring
     flags = []
-    share = sde_share(listing)
-    if share is not None:
-        if share > s.sde_revenue_max:
-            flags.append(
-                f"SDE is {share:.0%} of revenue (over {s.sde_revenue_max:.0%}); "
-                "check add-backs"
-            )
+    margin = margin_suspect(listing, cfg)
+    if margin:
+        flags.append(f"{margin}; check add-backs")
     if listing.years_in_business is not None and listing.years_in_business < s.min_years:
         flags.append(
             f"Only {listing.years_in_business:g} "
@@ -48,6 +85,24 @@ def risk_flags(listing: Listing, cfg: Config) -> list[str]:
     return flags
 
 
+def sanity_flags(listing: Listing, m: Metrics, cfg: Config) -> list[str]:
+    """Numbers that look like typos or are outside normal ranges."""
+    c = cfg.sanity
+    flags = []
+    if listing.sde is not None and listing.revenue is not None and listing.sde > listing.revenue > 0:
+        flags.append("Check: SDE is larger than revenue, which is not possible")
+    if m.multiple is not None:
+        if m.multiple < c.min_multiple:
+            flags.append(f"Check: price is only {m.multiple:.2f}x SDE (under {c.min_multiple:g}x); typo or missing details?")
+        elif m.multiple > c.max_multiple:
+            flags.append(f"Check: price is {m.multiple:.1f}x SDE (over {c.max_multiple:g}x); typo?")
+    if m.price_to_revenue is not None and m.price_to_revenue > c.max_price_to_revenue:
+        flags.append(f"Check: price is {m.price_to_revenue:.1f}x revenue (over {c.max_price_to_revenue:g}x); typo?")
+    if listing.years_in_business is not None and listing.years_in_business > c.max_years:
+        flags.append(f"Check: {listing.years_in_business:g} years in business looks like a typo")
+    return flags
+
+
 def completeness(listing: Listing) -> tuple[int, int]:
     # fields present and valid / all fields (blank optional pct counts as valid)
     bad = {i.field for i in listing.issues}
@@ -56,30 +111,31 @@ def completeness(listing: Listing) -> tuple[int, int]:
 
 def score_parts(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> list[ScorePart]:
     w, s = cfg.weights, cfg.scoring
+    ind = industry_for(listing, cfg)
     parts = []
 
     if m.multiple is None:
         parts.append(ScorePart("Multiple", "n/a", 0.0, w.multiple, m.notes.get("multiple", "")))
     else:
-        score = linear_low_is_good(m.multiple, s.multiple_best, s.multiple_worst)
-        parts.append(ScorePart("Multiple", f"{m.multiple:.2f}x", score, w.multiple))
+        best, worst, why = multiple_range(ind, cfg)
+        score = linear_low_is_good(m.multiple, best, worst)
+        note = f"{why}: 100 at {best:.2f}x, 0 at {worst:.2f}x"
+        parts.append(ScorePart("Multiple", f"{m.multiple:.2f}x", score, w.multiple, note))
 
     if m.dscr is not None:
         score = linear_high_is_good(m.dscr, s.dscr_best, s.dscr_worst)
         parts.append(ScorePart("DSCR", f"{m.dscr:.2f}", score, w.dscr))
-    elif m.notes.get("dscr") == "no bank debt":
-        parts.append(ScorePart("DSCR", "n/a", 100.0, w.dscr, "no bank debt"))
+    elif m.notes.get("dscr") == "no debt":
+        parts.append(ScorePart("DSCR", "n/a", 100.0, w.dscr, "no debt"))
     else:
         parts.append(ScorePart("DSCR", "n/a", 0.0, w.dscr, m.notes.get("dscr", "")))
 
     if listing.industry is None:
         parts.append(ScorePart("Industry fit", "missing", s.industry_default, w.industry, "default score"))
+    elif ind is None:
+        parts.append(ScorePart("Industry fit", listing.industry, s.industry_default, w.industry, "not in table, default score"))
     else:
-        key = listing.industry.strip().lower()
-        known = key in cfg.industry_scores
-        score = cfg.industry_scores.get(key, s.industry_default)
-        note = "" if known else "not in table, default score"
-        parts.append(ScorePart("Industry fit", listing.industry, score, w.industry, note))
+        parts.append(ScorePart("Industry fit", listing.industry, ind.fit, w.industry))
 
     parts.append(
         ScorePart(
@@ -100,9 +156,10 @@ def red_flags(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> li
     flags = list(risks)
     t = cfg.assumptions.dscr_threshold
     if m.dscr is not None and m.dscr < t:
-        flags.append(f"DSCR {m.dscr:.2f} is below {t:g}; profit may not cover the loan")
+        flags.append(f"DSCR {m.dscr:.2f} is below {t:g}; profit may not cover the debt")
+    flags += sanity_flags(listing, m, cfg)
     for metric, note in m.notes.items():
-        if note != "no bank debt":
+        if note != "no debt":
             flags.append(f"{metric}: {note}")
     for issue in listing.issues:
         raw = f' ("{issue.raw}")' if issue.raw.strip() else ""
@@ -111,7 +168,7 @@ def red_flags(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> li
 
 
 def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
-    m = compute_metrics(listing, cfg.assumptions)
+    m = compute_metrics(listing, cfg)
     risks = risk_flags(listing, cfg)
     result = ScoreResult(
         listing=listing,
@@ -120,13 +177,11 @@ def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
         red_flags=red_flags(listing, m, risks, cfg),
     )
     # Inflated sde makes multiple and dscr look too good, so cap the total.
-    share, s = sde_share(listing), cfg.scoring
-    if share is not None and share > s.sde_revenue_max:
-        result.cap = s.suspect_sde_cap
-        result.cap_reason = (
-            f"SDE is {share:.0%} of revenue, so multiple and DSCR may be "
-            f"inflated; total capped at {s.suspect_sde_cap:g}"
-        )
+    margin = margin_suspect(listing, cfg)
+    if margin:
+        cap = cfg.scoring.suspect_sde_cap
+        result.cap = cap
+        result.cap_reason = f"{margin}, so multiple and DSCR may be inflated; total capped at {cap:g}"
     return result
 
 

@@ -52,12 +52,18 @@ class Metrics:
 
     multiple: float | None = None
     price_to_revenue: float | None = None
+    manager_salary: float | None = None
+    manager_salary_how: str = ""
     cash_flow_for_debt: float | None = None
     seller_financing: float | None = None
     loan: float | None = None
-    monthly_payment: float | None = None
-    annual_debt_service: float | None = None
+    annual_rate: float | None = None  # bank rate used
+    monthly_payment: float | None = None  # bank loan
+    annual_debt_service: float | None = None  # bank loan
+    seller_annual_debt_service: float | None = None  # after standby
+    total_debt_service: float | None = None  # what dscr divides by
     dscr: float | None = None
+    dscr_bank_only: float | None = None  # e.g. during seller note standby
     notes: dict[str, str] = field(default_factory=dict)
 
 

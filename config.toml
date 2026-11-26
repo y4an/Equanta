@@ -1,11 +1,53 @@
-# Screenr settings. Edit freely; nothing here is hardcoded in the code.
+# Screenr settings. Every number the tool uses lives here; nothing is
+# hardcoded. Sources are noted next to researched values; "ASSUMPTION"
+# marks values with no source yet. Last researched: 2026-11-26.
 
 [assumptions]
-down_payment = 0.20       # share of asking price paid in cash
-annual_rate = 0.10        # placeholder, verify current rates
-term_years = 10
-manager_salary = 80000    # cost to replace the owner's labor
-dscr_threshold = 1.25     # below this is a red flag
+down_payment = 0.20       # share of price paid in cash. SBA 7(a) minimum
+                          # equity injection is 10% (SOP 50 10 8); 20% is
+                          # your more conservative choice.
+term_years = 10           # SBA 7(a) business acquisition max is 10 years
+dscr_threshold = 1.25     # red flag below this. SBA minimum is 1.15
+                          # (1.10 for small loans); lenders often want 1.25+
+
+[loan_rate]
+mode = "prime_plus"       # "prime_plus" (tiered by loan size) or "fixed"
+fixed_rate = 0.10         # used when mode = "fixed"
+prime_rate = 0.07         # WSJ prime, 7.00% since 2026-09-17. Verify often.
+
+# Spread over prime by bank loan size. These are SBA 7(a) variable-rate
+# MAXIMUMS (worst case); real quotes are often lower. Checked 2026-11-26
+# via NerdWallet / Lendio summaries of SBA caps. Tiers are checked in
+# order; the first with loan <= up_to wins.
+[[loan_rate.tiers]]
+up_to = 50000
+spread = 0.065
+[[loan_rate.tiers]]
+up_to = 250000
+spread = 0.06
+[[loan_rate.tiers]]
+up_to = 350000
+spread = 0.045
+[[loan_rate.tiers]]
+up_to = inf
+spread = 0.03
+
+[seller_note]
+annual_rate = 0.07        # ASSUMPTION: seller notes are negotiated; verify
+term_years = 7            # ASSUMPTION: verify per deal
+standby_years = 2         # lenders typically require 24-36 months of no
+                          # payments on non-equity seller notes
+include_in_dscr = true    # true: DSCR counts the note's payments (after
+                          # standby). Memo also shows bank-only DSCR.
+
+[manager_salary]
+mode = "scaled"           # "scaled" or "fixed"
+fixed = 80000             # used when mode = "fixed", or revenue is missing
+pct_of_revenue = 0.08     # ASSUMPTION: replacement manager cost as a share
+                          # of revenue; verify
+min = 50000               # ASSUMPTION: floor for very small businesses
+max = 105770              # BLS median, general & operations managers,
+                          # May 2025
 
 [weights]                 # must add up to 1.0
 multiple = 0.30
@@ -15,25 +57,89 @@ risk = 0.15
 completeness = 0.10
 
 [scoring]
-multiple_best = 2.0       # multiple at or below this scores 100
-multiple_worst = 6.0      # multiple at or above this scores 0
+multiple_best = 2.0       # default when the industry has no benchmark:
+multiple_worst = 6.0      # <= best scores 100, >= worst scores 0
+benchmark_best_ratio = 0.75   # with a benchmark median: best = median x this
+benchmark_worst_ratio = 1.75  # and worst = median x this
 dscr_best = 2.0           # dscr at or above this scores 100
 dscr_worst = 1.0          # dscr at or below this scores 0
 risk_flag_penalty = 33.34 # points off per risk flag (3 flags -> 0)
-sde_revenue_max = 0.50    # sde above this share of revenue is a risk flag
+sde_revenue_max = 0.50    # default SDE margin flag, when no benchmark
+margin_flag_ratio = 1.75  # with a benchmark: flag above typical x this
 min_years = 3             # fewer years in business is a risk flag
-industry_default = 50     # score for industries not in the table
-suspect_sde_cap = 50      # max total score when sde is over sde_revenue_max of
-                          # revenue (inflated sde makes multiple and dscr look
-                          # too good); set to 100 to turn off
+industry_default = 50     # fit score for industries not listed below
+suspect_sde_cap = 50      # max total when SDE margin is flagged (inflated
+                          # SDE makes multiple and dscr look too good);
+                          # set to 100 to turn off
 
-[industry_scores]         # 0-100, keys are matched lower-case
-# Starter values only. Replace with your own view.
-hvac = 75
-plumbing = 75
-landscaping = 60
-"auto repair" = 60
-"commercial cleaning" = 65
-"e-commerce" = 45
-retail = 40
-restaurant = 30
+[sanity]                  # red flags for numbers that look wrong
+min_multiple = 0.5        # price under 0.5x SDE is suspicious
+max_multiple = 10.0       # over 10x is far outside small-business norms
+max_price_to_revenue = 3.0
+max_years = 150
+
+# Industries. Keys are matched lower-case against the CSV "industry".
+#   fit                YOUR VIEW (0-100) of how much you like the industry
+#   multiple_median    median SDE multiple from sale comps (optional)
+#   sde_margin_typical typical SDE / revenue (optional)
+# Sources (secondary, citing BizBuySell sale comps; verify at
+# bizbuysell.com/learning-center/industry-valuation-multiples):
+#   hyperresearch.ai/guides/small-business-valuation-multiples (2025)
+#   calk-usa.com/calculator/business-valuation (2021-2025 medians)
+#   bigideasdb.com Main Street Index (SDE margins)
+
+[industries.hvac]
+fit = 75                  # YOUR VIEW
+multiple_median = 2.8     # hyperresearch 2025
+
+[industries.plumbing]
+fit = 75
+sde_margin_typical = 0.23 # bigideasdb
+
+[industries."pest control"]
+fit = 70
+multiple_median = 2.35    # hyperresearch 2025
+sde_margin_typical = 0.278
+
+[industries.landscaping]
+fit = 60
+sde_margin_typical = 0.275
+
+[industries."commercial cleaning"]
+fit = 65
+sde_margin_typical = 0.294
+
+[industries."auto repair"]
+fit = 60
+
+[industries."car wash"]
+fit = 55
+multiple_median = 4.73    # hyperresearch 2025
+
+[industries.laundromat]
+fit = 55
+multiple_median = 4.12    # hyperresearch 2025
+
+[industries."it services"]
+fit = 60
+multiple_median = 2.99    # hyperresearch 2025
+
+[industries.manufacturing]
+fit = 55
+multiple_median = 2.75    # calk-usa median
+
+[industries.services]
+fit = 55
+multiple_median = 2.38    # calk-usa median
+
+[industries."e-commerce"]
+fit = 45
+
+[industries.retail]
+fit = 40
+multiple_median = 2.26    # calk-usa median
+
+[industries.restaurant]
+fit = 30
+multiple_median = 1.85    # calk-usa median
+sde_margin_typical = 0.181 # bigideasdb

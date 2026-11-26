@@ -1,4 +1,4 @@
-"""Load and check config.toml."""
+"""Load and check config.toml. Every tunable number comes from here."""
 
 import math
 import tomllib
@@ -13,10 +13,39 @@ class ConfigError(ValueError):
 @dataclass(frozen=True)
 class Assumptions:
     down_payment: float
+    term_years: int
+    dscr_threshold: float
+
+
+@dataclass(frozen=True)
+class RateTier:
+    up_to: float  # loan size limit for this tier (inf for the last)
+    spread: float  # added to prime
+
+
+@dataclass(frozen=True)
+class LoanRate:
+    mode: str  # "prime_plus" or "fixed"
+    fixed_rate: float
+    prime_rate: float
+    tiers: tuple[RateTier, ...]
+
+
+@dataclass(frozen=True)
+class SellerNote:
     annual_rate: float
     term_years: int
-    manager_salary: float
-    dscr_threshold: float
+    standby_years: float
+    include_in_dscr: bool
+
+
+@dataclass(frozen=True)
+class ManagerSalary:
+    mode: str  # "scaled" or "fixed"
+    fixed: float
+    pct_of_revenue: float
+    min: float
+    max: float
 
 
 @dataclass(frozen=True)
@@ -32,72 +61,164 @@ class Weights:
 class ScoringSettings:
     multiple_best: float
     multiple_worst: float
+    benchmark_best_ratio: float
+    benchmark_worst_ratio: float
     dscr_best: float
     dscr_worst: float
     risk_flag_penalty: float
     sde_revenue_max: float
+    margin_flag_ratio: float
     min_years: float
     industry_default: float
     suspect_sde_cap: float
 
 
 @dataclass(frozen=True)
+class Sanity:
+    min_multiple: float
+    max_multiple: float
+    max_price_to_revenue: float
+    max_years: float
+
+
+@dataclass(frozen=True)
+class Industry:
+    fit: float
+    multiple_median: float | None = None
+    sde_margin_typical: float | None = None
+
+
+@dataclass(frozen=True)
 class Config:
     assumptions: Assumptions
+    loan_rate: LoanRate
+    seller_note: SellerNote
+    manager_salary: ManagerSalary
     weights: Weights
     scoring: ScoringSettings
-    industry_scores: dict[str, float]
+    sanity: Sanity
+    industries: dict[str, Industry]
 
 
-def _section(data: dict, name: str, cls):
-    # Build one dataclass from one TOML table; every field is required.
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _table(data: dict, name: str) -> dict:
     table = data.get(name)
     if not isinstance(table, dict):
         raise ConfigError(f"missing [{name}] section")
+    return table
+
+
+def _section(data: dict, name: str, cls, text: tuple = (), flags: tuple = ()):
+    # Build one dataclass from one TOML table; every field is required.
+    table = _table(data, name)
     values = {}
     for field in cls.__dataclass_fields__:
         if field not in table:
             raise ConfigError(f"missing {name}.{field}")
-        value = table[field]
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ConfigError(f"{name}.{field} must be a number, got {value!r}")
-        values[field] = value
+        v = table[field]
+        if field in text:
+            ok = isinstance(v, str)
+            kind = "text"
+        elif field in flags:
+            ok = isinstance(v, bool)
+            kind = "true or false"
+        else:
+            ok = _is_number(v)
+            kind = "a number"
+        if not ok:
+            raise ConfigError(f"{name}.{field} must be {kind}, got {v!r}")
+        values[field] = v
     return cls(**values)
 
 
-def parse_config(data: dict) -> Config:
-    assumptions = _section(data, "assumptions", Assumptions)
-    weights = _section(data, "weights", Weights)
-    scoring = _section(data, "scoring", ScoringSettings)
+def _choice(name: str, value: str, options: tuple[str, ...]) -> None:
+    if value not in options:
+        raise ConfigError(f"{name} must be one of {', '.join(options)}; got {value!r}")
 
-    if not 0 <= assumptions.down_payment <= 1:
+
+def _loan_rate(data: dict) -> LoanRate:
+    t = _table(data, "loan_rate")
+    for key in ("mode", "fixed_rate", "prime_rate"):
+        if key not in t:
+            raise ConfigError(f"missing loan_rate.{key}")
+    _choice("loan_rate.mode", t["mode"], ("prime_plus", "fixed"))
+    for key in ("fixed_rate", "prime_rate"):
+        if not _is_number(t[key]) or t[key] < 0:
+            raise ConfigError(f"loan_rate.{key} must be a number >= 0")
+    tiers = []
+    for i, tier in enumerate(t.get("tiers", [])):
+        if not (_is_number(tier.get("up_to")) and _is_number(tier.get("spread"))):
+            raise ConfigError(f"loan_rate.tiers[{i}] needs numeric up_to and spread")
+        tiers.append(RateTier(float(tier["up_to"]), float(tier["spread"])))
+    if t["mode"] == "prime_plus":
+        if not tiers:
+            raise ConfigError("loan_rate.mode = prime_plus needs [[loan_rate.tiers]]")
+        if [x.up_to for x in tiers] != sorted(x.up_to for x in tiers):
+            raise ConfigError("loan_rate.tiers must be in order of up_to")
+        if not math.isinf(tiers[-1].up_to):
+            raise ConfigError("last loan_rate tier needs up_to = inf")
+    return LoanRate(t["mode"], t["fixed_rate"], t["prime_rate"], tuple(tiers))
+
+
+def _industries(data: dict) -> dict[str, Industry]:
+    table = data.get("industries", {})
+    if not isinstance(table, dict):
+        raise ConfigError("[industries] must be a table")
+    out = {}
+    for key, entry in table.items():
+        where = f"industries.{key}"
+        if not isinstance(entry, dict) or "fit" not in entry:
+            raise ConfigError(f"{where} needs a fit score")
+        for field, v in entry.items():
+            if field not in Industry.__dataclass_fields__:
+                raise ConfigError(f"{where}.{field} is not a known setting")
+            if not _is_number(v):
+                raise ConfigError(f"{where}.{field} must be a number")
+        if not 0 <= entry["fit"] <= 100:
+            raise ConfigError(f"{where}.fit must be 0-100")
+        if entry.get("multiple_median", 1) <= 0:
+            raise ConfigError(f"{where}.multiple_median must be above 0")
+        if not 0 < entry.get("sde_margin_typical", 0.5) <= 1:
+            raise ConfigError(f"{where}.sde_margin_typical must be between 0 and 1")
+        out[key.strip().lower()] = Industry(**{k: float(v) for k, v in entry.items()})
+    return out
+
+
+def parse_config(data: dict) -> Config:
+    a = _section(data, "assumptions", Assumptions)
+    note = _section(data, "seller_note", SellerNote, flags=("include_in_dscr",))
+    salary = _section(data, "manager_salary", ManagerSalary, text=("mode",))
+    weights = _section(data, "weights", Weights)
+    s = _section(data, "scoring", ScoringSettings)
+    sanity = _section(data, "sanity", Sanity)
+
+    if not 0 <= a.down_payment <= 1:
         raise ConfigError("assumptions.down_payment must be between 0 and 1")
-    if assumptions.annual_rate < 0:
-        raise ConfigError("assumptions.annual_rate cannot be negative")
-    if assumptions.term_years <= 0:
-        raise ConfigError("assumptions.term_years must be above 0")
+    if a.term_years <= 0 or note.term_years <= 0:
+        raise ConfigError("term_years must be above 0")
+    if note.annual_rate < 0 or note.standby_years < 0:
+        raise ConfigError("seller_note rate and standby_years cannot be negative")
+    _choice("manager_salary.mode", salary.mode, ("scaled", "fixed"))
+    if not 0 <= salary.min <= salary.max:
+        raise ConfigError("manager_salary needs 0 <= min <= max")
 
     total = sum(vars(weights).values())
     if not math.isclose(total, 1.0, abs_tol=1e-9):
         raise ConfigError(f"weights must add up to 1.0, got {total}")
 
-    if scoring.multiple_best >= scoring.multiple_worst:
+    if s.multiple_best >= s.multiple_worst:
         raise ConfigError("scoring.multiple_best must be below multiple_worst")
-    if not 0 <= scoring.suspect_sde_cap <= 100:
-        raise ConfigError("scoring.suspect_sde_cap must be between 0 and 100")
-    if scoring.dscr_best <= scoring.dscr_worst:
+    if s.benchmark_best_ratio >= s.benchmark_worst_ratio:
+        raise ConfigError("scoring.benchmark_best_ratio must be below benchmark_worst_ratio")
+    if s.dscr_best <= s.dscr_worst:
         raise ConfigError("scoring.dscr_best must be above dscr_worst")
+    if not 0 <= s.suspect_sde_cap <= 100:
+        raise ConfigError("scoring.suspect_sde_cap must be between 0 and 100")
 
-    industries = data.get("industry_scores", {})
-    if not isinstance(industries, dict):
-        raise ConfigError("[industry_scores] must be a table")
-    lookup = {}
-    for key, value in industries.items():
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ConfigError(f"industry_scores.{key} must be a number")
-        lookup[key.strip().lower()] = float(value)
-
-    return Config(assumptions, weights, scoring, lookup)
+    return Config(a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data))
 
 
 def load_config(path: str | Path) -> Config:

@@ -1,14 +1,14 @@
 from pathlib import Path
 
 from screenr.cli import main
-from screenr.config import load_config
+from conftest import SPEC
 from screenr.memo import memo_filename, render_memo, slug
 from screenr.models import Issue, Listing
 from screenr.report import DISCLAIMER
 from screenr.scoring import score_listing
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = load_config(ROOT / "config.toml")
+CFG = SPEC
 FIXTURE = ROOT / "fixtures" / "sample_listings.csv"
 
 

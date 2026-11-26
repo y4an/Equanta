@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from screenr.config import load_config
+from conftest import SPEC
 from screenr.models import Issue, Listing
 from screenr.scoring import (
     linear_high_is_good,
@@ -13,7 +13,7 @@ from screenr.scoring import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = load_config(ROOT / "config.toml")
+CFG = SPEC
 
 
 def listing(**kw):
@@ -99,7 +99,7 @@ def test_no_bank_debt_scores_full_dscr():
     cfg = replace(CFG, assumptions=replace(CFG.assumptions, down_payment=1.0))
     r = score_listing(listing(), cfg)
     assert part(r, "DSCR").score == 100
-    assert part(r, "DSCR").note == "no bank debt"
+    assert part(r, "DSCR").note == "no debt"
 
 
 def test_completeness_counts_bad_fields():

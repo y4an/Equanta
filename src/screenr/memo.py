@@ -46,22 +46,34 @@ def _input_rows(result: ScoreResult) -> list[str]:
     return rows
 
 
-def _metric_rows(result: ScoreResult) -> list[str]:
+def _metric_rows(result: ScoreResult, cfg: Config) -> list[str]:
     m = result.metrics
 
     def note(key: str, formula: str) -> str:
         return f"n/a: {m.notes[key]}" if key in m.notes else formula
 
+    rate = "n/a" if m.annual_rate is None else f"{m.annual_rate:.2%}"
+    dscr_how = (
+        "cash_flow_for_debt / (bank + seller note debt service)"
+        if cfg.seller_note.include_in_dscr
+        else "cash_flow_for_debt / bank debt service"
+    )
+    sn = cfg.seller_note
     rows = ["| Metric | Value | How |", "|---|---:|---|"]
     rows += [
         f"| Multiple | {ratio(m.multiple, 'x')} | {note('multiple', 'asking_price / sde')} |",
         f"| Price to revenue | {ratio(m.price_to_revenue)} | {note('price_to_revenue', 'asking_price / revenue')} |",
+        f"| Manager salary | {money(m.manager_salary)} | {m.manager_salary_how} |",
         f"| Cash flow for debt | {money(m.cash_flow_for_debt)} | {note('cash_flow_for_debt', 'sde - manager_salary')} |",
         f"| Seller financing | {money(m.seller_financing)} | seller_financing_pct x asking_price |",
         f"| Bank loan | {money(m.loan)} | {note('loan', 'asking_price x (1 - down_payment) - seller_financing')} |",
-        f"| Monthly payment | {money(m.monthly_payment)} | amortized over the term |",
-        f"| Annual debt service | {money(m.annual_debt_service)} | monthly_payment x 12 |",
-        f"| DSCR | {ratio(m.dscr)} | {note('dscr', 'cash_flow_for_debt / annual_debt_service')} |",
+        f"| Bank rate | {rate} | from [loan_rate] in config |",
+        f"| Bank monthly payment | {money(m.monthly_payment)} | amortized over the term |",
+        f"| Bank debt service / yr | {money(m.annual_debt_service)} | monthly payment x 12 |",
+        f"| Seller note debt service / yr | {money(m.seller_annual_debt_service)} | "
+        f"{sn.annual_rate:.2%} over {sn.term_years:g} yrs, starts after {sn.standby_years:g} yr standby |",
+        f"| DSCR | {ratio(m.dscr)} | {note('dscr', dscr_how)} |",
+        f"| DSCR, bank only | {ratio(m.dscr_bank_only)} | during seller note standby |",
     ]
     return rows
 
@@ -96,7 +108,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
         "",
         f"Assumptions: {assumptions_line(cfg)}",
         "",
-        *_metric_rows(result),
+        *_metric_rows(result, cfg),
         "",
         "## Score breakdown",
         "",

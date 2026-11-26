@@ -1,4 +1,5 @@
 import copy
+import math
 import tomllib
 from pathlib import Path
 
@@ -17,16 +18,39 @@ def base_data():
 def test_default_config_loads():
     cfg = load_config(ROOT / "config.toml")
     a = cfg.assumptions
-    assert (a.down_payment, a.annual_rate, a.term_years) == (0.20, 0.10, 10)
-    assert (a.manager_salary, a.dscr_threshold) == (80000, 1.25)
-    assert cfg.weights.multiple == 0.30
-    assert cfg.scoring.industry_default == 50
+    assert (a.down_payment, a.term_years, a.dscr_threshold) == (0.20, 10, 1.25)
+    assert cfg.loan_rate.mode == "prime_plus"
+    assert math.isinf(cfg.loan_rate.tiers[-1].up_to)
+    assert cfg.manager_salary.mode == "scaled"
+    assert cfg.seller_note.include_in_dscr is True
+    assert cfg.industries["hvac"].multiple_median == 2.8
+    assert cfg.industries["pest control"].sde_margin_typical == pytest.approx(0.278)
+
+
+def test_spec_config_loads():
+    cfg = load_config(ROOT / "tests" / "spec_config.toml")
+    assert cfg.loan_rate.mode == "fixed" and cfg.loan_rate.fixed_rate == 0.10
+    assert cfg.manager_salary.mode == "fixed" and cfg.manager_salary.fixed == 80000
 
 
 def test_industry_keys_are_lowercased():
     data = base_data()
-    data["industry_scores"] = {"HVAC ": 70}
-    assert parse_config(data).industry_scores == {"hvac": 70.0}
+    data["industries"] = {"HVAC ": {"fit": 70}}
+    assert parse_config(data).industries["hvac"].fit == 70
+
+
+def test_industry_needs_fit():
+    data = base_data()
+    data["industries"] = {"hvac": {"multiple_median": 2.8}}
+    with pytest.raises(ConfigError, match="needs a fit"):
+        parse_config(data)
+
+
+def test_industry_unknown_setting():
+    data = base_data()
+    data["industries"] = {"hvac": {"fit": 70, "multipel_median": 2.8}}
+    with pytest.raises(ConfigError, match="not a known setting"):
+        parse_config(data)
 
 
 def test_weights_must_sum_to_one():
@@ -38,8 +62,8 @@ def test_weights_must_sum_to_one():
 
 def test_missing_value_is_error():
     data = copy.deepcopy(base_data())
-    del data["assumptions"]["annual_rate"]
-    with pytest.raises(ConfigError, match="assumptions.annual_rate"):
+    del data["assumptions"]["term_years"]
+    with pytest.raises(ConfigError, match="assumptions.term_years"):
         parse_config(data)
 
 
@@ -47,6 +71,42 @@ def test_non_numeric_value_is_error():
     data = base_data()
     data["assumptions"]["term_years"] = "ten"
     with pytest.raises(ConfigError, match="must be a number"):
+        parse_config(data)
+
+
+def test_bad_mode_is_error():
+    data = base_data()
+    data["manager_salary"]["mode"] = "sometimes"
+    with pytest.raises(ConfigError, match="manager_salary.mode"):
+        parse_config(data)
+
+
+def test_include_in_dscr_must_be_bool():
+    data = base_data()
+    data["seller_note"]["include_in_dscr"] = "yes"
+    with pytest.raises(ConfigError, match="true or false"):
+        parse_config(data)
+
+
+def test_last_tier_must_be_inf():
+    data = base_data()
+    data["loan_rate"]["tiers"][-1]["up_to"] = 1_000_000
+    with pytest.raises(ConfigError, match="up_to = inf"):
+        parse_config(data)
+
+
+def test_tiers_must_be_ordered():
+    data = base_data()
+    t = data["loan_rate"]["tiers"]
+    t[0], t[1] = t[1], t[0]
+    with pytest.raises(ConfigError, match="in order"):
+        parse_config(data)
+
+
+def test_salary_min_above_max_is_error():
+    data = base_data()
+    data["manager_salary"]["min"] = 200000
+    with pytest.raises(ConfigError, match="min <= max"):
         parse_config(data)
 
 
