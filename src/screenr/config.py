@@ -168,6 +168,11 @@ def _loan_rate(data: dict) -> LoanRate:
         if not isinstance(checked, (str, datetime.date)) or isinstance(checked, datetime.datetime):
             raise ConfigError("loan_rate.prime_checked must be a date like 2026-11-26")
         checked = str(checked).strip() or None
+        if checked:
+            try:
+                datetime.date.fromisoformat(checked)
+            except ValueError:
+                raise ConfigError("loan_rate.prime_checked must be a date like 2026-11-26") from None
     return LoanRate(t["mode"], t["fixed_rate"], t["prime_rate"], tuple(tiers), checked)
 
 

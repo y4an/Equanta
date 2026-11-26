@@ -115,12 +115,30 @@ def test_missing_file_is_error(tmp_path):
         load_config(tmp_path / "nope.toml")
 
 
-def test_prime_checked_date_shown():
+def _with_prime_checked(toml_value: str):
+    # parse the value through real TOML, so dates come out as TOML dates
+    data = base_data()
+    data["loan_rate"]["prime_checked"] = tomllib.loads(f"v = {toml_value}")["v"]
+    return parse_config(data)
+
+
+@pytest.mark.parametrize("toml_value,shown", [
+    ("2025-01-31", "2025-01-31"),      # TOML date
+    ('"2025-01-31"', "2025-01-31"),    # quoted ISO string
+    ('""', None),                      # blank means not set
+])
+def test_prime_checked_date_shown(toml_value, shown):
     # R5: the date prime was last checked shows in the assumptions line
     from screenr.report import assumptions_line
-    cfg = load_config(ROOT / "config.toml")
-    assert cfg.loan_rate.prime_checked == "2026-11-26"
-    assert "checked 2026-11-26" in assumptions_line(cfg)
+    cfg = _with_prime_checked(toml_value)
+    assert cfg.loan_rate.prime_checked == shown
+    assert (f"checked {shown}" in assumptions_line(cfg)) is (shown is not None)
+
+
+@pytest.mark.parametrize("toml_value", ["2026", '"banana"', '"last week"', "2026-11-26T10:00:00"])
+def test_prime_checked_rejects_non_dates(toml_value):
+    with pytest.raises(ConfigError, match="prime_checked"):
+        _with_prime_checked(toml_value)
 
 
 def test_prime_checked_optional():
@@ -131,9 +149,3 @@ def test_prime_checked_optional():
     assert cfg.loan_rate.prime_checked is None
     assert "checked" not in assumptions_line(cfg)
 
-
-def test_prime_checked_must_be_a_date():
-    data = base_data()
-    data["loan_rate"]["prime_checked"] = 2026
-    with pytest.raises(ConfigError, match="prime_checked"):
-        parse_config(data)

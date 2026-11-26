@@ -204,3 +204,16 @@ def test_seller_financing_one_is_flagged(raw, flagged):
     r = score_listing(l, CFG)
     hit = any("read as 100%" in f for f in r.red_flags)
     assert hit is flagged, r.red_flags
+
+
+def test_seller_financing_one_flagged_from_csv(tmp_path):
+    # same check, but through the real CSV reader
+    from screenr.ingest import read_listings
+    p = tmp_path / "in.csv"
+    p.write_text(
+        "name,asking_price,revenue,sde,industry,years_in_business,reason_for_sale,seller_financing_pct\n"
+        "Co,600000,1500000,200000,HVAC,10,Retiring,1\n"
+    )
+    [l] = read_listings(p)
+    assert l.seller_financing_pct == 1.0
+    assert any("read as 100%" in f for f in score_listing(l, CFG).red_flags)

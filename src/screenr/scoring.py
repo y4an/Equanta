@@ -102,7 +102,7 @@ def sanity_flags(listing: Listing, m: Metrics, cfg: Config) -> list[str]:
         flags.append(f"Check: {listing.years_in_business:g} years in business looks like a typo")
     raw_pct = listing.raw.get("seller_financing_pct", "")
     if listing.seller_financing_pct == 1 and "%" not in raw_pct:
-        flags.append(f'Check: seller financing "{raw_pct.strip()}" was read as 100%; write 1% if you meant 1%')
+        flags.append(f"Check: seller financing \"{raw_pct.strip()}\" was read as 100%; check it is not meant to be 1%")
     return flags
 
 
