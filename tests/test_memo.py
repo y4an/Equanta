@@ -39,7 +39,7 @@ def test_memo_shows_bad_inputs_and_na_reasons():
     text = render_memo(3, 5, score_listing(l, CFG), CFG)
     assert '| sde | "n/a" | ⚠ not a number |' in text
     assert "| reason_for_sale | (blank) | ⚠ missing |" in text
-    assert "n/a: missing asking_price or sde" in text
+    assert "n/a: missing sde" in text
     assert "- Data: sde not a number" in text
 
 

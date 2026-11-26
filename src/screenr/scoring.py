@@ -39,7 +39,8 @@ def risk_flags(listing: Listing, cfg: Config) -> list[str]:
             )
     if listing.years_in_business is not None and listing.years_in_business < s.min_years:
         flags.append(
-            f"Only {listing.years_in_business:g} years in business "
+            f"Only {listing.years_in_business:g} "
+            f"year{'' if listing.years_in_business == 1 else 's'} in business "
             f"(under {s.min_years:g})"
         )
     if listing.reason_for_sale is None:

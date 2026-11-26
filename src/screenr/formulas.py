@@ -59,14 +59,21 @@ def dscr(cash_flow: float, debt_service: float) -> float | None:
     return cash_flow / debt_service
 
 
+def _missing(listing: Listing, *fields: str) -> str | None:
+    # "missing sde" or "missing asking_price, revenue"; None if all there
+    gone = [f for f in fields if getattr(listing, f) is None]
+    return f"missing {', '.join(gone)}" if gone else None
+
+
 def compute_metrics(listing: Listing, a: Assumptions) -> Metrics:
     """Run every formula on one listing. Missing inputs give n/a."""
     m = Metrics()
     price, sde, revenue = listing.asking_price, listing.sde, listing.revenue
+    bad_pct = any(i.field == "seller_financing_pct" for i in listing.issues)
 
     # multiple
     if price is None or sde is None:
-        m.notes["multiple"] = "missing asking_price or sde"
+        m.notes["multiple"] = _missing(listing, "asking_price", "sde")
     elif sde == 0:
         m.notes["multiple"] = "sde is 0, cannot divide"
     elif sde < 0:
@@ -76,7 +83,7 @@ def compute_metrics(listing: Listing, a: Assumptions) -> Metrics:
 
     # price to revenue
     if price is None or revenue is None:
-        m.notes["price_to_revenue"] = "missing asking_price or revenue"
+        m.notes["price_to_revenue"] = _missing(listing, "asking_price", "revenue")
     elif revenue <= 0:
         m.notes["price_to_revenue"] = "revenue is 0 or negative"
     else:
@@ -91,6 +98,9 @@ def compute_metrics(listing: Listing, a: Assumptions) -> Metrics:
     # loan and payments
     if price is None:
         m.notes["loan"] = "missing asking_price"
+    elif bad_pct:
+        # don't guess the seller note; loan depends on it
+        m.notes["loan"] = "seller_financing_pct is invalid"
     else:
         pct = listing.seller_financing_pct or 0.0  # blank means none
         m.seller_financing = seller_financing(price, pct)
@@ -107,7 +117,7 @@ def compute_metrics(listing: Listing, a: Assumptions) -> Metrics:
 
     # dscr
     if m.cash_flow_for_debt is None or m.annual_debt_service is None:
-        m.notes["dscr"] = "missing inputs"
+        m.notes["dscr"] = "needs cash flow and debt service, see above"
     elif m.annual_debt_service == 0:
         m.notes["dscr"] = "no bank debt"
     else:

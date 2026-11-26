@@ -119,3 +119,17 @@ def test_missing_fields_give_na():
 def test_revenue_zero():
     m = f.compute_metrics(listing(revenue=0), A)
     assert m.price_to_revenue is None
+
+
+def test_invalid_seller_pct_makes_loan_na():
+    from screenr.models import Issue
+    l = listing()
+    l.issues = [Issue("seller_financing_pct", "abc", "not a number")]
+    m = f.compute_metrics(l, A)
+    assert m.loan is None and m.dscr is None
+    assert m.notes["loan"] == "seller_financing_pct is invalid"
+
+
+def test_na_reason_names_only_missing_field():
+    m = f.compute_metrics(listing(sde=None), A)
+    assert m.notes["multiple"] == "missing sde"
