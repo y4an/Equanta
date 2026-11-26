@@ -61,6 +61,25 @@ uv run screenr report                     # write ranked.md + memos
 
 Exit codes: `0` ok, `1` empty portfolio for `report` (nothing written), `2` bad input (duplicate, unknown ID, bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
 
+## Connector: use Screenr from Claude
+
+Screenr can run as a local MCP connector, so Claude Code or Claude Desktop can add listings and show your portfolio for you. It runs on your computer only, with no server and no account.
+
+```sh
+uv sync --extra mcp
+uv run screenr-mcp --config /full/path/to/config.toml
+```
+
+To add it to Claude Code (run from the project folder):
+
+```sh
+claude mcp add screenr -- uv run --directory "$PWD" --extra mcp screenr-mcp --config "$PWD/config.toml"
+```
+
+Tools: `add_listing`, `show_portfolio`, `get_memo`, `remove_listing`, `write_portfolio_page`.
+
+**Numbers must be backed by the listing's own words.** `add_listing` takes a quote for every number, the exact listing text it came from, and refuses any number that doesn't appear in its quote. A misread, converted or estimated value is never saved; a value the listing doesn't state is left blank and flagged. Claude reads the page; Screenr does all the math.
+
 ## Input CSV
 
 | Column | Required | Notes |

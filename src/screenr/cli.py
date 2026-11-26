@@ -268,5 +268,16 @@ def main(argv: list[str] | None = None) -> int:
     return csv_main(argv)
 
 
+def connector_main() -> int:
+    # the connector needs the optional mcp package
+    try:
+        from .connector import main as run
+    except ModuleNotFoundError as e:
+        if (e.name or "").split(".")[0] in ("mcp", "mcp_types"):
+            return _fail("the connector needs the mcp extra. Install it with: uv sync --extra mcp")
+        raise
+    return run()
+
+
 if __name__ == "__main__":
     sys.exit(main())

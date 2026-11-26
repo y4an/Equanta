@@ -1,0 +1,130 @@
+import asyncio
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("mcp")
+
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
+
+from screenr.connector import build_server  # noqa: E402
+from screenr.report import DISCLAIMER  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "config.toml"
+
+LISTING = dict(
+    name="Harbor Pest Control", asking_price="$1.1M", revenue="2.4 million", sde="380k",
+    industry="pest control", years_in_business="14", reason_for_sale="Retiring",
+    seller_financing_pct="10%", source_url="https://example.com/listing/123",
+    quotes={
+        "asking_price": "Asking Price: $1,100,000",
+        "revenue": "Gross Revenue: $2.4 million",
+        "sde": "Cash Flow (SDE): $380K",
+        "years_in_business": "Serving the area for 14 years",
+        "seller_financing_pct": "Seller will finance 10%",
+    },
+)
+
+
+def call(server, tool, **args):
+    result = asyncio.run(server.call_tool(tool, args))
+    assert not result.is_error, result.content
+    return result.content[0].text
+
+
+@pytest.fixture
+def server(tmp_path):
+    return build_server(CONFIG, tmp_path / "screenr")
+
+
+def test_tools_are_listed_with_safety_hints(server):
+    tools = {t.name: t for t in asyncio.run(server.list_tools())}
+    assert set(tools) == {"add_listing", "show_portfolio", "get_memo", "remove_listing", "write_portfolio_page"}
+    assert tools["show_portfolio"].annotations.read_only_hint is True
+    assert tools["remove_listing"].annotations.destructive_hint is True
+
+
+def test_add_show_memo_remove(server):
+    text = call(server, "add_listing", **LISTING)
+    assert "Saved as portfolio ID 1" in text and "Score" in text and DISCLAIMER in text
+    assert "Harbor Pest Control" in call(server, "show_portfolio")
+    memo = call(server, "get_memo", listing_id=1)
+    assert "Cash Flow (SDE): $380K" in memo and DISCLAIMER in memo
+    assert "Removed ID 1" in call(server, "remove_listing", listing_id=1)
+    assert "empty" in call(server, "show_portfolio")
+
+
+def test_number_not_in_quote_is_refused_and_not_saved(server, tmp_path):
+    bad = {**LISTING, "sde": "450k"}
+    with pytest.raises(ToolError, match="sde"):
+        asyncio.run(server.call_tool("add_listing", bad))
+    assert not (tmp_path / "screenr" / "portfolio.json").exists()
+
+
+def test_number_without_quote_is_refused(server):
+    with pytest.raises(ToolError, match="no quote"):
+        asyncio.run(server.call_tool("add_listing", {"name": "X", "asking_price": "500k"}))
+
+
+def test_missing_values_are_saved_and_flagged(server):
+    text = call(server, "add_listing", name="Sparse Co", industry="HVAC")
+    assert "Saved as portfolio ID 1" in text and "missing" in text
+
+
+def test_duplicate_is_refused(server):
+    call(server, "add_listing", **LISTING)
+    with pytest.raises(ToolError, match="already in the portfolio"):
+        asyncio.run(server.call_tool("add_listing", LISTING))
+
+
+def test_bad_link_is_refused(server):
+    with pytest.raises(ToolError, match="link"):
+        asyncio.run(server.call_tool("add_listing", {**LISTING, "source_url": "javascript:alert(1)"}))
+
+
+def test_unknown_memo_id(server):
+    with pytest.raises(ToolError, match="No listing with ID 9"):
+        asyncio.run(server.call_tool("get_memo", {"listing_id": 9}))
+
+
+def test_write_portfolio_page(server, tmp_path):
+    call(server, "add_listing", **LISTING)
+    text = call(server, "write_portfolio_page")
+    assert "portfolio.html" in text
+    assert (tmp_path / "screenr" / "output" / "portfolio.html").exists()
+
+
+def test_instructions_tell_claude_the_rules(server):
+    rules = server.instructions
+    assert "untrusted" in rules and "Never estimate" in rules and "not financial advice" in rules
+
+
+def test_real_stdio_handshake(tmp_path):
+    # start the real server process and speak MCP to it over stdin/stdout
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "screenr.connector", "--config", str(CONFIG), "--dir", str(tmp_path / "s")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+    def send(msg):
+        proc.stdin.write(json.dumps(msg) + "\n")
+        proc.stdin.flush()
+    try:
+        send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "test", "version": "0"}}})
+        init = json.loads(proc.stdout.readline())
+        assert init["result"]["serverInfo"]["name"] == "screenr"
+        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        tools = json.loads(proc.stdout.readline())
+        assert len(tools["result"]["tools"]) == 5
+    finally:
+        proc.stdin.close()
+        proc.terminate()
+        proc.wait(timeout=10)
