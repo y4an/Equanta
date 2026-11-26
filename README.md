@@ -30,7 +30,7 @@ Options:
 uv run screenr my_listings.csv --config my_config.toml --out results/
 ```
 
-Each run deletes the old memo files in the output folder, meaning files named like `NN-something.md`. Other files are left alone.
+Each run deletes the old memo files in the output folder: files named like `NN-something.md` that Screenr wrote (they contain its disclaimer). Your own files are left alone, even if they're named like a memo.
 
 Exit codes: `0` ok, `1` empty CSV (nothing written), `2` bad input (file not found, missing columns, or bad config).
 

@@ -36,7 +36,8 @@ def assumptions_line(cfg: Config) -> str:
     if lr.mode == "fixed":
         rate = f"{lr.fixed_rate:.2%} bank rate"
     else:
-        rate = f"bank rate prime {lr.prime_rate:.2%} + spread by loan size"
+        checked = f" (checked {lr.prime_checked})" if lr.prime_checked else ""
+        rate = f"bank rate prime {lr.prime_rate:.2%}{checked} + spread by loan size"
     if ms.mode == "fixed":
         salary = f"{money(ms.fixed)} manager salary"
     else:

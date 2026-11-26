@@ -7,11 +7,18 @@ from pathlib import Path
 from .config import ConfigError, load_config
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_NAME, memo_filename, render_memo
-from .report import ranked_table
+from .report import DISCLAIMER, ranked_table
 from .scoring import score_all
 
 # exit codes
 OK, EMPTY, BAD_INPUT = 0, 1, 2
+
+
+def _is_our_memo(path: Path) -> bool:
+    try:
+        return DISCLAIMER in path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -52,9 +59,10 @@ def main(argv: list[str] | None = None) -> int:
     table = ranked_table(results, cfg, source=str(args.csv), memo_names=names)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    # remove memos from an earlier run so stale ones don't linger
+    # remove memos from an earlier run so stale ones don't linger.
+    # Only files we wrote: memo-style name and our disclaimer inside.
     for old in args.out.iterdir():
-        if old.is_file() and MEMO_NAME.match(old.name):
+        if old.is_file() and MEMO_NAME.match(old.name) and _is_our_memo(old):
             old.unlink()
 
     out_file = args.out / "ranked.md"

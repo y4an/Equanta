@@ -1,5 +1,6 @@
 """Load and check config.toml. Every tunable number comes from here."""
 
+import datetime
 import math
 import tomllib
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ class LoanRate:
     fixed_rate: float
     prime_rate: float
     tiers: tuple[RateTier, ...]
+    prime_checked: str | None = None  # date prime was last verified
 
 
 @dataclass(frozen=True)
@@ -160,7 +162,13 @@ def _loan_rate(data: dict) -> LoanRate:
             raise ConfigError("loan_rate.tiers must be in order of up_to")
         if not math.isinf(tiers[-1].up_to):
             raise ConfigError("last loan_rate tier needs up_to = inf")
-    return LoanRate(t["mode"], t["fixed_rate"], t["prime_rate"], tuple(tiers))
+    # optional: a TOML date (2026-11-26) or a string
+    checked = t.get("prime_checked")
+    if checked is not None:
+        if not isinstance(checked, (str, datetime.date)) or isinstance(checked, datetime.datetime):
+            raise ConfigError("loan_rate.prime_checked must be a date like 2026-11-26")
+        checked = str(checked).strip() or None
+    return LoanRate(t["mode"], t["fixed_rate"], t["prime_rate"], tuple(tiers), checked)
 
 
 def _industries(data: dict) -> dict[str, Industry]:

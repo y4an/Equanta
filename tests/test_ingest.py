@@ -125,6 +125,8 @@ def test_header_case_and_bom(tmp_path):
 @pytest.mark.parametrize("raw,value", [
     ("$1.1M", 1_100_000), ("1.2mm", 1_200_000), ("250k", 250_000),
     ("$250K", 250_000), ("1B", 1_000_000_000), ("$ 1.5 M", 1_500_000),
+    ("1.2 million", 1_200_000), ("$1.2 Million", 1_200_000),
+    ("250 thousand", 250_000), ("2 billion", 2_000_000_000),
 ])
 def test_shorthand_amounts(tmp_path, raw, value):
     p = write(tmp_path, HEADER + f'Co,"{raw}",900000,100000,HVAC,5,Retiring,\n')
@@ -133,7 +135,7 @@ def test_shorthand_amounts(tmp_path, raw, value):
     assert row.issues == []
 
 
-@pytest.mark.parametrize("raw", ["k", "M", "1.2X", "1.2 million"])
+@pytest.mark.parametrize("raw", ["k", "M", "1.2X", "million", "1.2 millions", "1.2 mil"])
 def test_bad_shorthand_flagged(tmp_path, raw):
     p = write(tmp_path, HEADER + f'Co,"{raw}",900000,100000,HVAC,5,Retiring,\n')
     [row] = read_listings(p)

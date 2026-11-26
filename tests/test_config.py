@@ -113,3 +113,27 @@ def test_salary_min_above_max_is_error():
 def test_missing_file_is_error(tmp_path):
     with pytest.raises(ConfigError, match="not found"):
         load_config(tmp_path / "nope.toml")
+
+
+def test_prime_checked_date_shown():
+    # R5: the date prime was last checked shows in the assumptions line
+    from screenr.report import assumptions_line
+    cfg = load_config(ROOT / "config.toml")
+    assert cfg.loan_rate.prime_checked == "2026-11-26"
+    assert "checked 2026-11-26" in assumptions_line(cfg)
+
+
+def test_prime_checked_optional():
+    from screenr.report import assumptions_line
+    data = base_data()
+    del data["loan_rate"]["prime_checked"]
+    cfg = parse_config(data)
+    assert cfg.loan_rate.prime_checked is None
+    assert "checked" not in assumptions_line(cfg)
+
+
+def test_prime_checked_must_be_a_date():
+    data = base_data()
+    data["loan_rate"]["prime_checked"] = 2026
+    with pytest.raises(ConfigError, match="prime_checked"):
+        parse_config(data)

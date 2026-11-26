@@ -195,3 +195,12 @@ def test_sanity_flags(kw, text):
 
 def test_clean_listing_has_no_sanity_flags():
     assert score_listing(listing(), CFG).red_flags == []
+
+
+@pytest.mark.parametrize("raw,flagged", [("1", True), (" 1 ", True), ("1.0", True), ("1%", False), ("100%", False), ("0.10", False)])
+def test_seller_financing_one_is_flagged(raw, flagged):
+    # "1" means 100%; warn in case the user meant 1% (P7)
+    l = listing(seller_financing_pct=1.0 if flagged else 0.1, raw={"seller_financing_pct": raw})
+    r = score_listing(l, CFG)
+    hit = any("read as 100%" in f for f in r.red_flags)
+    assert hit is flagged, r.red_flags

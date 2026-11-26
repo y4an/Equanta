@@ -22,12 +22,16 @@ TEXT_FIELDS = ("name", "industry", "reason_for_sale")
 NUMBER_FIELDS = ("asking_price", "revenue", "sde", "years_in_business")
 
 
-# Shorthand suffixes seen in listings: 250k, 1.2M, 1.2MM, 1B
-SUFFIXES = {"k": 1e3, "m": 1e6, "mm": 1e6, "b": 1e9}
+# Shorthand suffixes seen in listings: 250k, 1.2M, 1.2MM, 1B, 1.2 million
+SUFFIXES = {
+    "k": 1e3, "m": 1e6, "mm": 1e6, "b": 1e9,
+    "thousand": 1e3, "million": 1e6, "billion": 1e9,
+}
 
 
 def _to_number(raw: str) -> float | None:
-    # Accept "$1,200,000", " 1200000 ", "$1.2M", "250k". None if not a number.
+    # Accept "$1,200,000", " 1200000 ", "$1.2M", "250k", "1.2 million".
+    # None if not a number.
     text = raw.strip().replace("$", "").replace(",", "").replace(" ", "")
     scale = 1.0
     lower = text.lower()

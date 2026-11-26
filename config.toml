@@ -14,6 +14,8 @@ dscr_threshold = 1.25     # red flag below this. SBA minimum is 1.15
 mode = "prime_plus"       # "prime_plus" (tiered by loan size) or "fixed"
 fixed_rate = 0.10         # used when mode = "fixed"
 prime_rate = 0.07         # WSJ prime, 7.00% since 2026-09-17. Verify often.
+prime_checked = 2026-11-26  # when prime_rate was last verified; shown in
+                            # every memo so a stale rate is easy to spot
 
 # Spread over prime by bank loan size. These are SBA 7(a) variable-rate
 # MAXIMUMS (worst case); real quotes are often lower. Checked 2026-11-26

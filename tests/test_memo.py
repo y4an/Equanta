@@ -77,8 +77,10 @@ def test_cli_writes_one_memo_per_listing(tmp_path):
 def test_cli_clears_stale_memos_only(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
-    (out / "99-old-listing.md").write_text("old")
+    (out / "99-old-listing.md").write_text("old memo\n\n" + DISCLAIMER + "\n")
     (out / "notes.md").write_text("mine")
+    (out / "01-my-notes.md").write_text("mine too")  # memo-like name, not ours (P9)
     main([str(FIXTURE), "--config", str(ROOT / "config.toml"), "--out", str(out)])
     assert not (out / "99-old-listing.md").exists()
     assert (out / "notes.md").read_text() == "mine"
+    assert (out / "01-my-notes.md").read_text() == "mine too"
