@@ -39,7 +39,7 @@ Exit codes: `0` ok, `1` empty CSV (nothing written), `2` bad input (file not fou
 | Column | Required | Notes |
 |---|---|---|
 | name | yes | |
-| asking_price | yes | `600000` or `"$600,000"` |
+| asking_price | yes | `600000`, `"$600,000"`, `600k` or `$0.6M` |
 | revenue | yes | annual |
 | sde | yes | seller's discretionary earnings; can be negative |
 | industry | yes | matched against the table in `config.toml` |
@@ -47,16 +47,24 @@ Exit codes: `0` ok, `1` empty CSV (nothing written), `2` bad input (file not fou
 | reason_for_sale | yes | |
 | seller_financing_pct | no | `10%`, `10` or `0.10` all mean 10% of asking price; blank means none |
 
-Missing or invalid values are flagged, never silently dropped. Rows with data issues are still scored and get memos, but they rank below clean rows and are marked ⚠. Shorthand like `$1.1M` counts as invalid, so write the full number.
+Missing or invalid values are flagged, never silently dropped. Rows with data issues are still scored and get memos, but they rank below clean rows and are marked ⚠.
 
 ## Settings
 
-All assumptions live in `config.toml`:
+Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researched defaults have their source in a comment; values marked `ASSUMPTION` have no source yet and should be checked.
 
-- **Loan terms:** down payment, interest rate (`0.10` is a placeholder; check current rates), term, manager salary and DSCR threshold.
-- **Weights:** they must add up to 1.0.
-- **Score cutoffs:** where each sub-score hits 100 and 0.
-- **Industry table:** an editable score for each industry. Industries not listed score 50.
+| Section | What it controls |
+|---|---|
+| `[assumptions]` | Down payment, loan term, DSCR red-flag threshold |
+| `[loan_rate]` | `fixed` rate, or `prime_plus`: prime + a spread for each loan-size tier (defaults are the SBA 7(a) maximums) |
+| `[seller_note]` | Seller note rate, term, standby years, and whether its payments count in DSCR |
+| `[manager_salary]` | `fixed`, or `scaled`: a percent of revenue with a min and max |
+| `[weights]` | How much each score part counts. They must add up to 1.0 |
+| `[scoring]` | Where each sub-score hits 100 and 0, risk-flag limits, and the suspect-SDE cap |
+| `[sanity]` | Limits for numbers that look like typos |
+| `[industries.<name>]` | `fit` (your view, 0–100), plus an optional `multiple_median` and `sde_margin_typical` from sale comps |
+
+Check `prime_rate` often; rates change. The memo prints the assumptions it used.
 
 ## How a listing is scored
 
@@ -64,22 +72,26 @@ Metrics:
 
 - multiple = asking_price / sde
 - price_to_revenue = asking_price / revenue
+- manager_salary = fixed, or a percent of revenue clamped to [min, max]
 - cash_flow_for_debt = sde − manager_salary
 - loan = asking_price × (1 − down_payment) − seller_financing
-- monthly_payment = standard amortization; annual_debt_service = monthly × 12
-- dscr = cash_flow_for_debt / annual_debt_service (bank loan only)
+- bank rate = fixed, or prime + spread for the loan size
+- debt service = standard amortization × 12, for the bank loan and the seller note
+- dscr = cash_flow_for_debt / (bank + seller note debt service). The memo also shows bank-only DSCR, which applies while the seller note is on standby.
 
 Score (0–100):
 
 | Part | Weight | Scoring |
 |---|---:|---|
-| Multiple | 30% | ≤2.0x → 100, ≥6.0x → 0, linear between |
-| DSCR | 30% | ≥2.0 → 100, ≤1.0 → 0, linear between; no bank debt → 100 |
-| Industry fit | 15% | lookup table, unknown → 50 |
-| Risk flags | 15% | −33.3 per flag: SDE over 50% of revenue, under 3 years in business, no reason for sale |
-| Data completeness | 10% | share of the 8 fields that are present and valid |
+| Multiple | 30% | Linear. With an industry median: 100 at 0.75 × median, 0 at 1.75 × median. Otherwise 100 at ≤2.0x, 0 at ≥6.0x |
+| DSCR | 30% | ≥2.0 → 100, ≤1.0 → 0, linear between; no debt → 100 |
+| Industry fit | 15% | Your `fit` score; unknown industries → 50 |
+| Risk flags | 15% | −33.3 per flag: SDE margin too high for the industry, under 3 years in business, no reason for sale |
+| Data completeness | 10% | Share of the 8 fields that are present and valid |
 
-If SDE is over 50% of revenue, the total is capped at 50, because inflated SDE makes the multiple and DSCR look too good. Capped scores show a `*` in the table. Set `suspect_sde_cap = 100` to turn this off.
+If the SDE margin is too high (over 1.75 × the industry's typical margin, or over 50% when there's no benchmark), the total is capped at 50. Inflated SDE makes the multiple and DSCR look too good. Capped scores show a `*` in the table. Set `suspect_sde_cap = 100` to turn this off.
+
+Sanity checks add red flags, but no points, for numbers that look wrong: SDE above revenue, a price under 0.5x or over 10x SDE, a price over 3x revenue, and an absurd number of years.
 
 ## Tests
 
