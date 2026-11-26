@@ -54,7 +54,7 @@ uv run screenr report                     # write ranked.md + memos
 - `--quote FIELD=TEXT` records the exact listing text a value came from. The memo shows it next to the value, so you can check it.
 - Any field you leave out is saved as missing and flagged, like a blank CSV cell.
 - The same link, or exactly the same details, can't be added twice. Importing a CSV again skips rows already saved.
-- `report` writes to `~/Screenr/output/`.
+- `report` writes to `~/Screenr/output/`, including `portfolio.html`: a page ranking every saved business, with each score explained. It works offline and runs no scripts. Open the link `report` prints.
 - Only `http://` or `https://` links are accepted as a source. Listing text is escaped in the memos, so it can't create links or HTML.
 - If another user can open the portfolio folder, Screenr warns you but doesn't change it. A folder Screenr creates is private.
 - A CSV file named like a command (`list`, `add`, ...) needs a path: `screenr ./list`.

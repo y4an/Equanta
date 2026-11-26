@@ -1,0 +1,88 @@
+import re
+from pathlib import Path
+
+from conftest import DEFAULT
+from screenr.cli import main
+from screenr.ingest import read_listings
+from screenr.memo import memo_filename
+from screenr.page import render_page
+from screenr.report import DISCLAIMER
+from screenr.scoring import score_all
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "fixtures" / "sample_listings.csv"
+CONFIG = ROOT / "config.toml"
+
+
+def page_for(listings, **kw):
+    results = score_all(listings, DEFAULT)
+    names = [memo_filename(i, r) for i, r in enumerate(results, 1)]
+    return results, render_page(results, DEFAULT, memo_names=names, today="2026-11-26", **kw)
+
+
+def test_page_lists_every_listing_in_rank_order():
+    results, html = page_for(read_listings(FIXTURE))
+    positions = [html.index(f'id="listing-{i}"') for i in range(1, len(results) + 1)]
+    assert positions == sorted(positions)
+    for r in results:
+        assert r.listing.name in html.replace("&amp;", "&")
+
+
+def test_page_keeps_disclaimer_and_assumptions():
+    _, html = page_for(read_listings(FIXTURE))
+    assert DISCLAIMER in html
+    assert "not financial advice" in html.lower()
+    assert "prime 7.00%" in html
+
+
+def test_page_is_self_contained_and_locked_down():
+    _, html = page_for(read_listings(FIXTURE))
+    assert "<script" not in html.lower()
+    assert "Content-Security-Policy" in html and "default-src 'none'" in html
+    # nothing loads from the internet
+    assert not re.search(r'(src|href)="https?://', html)
+    assert "@import" not in html and "url(http" not in html
+
+
+def test_data_issue_rows_are_separate():
+    results, html = page_for(read_listings(FIXTURE))
+    assert "Needs better data" in html
+    heading = html.index("Needs better data")
+    for rank, r in enumerate(results, 1):
+        row = html.index(f'id="listing-{rank}"')
+        assert (row > heading) is r.has_data_issues
+
+
+def test_memo_links_present():
+    results, html = page_for(read_listings(FIXTURE))
+    assert f'href="{memo_filename(1, results[0])}"' in html
+
+
+def test_hostile_text_is_escaped(tmp_path):
+    p = tmp_path / "in.csv"
+    p.write_text(
+        "name,asking_price,revenue,sde,industry,years_in_business,reason_for_sale\n"
+        '"<script>alert(1)</script>",600000,1500000,200000,"<img src=x onerror=1>",10,"\\" onmouseover=\\"x"\n'
+    )
+    _, html = page_for(read_listings(p))
+    assert "<script>alert" not in html and "<img src=x" not in html
+    assert "&lt;script&gt;" in html
+
+
+def test_source_link_only_when_safe():
+    [l1, l2] = read_listings(FIXTURE)[:2]
+    l1.source_url = "https://example.com/a"
+    l2.source_url = "javascript:alert(1)"
+    _, html = page_for([l1, l2])
+    assert 'href="https://example.com/a"' in html
+    assert "javascript:" not in html
+
+
+def test_report_writes_the_page(tmp_path, capsys):
+    d = tmp_path / "screenr"
+    args = ["--dir", str(d), "--config", str(CONFIG)]
+    main(["import", str(FIXTURE), *args])
+    assert main(["report", *args]) == 0
+    page = d / "output" / "portfolio.html"
+    assert page.exists()
+    assert "portfolio.html" in capsys.readouterr().out

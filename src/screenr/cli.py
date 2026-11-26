@@ -26,6 +26,7 @@ from .portfolio import (
     save,
     to_listings,
 )
+from .page import render_page
 from .report import DISCLAIMER, ranked_table
 from .scoring import score_all
 
@@ -243,7 +244,15 @@ def portfolio_main(argv: list[str]) -> int:
         # report
         out = folder / "output"
         write_outputs(results, cfg, out, source=str(path))
+        names = [memo_filename(i, r) for i, r in enumerate(results, 1)]
+        page = out / "portfolio.html"
+        page.write_text(
+            render_page(results, cfg, memo_names=names,
+                        ids=[r.listing.row for r in results], today=today),
+            encoding="utf-8",
+        )
         print(f"Wrote {out / 'ranked.md'} and {len(results)} memos to {out}/")
+        print(f"Open your portfolio: {page.resolve().as_uri()}")
         return OK
 
     except PortfolioError as e:

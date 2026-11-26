@@ -1,0 +1,418 @@
+"""The portfolio as one self-contained web page.
+
+No scripts, no outside fonts or files: it opens offline and can't load
+anything. All listing text is escaped, since it may come from web pages.
+"""
+
+import datetime
+from html import escape
+
+from .config import Config
+from .models import ScoreResult
+from .portfolio import safe_url
+from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
+
+LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
+MAX_LANES = 5
+
+
+def e(text: object) -> str:
+    return escape(str(text), quote=True)
+
+
+def _date(iso: str) -> str:
+    try:
+        d = datetime.date.fromisoformat(iso)
+    except ValueError:
+        return e(iso)
+    return f"{d.day} {d.strftime('%b %Y')}"
+
+
+def _plural(n: int, word: str, many: str = "") -> str:
+    return f"{n} {word if n == 1 else (many or word + 's')}"
+
+
+MARK_SVG = (
+    '<svg class="mark" viewBox="0 0 30 30" aria-hidden="true">'
+    + "".join(
+        f'<rect x="{1 + 10 * (i % 3)}" y="{1 + 10 * (i // 3)}" width="8" height="8" rx="1"'
+        f'{" class=kept" if i == 4 else ""}/>'
+        for i in range(9)
+    )
+    + "</svg>"
+)
+
+FAVICON = (
+    "data:image/svg+xml,"
+    "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E"
+    "%3Crect width='30' height='30' rx='6' fill='%2317302A'/%3E"
+    "%3Crect x='11' y='11' width='8' height='8' rx='1' fill='%23C99A45'/%3E%3C/svg%3E"
+)
+
+
+# --- the scale at the top ---------------------------------------------------
+
+def _scale(results: list[ScoreResult]) -> str:
+    # place each business on 0-100; nearby marks move to another lane
+    lanes: list[float] = []
+    marks = []
+    order = sorted(range(len(results)), key=lambda i: results[i].total)
+    placed = {}
+    for i in order:
+        pos = max(0.0, min(100.0, results[i].total))
+        lane = next((k for k, last in enumerate(lanes) if pos - last >= LANE_GAP), None)
+        if lane is None:
+            if len(lanes) < MAX_LANES:
+                lanes.append(pos)
+                lane = len(lanes) - 1
+            else:
+                lane = min(range(len(lanes)), key=lambda k: lanes[k])
+        lanes[lane] = pos
+        placed[i] = (pos, lane)
+    for i, r in enumerate(results):
+        pos, lane = placed[i]
+        rank = i + 1
+        kind = "issue" if r.has_data_issues else ("lead" if rank == 1 else "")
+        label = f"Rank {rank}: {r.listing.label}, score {r.total:.1f}"
+        marks.append(
+            f'<a class="pin {kind}" href="#listing-{rank}" style="--x:{pos:.2f}%;--lane:{lane}" '
+            f'title="{e(label)}" aria-label="{e(label)}"><span>{rank}</span></a>'
+        )
+    lanes_used = max(1, len(lanes))
+    ticks = "".join(f'<span class="tick" style="--x:{t}%">{t}</span>' for t in (0, 25, 50, 75, 100))
+    return (
+        f'<figure class="scale" style="--lanes:{lanes_used}">'
+        f'<div class="track">{"".join(marks)}<div class="rule"></div>{ticks}</div>'
+        '<figcaption>Every saved business on one 0–100 scale. Select a number to jump to it. '
+        'Hollow marks have missing or invalid data.</figcaption></figure>'
+    )
+
+
+# --- one listing --------------------------------------------------------------
+
+def _parts(r: ScoreResult) -> str:
+    bar = "".join(
+        f'<span class="seg s{k}" style="--w:{p.points:.2f}%" title="{e(p.name)}: {p.points:.1f} points"></span>'
+        for k, p in enumerate(r.parts)
+    )
+    rows = "".join(
+        f'<tr><th scope="row"><i class="key s{k}"></i>{e(p.name)}</th>'
+        f'<td>{e(p.raw)}{f" <small>({e(p.note)})</small>" if p.note else ""}</td>'
+        f'<td class="num opt">{p.score:.0f}</td><td class="num opt">{p.weight:.0%}</td>'
+        f'<td class="num">{p.points:.1f}</td></tr>'
+        for k, p in enumerate(r.parts)
+    )
+    total = (
+        f'<tr class="sum"><th scope="row">Total, capped</th><td>{e(r.cap_reason)}</td><td class="opt"></td><td class="opt"></td>'
+        f'<td class="num">{r.total:.1f}</td></tr>'
+        if r.capped
+        else f'<tr class="sum"><th scope="row">Total</th><td></td><td class="opt"></td><td class="opt"></td><td class="num">{r.total:.1f}</td></tr>'
+    )
+    return (
+        f'<div class="bar" role="img" aria-label="Score made of {len(r.parts)} parts">{bar}</div>'
+        '<table class="parts"><thead><tr><th scope="col">Part</th><th scope="col">Input</th>'
+        '<th scope="col" class="num opt">Sub-score</th><th scope="col" class="num opt">Weight</th>'
+        f'<th scope="col" class="num">Points</th></tr></thead><tbody>{rows}{total}</tbody></table>'
+    )
+
+
+def _flags(r: ScoreResult) -> str:
+    flags = ([r.cap_reason] if r.capped else []) + r.red_flags
+    if not flags:
+        return '<p class="quiet">No red flags found by screening. That does not mean there are none.</p>'
+    return '<ul class="flags">' + "".join(f"<li>{e(f)}</li>" for f in flags) + "</ul>"
+
+
+FIELD_NAMES = {
+    "name": "Name", "asking_price": "Asking price", "revenue": "Revenue", "sde": "SDE",
+    "industry": "Industry", "years_in_business": "Years in business",
+    "reason_for_sale": "Reason for sale", "seller_financing_pct": "Seller financing",
+}
+
+
+def _quotes(r: ScoreResult) -> str:
+    q = r.listing.quotes
+    if not q:
+        return ""
+    items = "".join(
+        f"<div><dt>{e(FIELD_NAMES.get(field, field))}</dt><dd>“{e(text)}”</dd></div>"
+        for field, text in q.items()
+    )
+    return f'<h4>What the listing says</h4><dl class="quotes">{items}</dl>'
+
+
+def _meta(r: ScoreResult) -> str:
+    l = r.listing
+    bits = []
+    if l.industry:
+        bits.append(e(l.industry))
+    if l.years_in_business is not None:
+        bits.append(_plural(int(l.years_in_business), "year") if l.years_in_business == int(l.years_in_business)
+                    else f"{l.years_in_business:g} years")
+    if l.asking_price is not None:
+        bits.append(f"{money(l.asking_price)} asking")
+    if l.revenue is not None:
+        bits.append(f"{money(l.revenue)} revenue")
+    return ", ".join(bits)
+
+
+def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None) -> str:
+    l, m = r.listing, r.metrics
+    n_flags = len(r.red_flags) + (1 if r.capped else 0)
+    links = []
+    if memo:
+        links.append(f'<a href="{e(memo)}">Open the full memo</a>')
+    if l.source_url and safe_url(l.source_url):
+        links.append(f'<a href="{e(l.source_url)}" rel="noopener noreferrer" target="_blank">View the original listing</a>')
+    if pid is not None:
+        links.append(f'<span class="pid">Portfolio ID {pid}. Remove it with <code>screenr remove {pid}</code></span>')
+    score_note = '<small class="capped">capped</small>' if r.capped else ""
+    return f"""
+<li class="listing{' has-issues' if r.has_data_issues else ''}{' lead' if rank == 1 else ''}" id="listing-{rank}">
+  <details>
+    <summary>
+      <span class="rank">{rank}</span>
+      <span class="who"><span class="name">{e(l.label)}</span><span class="meta">{_meta(r)}</span></span>
+      <span class="score"><b>{r.total:.1f}</b>{score_note}</span>
+      <span class="fig"><span>Multiple</span><b>{ratio(m.multiple, '×')}</b></span>
+      <span class="fig"><span>Price to revenue</span><b>{ratio(m.price_to_revenue)}</b></span>
+      <span class="fig"><span>DSCR</span><b>{e(dscr_text(r))}</b></span>
+      <span class="fig flagcount{' none' if not n_flags else ''}"><span>Red flags</span><b>{n_flags}</b></span>
+    </summary>
+    <div class="body">
+      <section><h4>Why this score</h4>{_parts(r)}</section>
+      <section><h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
+        <p class="links">{''.join(links)}</p></section>
+    </div>
+  </details>
+</li>"""
+
+
+# --- page -----------------------------------------------------------------------
+
+def render_page(
+    results: list[ScoreResult],
+    cfg: Config,
+    memo_names: list[str] | None = None,
+    ids: list[int] | None = None,
+    today: str = "",
+) -> str:
+    today = today or datetime.date.today().isoformat()
+    clean = [(i, r) for i, r in enumerate(results, 1) if not r.has_data_issues]
+    messy = [(i, r) for i, r in enumerate(results, 1) if r.has_data_issues]
+
+    def rows(items):
+        return "".join(
+            _row(i, r, memo_names[i - 1] if memo_names else None, ids[i - 1] if ids else None)
+            for i, r in items
+        )
+
+    messy_block = ""
+    if messy:
+        messy_block = (
+            '<section class="group"><h2>Needs better data</h2>'
+            '<p class="lede">These have missing or invalid numbers, so they rank below the rest. '
+            "Fill in the gaps and they move up on their own.</p>"
+            f'<ol class="listings">{rows(messy)}</ol></section>'
+        )
+    count = _plural(len(results), "business", "businesses")
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Screenr: {count}, ranked</title>
+<link rel="icon" href="{FAVICON}">
+<style>{CSS}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#top" id="top">{MARK_SVG}<span>Screenr</span></a>
+  <span class="asof">Scored {_date(today)}</span>
+</header>
+<main>
+  <section class="intro">
+    <h1>{count}, ranked by how well they screen.</h1>
+    <p class="lede">A first filter, not a verdict. Each score shows how a listing’s own numbers hold up
+    against a lender’s math and your settings. It’s screening only and not financial advice.</p>
+  </section>
+  {_scale(results)}
+  <section class="group">
+    <h2>Ranked</h2>
+    <div class="cols" aria-hidden="true"><span></span><span></span><span>Score</span><span>Multiple</span><span>Price to revenue</span><span>DSCR</span><span>Red flags</span></div>
+    <ol class="listings">{rows(clean) if clean else '<li class="quiet">Nothing has complete data yet.</li>'}</ol>
+  </section>
+  {messy_block}
+</main>
+<footer class="foot">
+  <p class="disclaimer">{e(DISCLAIMER)}</p>
+  <p><b>Assumptions used:</b> {e(assumptions_line(cfg))}. Change them in <code>config.toml</code>; every listing is rescored the next time you run <code>screenr report</code>.</p>
+</footer>
+</body>
+</html>
+"""
+
+
+CSS = """
+:root {
+  --paper: #EEF2EC; --sheet: #F7F9F5; --ink: #17302A; --soft: #4D635B;
+  --rule: #C9D3CB; --brass: #A87B2D; --brass-text: #7F5C1E;
+  --sage: #2E6B4F; --ochre: #8C6210; --garnet: #A63446;
+  --s0: #17302A; --s1: #3F6B5C; --s2: #A87B2D; --s3: #7F9A8E; --s4: #C9B48A;
+  --display: Optima, Candara, "URW Classico", "Segoe UI", sans-serif;
+  --text: "Avenir Next", Avenir, "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #102019; --sheet: #162A23; --ink: #E2EAE4; --soft: #9DB2A9;
+    --rule: #2B4139; --brass: #D2A85A; --brass-text: #DDB56A;
+    --sage: #74C29C; --ochre: #E0AE4F; --garnet: #EE8C9A;
+    --s0: #E2EAE4; --s1: #74A893; --s2: #D2A85A; --s3: #4F6E62; --s4: #8A7A55;
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); scroll-behavior: smooth; }
+body {
+  margin: 0; font: 400 17px/1.55 var(--text);
+  font-variant-numeric: tabular-nums lining-nums;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { color: var(--brass-text); }
+:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; border-radius: 2px; }
+code { font: inherit; font-weight: 600; }
+.top, main, .foot { width: min(1120px, 100% - 40px); margin-inline: auto; }
+
+/* header */
+.top { display: flex; align-items: center; justify-content: space-between; padding: 28px 0 0; }
+.brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none;
+  font: 600 22px/1 var(--display); letter-spacing: .01em; }
+.mark { width: 26px; height: 26px; }
+.mark rect { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.mark rect.kept { fill: var(--brass); stroke: var(--brass); }
+.asof { color: var(--soft); font-size: 15px; }
+
+/* intro */
+.intro { padding: 72px 0 8px; max-width: 760px; }
+h1 { font: 500 clamp(36px, 5.6vw, 64px)/1.05 var(--display); letter-spacing: -.012em; margin: 0 0 22px; text-wrap: balance; }
+.lede { color: var(--soft); max-width: 62ch; margin: 0; }
+
+/* the scale: the one bold element */
+.scale { margin: 64px 0 24px; padding: 0; }
+.track { position: relative; height: calc(var(--lanes) * 40px + 64px); }
+.rule { position: absolute; left: 0; right: 0; bottom: 30px; height: 2px; background: var(--ink); }
+.rule::before { content: ""; position: absolute; inset: -6px 0 auto; height: 14px;
+  background: repeating-linear-gradient(90deg, var(--ink) 0 1px, transparent 1px 10%); opacity: .35; }
+.tick { position: absolute; bottom: 0; left: var(--x); transform: translateX(-50%); font-size: 13px; color: var(--soft); }
+.tick:first-of-type { transform: none; }
+.tick:last-of-type { transform: translateX(-100%); }
+.pin { position: absolute; left: var(--x); bottom: calc(36px + var(--lane) * 40px);
+  transform: translateX(-50%); text-decoration: none; display: flex; flex-direction: column; align-items: center; }
+.pin::after { content: ""; width: 1px; height: calc(6px + var(--lane) * 40px); background: var(--ink); opacity: .45; }
+.pin span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--ink); color: var(--paper); font: 600 14px/1 var(--text); transition: transform .15s ease; }
+.pin.lead span { background: var(--brass); color: #17302A; width: 36px; height: 36px; font-size: 16px; }
+.pin.issue span { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.pin:hover span, .pin:focus-visible span { transform: scale(1.12); }
+.scale figcaption { color: var(--soft); font-size: 15px; margin-top: 18px; max-width: 70ch; }
+
+/* groups */
+.group { margin-top: 56px; }
+h2 { font: 500 30px/1.2 var(--display); margin: 0 0 6px; }
+.group .lede { margin-bottom: 10px; }
+.listings { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink); }
+.cols, summary {
+  display: grid; align-items: baseline; column-gap: 20px;
+  grid-template-columns: 44px minmax(0, 1fr) 96px 88px 88px 78px 78px;
+}
+.cols { padding: 22px 0 8px; color: var(--soft); font-size: 13px; }
+.cols span { text-align: right; }
+
+/* one listing */
+.listing { border-bottom: 1px solid var(--rule); }
+summary { list-style: none; cursor: pointer; padding: 22px 0; }
+summary::-webkit-details-marker { display: none; }
+summary:hover .name { text-decoration: underline; text-decoration-color: var(--brass); text-underline-offset: 5px; }
+.rank { font: 500 26px/1 var(--display); color: var(--soft); }
+.listing.lead .rank { color: var(--brass-text); }
+.who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+.name { font: 500 23px/1.25 var(--display); }
+.pid { color: var(--soft); font-weight: 400; flex-basis: 100%; font-size: 14px; }
+.meta { flex-basis: 100%; color: var(--soft); font-size: 15px; margin-top: 4px; }
+.meta::first-letter { text-transform: uppercase; }
+.score { text-align: right; }
+.score b { font: 500 34px/1 var(--display); letter-spacing: -.01em; }
+.capped { display: block; color: var(--garnet); font-size: 13px; margin-top: 4px; }
+.fig { text-align: right; }
+.fig span { display: none; }
+.fig b { font-weight: 500; font-size: 18px; }
+.flagcount b { color: var(--garnet); font-weight: 600; }
+.flagcount.none b { color: var(--sage); }
+.has-issues .score b { color: var(--soft); }
+
+details[open] summary { padding-bottom: 8px; }
+.body > section { min-width: 0; }
+.body { display: grid; grid-template-columns: 1.15fr 1fr; gap: 40px; padding: 8px 0 32px 64px; }
+details[open] .body { animation: open .22s ease-out; }
+@keyframes open { from { opacity: 0; transform: translateY(-4px); } }
+h4 { font: 600 15px/1.3 var(--text); margin: 0 0 12px; }
+
+.bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--rule); margin-bottom: 14px; }
+.seg { width: var(--w); }
+.s0 { background: var(--s0); } .s1 { background: var(--s1); } .s2 { background: var(--s2); }
+.s3 { background: var(--s3); } .s4 { background: var(--s4); }
+.key { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 8px; }
+.parts { width: 100%; border-collapse: collapse; font-size: 15px; }
+.parts th, .parts td { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
+.parts thead th { color: var(--soft); font-weight: 500; font-size: 13px; }
+.parts .num { text-align: right; padding-right: 0; padding-left: 8px; white-space: nowrap; }
+.parts tbody th { font-weight: 500; white-space: nowrap; }
+.parts small { color: var(--soft); }
+.parts .sum th, .parts .sum td { border-bottom: 0; font-weight: 600; padding-top: 10px; }
+
+.flags { margin: 0 0 18px; padding: 0; list-style: none; }
+.flags li { position: relative; padding: 0 0 10px 20px; }
+.flags li::before { content: ""; position: absolute; left: 2px; top: .6em; width: 8px; height: 8px;
+  background: var(--garnet); transform: rotate(45deg); }
+.quotes { margin: 0 0 18px; }
+.quotes div { padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.quotes dt { color: var(--soft); font-size: 13px; }
+.quotes dd { margin: 0; font-style: italic; }
+.links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.links a { font-weight: 600; }
+.links code { font-weight: 600; color: var(--ink); }
+.quiet { color: var(--soft); }
+
+/* footer */
+.foot { margin-top: 88px; padding: 32px 0 56px; border-top: 2px solid var(--ink); font-size: 15px; color: var(--soft); }
+.foot p { max-width: 80ch; }
+.disclaimer { color: var(--ink); font: 500 19px/1.45 var(--display); }
+
+@media (max-width: 860px) {
+  .cols { display: none; }
+  summary { grid-template-columns: 32px repeat(4, minmax(0, 1fr)); column-gap: 12px; row-gap: 14px; }
+  .rank { grid-area: 1 / 1; }
+  .who { grid-area: 1 / 2 / 2 / 5; }
+  .score { grid-area: 1 / 5; }
+  .fig { grid-row: 2; text-align: left; }
+  .fig span { display: block; color: var(--soft); font-size: 12px; line-height: 1.3; }
+  summary > :nth-child(4) { grid-column: 2; }
+  summary > :nth-child(5) { grid-column: 3; }
+  summary > :nth-child(6) { grid-column: 4; }
+  summary > :nth-child(7) { grid-column: 5; text-align: right; }
+  .body { grid-template-columns: 1fr; padding-left: 0; gap: 28px; }
+  .intro { padding-top: 48px; }
+  .scale { margin-top: 44px; }
+  .pin span { width: 24px; height: 24px; font-size: 12px; }
+  .pin.lead span { width: 28px; height: 28px; font-size: 13px; }
+  .parts .opt { display: none; }
+  .parts tbody th { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { animation: none !important; transition: none !important; }
+}
+"""
