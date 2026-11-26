@@ -137,3 +137,61 @@ def test_cap_of_100_turns_rule_off():
     cfg = replace(CFG, scoring=replace(CFG.scoring, suspect_sde_cap=100))
     r = score_listing(listing(revenue=400_000, sde=230_000, asking_price=180_000), cfg)
     assert not r.capped
+
+
+# v0.2: industry benchmarks and sanity checks
+
+from screenr.config import Industry  # noqa: E402
+
+
+def with_industry(**kw):
+    return replace(CFG, industries={**CFG.industries, "pest control": Industry(**kw)})
+
+
+def test_benchmark_shifts_multiple_range():
+    # median 2.4x -> 100 at 1.8x, 0 at 4.2x; 3.0x lands at 50
+    cfg = with_industry(fit=70, multiple_median=2.4)
+    r = score_listing(listing(industry="Pest Control"), cfg)
+    p = part(r, "Multiple")
+    assert p.score == pytest.approx(50)
+    assert "industry median 2.4x" in p.note
+
+
+def test_no_benchmark_uses_default_range():
+    r = score_listing(listing(), CFG)  # hvac in spec config has no median
+    assert part(r, "Multiple").score == pytest.approx(75)
+    assert "default range" in part(r, "Multiple").note
+
+
+def test_benchmark_margin_flag_and_cap():
+    # typical 20% -> flag above 35%; 40% margin is flagged and capped
+    cfg = with_industry(fit=70, sde_margin_typical=0.20)
+    r = score_listing(listing(industry="pest control", sde=400_000, revenue=1_000_000), cfg)
+    assert any("over 35%" in f and "typical 20%" in f for f in r.red_flags)
+    assert r.cap == 50
+
+
+def test_benchmark_margin_under_limit_not_flagged():
+    cfg = with_industry(fit=70, sde_margin_typical=0.20)
+    r = score_listing(listing(industry="pest control", sde=300_000, revenue=1_000_000), cfg)
+    assert r.cap is None
+
+
+def test_sanity_sde_over_revenue():
+    r = score_listing(listing(sde=2_000_000, revenue=1_000_000), CFG)
+    assert any("larger than revenue" in f for f in r.red_flags)
+
+
+@pytest.mark.parametrize("kw,text", [
+    (dict(asking_price=50_000), "under 0.5x"),
+    (dict(asking_price=6_000_000, revenue=10_000_000), "x SDE (over 10x)"),
+    (dict(asking_price=6_000_000), "x revenue (over 3x)"),
+    (dict(years_in_business=1990), "looks like a typo"),
+])
+def test_sanity_flags(kw, text):
+    r = score_listing(listing(**kw), CFG)
+    assert any(text in f for f in r.red_flags), r.red_flags
+
+
+def test_clean_listing_has_no_sanity_flags():
+    assert score_listing(listing(), CFG).red_flags == []
