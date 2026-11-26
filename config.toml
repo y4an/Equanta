@@ -1,0 +1,36 @@
+# Screenr settings. Edit freely; nothing here is hardcoded in the code.
+
+[assumptions]
+down_payment = 0.20       # share of asking price paid in cash
+annual_rate = 0.10        # placeholder, verify current rates
+term_years = 10
+manager_salary = 80000    # cost to replace the owner's labor
+dscr_threshold = 1.25     # below this is a red flag
+
+[weights]                 # must add up to 1.0
+multiple = 0.30
+dscr = 0.30
+industry = 0.15
+risk = 0.15
+completeness = 0.10
+
+[scoring]
+multiple_best = 2.0       # multiple at or below this scores 100
+multiple_worst = 6.0      # multiple at or above this scores 0
+dscr_best = 2.0           # dscr at or above this scores 100
+dscr_worst = 1.0          # dscr at or below this scores 0
+risk_flag_penalty = 33.34 # points off per risk flag (3 flags -> 0)
+sde_revenue_max = 0.50    # sde above this share of revenue is a risk flag
+min_years = 3             # fewer years in business is a risk flag
+industry_default = 50     # score for industries not in the table
+
+[industry_scores]         # 0-100, keys are matched lower-case
+# Starter values only. Replace with your own view.
+hvac = 75
+plumbing = 75
+landscaping = 60
+"auto repair" = 60
+"commercial cleaning" = 65
+"e-commerce" = 45
+retail = 40
+restaurant = 30

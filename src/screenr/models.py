@@ -1,0 +1,92 @@
+"""Plain data types passed between steps."""
+
+from dataclasses import dataclass, field
+
+# Input columns, in CSV order. The last one is optional.
+FIELDS = (
+    "name",
+    "asking_price",
+    "revenue",
+    "sde",
+    "industry",
+    "years_in_business",
+    "reason_for_sale",
+    "seller_financing_pct",
+)
+REQUIRED_FIELDS = FIELDS[:-1]
+
+
+@dataclass(frozen=True)
+class Issue:
+    """A missing or bad input value."""
+
+    field: str
+    raw: str
+    message: str
+
+
+@dataclass
+class Listing:
+    """One parsed CSV row. Bad values are None and noted in issues."""
+
+    row: int  # line number in the CSV
+    name: str | None = None
+    asking_price: float | None = None
+    revenue: float | None = None
+    sde: float | None = None
+    industry: str | None = None
+    years_in_business: float | None = None
+    reason_for_sale: str | None = None
+    seller_financing_pct: float | None = None  # share, e.g. 0.10
+    raw: dict[str, str] = field(default_factory=dict)
+    issues: list[Issue] = field(default_factory=list)
+
+    @property
+    def label(self) -> str:
+        return self.name or f"(unnamed, row {self.row})"
+
+
+@dataclass
+class Metrics:
+    """Calculated values. None means n/a; notes says why."""
+
+    multiple: float | None = None
+    price_to_revenue: float | None = None
+    cash_flow_for_debt: float | None = None
+    seller_financing: float | None = None
+    loan: float | None = None
+    monthly_payment: float | None = None
+    annual_debt_service: float | None = None
+    dscr: float | None = None
+    notes: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ScorePart:
+    """One weighted part of the total score."""
+
+    name: str
+    raw: str  # the input value, shown as text
+    score: float  # 0-100
+    weight: float  # 0-1
+    note: str = ""
+
+    @property
+    def points(self) -> float:
+        return self.score * self.weight
+
+
+@dataclass
+class ScoreResult:
+    listing: Listing
+    metrics: Metrics
+    parts: list[ScorePart]
+    red_flags: list[str]
+
+    @property
+    def total(self) -> float:
+        return sum(p.points for p in self.parts)
+
+    @property
+    def has_data_issues(self) -> bool:
+        return bool(self.listing.issues)
