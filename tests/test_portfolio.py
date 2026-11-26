@@ -201,3 +201,99 @@ def test_csv_mode_still_works(tmp_path):
     out = tmp_path / "out"
     assert main([str(FIXTURE), "--config", str(CONFIG), "--out", str(out)]) == 0
     assert (out / "ranked.md").exists()
+
+
+# --- review fixes ----------------------------------------------------------
+
+@pytest.mark.parametrize("url", [
+    "javascript:alert(1)", "ftp://example.com/x", "https://ex.com/a b",
+    "https://ex.com/a>b", "https://ex.com/<x>", "example.com/no-scheme",
+])
+def test_bad_source_url_rejected(url):
+    with pytest.raises(PortfolioError, match="link"):
+        add(empty(), FIELDS, source_url=url, today="2026-11-26")
+
+
+def test_existing_folder_permissions_untouched(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir(mode=0o755)
+    shared.chmod(0o755)
+    save(shared / "portfolio.json", empty())
+    assert stat.S_IMODE(shared.stat().st_mode) == 0o755  # not ours to change
+    assert stat.S_IMODE((shared / "portfolio.json").stat().st_mode) == 0o600
+
+
+def test_cli_warns_on_shared_folder(tmp_path, capsys):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o755)
+    main([*add_args(), "--dir", str(shared), "--config", str(CONFIG)])
+    assert "other users" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("data", [
+    {"version": 1, "next_id": 2, "listings": [
+        {"id": 1, "fields": {}}, {"id": 1, "fields": {}}]},              # duplicate id
+    {"version": 1, "next_id": 1, "listings": [{"id": 3, "fields": {}}]},   # next_id too low
+    {"version": 1, "next_id": True, "listings": []},                       # bool is not an id
+    {"version": 1, "next_id": 2, "listings": [{"id": 1, "fields": {"sde": 5}}]},      # not text
+    {"version": 1, "next_id": 2, "listings": [{"id": 1, "fields": {"ebitda": "5"}}]}, # unknown
+    {"version": 1, "next_id": 2, "listings": [{"id": 1, "fields": {}, "source_url": 7}]},
+])
+def test_hand_edited_bad_shape_rejected(tmp_path, data):
+    path = tmp_path / "portfolio.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(PortfolioError):
+        load(path)
+
+
+def test_duplicate_ignores_spacing_and_case():
+    data = empty()
+    add(data, FIELDS, today="2026-11-26")
+    with pytest.raises(PortfolioError, match="already in the portfolio"):
+        add(data, {**FIELDS, "name": "  test   hvac "}, today="2026-11-26")
+
+
+def test_lock_blocks_a_second_writer(tmp_path):
+    import fcntl
+    from screenr.portfolio import locked
+    folder = tmp_path / "pf"
+    with locked(folder):
+        with open(folder / ".lock") as f:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+HOSTILE = "Evil](https://evil.example) <img src=x> `code`\r\nline two"
+
+
+def test_hostile_text_cannot_make_links_or_html(tmp_path):
+    cli(tmp_path, *add_args(name=HOSTILE), "--source", "https://example.com/ok",
+        "--quote", f"sde={HOSTILE}")
+    cli(tmp_path, "report")
+    out = tmp_path / "screenr" / "output"
+    for p in out.glob("*.md"):
+        text = p.read_text()
+        import re
+        # only escaped forms may appear: \](  and \<img
+        assert not re.search(r"(?<!\\)\]\(https://evil", text)
+        assert not re.search(r"(?<!\\)<img", text)
+        assert "\r" not in text and " " not in text
+    memo = next(out.glob("01-*.md")).read_text()
+    assert "Source: <https://example.com/ok>" in memo
+
+
+def test_terminal_output_has_no_control_characters(tmp_path, capsys):
+    cli(tmp_path, *add_args(name="Bad\x1b[31mRed\r\nName"))
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\r" not in out
+
+
+def test_report_keeps_old_memos_until_new_ones_are_written(tmp_path):
+    # a stale memo from an earlier, bigger run is removed; current ones stay
+    cli(tmp_path, "import", str(FIXTURE))
+    cli(tmp_path, "report")
+    cli(tmp_path, "remove", "1")
+    cli(tmp_path, "report")
+    memos = [p for p in (tmp_path / "screenr" / "output").glob("*.md") if p.name != "ranked.md"]
+    assert len(memos) == 9

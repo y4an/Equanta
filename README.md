@@ -55,6 +55,9 @@ uv run screenr report                     # write ranked.md + memos
 - Any field you leave out is saved as missing and flagged, like a blank CSV cell.
 - The same link, or exactly the same details, can't be added twice. Importing a CSV again skips rows already saved.
 - `report` writes to `~/Screenr/output/`.
+- Only `http://` or `https://` links are accepted as a source. Listing text is escaped in the memos, so it can't create links or HTML.
+- If another user can open the portfolio folder, Screenr warns you but doesn't change it. A folder Screenr creates is private.
+- A CSV file named like a command (`list`, `add`, ...) needs a path: `screenr ./list`.
 
 Exit codes: `0` ok, `1` empty portfolio for `report` (nothing written), `2` bad input (duplicate, unknown ID, bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
 

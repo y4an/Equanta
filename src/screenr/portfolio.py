@@ -4,9 +4,13 @@ We store the raw listing text, never computed numbers. Every read parses
 and scores again, so a config change rescores everything.
 """
 
+import contextlib
+import fcntl
 import json
 import os
+import re
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 from .ingest import parse_row
@@ -20,26 +24,61 @@ class PortfolioError(Exception):
     """The portfolio can't be read or the change isn't allowed."""
 
 
+class DuplicateError(PortfolioError):
+    """The listing is already saved."""
+
+
+# A link we can show safely: http(s), no spaces or angle brackets.
+SAFE_URL = re.compile(r"^https?://[^\s<>\x00-\x1f\x7f]+$", re.IGNORECASE)
+
+
+def safe_url(url: str) -> bool:
+    return bool(SAFE_URL.match(url))
+
+
 def empty() -> dict:
     return {"version": VERSION, "next_id": 1, "listings": []}
 
 
+def _is_id(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+
+
+def _text_map(v) -> bool:
+    # field name -> text, using only known field names
+    return (
+        isinstance(v, dict)
+        and set(v) <= set(FIELDS)
+        and all(isinstance(x, str) for x in v.values())
+    )
+
+
 def _check_shape(data) -> None:
-    ok = (
+    # The file may have been edited by hand; check before trusting it.
+    bad = PortfolioError("portfolio file has an unexpected layout")
+    if not (
         isinstance(data, dict)
         and data.get("version") == VERSION
-        and isinstance(data.get("next_id"), int)
+        and _is_id(data.get("next_id"))
         and isinstance(data.get("listings"), list)
-        and all(
+    ):
+        raise bad
+    ids = []
+    for e in data["listings"]:
+        if not (
             isinstance(e, dict)
-            and isinstance(e.get("id"), int)
-            and isinstance(e.get("fields"), dict)
-            and isinstance(e.get("quotes", {}), dict)
-            for e in data["listings"]
-        )
-    )
-    if not ok:
-        raise PortfolioError("portfolio file has an unexpected layout")
+            and _is_id(e.get("id"))
+            and _text_map(e.get("fields"))
+            and _text_map(e.get("quotes", {}))
+            and isinstance(e.get("source_url", ""), str)
+            and isinstance(e.get("added", ""), str)
+        ):
+            raise bad
+        ids.append(e["id"])
+    if len(ids) != len(set(ids)):
+        raise PortfolioError("portfolio file has the same listing ID twice")
+    if ids and data["next_id"] <= max(ids):
+        raise PortfolioError("portfolio file's next_id is not above every listing ID")
 
 
 def load(path: str | Path) -> dict:
@@ -56,11 +95,36 @@ def load(path: str | Path) -> dict:
     return data
 
 
+def _make_folder(folder: Path) -> None:
+    # A folder we create is private. An existing one is left as it is.
+    if not folder.exists():
+        folder.mkdir(mode=0o700, parents=True)
+        os.chmod(folder, 0o700)  # mkdir's mode is reduced by umask
+
+
+def is_private(folder: str | Path) -> bool:
+    """True if no other user can read or enter the folder."""
+    return (Path(folder).stat().st_mode & 0o077) == 0
+
+
+@contextlib.contextmanager
+def locked(folder: str | Path) -> Iterator[None]:
+    """Hold an exclusive lock so two runs can't overwrite each other's change."""
+    folder = Path(folder)
+    _make_folder(folder)
+    fd = os.open(folder / ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
 def save(path: str | Path, data: dict) -> None:
     """Write atomically, readable only by you."""
     path = Path(path)
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(path.parent, 0o700)
+    _make_folder(path.parent)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".portfolio-", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -71,6 +135,13 @@ def save(path: str | Path, data: dict) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def _same(a: dict[str, str], b: dict[str, str]) -> bool:
+    # equal apart from spacing and letter case
+    def norm(v: str) -> str:
+        return " ".join(v.split()).casefold()
+    return all(norm(a.get(f, "")) == norm(b.get(f, "")) for f in FIELDS)
 
 
 def _clean(values: dict[str, str], what: str) -> dict[str, str]:
@@ -92,11 +163,15 @@ def add(
     entry_fields = {f: given.get(f, "") for f in FIELDS}
     quotes = _clean(quotes or {}, "quotes")
     source_url = source_url.strip()
+    if source_url and not safe_url(source_url):
+        raise PortfolioError(
+            "source link must start with http:// or https:// and have no spaces or < >"
+        )
     for e in data["listings"]:
         if source_url and e.get("source_url") == source_url:
-            raise PortfolioError(f"{source_url} is already in the portfolio as #{e['id']}")
-        if e["fields"] == entry_fields:
-            raise PortfolioError(f"the same listing is already in the portfolio as #{e['id']}")
+            raise DuplicateError(f"{source_url} is already in the portfolio as #{e['id']}")
+        if _same(e["fields"], entry_fields):
+            raise DuplicateError(f"the same listing is already in the portfolio as #{e['id']}")
     entry = {
         "id": data["next_id"],
         "added": today,

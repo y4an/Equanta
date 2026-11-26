@@ -6,6 +6,7 @@ screenr add|import|list|remove|report   work with your saved portfolio
 
 import argparse
 import datetime
+import re
 import sys
 from pathlib import Path
 
@@ -13,7 +14,18 @@ from .config import Config, ConfigError, load_config
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_NAME, memo_filename, render_memo
 from .models import ScoreResult
-from .portfolio import FILE_NAME, PortfolioError, add, load, remove, save, to_listings
+from .portfolio import (
+    FILE_NAME,
+    DuplicateError,
+    PortfolioError,
+    add,
+    is_private,
+    load,
+    locked,
+    remove,
+    save,
+    to_listings,
+)
 from .report import DISCLAIMER, ranked_table
 from .scoring import score_all
 
@@ -35,19 +47,27 @@ def write_outputs(results: list[ScoreResult], cfg: Config, out: Path, source: st
     names = [memo_filename(i, r) for i, r in enumerate(results, 1)]
     table = ranked_table(results, cfg, source=source, memo_names=names)
     out.mkdir(parents=True, exist_ok=True)
-    # remove memos from an earlier run so stale ones don't linger.
-    # Only files we wrote: memo-style name and our disclaimer inside.
-    for old in out.iterdir():
-        if old.is_file() and MEMO_NAME.match(old.name) and _is_our_memo(old):
-            old.unlink()
+    # write the new files first, so a crash never leaves fewer memos
     (out / "ranked.md").write_text(table, encoding="utf-8")
     for i, (r, name) in enumerate(zip(results, names), 1):
         (out / name).write_text(render_memo(i, len(results), r, cfg), encoding="utf-8")
+    # then remove memos from an earlier run so stale ones don't linger.
+    # Only files we wrote: memo-style name and our disclaimer inside.
+    current = set(names)
+    for old in out.iterdir():
+        if (old.name not in current and old.is_file()
+                and MEMO_NAME.match(old.name) and _is_our_memo(old)):
+            old.unlink()
     return table
 
 
+def plain(text: str) -> str:
+    # listing text printed to the terminal: no control characters
+    return re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]+", " ", text)
+
+
 def _fail(msg: str, code: int = BAD_INPUT) -> int:
-    print(f"screenr: {msg}", file=sys.stderr)
+    print(f"screenr: {plain(msg)}", file=sys.stderr)
     return code
 
 
@@ -143,6 +163,53 @@ def _scored(data: dict, cfg: Config) -> list[ScoreResult]:
     return score_all(to_listings(data), cfg)
 
 
+def _change(args, cfg: Config, path: Path, today: str) -> int:
+    """add, import or remove. Runs while holding the portfolio lock."""
+    data = load(path)
+    if args.command == "add":
+        fields = {f: getattr(args, flag.replace("-", "_")) for flag, f in ADD_FLAGS.items()}
+        fields = {f: v for f, v in fields.items() if v is not None}
+        entry = add(data, fields, source_url=args.source, quotes=_parse_quotes(args.quote), today=today)
+        save(path, data)
+        result = next(r for r in _scored(data, cfg) if r.listing.row == entry["id"])
+        print(f"Added #{entry['id']} {plain(result.listing.label)}: score {result.total:.1f}, "
+              f"{len(result.red_flags)} red flags. Saved to {path}")
+        return OK
+
+    if args.command == "import":
+        try:
+            listings = read_listings(args.csv)
+        except FileNotFoundError:
+            return _fail(f"file not found: {args.csv}")
+        except EmptyCSVError as e:
+            return _fail(f"{e}. Nothing imported.", EMPTY)
+        except IngestError as e:
+            return _fail(str(e))
+        added = skipped = 0
+        for l in listings:
+            try:
+                add(data, l.raw, today=today)
+                added += 1
+            except DuplicateError:
+                skipped += 1  # already saved
+        if added:
+            save(path, data)
+        print(f"Imported {added} listings from {args.csv} ({skipped} already saved). "
+              f"Portfolio: {len(data['listings'])} listings.")
+        return OK
+
+    if args.command == "remove":
+        try:
+            listing_id = int(args.id.lstrip("#"))
+        except ValueError:
+            return _fail(f'listing ID must be a number like 3, got "{args.id}"')
+        entry = remove(data, listing_id)
+        save(path, data)
+        print(f"Removed #{listing_id} {plain(entry['fields'].get('name') or '(unnamed)')}.")
+        return OK
+    raise AssertionError(args.command)
+
+
 def portfolio_main(argv: list[str]) -> int:
     args = portfolio_parser().parse_args(argv)
     try:
@@ -154,49 +221,13 @@ def portfolio_main(argv: list[str]) -> int:
     today = datetime.date.today().isoformat()
 
     try:
+        if folder.exists() and not is_private(folder):
+            print(f"screenr: warning: other users can open {folder}. "
+                  f"Run: chmod 700 {folder}", file=sys.stderr)
+        if args.command in ("add", "import", "remove"):
+            with locked(folder):  # load, change and save as one step
+                return _change(args, cfg, path, today)
         data = load(path)
-
-        if args.command == "add":
-            fields = {f: getattr(args, flag.replace("-", "_")) for flag, f in ADD_FLAGS.items()}
-            fields = {f: v for f, v in fields.items() if v is not None}
-            entry = add(data, fields, source_url=args.source, quotes=_parse_quotes(args.quote), today=today)
-            save(path, data)
-            result = next(r for r in _scored(data, cfg) if r.listing.row == entry["id"])
-            print(f"Added #{entry['id']} {result.listing.label}: score {result.total:.1f}, "
-                  f"{len(result.red_flags)} red flags. Saved to {path}")
-            return OK
-
-        if args.command == "import":
-            try:
-                listings = read_listings(args.csv)
-            except FileNotFoundError:
-                return _fail(f"file not found: {args.csv}")
-            except EmptyCSVError as e:
-                return _fail(f"{e}. Nothing imported.", EMPTY)
-            except IngestError as e:
-                return _fail(str(e))
-            added = skipped = 0
-            for l in listings:
-                try:
-                    add(data, l.raw, today=today)
-                    added += 1
-                except PortfolioError:
-                    skipped += 1  # already saved
-            if added:
-                save(path, data)
-            print(f"Imported {added} listings from {args.csv} ({skipped} already saved). "
-                  f"Portfolio: {len(data['listings'])} listings.")
-            return OK
-
-        if args.command == "remove":
-            try:
-                listing_id = int(args.id.lstrip("#"))
-            except ValueError:
-                return _fail(f'listing ID must be a number like 3, got "{args.id}"')
-            entry = remove(data, listing_id)
-            save(path, data)
-            print(f"Removed #{listing_id} {entry['fields'].get('name') or '(unnamed)'}.")
-            return OK
 
         if not data["listings"]:
             if args.command == "list":

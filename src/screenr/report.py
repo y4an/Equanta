@@ -1,5 +1,7 @@
 """Ranked shortlist as a markdown table."""
 
+import re
+
 from .config import Config
 from .models import ScoreResult
 
@@ -10,8 +12,11 @@ DISCLAIMER = (
 
 
 def md(text: str) -> str:
-    # keep user text from breaking table cells
-    return text.replace("|", "\\|").replace("\n", " ")
+    # Listing text is untrusted. Keep it on one line, and escape the
+    # characters that could break a table cell or make a link or HTML.
+    text = re.sub(r"[\r\n\u2028\u2029\x85]+", " ", text)
+    text = re.sub(r"[\x00-\x1f\x7f]", "", text)
+    return re.sub(r"([\\`\[\]<>|])", r"\\\1", text)
 
 
 def money(x: float | None) -> str:

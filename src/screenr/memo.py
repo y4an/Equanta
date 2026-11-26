@@ -4,6 +4,7 @@ import re
 
 from .config import Config
 from .models import ScoreResult
+from .portfolio import safe_url
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
 
 # Matches memo files this tool writes, e.g. 03-sample-co-c.md
@@ -18,6 +19,14 @@ def slug(text: str) -> str:
 def memo_filename(rank: int, result: ScoreResult) -> str:
     # rank prefix keeps names unique and sorted
     return f"{rank:02d}-{slug(result.listing.label)}.md"
+
+
+def _source_line(url: str) -> list[str]:
+    if not url:
+        return []
+    # only a checked http(s) link becomes clickable
+    shown = f"<{url}>" if safe_url(url) else f"{md(url)} (not a valid link)"
+    return [f"Source: {shown}", ""]
 
 
 def _input_rows(result: ScoreResult) -> list[str]:
@@ -108,7 +117,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
         "",
         f"> {DISCLAIMER}",
         "",
-        *([f"Source: <{md(l.source_url)}>", ""] if l.source_url else []),
+        *_source_line(l.source_url),
         "## Inputs",
         "",
         *_input_rows(result),
