@@ -100,6 +100,7 @@ class Config:
     scoring: ScoringSettings
     sanity: Sanity
     industries: dict[str, Industry]
+    portfolio_dir: str  # where saved listings and their reports live
 
 
 def _is_number(v) -> bool:
@@ -231,7 +232,14 @@ def parse_config(data: dict) -> Config:
     if not 0 <= s.suspect_sde_cap <= 100:
         raise ConfigError("scoring.suspect_sde_cap must be between 0 and 100")
 
-    return Config(a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data))
+    port = _table(data, "portfolio")
+    if not isinstance(port.get("dir"), str) or not port["dir"].strip():
+        raise ConfigError("portfolio.dir must be a folder path, e.g. \"~/Screenr\"")
+
+    return Config(
+        a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
+        port["dir"].strip(),
+    )
 
 
 def load_config(path: str | Path) -> Config:

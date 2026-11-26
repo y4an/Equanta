@@ -46,6 +46,10 @@ min_years = 3
 industry_default = 50
 suspect_sde_cap = 50
 
+[portfolio]
+dir = "~/Screenr"         # saved listings (portfolio.json) and their reports.
+                          # Kept outside the repo so your research stays private.
+
 [sanity]
 min_multiple = 0.5
 max_multiple = 10.0

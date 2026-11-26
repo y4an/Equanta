@@ -60,14 +60,16 @@ def ranked_table(
     cfg: Config,
     source: str = "",
     memo_names: list[str] | None = None,
+    ids: list[int] | None = None,
 ) -> str:
     lines = ["# Screenr shortlist", ""]
     if source:
         lines.append(f"Source: `{source}`  ")
     lines += [f"Assumptions: {assumptions_line(cfg)}", ""]
+    id_head, id_rule = ("ID | ", "---:|") if ids else ("", "")
     lines += [
-        "| Rank | Listing | Score | Multiple | Price/Revenue | DSCR | Red flags | Data |",
-        "|---:|---|---:|---:|---:|---:|---:|:---:|",
+        f"| Rank | {id_head}Listing | Score | Multiple | Price/Revenue | DSCR | Red flags | Data |",
+        f"|---:|{id_rule}---|---:|---:|---:|---:|---:|:---:|",
     ]
     for i, r in enumerate(results, 1):
         m = r.metrics
@@ -75,7 +77,7 @@ def ranked_table(
         if memo_names:
             name = f"[{name.replace(']', '')}]({memo_names[i - 1]})"
         lines.append(
-            f"| {i} | {name} | {r.total:.1f}{'*' if r.capped else ''} | "
+            f"| {i} | {f'#{ids[i - 1]} | ' if ids else ''}{name} | {r.total:.1f}{'*' if r.capped else ''} | "
             f"{ratio(m.multiple, 'x')} | "
             f"{ratio(m.price_to_revenue)} | {dscr_text(r)} | {len(r.red_flags)} | "
             f"{'⚠' if r.has_data_issues else ''} |"
@@ -90,7 +92,7 @@ def ranked_table(
         lines += ["", "⚠ = missing or invalid data. These rows rank below clean rows.", ""]
         lines.append("## Data issues")
         for i, r in messy:
-            lines += ["", f"**{i}. {md(r.listing.label)}** (CSV line {r.listing.row})"]
+            lines += ["", f"**{i}. {md(r.listing.label)}** ({md(r.listing.where)})"]
             for issue in r.listing.issues:
                 raw = f': "{md(issue.raw)}"' if issue.raw.strip() else ""
                 lines.append(f"- {issue.field} {issue.message}{raw}")

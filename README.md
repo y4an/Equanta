@@ -34,6 +34,30 @@ Each run deletes the old memo files in the output folder: files named like `NN-s
 
 Exit codes: `0` ok, `1` empty CSV (nothing written), `2` bad input (file not found, missing columns, or bad config).
 
+## Portfolio: save listings across runs
+
+Instead of one CSV per run, you can keep every listing you find in one private portfolio and see them all ranked together.
+
+```sh
+uv run screenr add --name "Harbor Pest Control" --asking-price '$1.1M' --revenue "2.4 million" \
+  --sde 380k --industry "pest control" --years 14 --reason "Retiring" --seller-financing 10% \
+  --source "https://example.com/listing/123" \
+  --quote "sde=Seller's Discretionary Earnings: $380,000"
+uv run screenr import my_listings.csv     # save every row of a CSV
+uv run screenr list                       # ranked portfolio, with IDs
+uv run screenr remove 3                   # remove listing #3
+uv run screenr report                     # write ranked.md + memos
+```
+
+- The portfolio lives in `~/Screenr/` by default (`portfolio.dir` in `config.toml`, or `--dir`). It's outside the project folder, and only you can read it.
+- Screenr saves the listing's **text as written**, never computed numbers. Every command re-reads and rescores, so changing `config.toml` rescores the whole portfolio automatically.
+- `--quote FIELD=TEXT` records the exact listing text a value came from. The memo shows it next to the value, so you can check it.
+- Any field you leave out is saved as missing and flagged, like a blank CSV cell.
+- The same link, or exactly the same details, can't be added twice. Importing a CSV again skips rows already saved.
+- `report` writes to `~/Screenr/output/`.
+
+Exit codes: `0` ok, `1` empty portfolio for `report` (nothing written), `2` bad input (duplicate, unknown ID, bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
+
 ## Input CSV
 
 | Column | Required | Notes |
@@ -62,9 +86,10 @@ Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researc
 | `[weights]` | How much each score part counts. They must add up to 1.0 |
 | `[scoring]` | Where each sub-score hits 100 and 0, risk-flag limits, and the suspect-SDE cap |
 | `[sanity]` | Limits for numbers that look like typos |
+| `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Screenr`) |
 | `[industries.<name>]` | `fit` (your view, 0–100), plus an optional `multiple_median` and `sde_margin_typical` from sale comps |
 
-Check `prime_rate` often; rates change. The memo prints the assumptions it used.
+Check `prime_rate` often; rates change. When you update it, update `prime_checked` too; every memo prints that date and the other assumptions it used.
 
 ## How a listing is scored
 

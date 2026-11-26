@@ -74,6 +74,10 @@ suspect_sde_cap = 50      # max total when SDE margin is flagged (inflated
                           # SDE makes multiple and dscr look too good);
                           # set to 100 to turn off
 
+[portfolio]
+dir = "~/Screenr"         # saved listings (portfolio.json) and their reports.
+                          # Kept outside the repo so your research stays private.
+
 [sanity]                  # red flags for numbers that look wrong
 min_multiple = 0.5        # price under 0.5x SDE is suspicious
 max_multiple = 10.0       # over 10x is far outside small-business norms

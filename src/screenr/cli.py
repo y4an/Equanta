@@ -1,17 +1,26 @@
-"""Command line entry point: screenr <csv>."""
+"""Command line entry point.
+
+screenr <csv>          screen a CSV (as in v0.1)
+screenr add|import|list|remove|report   work with your saved portfolio
+"""
 
 import argparse
+import datetime
 import sys
 from pathlib import Path
 
-from .config import ConfigError, load_config
+from .config import Config, ConfigError, load_config
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_NAME, memo_filename, render_memo
+from .models import ScoreResult
+from .portfolio import FILE_NAME, PortfolioError, add, load, remove, save, to_listings
 from .report import DISCLAIMER, ranked_table
 from .scoring import score_all
 
 # exit codes
 OK, EMPTY, BAD_INPUT = 0, 1, 2
+
+COMMANDS = ("add", "import", "list", "remove", "report")
 
 
 def _is_our_memo(path: Path) -> bool:
@@ -21,11 +30,35 @@ def _is_our_memo(path: Path) -> bool:
         return False
 
 
+def write_outputs(results: list[ScoreResult], cfg: Config, out: Path, source: str) -> str:
+    """Write ranked.md and one memo per listing. Returns the table."""
+    names = [memo_filename(i, r) for i, r in enumerate(results, 1)]
+    table = ranked_table(results, cfg, source=source, memo_names=names)
+    out.mkdir(parents=True, exist_ok=True)
+    # remove memos from an earlier run so stale ones don't linger.
+    # Only files we wrote: memo-style name and our disclaimer inside.
+    for old in out.iterdir():
+        if old.is_file() and MEMO_NAME.match(old.name) and _is_our_memo(old):
+            old.unlink()
+    (out / "ranked.md").write_text(table, encoding="utf-8")
+    for i, (r, name) in enumerate(zip(results, names), 1):
+        (out / name).write_text(render_memo(i, len(results), r, cfg), encoding="utf-8")
+    return table
+
+
+def _fail(msg: str, code: int = BAD_INPUT) -> int:
+    print(f"screenr: {msg}", file=sys.stderr)
+    return code
+
+
+# --- screen a CSV ----------------------------------------------------------
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="screenr",
         description="Screen small-business listings into a ranked shortlist. "
-        "Screening only, not financial advice.",
+        "Screening only, not financial advice. "
+        f"Portfolio commands: {', '.join(COMMANDS)} (see screenr <command> -h).",
     )
     p.add_argument("csv", type=Path, help="listings CSV")
     p.add_argument("--config", type=Path, default=Path("config.toml"), help="settings file (default: config.toml)")
@@ -33,50 +66,166 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: list[str] | None = None) -> int:
+def csv_main(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
-
     try:
         cfg = load_config(args.config)
     except ConfigError as e:
-        print(f"screenr: {e}", file=sys.stderr)
-        return BAD_INPUT
-
+        return _fail(str(e))
     try:
         listings = read_listings(args.csv)
     except FileNotFoundError:
-        print(f"screenr: file not found: {args.csv}", file=sys.stderr)
-        return BAD_INPUT
+        return _fail(f"file not found: {args.csv}")
     except EmptyCSVError as e:
-        print(f"screenr: {e}. Nothing written.", file=sys.stderr)
-        return EMPTY
+        return _fail(f"{e}. Nothing written.", EMPTY)
     except IngestError as e:
-        print(f"screenr: {e}", file=sys.stderr)
-        return BAD_INPUT
+        return _fail(str(e))
 
     results = score_all(listings, cfg)
-    names = [memo_filename(i, r) for i, r in enumerate(results, 1)]
-    table = ranked_table(results, cfg, source=str(args.csv), memo_names=names)
-
-    args.out.mkdir(parents=True, exist_ok=True)
-    # remove memos from an earlier run so stale ones don't linger.
-    # Only files we wrote: memo-style name and our disclaimer inside.
-    for old in args.out.iterdir():
-        if old.is_file() and MEMO_NAME.match(old.name) and _is_our_memo(old):
-            old.unlink()
-
-    out_file = args.out / "ranked.md"
-    out_file.write_text(table, encoding="utf-8")
-    for i, (r, name) in enumerate(zip(results, names), 1):
-        (args.out / name).write_text(render_memo(i, len(results), r, cfg), encoding="utf-8")
-
+    table = write_outputs(results, cfg, args.out, source=str(args.csv))
     print(table)
     messy = sum(1 for r in results if r.has_data_issues)
     print(
-        f"Wrote {out_file} and {len(results)} memos to {args.out}/ "
+        f"Wrote {args.out / 'ranked.md'} and {len(results)} memos to {args.out}/ "
         f"({len(results)} listings, {messy} with data issues)."
     )
     return OK
+
+
+# --- portfolio -------------------------------------------------------------
+
+# CLI flag -> CSV field
+ADD_FLAGS = {
+    "name": "name", "asking-price": "asking_price", "revenue": "revenue",
+    "sde": "sde", "industry": "industry", "years": "years_in_business",
+    "reason": "reason_for_sale", "seller-financing": "seller_financing_pct",
+}
+
+
+def portfolio_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--config", type=Path, default=Path("config.toml"), help="settings file (default: config.toml)")
+    common.add_argument("--dir", type=Path, help="portfolio folder (default: portfolio.dir in config)")
+
+    p = argparse.ArgumentParser(prog="screenr", description="Your saved portfolio. Screening only, not financial advice.")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    a = sub.add_parser("add", parents=[common], help="save one listing")
+    for flag in ADD_FLAGS:
+        a.add_argument(f"--{flag}", default=None)
+    a.add_argument("--source", default="", help="link to the listing")
+    a.add_argument("--quote", action="append", default=[], metavar="FIELD=TEXT",
+                   help="the exact listing text a value came from (repeatable)")
+
+    i = sub.add_parser("import", parents=[common], help="save every row of a CSV")
+    i.add_argument("csv", type=Path)
+
+    sub.add_parser("list", parents=[common], help="show the ranked portfolio")
+
+    r = sub.add_parser("remove", parents=[common], help="remove a listing by its ID")
+    r.add_argument("id")
+
+    sub.add_parser("report", parents=[common], help="write the ranked table and memos")
+    return p
+
+
+def _parse_quotes(items: list[str]) -> dict[str, str]:
+    quotes = {}
+    for item in items:
+        field, sep, text = item.partition("=")
+        if not sep or not field.strip() or not text.strip():
+            raise PortfolioError(f'--quote needs FIELD=TEXT, got "{item}"')
+        quotes[field.strip()] = text.strip()
+    return quotes
+
+
+def _scored(data: dict, cfg: Config) -> list[ScoreResult]:
+    return score_all(to_listings(data), cfg)
+
+
+def portfolio_main(argv: list[str]) -> int:
+    args = portfolio_parser().parse_args(argv)
+    try:
+        cfg = load_config(args.config)
+    except ConfigError as e:
+        return _fail(str(e))
+    folder = (args.dir or Path(cfg.portfolio_dir)).expanduser()
+    path = folder / FILE_NAME
+    today = datetime.date.today().isoformat()
+
+    try:
+        data = load(path)
+
+        if args.command == "add":
+            fields = {f: getattr(args, flag.replace("-", "_")) for flag, f in ADD_FLAGS.items()}
+            fields = {f: v for f, v in fields.items() if v is not None}
+            entry = add(data, fields, source_url=args.source, quotes=_parse_quotes(args.quote), today=today)
+            save(path, data)
+            result = next(r for r in _scored(data, cfg) if r.listing.row == entry["id"])
+            print(f"Added #{entry['id']} {result.listing.label}: score {result.total:.1f}, "
+                  f"{len(result.red_flags)} red flags. Saved to {path}")
+            return OK
+
+        if args.command == "import":
+            try:
+                listings = read_listings(args.csv)
+            except FileNotFoundError:
+                return _fail(f"file not found: {args.csv}")
+            except EmptyCSVError as e:
+                return _fail(f"{e}. Nothing imported.", EMPTY)
+            except IngestError as e:
+                return _fail(str(e))
+            added = skipped = 0
+            for l in listings:
+                try:
+                    add(data, l.raw, today=today)
+                    added += 1
+                except PortfolioError:
+                    skipped += 1  # already saved
+            if added:
+                save(path, data)
+            print(f"Imported {added} listings from {args.csv} ({skipped} already saved). "
+                  f"Portfolio: {len(data['listings'])} listings.")
+            return OK
+
+        if args.command == "remove":
+            try:
+                listing_id = int(args.id.lstrip("#"))
+            except ValueError:
+                return _fail(f'listing ID must be a number like 3, got "{args.id}"')
+            entry = remove(data, listing_id)
+            save(path, data)
+            print(f"Removed #{listing_id} {entry['fields'].get('name') or '(unnamed)'}.")
+            return OK
+
+        if not data["listings"]:
+            if args.command == "list":
+                print(f"Portfolio is empty ({path}). Add one with: screenr add --name ...")
+                return OK
+            return _fail(f"portfolio is empty ({path}). Nothing written.", EMPTY)
+
+        results = _scored(data, cfg)
+        if args.command == "list":
+            print(ranked_table(results, cfg, source=str(path), ids=[r.listing.row for r in results]))
+            return OK
+
+        # report
+        out = folder / "output"
+        write_outputs(results, cfg, out, source=str(path))
+        print(f"Wrote {out / 'ranked.md'} and {len(results)} memos to {out}/")
+        return OK
+
+    except PortfolioError as e:
+        return _fail(str(e))
+    except OSError as e:
+        return _fail(f"can't use the portfolio at {path}: {e}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in COMMANDS:
+        return portfolio_main(argv)
+    return csv_main(argv)
 
 
 if __name__ == "__main__":

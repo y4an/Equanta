@@ -35,14 +35,22 @@ def _input_rows(result: ScoreResult) -> list[str]:
             f"{l.seller_financing_pct:.0%}" if l.seller_financing_pct is not None else "none"
         ),
     }
-    rows = ["| Field | Value | Check |", "|---|---|---|"]
+    # a "Listing says" column appears only when we kept the source text
+    if l.quotes:
+        rows = ["| Field | Value | Check | Listing says |", "|---|---|---|---|"]
+    else:
+        rows = ["| Field | Value | Check |", "|---|---|---|"]
     for field, value in shown.items():
         issue = issues.get(field)
         if issue:
             raw = f'"{md(issue.raw)}"' if issue.raw.strip() else "(blank)"
-            rows.append(f"| {field} | {raw} | ⚠ {issue.message} |")
+            row = f"| {field} | {raw} | ⚠ {issue.message} |"
         else:
-            rows.append(f"| {field} | {md(value)} | ok |")
+            row = f"| {field} | {md(value)} | ok |"
+        if l.quotes:
+            quote = l.quotes.get(field, "")
+            row += f' "{md(quote)}" |' if quote else " |"
+        rows.append(row)
     return rows
 
 
@@ -96,10 +104,11 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
     lines = [
         f"# {md(l.label)}",
         "",
-        f"Rank {rank} of {count} · Score **{result.total:.1f}** / 100 · CSV line {l.row}",
+        f"Rank {rank} of {count} · Score **{result.total:.1f}** / 100 · {md(l.where)}",
         "",
         f"> {DISCLAIMER}",
         "",
+        *([f"Source: <{md(l.source_url)}>", ""] if l.source_url else []),
         "## Inputs",
         "",
         *_input_rows(result),

@@ -40,10 +40,17 @@ class Listing:
     seller_financing_pct: float | None = None  # share, e.g. 0.10
     raw: dict[str, str] = field(default_factory=dict)
     issues: list[Issue] = field(default_factory=list)
+    origin: str = ""  # e.g. "portfolio #3"; blank means a CSV row
+    source_url: str = ""  # where the listing was found
+    quotes: dict[str, str] = field(default_factory=dict)  # field -> source text
+
+    @property
+    def where(self) -> str:
+        return self.origin or f"CSV line {self.row}"
 
     @property
     def label(self) -> str:
-        return self.name or f"(unnamed, row {self.row})"
+        return self.name or f"(unnamed, {self.origin or f'row {self.row}'})"
 
 
 @dataclass
