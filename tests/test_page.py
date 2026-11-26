@@ -55,7 +55,7 @@ def test_data_issue_rows_are_separate():
 
 def test_memo_links_present():
     results, html = page_for(read_listings(FIXTURE))
-    assert f'href="{memo_filename(1, results[0])}"' in html
+    assert f'href="./{memo_filename(1, results[0])}"' in html
 
 
 def test_hostile_text_is_escaped(tmp_path):
@@ -76,6 +76,26 @@ def test_source_link_only_when_safe():
     _, html = page_for([l1, l2])
     assert 'href="https://example.com/a"' in html
     assert "javascript:" not in html
+
+
+def test_empty_and_all_messy_pages_render():
+    _, html = page_for([])
+    assert "Nothing has complete data yet" in html
+    messy = [l for l in read_listings(FIXTURE) if l.issues]
+    _, html = page_for(messy)
+    assert 'class="listing has-issues lead"' not in html  # no leader styling on bad data
+
+
+def test_many_equal_scores_do_not_crash():
+    listings = read_listings(FIXTURE)[:1] * 12
+    _, html = page_for(listings)
+    assert html.count('class="pin') == 12
+
+
+def test_memo_link_is_url_encoded():
+    results = score_all(read_listings(FIXTURE)[:1], DEFAULT)
+    html = render_page(results, DEFAULT, memo_names=["01-a#b?.md"], today="2026-11-26")
+    assert 'href="./01-a%23b%3F.md"' in html
 
 
 def test_report_writes_the_page(tmp_path, capsys):

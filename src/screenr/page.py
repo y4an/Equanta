@@ -5,7 +5,9 @@ anything. All listing text is escaped, since it may come from web pages.
 """
 
 import datetime
+import math
 from html import escape
+from urllib.parse import quote
 
 from .config import Config
 from .models import ScoreResult
@@ -146,7 +148,7 @@ def _meta(r: ScoreResult) -> str:
     bits = []
     if l.industry:
         bits.append(e(l.industry))
-    if l.years_in_business is not None:
+    if l.years_in_business is not None and math.isfinite(l.years_in_business):
         bits.append(_plural(int(l.years_in_business), "year") if l.years_in_business == int(l.years_in_business)
                     else f"{l.years_in_business:g} years")
     if l.asking_price is not None:
@@ -161,14 +163,14 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None) -> str:
     n_flags = len(r.red_flags) + (1 if r.capped else 0)
     links = []
     if memo:
-        links.append(f'<a href="{e(memo)}">Open the full memo</a>')
+        links.append(f'<a href="./{e(quote(memo))}">Open the full memo</a>')
     if l.source_url and safe_url(l.source_url):
         links.append(f'<a href="{e(l.source_url)}" rel="noopener noreferrer" target="_blank">View the original listing</a>')
     if pid is not None:
         links.append(f'<span class="pid">Portfolio ID {pid}. Remove it with <code>screenr remove {pid}</code></span>')
     score_note = '<small class="capped">capped</small>' if r.capped else ""
     return f"""
-<li class="listing{' has-issues' if r.has_data_issues else ''}{' lead' if rank == 1 else ''}" id="listing-{rank}">
+<li class="listing{' has-issues' if r.has_data_issues else ''}{' lead' if rank == 1 and not r.has_data_issues else ''}" id="listing-{rank}">
   <details>
     <summary>
       <span class="rank">{rank}</span>
@@ -314,7 +316,7 @@ h1 { font: 500 clamp(36px, 5.6vw, 64px)/1.05 var(--display); letter-spacing: -.0
 .pin::after { content: ""; width: 1px; height: calc(6px + var(--lane) * 40px); background: var(--ink); opacity: .45; }
 .pin span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
   background: var(--ink); color: var(--paper); font: 600 14px/1 var(--text); transition: transform .15s ease; }
-.pin.lead span { background: var(--brass); color: #17302A; width: 36px; height: 36px; font-size: 16px; }
+.pin.lead span { background: var(--brass-text); color: var(--paper); width: 36px; height: 36px; font-size: 16px; }
 .pin.issue span { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .pin:hover span, .pin:focus-visible span { transform: scale(1.12); }
 .scale figcaption { color: var(--soft); font-size: 15px; margin-top: 18px; max-width: 70ch; }
@@ -347,7 +349,8 @@ summary:hover .name { text-decoration: underline; text-decoration-color: var(--b
 .score b { font: 500 34px/1 var(--display); letter-spacing: -.01em; }
 .capped { display: block; color: var(--garnet); font-size: 13px; margin-top: 4px; }
 .fig { text-align: right; }
-.fig span { display: none; }
+/* labels stay readable by screen readers, hidden on wide screens */
+.fig span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .fig b { font-weight: 500; font-size: 18px; }
 .flagcount b { color: var(--garnet); font-weight: 600; }
 .flagcount.none b { color: var(--sage); }
@@ -398,7 +401,8 @@ h4 { font: 600 15px/1.3 var(--text); margin: 0 0 12px; }
   .who { grid-area: 1 / 2 / 2 / 5; }
   .score { grid-area: 1 / 5; }
   .fig { grid-row: 2; text-align: left; }
-  .fig span { display: block; color: var(--soft); font-size: 12px; line-height: 1.3; }
+  .fig span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal;
+    display: block; color: var(--soft); font-size: 12px; line-height: 1.3; }
   summary > :nth-child(4) { grid-column: 2; }
   summary > :nth-child(5) { grid-column: 3; }
   summary > :nth-child(6) { grid-column: 4; }

@@ -33,7 +33,7 @@ SAFE_URL = re.compile(r"^https?://[^\s<>\x00-\x1f\x7f]+$", re.IGNORECASE)
 
 
 def safe_url(url: str) -> bool:
-    return bool(SAFE_URL.match(url))
+    return bool(SAFE_URL.fullmatch(url))
 
 
 def empty() -> dict:

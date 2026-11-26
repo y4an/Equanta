@@ -297,3 +297,8 @@ def test_report_keeps_old_memos_until_new_ones_are_written(tmp_path):
     cli(tmp_path, "report")
     memos = [p for p in (tmp_path / "screenr" / "output").glob("*.md") if p.name != "ranked.md"]
     assert len(memos) == 9
+
+
+def test_url_with_trailing_newline_rejected():
+    from screenr.portfolio import safe_url
+    assert not safe_url("https://example.com/x\n")
