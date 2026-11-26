@@ -3,6 +3,8 @@ name = "screenr"
 version = "0.1.0"
 description = "Screen small-business listings into a ranked shortlist and memos"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]
