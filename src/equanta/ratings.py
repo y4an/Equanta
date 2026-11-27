@@ -8,9 +8,9 @@ On paper never uses ratings.
 """
 
 import math
-from urllib.parse import urlsplit, urlunsplit
 
 from .config import Config
+from .links import clean_link, norm_url  # noqa: F401 (re-exported)
 from .models import Listing
 from .portfolio import PortfolioError, safe_url
 from .research import _one_line
@@ -23,16 +23,6 @@ FACTOR_LABELS = {
     "claims": "Claims hold up",
 }
 NOT_RATED = "not rated yet"
-
-
-def norm_url(url: str) -> str:
-    """A link in a form two spellings of it share: no #part, no trailing /,
-    and the scheme and host in lower case. The path and query keep their case."""
-    try:
-        p = urlsplit(url.strip())
-    except ValueError:  # e.g. a broken [ipv6] host; it matches nothing
-        return "invalid:" + url.strip()
-    return urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path.rstrip("/"), p.query, ""))
 
 
 def footnote(numbers: dict[str, int], url: str) -> int:

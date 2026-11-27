@@ -68,7 +68,7 @@ uv run equanta report                     # write ranked.md + memos
 - `gone` marks a saved listing as no longer for sale (it keeps its rank and its history). Adding its link again clears the mark, or run `equanta gone 3 --undo`.
 - `status` keeps your own progress on a listing: `new` (the default), `contacted`, `nda` (under NDA) or `passed`, plus an optional note. `--note ""` clears the note. It shows in `list`, the memos and the page, and it never changes the score or the rank.
 - `report` writes to `~/Equanta/output/`, including `portfolio.html`: a page ranking every saved business, with each score explained. It works offline and runs no scripts. Open the link `report` prints.
-- Only `http://` or `https://` links are accepted as a source. Listing text is escaped in the memos, so it can't create links or HTML.
+- Only `http://` or `https://` links are accepted as a source. Tracking parameters such as `utm_*` (also `gclid`, `fbclid`, `mc_cid`, `mc_eid`, `_hsenc`, `_hsmi` and `mkt_tok`) and the `#part` are removed from saved links, so a link from an alert email matches the listing you already saved. Listing text is escaped in the memos, so it can't create links or HTML.
 - If another user can open the portfolio folder, Equanta warns you but doesn't change it. A folder Equanta creates is private.
 - A CSV file named like a command (`list`, `add`, ...) needs a path: `equanta ./list`.
 

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .changes import MONEY_FIELDS
 from .ingest import parse_row, to_number
+from .links import clean_link, same_link
 from .models import FIELDS, Listing
 
 VERSION = 1
@@ -193,7 +194,7 @@ def _clean(values: dict[str, str], what: str) -> dict[str, str]:
 def _check_duplicate(data: dict, source_url: str, fields: dict[str, str]) -> None:
     # same link or same fields as a live listing
     for e in data["listings"]:
-        if source_url and e.get("source_url") == source_url:
+        if source_url and e.get("source_url") and same_link(e["source_url"], source_url):
             raise DuplicateError(f"{source_url} is already in the portfolio as #{e['id']}")
         if _same(e["fields"], fields):
             raise DuplicateError(f"the same listing is already in the portfolio as #{e['id']}")
@@ -215,6 +216,7 @@ def add(
         raise PortfolioError(
             "source link must start with http:// or https:// and have no spaces or < >"
         )
+    source_url = clean_link(source_url)  # no tracking parameters, no #part
     _check_duplicate(data, source_url, entry_fields)
     entry = {
         "id": data["next_id"],
@@ -239,10 +241,13 @@ class Update:
 
 
 def find_by_url(data: dict, source_url: str) -> dict | None:
-    source_url = source_url.strip()
+    """The saved listing for a link, ignoring tracking parameters on either
+    side (older saved links may still have them)."""
+    source_url = clean_link(source_url.strip())
     if not source_url:
         return None
-    return next((e for e in data["listings"] if e.get("source_url") == source_url), None)
+    return next((e for e in data["listings"]
+                 if e.get("source_url") and same_link(e["source_url"], source_url)), None)
 
 
 def update(
