@@ -53,6 +53,7 @@ class ManagerSalary:
 @dataclass(frozen=True)
 class Weights:
     multiple: float
+    cash_return: float
     dscr: float
     industry: float
     risk: float
@@ -67,6 +68,8 @@ class ScoringSettings:
     benchmark_worst_ratio: float
     dscr_best: float
     dscr_worst: float
+    cash_return_best: float
+    cash_return_worst: float
     risk_flag_penalty: float
     sde_revenue_max: float
     margin_flag_ratio: float
@@ -242,6 +245,10 @@ def parse_config(data: dict) -> Config:
         raise ConfigError("scoring.benchmark_best_ratio must be below benchmark_worst_ratio")
     if s.dscr_best <= s.dscr_worst:
         raise ConfigError("scoring.dscr_best must be above dscr_worst")
+    if s.cash_return_best <= s.cash_return_worst:
+        raise ConfigError("scoring.cash_return_best must be above cash_return_worst")
+    if any(v < 0 for v in vars(weights).values()):
+        raise ConfigError("weights cannot be negative")
     if not 0 <= s.suspect_sde_cap <= 100:
         raise ConfigError("scoring.suspect_sde_cap must be between 0 and 100")
 

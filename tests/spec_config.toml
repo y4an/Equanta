@@ -27,6 +27,7 @@ max = 105770
 
 [weights]
 multiple = 0.30
+cash_return = 0.0         # not in the v0.1 spec
 dscr = 0.30
 industry = 0.15
 risk = 0.15
@@ -39,6 +40,8 @@ benchmark_best_ratio = 0.75
 benchmark_worst_ratio = 1.75
 dscr_best = 2.0
 dscr_worst = 1.0
+cash_return_best = 0.40
+cash_return_worst = 0.10
 risk_flag_penalty = 33.34
 sde_revenue_max = 0.50
 margin_flag_ratio = 1.75

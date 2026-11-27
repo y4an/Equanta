@@ -47,8 +47,8 @@ def test_dscr_curve(x, expected):
 
 def test_worked_example_breakdown():
     r = score_listing(listing(), CFG)
-    assert part(r, "Multiple").score == pytest.approx(75)  # 3.0x
-    assert part(r, "DSCR").score == pytest.approx(57.65, abs=0.01)  # 1.5765
+    assert part(r, "Price vs market").score == pytest.approx(75)  # 3.0x
+    assert part(r, "Debt safety").score == pytest.approx(57.65, abs=0.01)  # 1.5765
     assert part(r, "Industry fit").score == 75  # hvac in table
     assert part(r, "Risk flags").score == 100
     assert part(r, "Data completeness").score == 100
@@ -90,16 +90,16 @@ def test_low_dscr_is_red_flag():
 
 def test_sde_zero_scores_zero_and_flags():
     r = score_listing(listing(sde=0), CFG)
-    assert part(r, "Multiple").score == 0
-    assert part(r, "Multiple").raw == "n/a"
+    assert part(r, "Price vs market").score == 0
+    assert part(r, "Price vs market").raw == "n/a"
     assert any("sde is 0" in f for f in r.red_flags)
 
 
 def test_no_bank_debt_scores_full_dscr():
     cfg = replace(CFG, assumptions=replace(CFG.assumptions, down_payment=1.0))
     r = score_listing(listing(), cfg)
-    assert part(r, "DSCR").score == 100
-    assert part(r, "DSCR").note == "no debt"
+    assert part(r, "Debt safety").score == 100
+    assert part(r, "Debt safety").note == "no debt"
 
 
 def test_completeness_counts_bad_fields():
@@ -152,15 +152,15 @@ def test_benchmark_shifts_multiple_range():
     # median 2.4x -> 100 at 1.8x, 0 at 4.2x; 3.0x lands at 50
     cfg = with_industry(fit=70, multiple_median=2.4)
     r = score_listing(listing(industry="Pest Control"), cfg)
-    p = part(r, "Multiple")
+    p = part(r, "Price vs market")
     assert p.score == pytest.approx(50)
     assert "industry median 2.4x" in p.note
 
 
 def test_no_benchmark_uses_default_range():
     r = score_listing(listing(), CFG)  # hvac in spec config has no median
-    assert part(r, "Multiple").score == pytest.approx(75)
-    assert "default range" in part(r, "Multiple").note
+    assert part(r, "Price vs market").score == pytest.approx(75)
+    assert "default range" in part(r, "Price vs market").note
 
 
 def test_benchmark_margin_flag_and_cap():

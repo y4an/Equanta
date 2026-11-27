@@ -75,6 +75,7 @@ class Metrics:
     total_debt_service: float | None = None  # what dscr divides by
     dscr: float | None = None
     dscr_bank_only: float | None = None  # e.g. during seller note standby
+    cash_return: float | None = None  # yearly cash after all debt / down payment
     notes: dict[str, str] = field(default_factory=dict)
 
 

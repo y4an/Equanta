@@ -4,6 +4,9 @@ from .config import Config, Industry
 from .formulas import compute_metrics
 from .models import FIELDS, Listing, Metrics, ScorePart, ScoreResult
 
+# On paper part names, as shown to people
+PRICE, CASH, DEBT = "Price vs market", "Cash return", "Debt safety"
+
 
 def _clamp(x: float) -> float:
     return max(0.0, min(100.0, x))
@@ -118,20 +121,27 @@ def score_parts(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> 
     parts = []
 
     if m.multiple is None:
-        parts.append(ScorePart("Multiple", "n/a", 0.0, w.multiple, m.notes.get("multiple", "")))
+        parts.append(ScorePart(PRICE, "n/a", 0.0, w.multiple, m.notes.get("multiple", "")))
     else:
         best, worst, why = multiple_range(ind, cfg)
         score = linear_low_is_good(m.multiple, best, worst)
         note = f"{why}: 100 at {best:.2f}x, 0 at {worst:.2f}x"
-        parts.append(ScorePart("Multiple", f"{m.multiple:.2f}x", score, w.multiple, note))
+        parts.append(ScorePart(PRICE, f"{m.multiple:.2f}x", score, w.multiple, note))
+
+    if m.cash_return is None:
+        parts.append(ScorePart(CASH, "n/a", 0.0, w.cash_return, m.notes.get("cash_return", "")))
+    else:
+        score = linear_high_is_good(m.cash_return, s.cash_return_best, s.cash_return_worst)
+        parts.append(ScorePart(CASH, f"{m.cash_return:.0%} a year", score, w.cash_return,
+                               "cash after manager and all loan payments ÷ down payment"))
 
     if m.dscr is not None:
         score = linear_high_is_good(m.dscr, s.dscr_best, s.dscr_worst)
-        parts.append(ScorePart("DSCR", f"{m.dscr:.2f}", score, w.dscr))
+        parts.append(ScorePart(DEBT, f"{m.dscr:.2f}", score, w.dscr))
     elif m.notes.get("dscr") == "no debt":
-        parts.append(ScorePart("DSCR", "n/a", 100.0, w.dscr, "no debt"))
+        parts.append(ScorePart(DEBT, "n/a", 100.0, w.dscr, "no debt"))
     else:
-        parts.append(ScorePart("DSCR", "n/a", 0.0, w.dscr, m.notes.get("dscr", "")))
+        parts.append(ScorePart(DEBT, "n/a", 0.0, w.dscr, m.notes.get("dscr", "")))
 
     if listing.industry is None:
         parts.append(ScorePart("Industry fit", "missing", s.industry_default, w.industry, "default score"))
@@ -151,7 +161,8 @@ def score_parts(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> 
 
     have, total = completeness(listing)
     parts.append(ScorePart("Data completeness", f"{have}/{total} fields", 100 * have / total, w.completeness))
-    return parts
+    # a part with no weight doesn't count, so don't show it
+    return [p for p in parts if p.weight > 0]
 
 
 def red_flags(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> list[str]:

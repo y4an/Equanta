@@ -54,10 +54,14 @@ min = 50000               # OWNER'S CHOICE (2026-11-26): floor for small busines
 max = 105770              # BLS median, general & operations managers,
                           # May 2025
 
-[weights]                 # must add up to 1.0
-multiple = 0.30
-dscr = 0.30
-industry = 0.15
+[weights]                 # "On paper" score; must add up to 1.0.
+                          # ASSUMPTION: tuned for a hands-off, low-risk buyer
+                          # (high return, below-market price). Industry fit
+                          # moved to [factors] (it is an opinion, not a number)
+multiple = 0.25           # price vs market
+cash_return = 0.25        # cash after all loan payments / down payment
+dscr = 0.25               # debt safety
+industry = 0.0
 risk = 0.15
 completeness = 0.10
 
@@ -68,6 +72,9 @@ benchmark_best_ratio = 0.75   # with a benchmark median: best = median x this
 benchmark_worst_ratio = 1.75  # and worst = median x this
 dscr_best = 2.0           # dscr at or above this scores 100
 dscr_worst = 1.0          # dscr at or below this scores 0
+cash_return_best = 0.40   # cash return a year at or above this scores 100
+cash_return_worst = 0.10  # at or below this scores 0. ASSUMPTION: 10% is
+                          # what a buyer could get with far less risk
 risk_flag_penalty = 33.34 # points off per risk flag (3 flags -> 0)
 sde_revenue_max = 0.50    # default SDE margin flag, when no benchmark
 margin_flag_ratio = 1.75  # with a benchmark: flag above typical x this
