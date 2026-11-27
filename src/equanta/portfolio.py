@@ -307,6 +307,58 @@ def save_listing(
     return saved, update(data, saved, fields, quotes, today=today)
 
 
+@dataclass
+class Cleared:
+    """What a clear did to a saved listing."""
+
+    entry: dict
+    name: str  # its name before the clear
+    changes: dict[str, list[str]]  # field -> [old text, ""]; empty if nothing was cleared
+    already_blank: list[str]  # asked for, but there was nothing in them
+
+
+def _field_name(text: str) -> str:
+    # "Asking-Price" and "asking_price" both mean asking_price
+    return text.strip().casefold().replace("-", "_")
+
+
+def clear_fields(data: dict, listing_id: int, fields: list[str], today: str = "") -> Cleared:
+    """Blank one or more fields on a saved listing, on purpose.
+
+    A blank in a re-add keeps the saved value, so this is the way to empty
+    one. The old text goes into history (old -> blank) and the field's quote
+    is dropped. Nothing else changes: status, note, research, ratings, the
+    gone mark and the last-checked date stay. A field that is already blank
+    is not a change; if nothing changes the listing is left untouched, so
+    the caller should not save.
+    """
+    entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
+    if entry is None:
+        raise PortfolioError(f"no listing #{listing_id} in the portfolio")
+    if not fields:
+        raise PortfolioError(f"give at least one field to clear: {', '.join(FIELDS)}")
+    names = list(dict.fromkeys(_field_name(f) for f in fields))  # no repeats
+    unknown = [f for f in fields if _field_name(f) not in FIELDS]
+    if unknown:
+        raise PortfolioError(f"unknown field: {', '.join(unknown)}. Use: {', '.join(FIELDS)}")
+    old = {f: entry["fields"].get(f, "") for f in FIELDS}
+    changes = {f: [old[f], ""] for f in names if old[f].strip()}
+    blank = [f for f in names if f not in changes]
+    result = Cleared(entry, old["name"], changes, blank)
+    if not changes:
+        return result
+    new_fields = {f: "" if f in changes else old[f] for f in FIELDS}
+    for other in data["listings"]:
+        if other is not entry and _same(other["fields"], new_fields):
+            raise DuplicateError(
+                f"clearing that would make #{listing_id} the same as #{other['id']}, "
+                "which is already in the portfolio")
+    entry["fields"] = new_fields
+    entry["quotes"] = {k: v for k, v in entry.get("quotes", {}).items() if k not in changes}
+    entry.setdefault("history", []).append({"date": today, "changes": changes})
+    return result
+
+
 def mark_gone(data: dict, listing_id: int, gone: bool, today: str) -> dict:
     """Mark a listing no longer listed (with the date), or undo it."""
     entry = next((e for e in data["listings"] if e["id"] == listing_id), None)

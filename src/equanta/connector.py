@@ -15,15 +15,15 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 
-from .changes import summary
+from .changes import blank_words, cleared_list, summary
 from .config import ConfigError, load_config
 from .evidence import check_quotes
 from .memo import memo_filename, render_memo
 from .models import FIELDS
 from .page import render_page, write_page
 from .portfolio import (
-    FILE_NAME, STATUSES, PortfolioError, load, locked, mark_gone, remove, restore, save, save_listing,
-    set_status, to_listings,
+    FILE_NAME, STATUSES, PortfolioError, clear_fields, load, locked, mark_gone, remove, restore, save,
+    save_listing, set_status, to_listings,
 )
 from .ratings import set_ratings
 from .report import DISCLAIMER, ranked_table, score_summary
@@ -56,7 +56,8 @@ listing's own link or a saved research source. Unrated factors count as cautious
 Re-adding a saved link updates that listing: send the same fields and quotes as for a new \
 one, read fresh from the page. Equanta keeps the status, note, research and ratings, records \
 what changed, and says so in its reply. If a saved listing's page is gone or says it is sold, \
-use mark_listing_gone, and only when the user asks.
+use mark_listing_gone, and only when the user asks. A blank field in a re-add keeps the saved \
+value; to empty a saved field, use clear_listing_fields, and only when the user asks.
 
 Only set a listing's status or note when the user asks. It is the user's own tracking \
 and never changes the score.
@@ -314,6 +315,48 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         if gone:
             return f"ID {listing_id} {name}: marked no longer listed (since {entry['gone']})."
         return f"ID {listing_id} {name}: no longer marked as gone."
+
+    @server.tool(
+        title="Clear fields on a saved Equanta listing",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True),
+    )
+    def clear_listing_fields(listing_id: int, fields: list[str]) -> str:
+        """Empty one or more fields on a saved listing. Only clear fields when the user asks.
+
+        A blank field in a re-add keeps the saved value, so this is the only way to empty one.
+        fields is a list of: name, asking_price, revenue, sde, industry, years_in_business,
+        reason_for_sale, seller_financing_pct. The old text is kept in the listing's history, the
+        field's quote is dropped, and the listing is flagged as missing the field. Status, note,
+        research and ratings stay. A field that is already blank is left as it is.
+        """
+        cfg, where, path = setup()
+        try:
+            with locked(where):
+                data = load(path)
+                done = clear_fields(data, listing_id, fields, today=datetime.date.today().isoformat())
+                if done.changes:
+                    save(path, data)  # nothing to clear means nothing written
+        except PortfolioError as e:
+            raise ToolError(f"Not changed: {e}") from None
+        except OSError as e:
+            raise ToolError(f"Not changed: can't write the portfolio ({e.strerror})") from None
+        who = f"#{listing_id} {short(done.name or '(unnamed)')}"
+        blank = blank_words(done.already_blank)
+        if not done.changes:
+            return f"Nothing to clear: {blank} on {who}.\n{DISCLAIMER}"
+        _, results = scored(cfg, path)
+        rank, r = next((i, r) for i, r in enumerate(results, 1) if r.listing.row == listing_id)
+        flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
+        also = f" ({blank})" if blank else ""
+        lines = [
+            f"Cleared {short(cleared_list(done.changes), 300)} on {who}{also}.",
+            f"{score_summary(r)}, rank {rank} of {len(results)}.",
+            _verdict_line(r, cfg),
+            "Red flags to verify:" if flags else "No red flags found by screening (that does not mean there are none).",
+            *[f"- {short(f, 200)}" for f in flags],
+            DISCLAIMER,
+        ]
+        return "\n".join(lines)
 
     @server.tool(
         title="Remove a listing from the Equanta portfolio",
