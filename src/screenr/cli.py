@@ -29,7 +29,7 @@ from .portfolio import (
     to_listings,
 )
 from .page import render_page, write_page
-from .report import DISCLAIMER, ranked_table
+from .report import DISCLAIMER, ranked_table, score_summary
 from .scoring import score_all
 
 # exit codes
@@ -183,7 +183,7 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
         entry = add(data, fields, source_url=args.source, quotes=_parse_quotes(args.quote), today=today)
         save(path, data)
         result = next(r for r in _scored(data, cfg) if r.listing.row == entry["id"])
-        print(f"Added #{entry['id']} {plain(result.listing.label)}: score {result.total:.1f}, "
+        print(f"Added #{entry['id']} {plain(result.listing.label)}: {score_summary(result)}, "
               f"{len(result.red_flags)} red flags. Saved to {path}")
         return OK
 

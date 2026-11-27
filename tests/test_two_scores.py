@@ -466,3 +466,107 @@ def test_hand_edited_bad_signal_rejected(tmp_path):
     path.write_text(json.dumps(data))
     with pytest.raises(PortfolioError):
         load(path)
+
+
+# --- Task 4: display ---
+
+from screenr.memo import render_memo
+from screenr.page import render_page
+from screenr.report import ranked_table, score_summary
+
+
+def portfolio_results(rate=True):
+    data = saved()
+    if rate:
+        set_ratings(data, 1, {"hands_off": rating(90, reason="Absentee owner <b>runs</b> it."),
+                              "claims": rating(20, reason="Revenue claim not supported.", evidence=[RES])},
+                    "2026-11-27", cfg=DEFAULT)
+    data["listings"][0]["research"]["quick"]["findings"][0]["signal"] = "concern"
+    return score_all(to_listings(data), DEFAULT)
+
+
+def test_score_summary():
+    (r,) = portfolio_results()
+    assert score_summary(r) == f"Full picture {r.full_total:.1f} (On paper {r.total:.1f}), 2 of 4 rated"
+    csv = score_listing(listing(), DEFAULT)
+    assert score_summary(csv) == f"Score {csv.total:.1f}"
+
+
+def test_page_shows_both_scores():
+    (r,) = portfolio_results()
+    html = render_page([r], DEFAULT, ids=[1], today="2026-11-27")
+    assert f"<b>{r.full_total:.1f}</b>" in html
+    assert f"On paper {r.total:.1f}" in html
+    assert f"Full picture {r.full_total:.1f}" in html  # hover label
+    assert "Why this score" in html and "Full picture" in html
+
+
+def test_page_rated_count():
+    (r,) = portfolio_results()
+    html = render_page([r], DEFAULT, ids=[1], today="2026-11-27")
+    assert "2 of 4 rated" in html
+    assert "not rated yet" in html
+
+
+def test_page_glance_lists_and_links_safe():
+    (r,) = portfolio_results()
+    html = render_page([r], DEFAULT, ids=[1], today="2026-11-27")
+    assert "Working in its favour" in html and "Worth checking" in html
+    assert "Absentee owner &lt;b&gt;runs&lt;/b&gt; it." in html
+    assert "<b>runs</b>" not in html
+    assert f'href="{URL}"' in html and f'href="{RES}"' in html
+    # one number per link across the listing: the glance and research share them
+    assert html.count(f'href="{RES}" title') >= 1
+
+
+def test_page_csv_single_score():
+    r = score_listing(listing(), DEFAULT)
+    html = render_page([r], DEFAULT, today="2026-11-27")
+    assert "of 4 rated" not in html
+    assert f"Score {r.total:.1f}" in html
+    assert "Working in its favour" in html  # the glance shows in CSV mode too
+
+
+def test_memo_both_scores_and_glance():
+    (r,) = portfolio_results()
+    text = render_memo(1, 1, r, DEFAULT)
+    assert f"Full picture **{r.full_total:.1f}** · On paper **{r.total:.1f}**" in text
+    assert text.index("## At a glance") < text.index("## Inputs")
+    assert "## Full picture" in text and "| Hands-off |" in text
+    assert "not rated yet" in text
+    assert f"<{URL}>" in text
+    assert "| Cash return |" in text
+    assert "<b>" not in text
+
+
+def test_memo_csv_keeps_single_score():
+    text = render_memo(1, 1, score_listing(listing(), DEFAULT), DEFAULT)
+    assert "Score **" in text and "Full picture" not in text
+    assert "## At a glance" in text
+
+
+def test_memo_capped_shows_raw_and_capped_for_both():
+    l = portfolio_listing({k: stored(100) for k in RATED_FACTORS}, sde=900_000)
+    r = score_listing(l, DEFAULT)
+    text = render_memo(1, 1, r, DEFAULT)
+    assert f"Full picture **{r.full_total:.1f}** (capped from {r.full_raw_total:.1f})" in text
+    assert f"On paper **{r.total:.1f}** (capped from {r.raw_total:.1f})" in text
+
+
+def test_table_two_score_columns():
+    results = portfolio_results()
+    text = ranked_table(results, DEFAULT, ids=[1], show_status=True)
+    assert "| Full picture | On paper |" in text
+    r = results[0]
+    assert f"| {r.full_total:.1f} | {r.total:.1f} |" in text
+    csv = ranked_table([score_listing(listing(), DEFAULT)], DEFAULT)
+    assert "| Score |" in csv and "Full picture" not in csv
+
+
+def test_cli_add_reports_both(tmp_path, capsys):
+    from screenr.cli import main
+    code = main(["add", "--dir", str(tmp_path), "--name", "X", "--asking-price", "600k",
+                 "--revenue", "1.5M", "--sde", "200k"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "Full picture" in out and "On paper" in out and "0 of 4 rated" in out

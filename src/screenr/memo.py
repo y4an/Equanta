@@ -6,6 +6,7 @@ from .config import Config
 from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
+from .glance import glance
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
 
 # Hidden first line in every memo, so cleanup knows the file is ours
@@ -95,6 +96,8 @@ def _metric_rows(result: ScoreResult, cfg: Config) -> list[str]:
         f"{sn.annual_rate:.2%} over {sn.term_years:g} yrs, starts after {sn.standby_years:g} yr standby |",
         f"| DSCR | {ratio(m.dscr)} | {note('dscr', dscr_how)} |",
         f"| DSCR, bank only | {ratio(m.dscr_bank_only)} | during seller note standby |",
+        f"| Cash return / yr | {'n/a' if m.cash_return is None else f'{m.cash_return:.0%}'} | "
+        f"{note('cash_return', '(cash_flow_for_debt - bank - seller note debt service) / down payment')} |",
     ]
     return rows
 
@@ -110,6 +113,64 @@ def _score_rows(result: ScoreResult) -> list[str]:
     else:
         rows.append(f"| **Total** | | | | **{result.total:.1f}** |")
     return rows
+
+
+def _factor_rows(result: ScoreResult, numbers: dict[str, int]) -> list[str]:
+    rows = ["| Factor | Rating | Sub-score | Weight | Points |", "|---|---|---:|---:|---:|"]
+    for p in result.factors:
+        why = md(p.raw)
+        if p.urls:
+            why += f" ({md(p.note)}) " + " ".join(f"[{_number(numbers, u)}]" for u in p.urls)
+        elif p.note and p.note != p.raw:
+            why += f" ({md(p.note)})"
+        rows.append(f"| {p.name} | {why.strip()} | {p.score:.1f} | {p.weight:.0%} | {p.points:.1f} |")
+    if result.full_capped:
+        rows.append(f"| Sum of factors | | | | {result.full_raw_total:.1f} |")
+        rows.append(f"| **Full picture (capped)** | {md(result.cap_reason)} | | | **{result.full_total:.1f}** |")
+    else:
+        rows.append(f"| **Full picture** | | | | **{result.full_total:.1f}** |")
+    return rows
+
+
+def _number(numbers: dict[str, int], url: str) -> int:
+    # one number per link across the memo, in order of first use
+    return numbers.setdefault(url, len(numbers) + 1)
+
+
+def _glance_lines(result: ScoreResult, cfg: Config, numbers: dict[str, int]) -> list[str]:
+    favour, checking = glance(result, cfg)
+
+    def items(points, mark, empty):
+        if not points:
+            return [f"- {empty}"]
+        return [f"- {mark} {md(p.text)}" + "".join(f" [{_number(numbers, u)}]" for u in p.urls)
+                for p in points]
+
+    return [
+        "## At a glance", "",
+        "**Working in its favour**", "",
+        *items(favour, "✓", "Nothing stands out yet."), "",
+        "**Worth checking**", "",
+        *items(checking, "!", "Nothing found by screening. That does not mean there is nothing."), "",
+    ]
+
+
+def _sources_lines(numbers: dict[str, int]) -> list[str]:
+    # safe_url bars < > and spaces, so the raw link is safe inside <>
+    shown = [(n, u) for u, n in numbers.items() if safe_url(u)]
+    if not shown:
+        return []
+    return ["**Sources**", "", *[f"{n}. <{u}>" for n, u in shown], ""]
+
+
+def _headline(result: ScoreResult) -> str:
+    def one(name, total, raw, capped):
+        return f"{name} **{total:.1f}**" + (f" (capped from {raw:.1f})" if capped else "")
+
+    if result.full_total is None:
+        return one("Score", result.total, result.raw_total, result.capped) + " / 100"
+    return (one("Full picture", result.full_total, result.full_raw_total, result.full_capped)
+            + " · " + one("On paper", result.total, result.raw_total, result.capped))
 
 
 def _status_lines(l) -> list[str]:
@@ -146,16 +207,24 @@ def _research_lines(l) -> list[str]:
 
 def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
     l = result.listing
+    numbers: dict[str, int] = {}
+    glance_part = _glance_lines(result, cfg, numbers)
+    factor_part = ["", "## Full picture", "",
+                   "On paper plus how the business suits a hands-off, low-risk buyer, "
+                   "rated from cited evidence.", "",
+                   *_factor_rows(result, numbers)] if result.factors else []
     lines = [
         MEMO_MARKER,
         f"# {md(l.label)}",
         "",
-        f"Rank {rank} of {count} · Score **{result.total:.1f}** / 100 · {md(l.where)}",
+        f"Rank {rank} of {count} · {_headline(result)} · {md(l.where)}",
         "",
         f"> {DISCLAIMER}",
         "",
         *_source_line(l.source_url),
         *_status_lines(l),
+        *glance_part,
+        *_sources_lines(numbers),
         "## Inputs",
         "",
         *_input_rows(result),
@@ -166,9 +235,10 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
         "",
         *_metric_rows(result, cfg),
         "",
-        "## Score breakdown",
+        "## Score breakdown" if not result.factors else "## Score breakdown: On paper",
         "",
         *_score_rows(result),
+        *factor_part,
         "",
         "## Red flags to verify",
         "",

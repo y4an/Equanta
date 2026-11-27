@@ -5,6 +5,7 @@ import re
 from .config import Config
 from .models import ScoreResult
 from .portfolio import STATUSES
+from .ratings import RATED_FACTORS, rated_count
 
 DISCLAIMER = (
     "Screening only. Verify tax returns, bank statements, and quality of "
@@ -35,6 +36,17 @@ def dscr_text(r: ScoreResult) -> str:
     if r.metrics.dscr is None and r.metrics.notes.get("dscr") == "no debt":
         return "no debt"
     return ratio(r.metrics.dscr)
+
+
+def score_summary(r: ScoreResult) -> str:
+    """One line with the score(s): Full picture and On paper for a saved
+    listing, a single Score for a CSV row."""
+    cap = " (capped)"
+    if r.full_total is None:
+        return f"Score {r.total:.1f}{cap if r.capped else ''}"
+    n = rated_count(r.listing)
+    return (f"Full picture {r.full_total:.1f}{cap if r.full_capped else ''} "
+            f"(On paper {r.total:.1f}{cap if r.capped else ''}), {n} of {len(RATED_FACTORS)} rated")
 
 
 def assumptions_line(cfg: Config) -> str:
@@ -80,17 +92,23 @@ def ranked_table(
     lines += [f"Assumptions: {assumptions_line(cfg)}", ""]
     id_head, id_rule = ("ID | ", "---:|") if ids else ("", "")
     st_head, st_rule = (" Status | Research |", "---|---|") if show_status else ("", "")
+    two = any(r.full_total is not None for r in results)
+    sc_head, sc_rule = ("Full picture | On paper", "---:|---:") if two else ("Score", "---:")
     lines += [
-        f"| Rank | {id_head}Listing | Score | Multiple | Price/Revenue | DSCR | Red flags | Data |{st_head}",
-        f"|---:|{id_rule}---|---:|---:|---:|---:|---:|:---:|{st_rule}",
+        f"| Rank | {id_head}Listing | {sc_head} | Multiple | Price/Revenue | DSCR | Red flags | Data |{st_head}",
+        f"|---:|{id_rule}---|{sc_rule}|---:|---:|---:|---:|:---:|{st_rule}",
     ]
     for i, r in enumerate(results, 1):
         m = r.metrics
         name = md(r.listing.label)
         if memo_names:
             name = f"[{name.replace(']', '')}]({memo_names[i - 1]})"
+        score = f"{r.total:.1f}{'*' if r.capped else ''}"
+        if two:
+            full = "n/a" if r.full_total is None else f"{r.full_total:.1f}{'*' if r.full_capped else ''}"
+            score = f"{full} | {score}"
         lines.append(
-            f"| {i} | {f'#{ids[i - 1]} | ' if ids else ''}{name} | {r.total:.1f}{'*' if r.capped else ''} | "
+            f"| {i} | {f'#{ids[i - 1]} | ' if ids else ''}{name} | {score} | "
             f"{ratio(m.multiple, 'x')} | "
             f"{ratio(m.price_to_revenue)} | {dscr_text(r)} | {len(r.red_flags)} | "
             f"{'⚠' if r.has_data_issues else ''} |"

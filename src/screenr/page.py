@@ -17,6 +17,8 @@ from .config import Config
 from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
+from .glance import glance
+from .ratings import RATED_FACTORS, rated_count
 from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
@@ -83,14 +85,26 @@ def short_name(name: str) -> str:
     return cut + "…"
 
 
+def _big(r: ScoreResult) -> float:
+    # the headline score: Full picture for a saved listing, else On paper
+    return r.full_total if r.full_total is not None else r.total
+
+
+def _scores_text(r: ScoreResult) -> str:
+    if r.full_total is None:
+        return f"Score {r.total:.1f}{' (capped)' if r.capped else ''}"
+    return (f"Full picture {r.full_total:.1f}{' (capped)' if r.full_capped else ''} · "
+            f"On paper {r.total:.1f}")
+
+
 def _scale(results: list[ScoreResult]) -> str:
     # place each business on 0-100; nearby marks move to another lane
     lanes: list[float] = []
     marks = []
-    order = sorted(range(len(results)), key=lambda i: results[i].total)
+    order = sorted(range(len(results)), key=lambda i: _big(results[i]))
     placed = {}
     for i in order:
-        pos = max(0.0, min(100.0, results[i].total))
+        pos = max(0.0, min(100.0, _big(results[i])))
         lane = next((k for k, last in enumerate(lanes) if pos - last >= LANE_GAP), None)
         if lane is None:
             if len(lanes) < MAX_LANES:
@@ -104,13 +118,13 @@ def _scale(results: list[ScoreResult]) -> str:
         pos, lane = placed[i]
         rank = i + 1
         kind = "issue" if r.has_data_issues else ("lead" if rank == 1 else "")
-        label = f"Rank {rank}: {r.listing.label}, score {r.total:.1f}"
+        label = f"Rank {rank}: {r.listing.label}, {_scores_text(r)}"
         side = " at-start" if pos < TIP_EDGE else (" at-end" if pos > 100 - TIP_EDGE else "")
         marks.append(
             f'<a class="pin {kind}{side}" href="#listing-{rank}" style="--x:{pos:.2f}%;--lane:{lane}" '
             f'aria-label="{e(label)}"><span class="n">{rank}</span>'
             f'<span class="tip" aria-hidden="true"><b>{e(short_name(r.listing.label))}</b>'
-            f'Score {r.total:.1f}{" (capped)" if r.capped else ""}</span></a>'
+            f'{e(_scores_text(r))}</span></a>'
         )
     lanes_used = max(1, len(lanes))
     ticks = "".join(f'<span class="tick" style="--x:{t}%">{t}</span>' for t in (0, 25, 50, 75, 100))
@@ -147,6 +161,62 @@ def _parts(r: ScoreResult) -> str:
         '<table class="parts"><thead><tr><th scope="col">Part</th><th scope="col">Input</th>'
         '<th scope="col" class="num opt">Sub-score</th><th scope="col" class="num opt">Weight</th>'
         f'<th scope="col" class="num">Points</th></tr></thead><tbody>{rows}{total}</tbody></table>'
+    )
+
+
+def _refs(urls, numbers: dict[str, int]) -> str:
+    # numbered source links; one number per link across the listing
+    marks = []
+    for u in urls:
+        if not safe_url(u):
+            continue
+        n = numbers.setdefault(u, len(numbers) + 1)
+        marks.append(f'<a href="{e(u)}" rel="noopener noreferrer" target="_blank">{n}</a>')
+    return f' <sup class="src">{" ".join(marks)}</sup>' if marks else ""
+
+
+def _factors(r: ScoreResult, numbers: dict[str, int]) -> str:
+    if not r.factors:
+        return ""
+    rows = []
+    for p in r.factors:
+        if p.urls:
+            why = f"{e(p.raw)} <small>({e(p.note)})</small>{_refs(p.urls, numbers)}"
+        elif p.raw == p.note:  # not rated yet
+            why = f'<span class="quiet">{e(p.raw)}</span>'
+        else:
+            why = e(p.raw) + (f" <small>({e(p.note)})</small>" if p.note else "")
+        rows.append(f'<tr><th scope="row">{e(p.name)}</th><td>{why}</td>'
+                    f'<td class="num opt">{p.score:.0f}</td><td class="num opt">{p.weight:.0%}</td>'
+                    f'<td class="num">{p.points:.1f}</td></tr>')
+    label = "Full picture, capped" if r.full_capped else "Full picture"
+    reason = e(r.cap_reason) if r.full_capped else ""
+    rows.append(f'<tr class="sum"><th scope="row">{label}</th><td>{reason}</td><td class="opt"></td>'
+                f'<td class="opt"></td><td class="num">{r.full_total:.1f}</td></tr>')
+    return (
+        '<h4 class="sub">Full picture</h4>'
+        '<p class="quiet small">On paper plus how well it suits a hands-off, low-risk buyer, '
+        'rated from cited evidence.</p>'
+        '<table class="parts"><thead><tr><th scope="col">Factor</th><th scope="col">Rating</th>'
+        '<th scope="col" class="num opt">Sub-score</th><th scope="col" class="num opt">Weight</th>'
+        f'<th scope="col" class="num">Points</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    )
+
+
+def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
+    favour, checking = glance(r, cfg)
+
+    def items(points, empty):
+        if not points:
+            return f'<p class="quiet">{empty}</p>'
+        return "<ul>" + "".join(f"<li>{e(p.text)}{_refs(p.urls, numbers)}</li>" for p in points) + "</ul>"
+
+    return (
+        '<section class="glance">'
+        f'<div class="good"><h4>Working in its favour</h4>{items(favour, "Nothing stands out yet.")}</div>'
+        f'<div class="bad"><h4>Worth checking</h4>'
+        f'{items(checking, "Nothing found by screening. That does not mean there is nothing.")}</div>'
+        '</section>'
     )
 
 
@@ -199,7 +269,7 @@ def _status(l) -> str:
             f'{e(STATUSES[l.status])}</span>')
 
 
-def _research(l, pid: int | None) -> str:
+def _research(l, pid: int | None, numbers: dict[str, int]) -> str:
     # Claude's sourced research; background only, never part of the score
     if not l.status:
         return ""  # a CSV row: no portfolio, no research
@@ -210,7 +280,6 @@ def _research(l, pid: int | None) -> str:
         return ('<section class="research"><h4>Research</h4>'
                 '<p class="quiet">No research yet. Ask Claude to research this listing.</p></section>')
     depth, run = shown
-    numbers: dict[str, int] = {}  # each source link gets one number, in order of first use
     rows = []
     for f in sorted(run["findings"], key=lambda f: TOPICS.index(f["topic"])):
         marks = []
@@ -218,8 +287,11 @@ def _research(l, pid: int | None) -> str:
             n = numbers.setdefault(src["url"], len(numbers) + 1)
             marks.append(f'<a href="{e(src["url"])}" title="{e(src["title"])}" '
                          f'rel="noopener noreferrer" target="_blank">{n}</a>')
+        signal = f.get("signal", "info")
+        mark = {"good": '<i class="sig good" title="In its favour">✓</i>',
+                "concern": '<i class="sig bad" title="Worth checking">!</i>'}.get(signal, "")
         rows.append(f'<div><dt>{e(f["topic"].capitalize())}</dt>'
-                    f'<dd>{e(f["text"])} <sup class="src">{" ".join(marks)}</sup></dd></div>')
+                    f'<dd>{mark}{e(f["text"])} <sup class="src">{" ".join(marks)}</sup></dd></div>')
     brand = f'<p class="quiet">{e(BRAND_NOTE)}</p>' if needs_brand_note(run) else ""
     return (
         '<section class="research"><h4>Research</h4>'
@@ -235,8 +307,12 @@ def _note(l) -> str:
     return f'<h4>Your note</h4><p class="note">{e(l.note)}</p>'
 
 
-def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None) -> str:
+def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Config) -> str:
     l, m = r.listing, r.metrics
+    numbers: dict[str, int] = {}  # source links, numbered in the order they first appear
+    glance_html = _glance(r, cfg, numbers)
+    factors_html = _factors(r, numbers)
+    research_html = _research(l, pid, numbers)
     n_flags = len(r.red_flags) + (1 if r.capped else 0)
     links = []
     if memo:
@@ -246,21 +322,30 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None) -> str:
     if pid is not None:
         links.append(f'<span class="pid">Portfolio ID {pid}. Track it with <code>screenr status {pid} contacted</code>, '
                      f'or remove it with <code>screenr remove {pid}</code></span>')
-    score_note = '<small class="capped">capped</small>' if r.capped else ""
+    if r.full_total is None:
+        score_note = '<small class="capped">capped</small>' if r.capped else ""
+    else:
+        n = rated_count(l)
+        score_note = (
+            ('<small class="capped">capped</small>' if r.full_capped else "")
+            + f'<small class="paper">On paper {r.total:.1f}</small>'
+            + (f'<small class="paper">{n} of {len(RATED_FACTORS)} rated</small>' if n < len(RATED_FACTORS) else "")
+        )
     return f"""
 <li class="listing{' has-issues' if r.has_data_issues else ''}{' lead' if rank == 1 and not r.has_data_issues else ''}{' is-passed' if l.status == 'passed' else ''}" id="listing-{rank}">
   <details>
     <summary>
       <span class="rank">{rank}</span>
       <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
-      <span class="score"><b>{r.total:.1f}</b>{score_note}</span>
+      <span class="score"><b>{_big(r):.1f}</b>{score_note}</span>
       <span class="fig"><span>Multiple</span><b>{ratio(m.multiple, '×')}</b></span>
       <span class="fig"><span>Price to revenue</span><b>{ratio(m.price_to_revenue)}</b></span>
       <span class="fig"><span>DSCR</span><b>{e(dscr_text(r))}</b></span>
       <span class="fig flagcount{' none' if not n_flags else ''}"><span>Red flags</span><b>{n_flags}</b></span>
     </summary>
     <div class="body">
-      <section><h4>Why this score</h4>{_parts(r)}{_research(l, pid)}</section>
+      {glance_html}
+      <section><h4>Why this score</h4>{'<h4 class="sub">On paper</h4>' if r.factors else ''}{_parts(r)}{factors_html}{research_html}</section>
       <section>{_note(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
         <p class="links">{''.join(links)}</p></section>
     </div>
@@ -283,7 +368,7 @@ def render_page(
 
     def rows(items):
         return "".join(
-            _row(i, r, memo_names[i - 1] if memo_names else None, ids[i - 1] if ids else None)
+            _row(i, r, memo_names[i - 1] if memo_names else None, ids[i - 1] if ids else None, cfg)
             for i, r in items
         )
 
@@ -296,6 +381,16 @@ def render_page(
             f'<ol class="listings">{rows(messy)}</ol></section>'
         )
     count = _plural(len(results), "business", "businesses")
+    two = any(r.full_total is not None for r in results)
+    score_head = "Full picture" if two else "Score"
+    lede = (
+        "A first filter, not a verdict. Each business gets two scores. <b>On paper</b> is how its own numbers "
+        "hold up against a lender’s math and your settings. <b>Full picture</b> adds how well it suits a "
+        "hands-off, low-risk buyer, rated from cited research. It’s screening only and not financial advice."
+        if two else
+        "A first filter, not a verdict. Each score shows how a listing’s own numbers hold up "
+        "against a lender’s math and your settings. It’s screening only and not financial advice."
+    )
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -315,13 +410,12 @@ def render_page(
 <main>
   <section class="intro">
     <h1>{count}, ranked by how well they screen.</h1>
-    <p class="lede">A first filter, not a verdict. Each score shows how a listing’s own numbers hold up
-    against a lender’s math and your settings. It’s screening only and not financial advice.</p>
+    <p class="lede">{lede}</p>
   </section>
   {_scale(results)}
   <section class="group">
     <h2>Ranked</h2>
-    <div class="cols" aria-hidden="true"><span></span><span></span><span>Score</span><span>Multiple</span><span>Price to revenue</span><span>DSCR</span><span>Red flags</span></div>
+    <div class="cols" aria-hidden="true"><span></span><span></span><span>{score_head}</span><span>Multiple</span><span>Price to revenue</span><span>DSCR</span><span>Red flags</span></div>
     <ol class="listings">{rows(clean) if clean else '<li class="quiet">Nothing has complete data yet.</li>'}</ol>
   </section>
   {messy_block}
@@ -464,6 +558,20 @@ summary:hover .name { text-decoration: underline; text-decoration-color: var(--b
 .score { text-align: right; }
 .score b { font: 500 34px/1 var(--display); letter-spacing: -.01em; }
 .capped { display: block; color: var(--garnet); font-size: 13px; margin-top: 4px; }
+.paper { display: block; color: var(--soft); font-size: 13px; margin-top: 4px; }
+.glance { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 40px;
+  padding: 18px 0 22px; border-bottom: 1px solid var(--rule); }
+.glance ul { list-style: none; margin: 0; padding: 0; }
+.glance li { position: relative; padding: 0 0 10px 26px; overflow-wrap: anywhere; }
+.glance li::before { position: absolute; left: 0; top: 0; font-weight: 700; width: 18px; text-align: center; }
+.glance .good li::before { content: "✓"; color: var(--sage); }
+.glance .bad li::before { content: "!"; color: var(--garnet); }
+.glance .quiet { margin: 0; font-size: 15px; }
+h4.sub { margin: 22px 0 10px; color: var(--soft); font-weight: 500; }
+.body > section > h4.sub:first-of-type { margin-top: 0; }
+.sig { font-style: normal; font-weight: 700; margin-right: 6px; }
+.sig.good { color: var(--sage); } .sig.bad { color: var(--garnet); }
+.quiet.small { font-size: 13px; margin: -6px 0 10px; }
 .fig { text-align: right; }
 /* labels stay readable by screen readers, hidden on wide screens */
 .fig span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -531,6 +639,7 @@ h4 { font: 600 15px/1.3 var(--text); margin: 0 0 12px; }
   .parts .opt { display: none; }
   .parts tbody th { white-space: normal; }
   .findings div { grid-template-columns: 1fr; gap: 2px; }
+  .glance { grid-template-columns: 1fr; gap: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
