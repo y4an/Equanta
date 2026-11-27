@@ -55,6 +55,12 @@ note_max_chars = 1000     # longest note per listing. ASSUMPTION: room for a
                           # few sentences; raise it if you keep longer notes
                           # Kept outside the repo so your research stays private.
 
+[app]                     # the local page opened with `equanta open`
+confirm_seconds = 3       # wait before "Yes, remove" works. ASSUMPTION: long
+                          # enough to stop a slip, short enough not to annoy
+max_body_bytes = 1024     # biggest request body accepted. ASSUMPTION: a
+                          # request is just {"id": N}, so this is generous
+
 [factors]                 # "Full picture" = On paper x paper + each buyer
                           # factor's 0-100 rating x its weight (add up to 1.0).
                           # Ratings come from Claude with cited evidence.

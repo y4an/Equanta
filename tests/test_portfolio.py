@@ -11,6 +11,7 @@ from equanta.portfolio import (
     empty,
     load,
     remove,
+    restore,
     save,
     to_listings,
 )
@@ -302,3 +303,73 @@ def test_report_keeps_old_memos_until_new_ones_are_written(tmp_path):
 def test_url_with_trailing_newline_rejected():
     from equanta.portfolio import safe_url
     assert not safe_url("https://example.com/x\n")
+
+
+# --- archive and restore -----------------------------------------------------
+
+def test_remove_archives_and_restore_keeps_everything():
+    data = empty()
+    a = add(data, FIELDS, today="2026-11-26")
+    a["status"], a["note"] = "contacted", "called"
+    before = json.loads(json.dumps(a))
+    remove(data, a["id"], "2026-11-27")
+    assert data["listings"] == [] and to_listings(data) == []
+    assert data["archived"][0]["removed"] == "2026-11-27"
+    assert data["archived"][0]["status"] == "contacted"
+    back = restore(data, a["id"])
+    assert back == before and data["archived"] == [] and data["listings"] == [before]
+
+
+def test_restore_unknown_id_errors():
+    with pytest.raises(PortfolioError, match="no removed listing #4"):
+        restore(empty(), 4)
+
+
+def test_ids_not_reused_after_archive():
+    data = empty()
+    a = add(data, FIELDS, today="2026-11-26")
+    remove(data, a["id"], "2026-11-27")
+    b = add(data, {**FIELDS, "name": "Other"}, today="2026-11-27")
+    assert (a["id"], b["id"], data["next_id"]) == (1, 2, 3)
+
+
+def test_archived_survives_save_load(tmp_path):
+    data = empty()
+    add(data, FIELDS, today="2026-11-26")
+    remove(data, 1, "2026-11-27")
+    save(tmp_path / "portfolio.json", data)
+    assert load(tmp_path / "portfolio.json")["archived"][0]["id"] == 1
+
+
+@pytest.mark.parametrize("bad", [
+    "nope",
+    [{"id": 5}],  # no fields
+    [{"id": 5, "fields": {}}],  # no removed date
+    [{"id": 5, "fields": {}, "removed": 7}],
+    [{"id": 5, "fields": {"bogus": "x"}, "removed": "d"}],
+    [{"id": 1, "fields": {}, "removed": "d"}],  # same ID as a live listing
+    [{"id": 9, "fields": {}, "removed": "d"}],  # above next_id
+])
+def test_bad_archived_is_rejected(tmp_path, bad):
+    data = empty()
+    add(data, FIELDS, today="2026-11-26")  # live listing 1, next_id 2
+    data["archived"] = bad
+    path = tmp_path / "portfolio.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(PortfolioError):
+        load(path)
+
+
+def test_cli_remove_restore_list_removed(tmp_path, capsys):
+    cli(tmp_path, *add_args())
+    capsys.readouterr()
+    assert cli(tmp_path, "remove", "1") == 0
+    assert "undo with: equanta restore 1" in capsys.readouterr().out
+    assert cli(tmp_path, "list", "--removed") == 0
+    assert "#1 Test HVAC" in capsys.readouterr().out
+    assert cli(tmp_path, "restore", "1") == 0
+    assert "Restored #1" in capsys.readouterr().out
+    assert cli(tmp_path, "list", "--removed") == 0
+    assert "No removed" in capsys.readouterr().out
+    assert cli(tmp_path, "restore", "1") == 2  # nothing to restore
+    assert cli(tmp_path, "restore", "x") == 2

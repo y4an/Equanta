@@ -21,7 +21,7 @@ from .memo import memo_filename, render_memo
 from .models import FIELDS
 from .page import render_page, write_page
 from .portfolio import (
-    FILE_NAME, STATUSES, PortfolioError, add, load, locked, remove, save, set_status, to_listings,
+    FILE_NAME, STATUSES, PortfolioError, add, load, locked, remove, restore, save, set_status, to_listings,
 )
 from .ratings import set_ratings
 from .report import DISCLAIMER, ranked_table, score_summary
@@ -273,18 +273,37 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True),
     )
     def remove_listing(listing_id: int) -> str:
-        """Delete one saved listing by its ID. Only do this when the user asks."""
+        """Remove one saved listing by its ID. It is archived, not deleted, and restore_listing brings it back. Only do this when the user asks."""
         _, where, path = setup()
         try:
             with locked(where):
                 data = load(path)
-                entry = remove(data, listing_id)
+                entry = remove(data, listing_id, datetime.date.today().isoformat())
                 save(path, data)
         except PortfolioError as e:
             raise ToolError(str(e)) from None
         except OSError as e:
             raise ToolError(f"can't write the portfolio ({e.strerror})") from None
-        return f"Removed ID {listing_id}: {short(entry['fields'].get('name') or '(unnamed)')}."
+        return (f"Removed ID {listing_id}: {short(entry['fields'].get('name') or '(unnamed)')}. "
+                f"It is archived; undo with restore_listing(listing_id={listing_id}).")
+
+    @server.tool(
+        title="Restore a removed listing to the Equanta portfolio",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False),
+    )
+    def restore_listing(listing_id: int) -> str:
+        """Put a removed listing back with its old ID, notes, research and ratings."""
+        _, where, path = setup()
+        try:
+            with locked(where):
+                data = load(path)
+                entry = restore(data, listing_id)
+                save(path, data)
+        except PortfolioError as e:
+            raise ToolError(str(e)) from None
+        except OSError as e:
+            raise ToolError(f"can't write the portfolio ({e.strerror})") from None
+        return f"Restored ID {listing_id}: {short(entry['fields'].get('name') or '(unnamed)')}."
 
     @server.tool(
         title="Write the Equanta portfolio page",

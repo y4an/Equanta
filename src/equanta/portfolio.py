@@ -67,7 +67,10 @@ def _check_shape(data) -> None:
     ):
         raise bad
     ids = []
-    for e in data["listings"]:
+    archived = data.get("archived", [])
+    if not isinstance(archived, list):
+        raise bad
+    for e in data["listings"] + archived:
         if not (
             isinstance(e, dict)
             and _is_id(e.get("id"))
@@ -79,6 +82,7 @@ def _check_shape(data) -> None:
             and e.get("status", "new") in STATUSES
             and isinstance(e.get("note", ""), str)
             and isinstance(e.get("status_changed", ""), str)
+            and isinstance(e.get("removed", ""), str)
         ):
             raise bad
         from .research import check_research  # research imports this module
@@ -88,6 +92,8 @@ def _check_shape(data) -> None:
 
         check_ratings(e.get("ratings", {}))
         ids.append(e["id"])
+    if any(not isinstance(e.get("removed"), str) for e in archived):
+        raise bad  # an archived entry must say when it was removed
     if len(ids) != len(set(ids)):
         raise PortfolioError("portfolio file has the same listing ID twice")
     if ids and data["next_id"] <= max(ids):
@@ -197,11 +203,28 @@ def add(
     return entry
 
 
-def remove(data: dict, listing_id: int) -> dict:
+def remove(data: dict, listing_id: int, today: str = "") -> dict:
+    """Archive a listing (nothing is lost). Undo with restore()."""
     for i, e in enumerate(data["listings"]):
         if e["id"] == listing_id:
-            return data["listings"].pop(i)
+            entry = data["listings"].pop(i)
+            entry["removed"] = today
+            data.setdefault("archived", []).append(entry)
+            return entry
     raise PortfolioError(f"no listing #{listing_id} in the portfolio")
+
+
+def restore(data: dict, listing_id: int) -> dict:
+    """Move an archived listing back, with its old ID."""
+    archived = data.get("archived", [])
+    for i, e in enumerate(archived):
+        if e["id"] == listing_id:
+            entry = archived.pop(i)
+            entry.pop("removed", None)
+            data["listings"].append(entry)
+            data["listings"].sort(key=lambda x: x["id"])
+            return entry
+    raise PortfolioError(f"no removed listing #{listing_id} to restore")
 
 
 def _status_key(text: str) -> str:

@@ -307,7 +307,7 @@ def _note(l) -> str:
     return f'<h4>Your note</h4><p class="note">{e(l.note)}</p>'
 
 
-def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Config) -> str:
+def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Config, app: bool = False) -> str:
     l, m = r.listing, r.metrics
     numbers: dict[str, int] = {}  # source links, numbered in the order they first appear
     glance_html = _glance(r, cfg, numbers)
@@ -322,6 +322,8 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     if pid is not None:
         links.append(f'<span class="pid">Portfolio ID {pid}. Track it with <code>equanta status {pid} contacted</code>, '
                      f'or remove it with <code>equanta remove {pid}</code></span>')
+    if app and pid is not None:  # only on the page served by `equanta open`
+        links.append(f'<button type="button" class="rm" data-id="{int(pid)}" data-name="{e(l.label)}">Remove</button>')
     if r.full_total is None:
         score_note = '<small class="capped">capped</small>' if r.capped else ""
     else:
@@ -361,6 +363,7 @@ def render_page(
     memo_names: list[str] | None = None,
     ids: list[int] | None = None,
     today: str = "",
+    app: dict | None = None,  # set only by `equanta open` (see app.py)
 ) -> str:
     today = today or datetime.date.today().isoformat()
     clean = [(i, r) for i, r in enumerate(results, 1) if not r.has_data_issues]
@@ -368,7 +371,7 @@ def render_page(
 
     def rows(items):
         return "".join(
-            _row(i, r, memo_names[i - 1] if memo_names else None, ids[i - 1] if ids else None, cfg)
+            _row(i, r, memo_names[i - 1] if memo_names else None, ids[i - 1] if ids else None, cfg, bool(app))
             for i, r in items
         )
 
@@ -391,12 +394,17 @@ def render_page(
         "A first filter, not a verdict. Each score shows how a listing’s own numbers hold up "
         "against a lender’s math and your settings. It’s screening only and not financial advice."
     )
+    csp, extra_head, extra_body = "", "", ""
+    if app:
+        from .app import page_parts  # app imports this module
+
+        csp, extra_head, extra_body = page_parts(app)
     return f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'{csp}">{extra_head}
 <meta name="referrer" content="no-referrer">
 <title>Equanta: {count}, ranked</title>
 <link rel="icon" href="{FAVICON}">
@@ -419,6 +427,7 @@ def render_page(
     <ol class="listings">{rows(clean) if clean else '<li class="quiet">Nothing has complete data yet.</li>'}</ol>
   </section>
   {messy_block}
+  {extra_body}
 </main>
 <footer class="foot">
   <p class="disclaimer">{e(DISCLAIMER)}</p>

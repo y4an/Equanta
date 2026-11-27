@@ -44,7 +44,7 @@ def server(tmp_path):
 
 def test_tools_are_listed_with_safety_hints(server):
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
-    assert set(tools) == {"add_listing", "show_portfolio", "get_memo", "remove_listing",
+    assert set(tools) == {"add_listing", "show_portfolio", "get_memo", "remove_listing", "restore_listing",
                           "set_listing_status", "save_research", "save_ratings", "write_portfolio_page"}
     assert tools["show_portfolio"].annotations.read_only_hint is True
     assert tools["remove_listing"].annotations.destructive_hint is True
@@ -58,6 +58,15 @@ def test_add_show_memo_remove(server):
     assert "Cash Flow (SDE): $380K" in memo and DISCLAIMER in memo
     assert "Removed ID 1" in call(server, "remove_listing", listing_id=1)
     assert "empty" in call(server, "show_portfolio")
+
+
+def test_remove_archives_and_restore_brings_back(server):
+    call(server, "add_listing", **LISTING)
+    assert "restore_listing" in call(server, "remove_listing", listing_id=1)
+    assert "Restored ID 1" in call(server, "restore_listing", listing_id=1)
+    assert "Harbor Pest Control" in call(server, "show_portfolio")
+    with pytest.raises(ToolError):
+        asyncio.run(server.call_tool("restore_listing", {"listing_id": 1}))
 
 
 def test_number_not_in_quote_is_refused_and_not_saved(server, tmp_path):
@@ -124,7 +133,7 @@ def test_real_stdio_handshake(tmp_path):
         send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = json.loads(proc.stdout.readline())
-        assert len(tools["result"]["tools"]) == 8
+        assert len(tools["result"]["tools"]) == 9
     finally:
         proc.stdin.close()
         proc.terminate()
