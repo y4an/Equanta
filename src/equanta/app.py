@@ -14,7 +14,6 @@ import sys
 import threading
 import traceback
 import webbrowser
-from http.cookies import CookieError, SimpleCookie
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -177,13 +176,14 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") == f"{HOST}:{self.server.port}"
 
     def _session_ok(self) -> bool:
-        try:
-            jar = SimpleCookie(self.headers.get("Cookie", ""))
-        except CookieError:
-            return False
-        morsel = jar.get(COOKIE_NAME)
-        sent = morsel.value if morsel else ""
-        return self.server.session_ok(sent)
+        # split by hand: another local server's malformed cookie must not hide ours
+        for header in self.headers.get_all("Cookie") or []:
+            for pair in header.split(";"):
+                name, sep, value = pair.strip().partition("=")
+                if sep and name.strip() == self.server.cookie_name:
+                    if self.server.session_ok(value.strip()):
+                        return True
+        return False
 
     def do_GET(self):
         try:
@@ -199,13 +199,20 @@ class Handler(BaseHTTPRequestHandler):
         if url.path != "/":
             return self._text(404, "Not found.")
         if url.query:
+            if self._session_ok():  # e.g. the launch link reopened from history
+                self.send_response(303)
+                self.send_header("Location", "/")
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
             code = (parse_qs(url.query).get("k") or [""])[0]
             session = self.server.use_launch_code(code)
             if session is None:
                 return self._text(403, NO_SESSION)
             self.send_response(303)
             self.send_header("Location", "/")
-            self.send_header("Set-Cookie", f"{COOKIE_NAME}={session}; HttpOnly; SameSite=Strict; Path=/")
+            self.send_header("Set-Cookie", f"{self.server.cookie_name}={session}; HttpOnly; SameSite=Strict; Path=/")
             self.send_header("Content-Length", "0")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -269,6 +276,8 @@ class AppServer(ThreadingHTTPServer):
         self.session: str | None = None
         self._lock = threading.Lock()
         self.port = self.server_address[1]
+        # the port is in the name so two servers' cookies don't overwrite each other
+        self.cookie_name = f"{COOKIE_NAME}_{self.port}"
 
     @property
     def url(self) -> str:

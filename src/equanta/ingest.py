@@ -49,6 +49,9 @@ def _to_number(raw: str) -> float | None:
     return value
 
 
+to_number = _to_number  # public name for other modules
+
+
 def _parse_number(listing: Listing, field: str, raw: str) -> None:
     if not raw.strip():
         listing.issues.append(Issue(field, raw, "missing"))

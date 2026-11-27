@@ -7,7 +7,7 @@ here when shown. Every string returned is plain text: callers escape it.
 import datetime
 from dataclasses import dataclass
 
-from .ingest import _to_number  # same parsing as a CSV amount
+from .ingest import to_number  # same parsing as a CSV amount
 from .models import FIELDS
 
 LABELS = {
@@ -52,7 +52,7 @@ def _money(x: float) -> str:
 
 def price_move(old_raw: str, new_raw: str) -> tuple[float, float, float] | None:
     """(old, new, percent change) of two price texts, or None if either isn't a price."""
-    old, new = _to_number(old_raw or ""), _to_number(new_raw or "")
+    old, new = to_number(old_raw or ""), to_number(new_raw or "")
     if old is None or new is None or old <= 0 or new <= 0 or old == new:
         return None
     return old, new, (new - old) / old * 100
@@ -60,7 +60,9 @@ def price_move(old_raw: str, new_raw: str) -> tuple[float, float, float] | None:
 
 def _pct(x: float) -> str:
     x = abs(x)
-    return UNDER_ONE if round(x) == 0 else f"{x:.0f}%"
+    if round(x) == 0:
+        return UNDER_ONE
+    return f"{int(x + 0.5)}%"  # half rounds up (plain round() goes to even)
 
 
 def _shown(field: str, raw: str) -> str:
@@ -68,7 +70,7 @@ def _shown(field: str, raw: str) -> str:
     if not raw.strip():
         return "(blank)"
     if field in MONEY_FIELDS:
-        n = _to_number(raw)
+        n = to_number(raw)
         if n is not None:
             return _money(n)
     return f'"{" ".join(raw.split())}"'

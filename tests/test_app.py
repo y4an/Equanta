@@ -46,7 +46,7 @@ def login(srv):
     r = conn.getresponse()
     r.read()
     conn.close()
-    return re.search(r"equanta_session=([^;]+)", r.getheader("Set-Cookie")).group(1)
+    return re.search(rf"{srv.cookie_name}=([^;]+)", r.getheader("Set-Cookie")).group(1)
 
 
 def request(srv, method, path, body=None, headers=None, host=None, token=True, ctype=True, cookie=True):
@@ -54,7 +54,7 @@ def request(srv, method, path, body=None, headers=None, host=None, token=True, c
     if cookie:
         if getattr(srv, "test_session", None) is None:
             srv.test_session = login(srv)
-        h["Cookie"] = f"equanta_session={srv.test_session}"
+        h["Cookie"] = f"{srv.cookie_name}={srv.test_session}"
     if token:
         h[TOKEN_HEADER] = srv.token
     if ctype and body is not None:
@@ -239,7 +239,7 @@ def test_valid_code_gives_303_and_session_cookie(srv):
     status, _, r = request(srv, "GET", f"/?k={srv.launch_code}", cookie=False)
     assert status == 303 and r.getheader("Location") == "/"
     c = r.getheader("Set-Cookie")
-    assert c.startswith("equanta_session=") and "HttpOnly" in c and "SameSite=Strict" in c
+    assert c.startswith(srv.cookie_name + "=") and "HttpOnly" in c and "SameSite=Strict" in c
     assert "Path=/" in c and "Max-Age" not in c and "Expires" not in c
 
 
@@ -256,7 +256,7 @@ def test_wrong_code_is_403_and_does_not_burn_the_real_one(srv):
 
 def test_wrong_cookie_is_403(srv):
     login(srv)
-    assert request(srv, "GET", "/", cookie=False, headers={"Cookie": "equanta_session=nope"})[0] == 403
+    assert request(srv, "GET", "/", cookie=False, headers={"Cookie": srv.cookie_name + "=nope"})[0] == 403
 
 
 def test_get_with_cookie_works_and_page_is_not_cached(srv):

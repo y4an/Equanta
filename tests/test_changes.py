@@ -394,3 +394,22 @@ def test_connector_gone_undo_and_unknown_id(server):
 def test_connector_instructions_mention_readding():
     assert "Re-adding a saved link updates" in INSTRUCTIONS
     assert "mark_listing_gone" in INSTRUCTIONS
+
+
+def test_money_formatting_only_change_records_nothing():
+    data, entry = saved()
+    _, upd = save_listing(data, dict(FIELDS, asking_price="$500k"), source_url=URL, today="2026-11-09")
+    assert upd.changes == {} and "history" not in entry
+    assert entry["fields"]["asking_price"] == "$500k"  # new text is still saved
+
+
+def test_money_real_change_still_recorded():
+    data, entry = saved()
+    _, upd = save_listing(data, dict(FIELDS, asking_price="$450k"), source_url=URL, today="2026-11-09")
+    assert "asking_price" in upd.changes and entry["history"]
+
+
+def test_percent_rounds_half_up():
+    data, _ = saved("2026-10-01")
+    save_listing(data, dict(FIELDS, asking_price="$437,500"), source_url=URL, today="2026-11-10")
+    assert [b.text for b in badges(listing(data), "2026-11-11", DAYS)] == ["Price down 13%"]

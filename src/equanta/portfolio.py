@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from collections.abc import Iterator
 from pathlib import Path
 
-from .ingest import parse_row
+from .changes import MONEY_FIELDS
+from .ingest import parse_row, to_number
 from .models import FIELDS, Listing
 
 VERSION = 1
@@ -267,8 +268,13 @@ def update(
     def norm(v: str) -> str:
         return " ".join(v.split()).casefold()
 
+    def same_money(f: str) -> bool:
+        # "$500,000" and "$500k" are the same number: formatting only
+        a, b = to_number(old.get(f, "")), to_number(new_fields[f])
+        return f in MONEY_FIELDS and a is not None and a == b
+
     changes = {f: [old.get(f, ""), new_fields[f]] for f in FIELDS
-               if norm(old.get(f, "")) != norm(new_fields[f])}
+               if norm(old.get(f, "")) != norm(new_fields[f]) and not same_money(f)}
     result = Update(entry, changes, entry.get("last_checked") or entry.get("added", ""),
                     bool(entry.get("gone")))
     entry["fields"] = new_fields
