@@ -46,6 +46,7 @@ class Listing:
     status: str = ""  # your own status (portfolio only), e.g. "contacted"
     note: str = ""  # your own note (portfolio only)
     status_changed: str = ""  # date the status last changed
+    research: dict = field(default_factory=dict)  # "quick"/"deep" -> saved run
 
     @property
     def where(self) -> str:

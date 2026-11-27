@@ -83,6 +83,15 @@ note_max_chars = 1000     # longest note per listing. ASSUMPTION: room for a
                           # few sentences; raise it if you keep longer notes
                           # Kept outside the repo so your research stays private.
 
+[research]                # sourced research Claude saves next to a listing.
+                          # It never changes a score. ASSUMPTION: sized so a
+                          # deep dive fits on one screen
+finding_max_chars = 400   # one finding is one line, at most this long
+max_findings = 12         # findings per run (quick read or deep dive)
+max_sources_per_finding = 4
+source_title_max_chars = 120
+max_researchers = 4       # researchers in one deep dive (charter cap)
+
 [sanity]                  # red flags for numbers that look wrong
 min_multiple = 0.5        # price under 0.5x SDE is suspicious
 max_multiple = 10.0       # over 10x is far outside small-business norms

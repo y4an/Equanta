@@ -81,6 +81,9 @@ def _check_shape(data) -> None:
             and isinstance(e.get("status_changed", ""), str)
         ):
             raise bad
+        from .research import check_research  # research imports this module
+
+        check_research(e.get("research"))
         ids.append(e["id"])
     if len(ids) != len(set(ids)):
         raise PortfolioError("portfolio file has the same listing ID twice")
@@ -259,5 +262,6 @@ def to_listings(data: dict) -> list[Listing]:
         listing.status = e.get("status", "new")
         listing.note = e.get("note", "")
         listing.status_changed = e.get("status_changed", "")
+        listing.research = e.get("research", {})
         out.append(listing)
     return out

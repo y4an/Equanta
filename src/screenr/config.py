@@ -91,6 +91,17 @@ class Industry:
 
 
 @dataclass(frozen=True)
+class ResearchLimits:
+    """Limits on research Claude saves for a listing."""
+
+    finding_max_chars: int
+    max_findings: int
+    max_sources_per_finding: int
+    source_title_max_chars: int
+    max_researchers: int
+
+
+@dataclass(frozen=True)
 class Config:
     assumptions: Assumptions
     loan_rate: LoanRate
@@ -102,6 +113,7 @@ class Config:
     industries: dict[str, Industry]
     portfolio_dir: str  # where saved listings and their reports live
     note_max_chars: int  # longest note you can keep on a listing
+    research: ResearchLimits
 
 
 def _is_number(v) -> bool:
@@ -242,8 +254,19 @@ def parse_config(data: dict) -> Config:
 
     return Config(
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
-        port["dir"].strip(), limit,
+        port["dir"].strip(), limit, _research(data),
     )
+
+
+def _research(data: dict) -> ResearchLimits:
+    t = _table(data, "research")
+    vals = {}
+    for key in ResearchLimits.__dataclass_fields__:
+        v = t.get(key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"research.{key} must be a whole number above 0")
+        vals[key] = v
+    return ResearchLimits(**vals)
 
 
 def load_config(path: str | Path) -> Config:

@@ -1,0 +1,136 @@
+"""Sourced research Claude saves next to a listing.
+
+Claude does the web work; Screenr only checks, stores and shows it. Research
+is background: it never changes a score, a rank or a red flag. Text comes
+from web pages, so it's cleaned here and escaped wherever it's shown.
+"""
+
+import re
+
+from .config import ResearchLimits
+from .portfolio import PortfolioError, safe_url
+
+TOPICS = ("market", "claims", "comparables", "brand", "risks")
+DEPTHS = ("quick", "deep")
+
+
+def _one_line(text: str) -> str:
+    text = re.sub(r"[\x00-\x1f\x7f\x85  ]+", " ", text)
+    return " ".join(text.split())
+
+
+def _check_finding(f, where: str) -> None:
+    # structure only; used for saved files, which may be hand-edited
+    bad = PortfolioError(f"portfolio file has unexpected research in {where}")
+    if not (
+        isinstance(f, dict)
+        and f.get("topic") in TOPICS
+        and isinstance(f.get("text"), str)
+        and isinstance(f.get("sources"), list)
+        and f["sources"]
+    ):
+        raise bad
+    for s in f["sources"]:
+        if not (
+            isinstance(s, dict)
+            and isinstance(s.get("title"), str)
+            and isinstance(s.get("url"), str)
+            and safe_url(s["url"])
+        ):
+            raise bad
+
+
+def check_research(obj) -> None:
+    """Check the shape of a listing's saved research. Missing is fine."""
+    if obj is None:
+        return
+    if not isinstance(obj, dict) or not set(obj) <= set(DEPTHS):
+        raise PortfolioError("portfolio file has unexpected research")
+    for depth, run in obj.items():
+        if not (
+            isinstance(run, dict)
+            and isinstance(run.get("date"), str)
+            and isinstance(run.get("researchers"), int)
+            and not isinstance(run.get("researchers"), bool)
+            and isinstance(run.get("brand", ""), str)
+            and isinstance(run.get("findings"), list)
+            and run["findings"]
+        ):
+            raise PortfolioError(f"portfolio file has unexpected research ({depth})")
+        for f in run["findings"]:
+            _check_finding(f, depth)
+
+
+def _clean(findings, limits: ResearchLimits) -> list[dict]:
+    # new research from Claude: clean it, then hold it to the config limits
+    if not isinstance(findings, list) or not findings:
+        raise PortfolioError("research needs at least one finding")
+    if len(findings) > limits.max_findings:
+        raise PortfolioError(f"{len(findings)} findings; the limit is {limits.max_findings} (research.max_findings)")
+    out = []
+    for f in findings:
+        if not isinstance(f, dict) or f.get("topic") not in TOPICS:
+            raise PortfolioError(f"each finding needs a topic, one of: {', '.join(TOPICS)}")
+        text = _one_line(str(f.get("text", "")))
+        if not text:
+            raise PortfolioError("a finding has no text")
+        if len(text) > limits.finding_max_chars:
+            raise PortfolioError(f"a finding is {len(text)} characters; the limit is "
+                                 f"{limits.finding_max_chars} (research.finding_max_chars)")
+        sources = f.get("sources")
+        if not isinstance(sources, list) or not sources:
+            raise PortfolioError("every finding needs at least one source")
+        if len(sources) > limits.max_sources_per_finding:
+            raise PortfolioError(f"a finding has {len(sources)} sources; the limit is "
+                                 f"{limits.max_sources_per_finding} (research.max_sources_per_finding)")
+        clean_sources = []
+        for s in sources:
+            if not isinstance(s, dict):
+                raise PortfolioError("each source needs a title and a link")
+            url = str(s.get("url", "")).strip()
+            if not safe_url(url):
+                raise PortfolioError("source link must start with http:// or https:// and have no spaces or < >")
+            title = _one_line(str(s.get("title", ""))) or url
+            if len(title) > limits.source_title_max_chars:
+                raise PortfolioError(f"a source title is {len(title)} characters; the limit is "
+                                     f"{limits.source_title_max_chars} (research.source_title_max_chars)")
+            clean_sources.append({"title": title, "url": url})
+        out.append({"topic": f["topic"], "text": text, "sources": clean_sources})
+    return out
+
+
+def set_research(
+    data: dict,
+    listing_id: int,
+    depth: str,
+    findings: list[dict],
+    researchers: int,
+    today: str,
+    *,
+    limits: ResearchLimits,
+    brand: str = "",
+) -> dict:
+    """Save a research run on a listing, replacing the earlier run of that depth."""
+    if depth not in DEPTHS:
+        raise PortfolioError(f'unknown research depth "{depth}". Use one of: {", ".join(DEPTHS)}')
+    if not (isinstance(researchers, int) and not isinstance(researchers, bool)
+            and 1 <= researchers <= limits.max_researchers):
+        raise PortfolioError(f"researchers must be 1 to {limits.max_researchers} (research.max_researchers)")
+    entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
+    if entry is None:
+        raise PortfolioError(f"no listing #{listing_id} in the portfolio")
+    run = {"date": today, "researchers": researchers, "findings": _clean(findings, limits)}
+    brand = _one_line(brand)[: limits.source_title_max_chars]
+    old = entry.get("research", {}).get(depth, {})
+    if not brand and depth == "deep":
+        brand = old.get("brand", "")  # a rerun without a name keeps the one we had
+    if brand:
+        run["brand"] = brand
+    entry.setdefault("research", {})[depth] = run
+    return run
+
+
+def run_summary(run: dict) -> tuple[int, int]:
+    """(findings, unique source links) in a run."""
+    urls = {s["url"] for f in run.get("findings", []) for s in f.get("sources", [])}
+    return len(run.get("findings", [])), len(urls)
