@@ -59,6 +59,18 @@ def dscr(cash_flow: float, debt_service: float) -> float | None:
     return cash_flow / debt_service
 
 
+def breakeven_sde(threshold: float, debt_service: float, manager_salary: float) -> float:
+    # threshold x debt service + manager salary: the sde where dscr equals the threshold
+    return threshold * debt_service + manager_salary
+
+
+def sde_cushion(sde: float, breakeven: float) -> float | None:
+    # (sde - breakeven_sde) / sde; no meaning when sde is zero or negative
+    if sde <= 0:
+        return None
+    return (sde - breakeven) / sde
+
+
 def cash_return(cash_flow: float, debt_service: float, equity: float) -> float | None:
     # cash left after all loan payments / cash put in; n/a with no cash in
     if equity <= 0:
@@ -166,6 +178,20 @@ def compute_metrics(listing: Listing, cfg: Config) -> Metrics:
         m.dscr = dscr(m.cash_flow_for_debt, m.total_debt_service)
     if m.cash_flow_for_debt is not None and m.annual_debt_service:
         m.dscr_bank_only = dscr(m.cash_flow_for_debt, m.annual_debt_service)
+
+    # stress test: how far sde can fall before dscr hits the threshold.
+    # The salary comes from revenue only, so it doesn't move with sde.
+    if sde is None:
+        m.notes["sde_cushion"] = "missing sde"
+    elif sde <= 0:
+        m.notes["sde_cushion"] = "sde is zero or negative"
+    elif m.notes.get("dscr") == "no debt":
+        m.notes["sde_cushion"] = "no debt"
+    elif m.total_debt_service is None:
+        m.notes["sde_cushion"] = "needs debt service, see above"
+    else:
+        m.breakeven_sde = breakeven_sde(a.dscr_threshold, m.total_debt_service, m.manager_salary)
+        m.sde_cushion = sde_cushion(sde, m.breakeven_sde)
 
     # cash return on the down payment; the seller note counts as debt
     if m.cash_flow_for_debt is None or m.annual_debt_service is None:

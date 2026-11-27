@@ -9,6 +9,7 @@ from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
+from .stress import stress_cell, stress_sentence
 from .verdict import verdict, verdict_sources
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
 
@@ -99,10 +100,18 @@ def _metric_rows(result: ScoreResult, cfg: Config) -> list[str]:
         f"{sn.annual_rate:.2%} over {sn.term_years:g} yrs, starts after {sn.standby_years:g} yr standby |",
         f"| DSCR | {ratio(m.dscr)} | {note('dscr', dscr_how)} |",
         f"| DSCR, bank only | {ratio(m.dscr_bank_only)} | during seller note standby |",
+        f"| Earnings cushion (SDE cushion) | {stress_cell(m)} | "
+        f"{note('sde_cushion', f'(sde - breakeven_sde) / sde; breakeven_sde = {cfg.assumptions.dscr_threshold:g} x debt service + manager salary')} |",
         f"| Cash return / yr | {'n/a' if m.cash_return is None else f'{m.cash_return:.0%}'} | "
         f"{note('cash_return', '(cash_flow_for_debt - bank - seller note debt service) / down payment')} |",
     ]
     return rows
+
+
+def _stress_line(result: ScoreResult, cfg: Config) -> list[str]:
+    # plain-words line under the metrics table (SDE cushion, display only)
+    s = stress_sentence(result.metrics, cfg)
+    return ["", f"{s} (SDE cushion; display only, not scored)"] if s else []
 
 
 def _score_rows(result: ScoreResult) -> list[str]:
@@ -261,6 +270,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         f"Assumptions: {assumptions_line(cfg)}",
         "",
         *_metric_rows(result, cfg),
+        *_stress_line(result, cfg),
         "",
         "## Score breakdown" if not result.factors else "## Score breakdown: On paper",
         "",

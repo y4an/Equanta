@@ -80,6 +80,8 @@ class Metrics:
     total_debt_service: float | None = None  # what dscr divides by
     dscr: float | None = None
     dscr_bank_only: float | None = None  # e.g. during seller note standby
+    breakeven_sde: float | None = None  # lowest sde that still meets the dscr threshold
+    sde_cushion: float | None = None  # (sde - breakeven_sde) / sde; negative = already short
     cash_return: float | None = None  # yearly cash after all debt / down payment
     notes: dict[str, str] = field(default_factory=dict)
 

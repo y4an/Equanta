@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from .config import Config
 from .models import ScorePart, ScoreResult
 from .research import shown_run
+from .stress import stress_sentence
 from .scoring import CASH, DEBT, PRICE, industry_for, multiple_range
 
 
@@ -95,6 +96,18 @@ def glance(result: ScoreResult, cfg: Config) -> tuple[list[Point], list[Point]]:
         for f in found[1]["findings"]:
             point = Point(f"{f['topic'].capitalize()}: {f['text']}", tuple(s["url"] for s in f["sources"]))
             {"good": good_notes, "concern": bad_notes}.get(f.get("signal", "info"), []).append(point)
+
+    # Earnings cushion (display only). If the DSCR sentence is on the same
+    # side, join them into one point so the same fact isn't said twice.
+    cushion = result.metrics.sde_cushion
+    if cushion is not None and (cushion < cfg.stress.concern_below or cushion >= cfg.stress.good_at):
+        side = favour if cushion >= cfg.stress.good_at else concern
+        i = next((i for i, (_, t) in enumerate(side) if t.text.startswith("Earns $")), None)
+        if i is not None:
+            score, t = side[i]
+            side[i] = (score, Point(f"{t.text} {stress_sentence(result.metrics, cfg, with_dollars=False)}"))
+        else:
+            side.append((cushion * 100, Point(stress_sentence(result.metrics, cfg))))
 
     # the plain debt sentence takes the technical DSCR flag's place
     debt = next((t for _, t in concern if t.text.startswith("Earns $")), None)

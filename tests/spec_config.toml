@@ -89,6 +89,13 @@ good_at = 70              # a part scoring at or above this is a plus
 concern_at = 40           # at or below this is worth checking
 max_points = 5            # most points per list
 
+[stress]                  # earnings stress test: how far SDE can fall before
+                          # the loan stops being covered at the DSCR threshold.
+                          # Shown only; it never changes a score. ASSUMPTION
+concern_below = 0.15      # a cushion under 15% is worth checking: a small
+                          # miss in the seller's SDE would break the loan
+good_at = 0.30            # a cushion of 30% or more is a plus
+
 [verdict]                 # the action label on each listing. All ASSUMPTION
 move_at = 75              # Move quickly: score at or above this (and clean)
 call_at = 60              # Worth a call
