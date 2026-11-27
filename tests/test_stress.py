@@ -194,13 +194,14 @@ def test_cushion_notes_are_not_red_flags():
         assert not [p for p in glance(r, SPEC)[1] if "sde_cushion" in p.text]
 
 
-# What the fixtures gave before the stress test (commit 9e2ab51), under SPEC.
+# What the fixtures gave before the stress test (commit 9e2ab51), under SPEC. H (7 to 5) and
+# J (8 to 7) lost lines later: a missing field is listed once, not again as "Data:".
 FLAGS_BEFORE = {
     "Sample Co A - HVAC Service": 0, "Sample Co B - Residential Plumbing": 0,
     "Sample Co C - Commercial Cleaning": 1, "Sample Co D - Neighborhood Cafe": 1,
     "Sample Co E - Online Pet Supplies": 0, "Sample Co F - Landscaping": 1,
     "Sample Co G - Gift Shop": 2, "Sample Co I - Dog Grooming": 6,
-    "Sample Co H - Auto Repair": 7, "Sample Co J - Mobile Detailing": 8,
+    "Sample Co H - Auto Repair": 5, "Sample Co J - Mobile Detailing": 7,
 }
 WORTH_CHECKING_BEFORE = {  # the messy rows have no cushion, so their lists must not move
     "Sample Co I - Dog Grooming": [
