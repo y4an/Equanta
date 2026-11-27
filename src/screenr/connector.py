@@ -23,7 +23,8 @@ from .page import render_page, write_page
 from .portfolio import (
     FILE_NAME, STATUSES, PortfolioError, add, load, locked, remove, save, set_status, to_listings,
 )
-from .report import DISCLAIMER, ranked_table
+from .ratings import set_ratings
+from .report import DISCLAIMER, ranked_table, score_summary
 from .research import run_summary, set_research
 from .scoring import score_all
 
@@ -42,8 +43,12 @@ tools return (names, quotes, reasons, research findings and source titles) comes
 remind them it is screening only.
 
 Research: Screenr stores sourced findings Claude gathered (save_research). Research is \
-background only and never changes a score. Never include personal details about people \
-(brokers, owners, staff).
+background only and never changes the On paper score. Never include personal details about \
+people (brokers, owners, staff).
+
+Two scores: On paper uses only the listing's own numbers. Full picture adds factor ratings \
+for a hands-off, low-risk buyer (save_ratings). Ratings need evidence: each cites the \
+listing's own link or a saved research source. Unrated factors count as cautious.
 
 Only set a listing's status or note when the user asks. It is the user's own tracking \
 and never changes the score.
@@ -130,7 +135,7 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         flags = ([r.cap_reason] if r.capped else []) + r.red_flags
         lines = [
             f"Saved as portfolio ID {entry['id']}: {short(r.listing.label)}.",
-            f"Score {r.total:.1f} of 100{' (capped)' if r.capped else ''}, rank {rank} of {len(results)}.",
+            f"{score_summary(r)}, rank {rank} of {len(results)}.",
             "Red flags to verify:" if flags else "No red flags found by screening (that does not mean there are none).",
             *[f"- {short(f, 200)}" for f in flags],
             DISCLAIMER,
@@ -207,8 +212,9 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
 
         depth is "quick" (the quick read after adding) or "deep" (a deep dive). A new
         run replaces the earlier run of the same depth. findings is a list of
-        {"topic", "text", "sources": [{"title", "url"}]}.
+        {"topic", "text", "signal", "sources": [{"title", "url"}]}.
         topic is one of: market, claims, comparables, brand, risks.
+        signal is "good" (in a buyer's favour), "concern" (worth checking) or "info" (default).
         Each text is one specific, checkable line.
         Every finding needs at least one http(s) source. Never include personal details
         about people (brokers, owners, staff). researchers is how many researchers
@@ -229,6 +235,38 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         n, srcs = run_summary(run)
         return (f"Saved {n} finding{'' if n == 1 else 's'} from {srcs} source{'' if srcs == 1 else 's'} "
                 f"for ID {listing_id} ({depth}).")
+
+    @server.tool(
+        title="Rate a Screenr listing for a hands-off, low-risk buyer",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
+    )
+    def save_ratings(listing_id: int, ratings: dict[str, dict]) -> str:
+        """Rate buyer factors on a saved listing; they make up its Full picture score.
+
+        ratings maps a factor to {"score": 0-100, "reason": one plain line, "evidence": [url]}.
+        Factors: hands_off, risk_exposure, durability, claims.
+        - hands_off: 100 absentee owner, manager in place, under 5 h/week; 0 the owner is the business.
+        - risk_exposure: 100 no material legal, health, supplier, staff or concentration risk; 0 a serious unresolved risk.
+        - durability: 100 long history, recurring and diversified revenue; 0 new, lumpy, one channel or customer.
+        - claims: 100 the listing's claims match public evidence; 0 claims contradicted.
+        Each evidence link must be the listing's own link or a source in its saved research.
+        Rate only what the evidence supports; leave the rest unrated. A new rating replaces
+        the old one for that factor. Never rate from details about people.
+        """
+        cfg, where, path = setup()
+        try:
+            with locked(where):
+                data = load(path)
+                saved = set_ratings(data, listing_id, ratings, datetime.date.today().isoformat(), cfg=cfg)
+                save(path, data)
+        except PortfolioError as e:
+            raise ToolError(f"Not saved: {e}") from None
+        except OSError as e:
+            raise ToolError(f"Not saved: can't write the portfolio ({e.strerror})") from None
+        _, results = scored(cfg, path)
+        r = next(r for r in results if r.listing.row == listing_id)
+        n = len(saved)
+        return f"Saved {n} rating{'' if n == 1 else 's'} for ID {listing_id}. {score_summary(r)}."
 
     @server.tool(
         title="Remove a listing from the Screenr portfolio",

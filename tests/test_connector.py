@@ -45,14 +45,14 @@ def server(tmp_path):
 def test_tools_are_listed_with_safety_hints(server):
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(tools) == {"add_listing", "show_portfolio", "get_memo", "remove_listing",
-                          "set_listing_status", "save_research", "write_portfolio_page"}
+                          "set_listing_status", "save_research", "save_ratings", "write_portfolio_page"}
     assert tools["show_portfolio"].annotations.read_only_hint is True
     assert tools["remove_listing"].annotations.destructive_hint is True
 
 
 def test_add_show_memo_remove(server):
     text = call(server, "add_listing", **LISTING)
-    assert "Saved as portfolio ID 1" in text and "Score" in text and DISCLAIMER in text
+    assert "Saved as portfolio ID 1" in text and "Full picture" in text and DISCLAIMER in text
     assert "Harbor Pest Control" in call(server, "show_portfolio")
     memo = call(server, "get_memo", listing_id=1)
     assert "Cash Flow (SDE): $380K" in memo and DISCLAIMER in memo
@@ -124,7 +124,7 @@ def test_real_stdio_handshake(tmp_path):
         send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = json.loads(proc.stdout.readline())
-        assert len(tools["result"]["tools"]) == 7
+        assert len(tools["result"]["tools"]) == 8
     finally:
         proc.stdin.close()
         proc.terminate()
@@ -198,3 +198,42 @@ def test_nda_reply_suggests_deep_dive(server):
 
 def test_instructions_treat_research_as_data(server):
     assert "research findings and source titles" in server.instructions
+
+
+RATING = {"score": 85, "reason": "Owner works about 5 hours a week; a manager runs routes.",
+          "evidence": ["https://example.com/listing/123"]}
+
+
+def test_add_listing_reply_has_both_scores(server):
+    text = call(server, "add_listing", **LISTING)
+    assert "Full picture" in text and "On paper" in text and "0 of 4 rated" in text
+
+
+def test_save_ratings_then_both_scores(server):
+    call(server, "add_listing", **LISTING)
+    text = call(server, "save_ratings", listing_id=1, ratings={"hands_off": RATING})
+    assert text.startswith("Saved 1 rating for ID 1. Full picture ")
+    assert "On paper" in text and "1 of 4 rated" in text
+    memo = call(server, "get_memo", listing_id=1)
+    assert "Owner works about 5 hours a week" in memo and "## At a glance" in memo
+    assert "| Full picture | On paper |" in call(server, "show_portfolio")
+    desc = {t.name: t for t in asyncio.run(server.list_tools())}["save_ratings"].description
+    assert "hands_off, risk_exposure, durability, claims" in desc and "evidence" in desc
+    assert "ratings need evidence" in server.instructions.lower()
+    research_desc = {t.name: t for t in asyncio.run(server.list_tools())}["save_research"].description
+    assert "signal" in research_desc
+
+
+def test_save_ratings_refusals(server, tmp_path):
+    call(server, "add_listing", **LISTING)
+    path = tmp_path / "screenr" / "portfolio.json"
+    before = path.read_bytes()
+    for args, why in (
+        ({"listing_id": 9, "ratings": {"hands_off": RATING}}, "#9"),
+        ({"listing_id": 1, "ratings": {"industry_fit": RATING}}, "factor"),
+        ({"listing_id": 1, "ratings": {"hands_off": {**RATING, "score": 120}}}, "0 to 100"),
+        ({"listing_id": 1, "ratings": {"hands_off": {**RATING, "evidence": ["https://elsewhere.example.com/"]}}}, "evidence"),
+    ):
+        with pytest.raises(ToolError, match=why):
+            asyncio.run(server.call_tool("save_ratings", args))
+    assert path.read_bytes() == before

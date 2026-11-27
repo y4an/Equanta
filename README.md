@@ -78,9 +78,11 @@ To add it to Claude Code (run from the project folder):
 claude mcp add screenr -- uv run --directory "$PWD" --extra mcp screenr-mcp --config "$PWD/config.toml"
 ```
 
-Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `remove_listing`, `write_portfolio_page`.
+Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `remove_listing`, `write_portfolio_page`.
 
-**Research.** Claude can look into a listing's market, claims, comparable sales and risks, and save what it finds with `save_research`. Every finding needs a source link. Screenr checks it, stores it with the listing, and shows it on the page and in the memo, marked as background. Research never changes a score, and Screenr itself still makes no network calls. Limits are in `[research]` in `config.toml`.
+**Research.** Claude can look into a listing's market, claims, comparable sales and risks, and save what it finds with `save_research`. Every finding needs a source link. Screenr checks it, stores it with the listing, and shows it on the page and in the memo, marked as background. Each finding can be marked `good`, `concern` or `info`; good and concern findings show up in the listing's "At a glance" lists. Research never changes the On paper score, and Screenr itself still makes no network calls.
+
+**Ratings.** Claude can rate four buyer factors with `save_ratings`: hands-off, risk exposure, revenue durability and whether the listing's claims hold up. Each rating is 0–100 with a one-line reason and must cite the listing's own link or a saved research source; Screenr refuses anything else. Ratings feed the Full picture score only. Limits are in `[research]` in `config.toml`.
 
 **Numbers must be backed by the listing's own words.** `add_listing` takes a quote for every number, the exact listing text it came from, and refuses any number that doesn't appear in its quote. A misread, converted or estimated value is never saved; a value the listing doesn't state is left blank and flagged. Claude reads the page; Screenr does all the math.
 
@@ -111,7 +113,9 @@ Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researc
 | `[loan_rate]` | `fixed` rate, or `prime_plus`: prime + a spread for each loan-size tier (defaults are the SBA 7(a) maximums) |
 | `[seller_note]` | Seller note rate, term, standby years, and whether its payments count in DSCR |
 | `[manager_salary]` | `fixed`, or `scaled`: a percent of revenue with a min and max |
-| `[weights]` | How much each score part counts. They must add up to 1.0 |
+| `[weights]` | How much each On paper part counts. They must add up to 1.0 |
+| `[factors]` | How Full picture weighs On paper and each rated factor (add up to 1.0), the score for an unrated factor, and the longest reason |
+| `[glance]` | Which sub-scores count as a plus or a concern in "At a glance", and how many points each list shows |
 | `[scoring]` | Where each sub-score hits 100 and 0, risk-flag limits, and the suspect-SDE cap |
 | `[sanity]` | Limits for numbers that look like typos |
 | `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Screenr`). `note_max_chars`: the longest note per listing |
@@ -132,18 +136,25 @@ Metrics:
 - bank rate = fixed, or prime + spread for the loan size
 - debt service = standard amortization × 12, for the bank loan and the seller note
 - dscr = cash_flow_for_debt / (bank + seller note debt service). The memo also shows bank-only DSCR, which applies while the seller note is on standby.
+- cash_return = (cash_flow_for_debt − bank debt service − seller note debt service) / (asking_price × down_payment). With no debt at all, cash_flow_for_debt / asking_price. With no down payment it's n/a.
 
-Score (0–100):
+Every listing gets two scores, weighted for one buyer: a fund that wants a high return, low risk, a below-market price and as little involvement as possible.
+
+**On paper (0–100)**, from the listing's own numbers only:
 
 | Part | Weight | Scoring |
 |---|---:|---|
-| Multiple | 30% | Linear. With an industry median: 100 at 0.75 × median, 0 at 1.75 × median. Otherwise 100 at ≤2.0x, 0 at ≥6.0x |
-| DSCR | 30% | ≥2.0 → 100, ≤1.0 → 0, linear between; no debt → 100 |
-| Industry fit | 15% | Your `fit` score; unknown industries → 50 |
+| Price vs market | 25% | The multiple, linear. With an industry median: 100 at 0.75 × median, 0 at 1.75 × median. Otherwise 100 at ≤2.0x, 0 at ≥6.0x |
+| Cash return | 25% | ≥40% a year → 100, ≤10% → 0, linear between |
+| Debt safety | 25% | DSCR ≥2.0 → 100, ≤1.0 → 0, linear between; no debt → 100 |
 | Risk flags | 15% | −33.3 per flag: SDE margin too high for the industry, under 3 years in business, no reason for sale |
 | Data completeness | 10% | Share of the 8 fields that are present and valid |
 
-If the SDE margin is too high (over 1.75 × the industry's typical margin, or over 50% when there's no benchmark), the total is capped at 50. Inflated SDE makes the multiple and DSCR look too good. Capped scores show a `*` in the table. Set `suspect_sde_cap = 100` to turn this off.
+**Full picture (0–100)**, saved listings only: On paper × 50%, plus hands-off 15%, risk exposure 15%, revenue durability 10%, claims hold up 5% (each rated by Claude from cited evidence; unrated counts as 40) and industry fit 5% (your `fit` score; unknown industries → 50). The portfolio ranks by Full picture, then On paper. A CSV run has On paper only.
+
+Each listing and memo opens with **At a glance**: what's working in its favour and what's worth checking, in plain sentences.
+
+If the SDE margin is too high (over 1.75 × the industry's typical margin, or over 50% when there's no benchmark), both scores are capped at 50. Inflated SDE makes the multiple and DSCR look too good. Capped scores show a `*` in the table. Set `suspect_sde_cap = 100` to turn this off.
 
 Sanity checks add red flags, but no points, for numbers that look wrong: SDE above revenue, a price under 0.5x or over 10x SDE, a price over 3x revenue, and an absurd number of years.
 
