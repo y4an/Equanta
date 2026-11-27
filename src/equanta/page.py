@@ -104,6 +104,7 @@ def _scale(results: list[ScoreResult]) -> str:
     # place each business on 0-100; nearby marks move to another lane
     lanes: list[float] = []
     marks = []
+    stems = []
     order = sorted(range(len(results)), key=lambda i: _big(results[i]))
     placed = {}
     for i in order:
@@ -123,8 +124,11 @@ def _scale(results: list[ScoreResult]) -> str:
         kind = "issue" if r.has_data_issues else ("lead" if rank == 1 else "")
         label = f"Rank {rank}: {r.listing.label}, {_scores_text(r)}"
         side = " at-start" if pos < TIP_EDGE else (" at-end" if pos > 100 - TIP_EDGE else "")
+        place = f"--x:{pos:.2f}%;--lane:{lane}"
+        # the stem is its own element, so only the circle can be hovered or clicked
+        stems.append(f'<span class="stem" style="{place}"></span>')
         marks.append(
-            f'<a class="pin {kind}{side}" href="#listing-{rank}" style="--x:{pos:.2f}%;--lane:{lane}" '
+            f'<a class="pin {kind}{side}" href="#listing-{rank}" style="{place}" '
             f'aria-label="{e(label)}"><span class="n">{rank}</span>'
             f'<span class="tip" aria-hidden="true"><b>{e(short_name(r.listing.label))}</b>'
             f'{e(_scores_text(r))}</span></a>'
@@ -133,7 +137,7 @@ def _scale(results: list[ScoreResult]) -> str:
     ticks = "".join(f'<span class="tick" style="--x:{t}%">{t}</span>' for t in (0, 25, 50, 75, 100))
     return (
         f'<figure class="scale" style="--lanes:{lanes_used}">'
-        f'<div class="track">{"".join(marks)}<div class="rule"></div>{ticks}</div>'
+        f'<div class="track">{"".join(stems)}{"".join(marks)}<div class="rule"></div>{ticks}</div>'
         '<figcaption>Every saved business on one 0–100 scale. Select a number to jump to it. '
         'Hollow marks have missing or invalid data.</figcaption></figure>'
     )
@@ -543,12 +547,20 @@ h1 { font: 500 clamp(36px, 5.6vw, 64px)/1.05 var(--display); letter-spacing: -.0
 .tick { position: absolute; bottom: 0; left: var(--x); transform: translateX(-50%); font-size: 13px; color: var(--soft); }
 .tick:first-of-type { transform: none; }
 .tick:last-of-type { transform: translateX(-100%); }
-.pin { position: absolute; left: var(--x); bottom: calc(36px + var(--lane) * 40px);
-  transform: translateX(-50%); text-decoration: none; display: flex; flex-direction: column; align-items: center; }
-.pin::after { content: ""; width: 1px; height: calc(6px + var(--lane) * 40px); background: var(--ink); opacity: .45; }
-.pin .n { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
-  background: var(--ink); color: var(--paper); font: 600 14px/1 var(--text); transition: transform .15s ease; }
-.pin.lead .n { background: var(--brass-text); color: var(--paper); width: 36px; height: 36px; font-size: 16px; }
+/* stems sit before the pins in the page, so every circle paints above every stem */
+.stem { position: absolute; left: var(--x); bottom: calc(36px + var(--lane) * 40px); width: 1px;
+  height: calc(6px + var(--lane) * 40px); transform: translateX(-50%);
+  background: var(--ink); opacity: .45; pointer-events: none; }
+/* the link is just the circle, at the same spot as before (above its stem); the number inside
+   only draws, so growing it never changes the hit area */
+.pin { position: absolute; left: var(--x); bottom: calc(42px + var(--lane) * 80px);
+  transform: translateX(-50%); text-decoration: none; display: block;
+  width: 30px; height: 30px; border-radius: 50%; }
+.pin .n { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%;
+  background: var(--ink); color: var(--paper); font: 600 14px/1 var(--text); transition: transform .15s ease;
+  pointer-events: none; }
+.pin.lead { width: 36px; height: 36px; }
+.pin.lead .n { background: var(--brass-text); color: var(--paper); font-size: 16px; }
 .pin.issue .n { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .pin:hover .n, .pin:focus-visible .n { transform: scale(1.12); }
 .tip { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translate(-50%, 4px);
@@ -707,8 +719,10 @@ h4 { font: 600 15px/1.3 var(--text); margin: 0 0 12px; }
   .body { grid-template-columns: 1fr; padding-left: 0; gap: 28px; }
   .intro { padding-top: 48px; }
   .scale { margin-top: 44px; }
-  .pin .n { width: 24px; height: 24px; font-size: 12px; }
-  .pin.lead .n { width: 28px; height: 28px; font-size: 13px; }
+  .pin { width: 24px; height: 24px; }
+  .pin .n { font-size: 12px; }
+  .pin.lead { width: 28px; height: 28px; }
+  .pin.lead .n { font-size: 13px; }
   .parts .opt { display: none; }
   .parts tbody th { white-space: normal; }
   .findings div { grid-template-columns: 1fr; gap: 2px; }

@@ -138,3 +138,41 @@ def test_hover_label_is_escaped(tmp_path):
     l = parse_row(1, {"name": "<img src=x onerror=alert(1)> | more", "asking_price": "500k"})
     _, html = page_for([l])
     assert "<img" not in html
+
+
+# --- the score scale: stems are separate from the pins ----------------------
+
+def _scale_html(html):
+    return html[html.index('<div class="track">'):html.index('<div class="rule">')]
+
+
+def test_scale_stems_are_separate_plain_elements_before_the_pins():
+    results, html = page_for(read_listings(FIXTURE))
+    scale = _scale_html(html)
+    stems = re.findall(r'<span class="stem"[^>]*></span>', scale)
+    assert len(stems) == len(results)
+    assert all("<a" not in s and "href" not in s for s in stems)
+    # every stem comes before the first pin, so every circle paints above every stem
+    assert scale.rindex('class="stem"') < scale.index('class="pin')
+    # each stem carries its pin's position and lane
+    pins = re.findall(r'<a class="pin[^"]*" href="[^"]*" style="([^"]*)"', scale)
+    assert [re.search(r'style="([^"]*)"', s).group(1) for s in stems] == pins
+
+
+def test_scale_pins_still_link_to_their_listing_with_a_label():
+    results, html = page_for(read_listings(FIXTURE))
+    scale = _scale_html(html)
+    for rank, r in enumerate(results, 1):
+        pin = re.search(rf'<a class="pin[^"]*" href="#listing-{rank}"[^>]*aria-label="([^"]*)"', scale)
+        assert pin, rank
+        assert f"Rank {rank}:" in pin.group(1)
+    assert scale.count('<a class="pin') == len(results)
+
+
+def test_pin_has_no_stem_inside_it_and_circle_is_the_hit_area():
+    from equanta.page import CSS
+    # the stem is no longer a pseudo-element of the link
+    assert ".pin::after" not in CSS
+    assert re.search(r"\.stem\s*{[^}]*pointer-events:\s*none", CSS)
+    # the grown circle must not change what counts as hovered
+    assert re.search(r"\.pin \.n\s*{[^}]*pointer-events:\s*none", CSS)
