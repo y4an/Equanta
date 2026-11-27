@@ -107,7 +107,10 @@ def test_completeness_counts_bad_fields():
     l.issues = [Issue("sde", "", "missing"), Issue("industry", "", "missing")]
     r = score_listing(l, CFG)
     assert part(r, "Data completeness").score == pytest.approx(75)  # 6/8
-    assert any(f.startswith("Data: sde missing") for f in r.red_flags)
+    # sde is named by the metric notes, industry only by the data line
+    assert "multiple: missing sde" in r.red_flags
+    assert not any(f.startswith("Data: sde") for f in r.red_flags)
+    assert "Data: industry missing" in r.red_flags
 
 
 def test_rank_puts_data_issues_last():
@@ -217,3 +220,45 @@ def test_seller_financing_one_flagged_from_csv(tmp_path):
     [l] = read_listings(p)
     assert l.seller_financing_pct == 1.0
     assert any("read as 100%" in f for f in score_listing(l, CFG).red_flags)
+
+
+# --- the same missing field is flagged once ---------------------------------
+
+def test_missing_reason_for_sale_is_flagged_once():
+    l = listing(reason_for_sale=None)
+    l.issues = [Issue("reason_for_sale", "", "missing")]
+    r = score_listing(l, CFG)
+    assert [f for f in r.red_flags if "reason" in f.lower()] == ["No reason for sale given"]
+    # the penalty and completeness still count it
+    assert part(r, "Risk flags").raw == "1 flag"
+    assert part(r, "Data completeness").score == pytest.approx(87.5)  # 7/8
+
+
+def test_missing_sde_has_no_data_line_when_a_metric_note_says_it():
+    l = listing(sde=None)
+    l.issues = [Issue("sde", "", "missing")]
+    r = score_listing(l, CFG)
+    assert "multiple: missing sde" in r.red_flags
+    assert not any(f.startswith("Data: sde") for f in r.red_flags)
+    assert part(r, "Data completeness").score == pytest.approx(87.5)
+
+
+def test_invalid_value_keeps_its_data_line():
+    l = listing(sde=None)
+    l.issues = [Issue("sde", "n/a", "not a number")]
+    r = score_listing(l, CFG)
+    assert 'Data: sde not a number ("n/a")' in r.red_flags
+
+
+def test_missing_field_nothing_else_mentions_keeps_its_data_line():
+    l = listing(years_in_business=None)
+    l.issues = [Issue("years_in_business", "", "missing")]
+    r = score_listing(l, CFG)
+    assert "Data: years_in_business missing" in r.red_flags
+
+
+def test_missing_price_is_flagged_once_per_field():
+    l = listing(asking_price=None, revenue=None)
+    l.issues = [Issue("asking_price", "", "missing"), Issue("revenue", "", "missing")]
+    r = score_listing(l, CFG)
+    assert not any(f.startswith("Data:") for f in r.red_flags)

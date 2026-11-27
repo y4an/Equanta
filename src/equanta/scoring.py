@@ -204,7 +204,17 @@ def red_flags(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> li
         if metric == "sde_cushion":
             continue
         flags.append(f"{metric}: {note}")
+    # a missing field that another flag already names isn't listed again
+    said = set()
+    if "No reason for sale given" in flags:
+        said.add("reason_for_sale")
+    for f in flags:
+        _, _, note = f.partition(": ")
+        if note.startswith("missing "):
+            said.update(note[len("missing "):].split(", "))
     for issue in listing.issues:
+        if issue.message == "missing" and issue.field in said:
+            continue
         raw = f' ("{issue.raw}")' if issue.raw.strip() else ""
         flags.append(f"Data: {issue.field} {issue.message}{raw}")
     return flags
