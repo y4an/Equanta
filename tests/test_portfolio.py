@@ -373,3 +373,33 @@ def test_cli_remove_restore_list_removed(tmp_path, capsys):
     assert "No removed" in capsys.readouterr().out
     assert cli(tmp_path, "restore", "1") == 2  # nothing to restore
     assert cli(tmp_path, "restore", "x") == 2
+
+
+def test_readding_a_removed_link_is_a_new_listing_not_an_update():
+    from equanta.portfolio import empty, remove, save_listing
+    fields = dict(name="X Co", asking_price="$1M", revenue="2M", sde="300k", industry="HVAC",
+                  years_in_business="10", reason_for_sale="Retiring")
+    data = empty()
+    first, _ = save_listing(data, fields, source_url="https://example.com/x", today="2026-11-01")
+    remove(data, first["id"], today="2026-11-02")
+    again, upd = save_listing(data, {**fields, "asking_price": "$900k"},
+                              source_url="https://example.com/x", today="2026-11-03")
+    assert upd is None and again["id"] != first["id"]
+    assert "history" not in data["archived"][0]  # the archived copy is untouched
+
+
+def test_archived_entry_keeps_history_and_is_shape_checked(tmp_path):
+    from equanta.portfolio import PortfolioError, empty, load, remove, save, save_listing, to_listings
+    fields = dict(name="Y Co", asking_price="$1M", revenue="2M", sde="300k")
+    data = empty()
+    e, _ = save_listing(data, fields, source_url="https://example.com/y", today="2026-11-01")
+    save_listing(data, {**fields, "asking_price": "$800k"}, source_url="https://example.com/y", today="2026-11-05")
+    remove(data, e["id"], today="2026-11-06")
+    assert to_listings(data) == []
+    p = tmp_path / "p.json"
+    save(p, data)
+    assert load(p)["archived"][0]["history"]
+    data["archived"][0]["history"] = "bad"
+    save(p, data)
+    with pytest.raises(PortfolioError):
+        load(p)

@@ -1,7 +1,9 @@
 """One-page memo per listing."""
 
+import datetime
 import re
 
+from .changes import badge_text, history_lines, nice_date
 from .config import Config
 from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
@@ -209,7 +211,23 @@ def _research_lines(l) -> list[str]:
     return lines
 
 
-def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
+def _change_badges(l, cfg: Config, today: str) -> list[str]:
+    # header line, e.g. "Changes: New, Price down 12%"; only saved listings have any
+    text = badge_text(l, today, cfg.recent_days)
+    return [f"Changes: {text}", ""] if text else []
+
+
+def _changes_lines(l) -> list[str]:
+    # every history entry in plain words, then when it was last checked
+    lines = history_lines(l)
+    if not lines:
+        return []
+    checked = [f"Last checked {nice_date(l.last_checked)}."] if l.last_checked else []
+    return ["", "## Changes", "", *[f"- {md(x)}" for x in [*lines, *checked]]]
+
+
+def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: str = "") -> str:
+    today = today or datetime.date.today().isoformat()
     l = result.listing
     numbers: dict[str, int] = {}
     vd = verdict(result, cfg)
@@ -230,6 +248,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
         "",
         *_source_line(l.source_url),
         *_status_lines(l),
+        *_change_badges(l, cfg, today),
         *glance_part,
         *_sources_lines(numbers),
         "## Inputs",
@@ -257,6 +276,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
         lines += [f"- {md(f)}" for f in result.red_flags]
     else:
         lines.append("- None found by screening. That does not mean there are none.")
+    lines += _changes_lines(l)
     lines += _research_lines(l)
     lines += ["", "---", "", DISCLAIMER, ""]
     return "\n".join(lines)

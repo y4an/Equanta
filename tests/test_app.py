@@ -195,3 +195,19 @@ def test_static_report_page_has_no_script(tmp_path, capsys):
     html = (folder / "output" / "portfolio.html").read_text()
     assert "<script" not in html.lower() and 'class="rm"' not in html
     assert "script-src" not in html
+
+
+def test_app_page_renders_with_gone_listing_and_price_drop(tmp_path):
+    from equanta.portfolio import mark_gone, remove, save_listing
+    folder = tmp_path / "equanta"
+    data = empty()
+    url = "https://example.com/a"
+    save_listing(data, FIELDS, source_url=url, today="2026-11-01")
+    save_listing(data, {**FIELDS, "asking_price": "$1.0M"}, source_url=url, today="2026-11-20")
+    other, _ = save_listing(data, {**FIELDS, "name": "Other Co"}, today="2026-11-01")
+    mark_gone(data, other["id"], True, "2026-11-25")
+    third, _ = save_listing(data, {**FIELDS, "name": "Third Co"}, today="2026-11-01")
+    remove(data, third["id"], today="2026-11-26")
+    save(folder / FILE_NAME, data)
+    html = AppServer(folder, CFG).render()
+    assert "Price down" in html and "No longer listed" in html and "Third Co" in html

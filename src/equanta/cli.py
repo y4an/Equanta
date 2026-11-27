@@ -1,7 +1,7 @@
 """Command line entry point.
 
 equanta <csv>          screen a CSV (as in v0.1)
-equanta add|import|list|remove|restore|status|report|open   work with your saved portfolio
+equanta add|import|list|remove|restore|status|gone|report|open   work with your saved portfolio
 """
 
 import argparse
@@ -10,6 +10,7 @@ import re
 import sys
 from pathlib import Path
 
+from .changes import summary
 from .config import Config, ConfigError, load_config
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_MARKER, MEMO_NAME, memo_filename, render_memo
@@ -19,13 +20,16 @@ from .portfolio import (
     DuplicateError,
     PortfolioError,
     add,
+    find_by_url,
     is_private,
     load,
     locked,
     STATUSES,
+    mark_gone,
     remove,
     restore,
     save,
+    save_listing,
     set_status,
     to_listings,
 )
@@ -37,7 +41,7 @@ from .verdict import verdict
 # exit codes
 OK, EMPTY, BAD_INPUT = 0, 1, 2
 
-COMMANDS = ("add", "import", "list", "remove", "restore", "status", "report", "open")
+COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "report", "open")
 
 
 def _is_our_memo(path: Path) -> bool:
@@ -140,7 +144,9 @@ def portfolio_parser() -> argparse.ArgumentParser:
     a = sub.add_parser("add", parents=[common], help="save one listing")
     for flag in ADD_FLAGS:
         a.add_argument(f"--{flag}", default=None)
-    a.add_argument("--source", default="", help="link to the listing")
+    a.add_argument("--source", default="",
+                   help="link to the listing. A link already saved is updated: "
+                   "flags you leave out keep their saved value, and changes are recorded")
     a.add_argument("--quote", action="append", default=[], metavar="FIELD=TEXT",
                    help="the exact listing text a value came from (repeatable)")
 
@@ -164,6 +170,12 @@ def portfolio_parser() -> argparse.ArgumentParser:
     st.add_argument("status", nargs="?", default=None, help=f"one of: {', '.join(STATUSES)}")
     st.add_argument("--note", default=None, help='your note (replaces the old one; "" clears it)')
 
+    g = sub.add_parser("gone", parents=[common], help="mark a listing as no longer listed",
+                       description="Mark a saved listing as no longer for sale. It keeps its rank "
+                       "and fades on the page. Adding its link again clears the mark.")
+    g.add_argument("id")
+    g.add_argument("--undo", action="store_true", help="clear the mark")
+
     sub.add_parser("report", parents=[common], help="write the ranked table and memos")
     return p
 
@@ -178,6 +190,11 @@ def _parse_quotes(items: list[str]) -> dict[str, str]:
     return quotes
 
 
+def fields_given(args) -> set[str]:
+    # the listing fields passed as flags
+    return {f for flag, f in ADD_FLAGS.items() if getattr(args, flag.replace("-", "_")) is not None}
+
+
 def _scored(data: dict, cfg: Config) -> list[ScoreResult]:
     return score_all(to_listings(data), cfg)
 
@@ -188,9 +205,22 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
     if args.command == "add":
         fields = {f: getattr(args, flag.replace("-", "_")) for flag, f in ADD_FLAGS.items()}
         fields = {f: v for f, v in fields.items() if v is not None}
-        entry = add(data, fields, source_url=args.source, quotes=_parse_quotes(args.quote), today=today)
+        quotes = _parse_quotes(args.quote)
+        saved = find_by_url(data, args.source)
+        if saved:
+            # a saved link is updated; what you left out keeps its saved value
+            fields = {**saved["fields"], **fields}
+            quotes = {**{k: v for k, v in saved.get("quotes", {}).items() if k not in fields_given(args)},
+                      **quotes}
+        entry, upd = save_listing(data, fields, source_url=args.source, quotes=quotes, today=today)
         save(path, data)
         result = next(r for r in _scored(data, cfg) if r.listing.row == entry["id"])
+        if upd:
+            said = summary(upd.changes) if upd.changes else f"no changes since {upd.previous_check}"
+            back = " It is back on the market." if upd.was_gone else ""
+            print(f"{'Updated' if upd.changes else 'Checked'} #{entry['id']} {plain(result.listing.label)}: "
+                  f"{plain(said)}.{back} {score_summary(result)}. Saved to {path}")
+            return OK
         print(f"Added #{entry['id']} {plain(result.listing.label)}: {score_summary(result)}, "
               f"{len(result.red_flags)} red flags. Saved to {path}. Verdict: {verdict(result, cfg).label}.")
         return OK
@@ -217,7 +247,7 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
               f"Portfolio: {len(data['listings'])} listings.")
         return OK
 
-    if args.command in ("remove", "restore", "status"):
+    if args.command in ("remove", "restore", "status", "gone"):
         try:
             listing_id = int(args.id.lstrip("#"))
         except ValueError:
@@ -230,6 +260,16 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
         name = plain(entry["fields"].get("name") or "(unnamed)")
         done = "" if args.note is None else ("; note saved" if entry.get("note") else "; note cleared")
         print(f"#{listing_id} {name}: {STATUSES[entry['status']]}{done}.")
+        return OK
+
+    if args.command == "gone":
+        entry = mark_gone(data, listing_id, not args.undo, today)
+        save(path, data)
+        name = plain(entry["fields"].get("name") or "(unnamed)")
+        if args.undo:
+            print(f"#{listing_id} {name}: no longer marked as gone.")
+        else:
+            print(f"#{listing_id} {name}: no longer listed since {entry['gone']}.")
         return OK
 
     if args.command == "remove":
@@ -272,7 +312,7 @@ def portfolio_main(argv: list[str]) -> int:
         if folder.exists() and not is_private(folder):
             print(f"equanta: warning: other users can open {folder}. "
                   f"Run: chmod 700 {folder}", file=sys.stderr)
-        if args.command in ("add", "import", "remove", "restore", "status"):
+        if args.command in ("add", "import", "remove", "restore", "status", "gone"):
             with locked(folder):  # load, change and save as one step
                 return _change(args, cfg, path, today)
         if args.command == "open":

@@ -10,6 +10,7 @@ import json
 import os
 import re
 import tempfile
+from dataclasses import dataclass
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -56,6 +57,21 @@ def _text_map(v) -> bool:
     )
 
 
+def _history_ok(v) -> bool:
+    # [{"date": text, "changes": {field: [old text, new text]}}]
+    return isinstance(v, list) and all(
+        isinstance(h, dict)
+        and isinstance(h.get("date"), str)
+        and isinstance(h.get("changes"), dict)
+        and set(h["changes"]) <= set(FIELDS)
+        and all(
+            isinstance(c, list) and len(c) == 2 and all(isinstance(x, str) for x in c)
+            for c in h["changes"].values()
+        )
+        for h in v
+    )
+
+
 def _check_shape(data) -> None:
     # The file may have been edited by hand; check before trusting it.
     bad = PortfolioError("portfolio file has an unexpected layout")
@@ -83,6 +99,9 @@ def _check_shape(data) -> None:
             and isinstance(e.get("note", ""), str)
             and isinstance(e.get("status_changed", ""), str)
             and isinstance(e.get("removed", ""), str)
+            and _history_ok(e.get("history", []))
+            and isinstance(e.get("gone", ""), str)
+            and isinstance(e.get("last_checked", ""), str)
         ):
             raise bad
         from .research import check_research  # research imports this module
@@ -203,6 +222,90 @@ def add(
     return entry
 
 
+@dataclass
+class Update:
+    """What a re-added link changed on a saved listing."""
+
+    entry: dict
+    changes: dict[str, list[str]]  # field -> [old text, new text]; empty if none
+    previous_check: str  # when it was last looked at before now
+    was_gone: bool
+
+
+def find_by_url(data: dict, source_url: str) -> dict | None:
+    source_url = source_url.strip()
+    if not source_url:
+        return None
+    return next((e for e in data["listings"] if e.get("source_url") == source_url), None)
+
+
+def update(
+    data: dict,
+    entry: dict,
+    fields: dict[str, str],
+    quotes: dict[str, str] | None = None,
+    today: str = "",
+) -> Update:
+    """Replace a saved listing's fields and quotes with newly read ones.
+
+    Status, note, research and ratings stay. Fields whose text changed (apart
+    from spacing and case) go into history; if none did, there is no entry.
+    """
+    given = _clean(fields, "fields")
+    new_fields = {f: given.get(f, "") for f in FIELDS}
+    new_quotes = _clean(quotes or {}, "quotes")
+    for other in data["listings"]:
+        if other is not entry and _same(other["fields"], new_fields):
+            raise DuplicateError(f"the same listing is already in the portfolio as #{other['id']}")
+    old = entry["fields"]
+
+    def norm(v: str) -> str:
+        return " ".join(v.split()).casefold()
+
+    changes = {f: [old.get(f, ""), new_fields[f]] for f in FIELDS
+               if norm(old.get(f, "")) != norm(new_fields[f])}
+    result = Update(entry, changes, entry.get("last_checked") or entry.get("added", ""),
+                    bool(entry.get("gone")))
+    entry["fields"] = new_fields
+    entry["quotes"] = new_quotes
+    if changes:
+        entry.setdefault("history", []).append({"date": today, "changes": changes})
+    entry["last_checked"] = today
+    entry.pop("gone", None)  # it's back
+    return result
+
+
+def save_listing(
+    data: dict,
+    fields: dict[str, str],
+    source_url: str = "",
+    quotes: dict[str, str] | None = None,
+    today: str = "",
+) -> tuple[dict, Update | None]:
+    """Add a listing, or update it if its link is already saved.
+
+    Returns the entry, and the Update if it was already there.
+    """
+    saved = find_by_url(data, source_url)
+    if saved is None:
+        return add(data, fields, source_url=source_url, quotes=quotes, today=today), None
+    return saved, update(data, saved, fields, quotes, today=today)
+
+
+def mark_gone(data: dict, listing_id: int, gone: bool, today: str) -> dict:
+    """Mark a listing no longer listed (with the date), or undo it."""
+    entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
+    if entry is None:
+        raise PortfolioError(f"no listing #{listing_id} in the portfolio")
+    if gone:
+        if not entry.get("gone"):
+            entry["gone"] = today
+        entry["last_checked"] = today
+    else:
+        entry.pop("gone", None)
+    return entry
+
+
 def remove(data: dict, listing_id: int, today: str = "") -> dict:
     """Archive a listing (nothing is lost). Undo with restore()."""
     for i, e in enumerate(data["listings"]):
@@ -290,5 +393,9 @@ def to_listings(data: dict) -> list[Listing]:
         listing.status_changed = e.get("status_changed", "")
         listing.research = dict(e.get("research", {}))
         listing.ratings = dict(e.get("ratings", {}))
+        listing.added = e.get("added", "")
+        listing.history = list(e.get("history", []))
+        listing.gone = e.get("gone", "")
+        listing.last_checked = e.get("last_checked", "")
         out.append(listing)
     return out

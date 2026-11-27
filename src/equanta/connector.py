@@ -15,13 +15,15 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 
+from .changes import summary
 from .config import ConfigError, load_config
 from .evidence import check_quotes
 from .memo import memo_filename, render_memo
 from .models import FIELDS
 from .page import render_page, write_page
 from .portfolio import (
-    FILE_NAME, STATUSES, PortfolioError, add, load, locked, remove, restore, save, set_status, to_listings,
+    FILE_NAME, STATUSES, PortfolioError, load, locked, mark_gone, remove, restore, save, save_listing,
+    set_status, to_listings,
 )
 from .ratings import set_ratings
 from .report import DISCLAIMER, ranked_table, score_summary
@@ -50,6 +52,11 @@ people (brokers, owners, staff).
 Two scores: On paper uses only the listing's own numbers. Full picture adds factor ratings \
 for a hands-off, low-risk buyer (save_ratings). Ratings need evidence: each cites the \
 listing's own link or a saved research source. Unrated factors count as cautious.
+
+Re-adding a saved link updates that listing: send the same fields and quotes as for a new \
+one, read fresh from the page. Equanta keeps the status, note, research and ratings, records \
+what changed, and says so in its reply. If a saved listing's page is gone or says it is sold, \
+use mark_listing_gone, and only when the user asks.
 
 Only set a listing's status or note when the user asks. It is the user's own tracking \
 and never changes the score.
@@ -129,8 +136,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         try:
             with locked(where):
                 data = load(path)
-                entry = add(data, fields, source_url=source_url, quotes=quotes,
-                            today=datetime.date.today().isoformat())
+                entry, upd = save_listing(data, fields, source_url=source_url, quotes=quotes,
+                                          today=datetime.date.today().isoformat())
                 save(path, data)
         except PortfolioError as e:
             raise ToolError(f"Not saved: {e}") from None
@@ -139,8 +146,16 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         _, results = scored(cfg, path)
         rank, r = next((i, r) for i, r in enumerate(results, 1) if r.listing.row == entry["id"])
         flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
+        if upd:
+            back = " It is listed again (it was marked no longer listed)." if upd.was_gone else ""
+            if upd.changes:
+                head = f"Updated #{entry['id']} {short(r.listing.label)}: {short(summary(upd.changes), 300)}.{back}"
+            else:
+                head = f"No changes since {upd.previous_check} (#{entry['id']} {short(r.listing.label)}).{back}"
+        else:
+            head = f"Saved as portfolio ID {entry['id']}: {short(r.listing.label)}."
         lines = [
-            f"Saved as portfolio ID {entry['id']}: {short(r.listing.label)}.",
+            head,
             f"{score_summary(r)}, rank {rank} of {len(results)}.",
             _verdict_line(r, cfg),
             "Red flags to verify:" if flags else "No red flags found by screening (that does not mean there are none).",
@@ -274,6 +289,31 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         r = next(r for r in results if r.listing.row == listing_id)
         n = len(saved)
         return f"Saved {n} rating{'' if n == 1 else 's'} for ID {listing_id}. {score_summary(r)}. {_verdict_line(r, cfg)}"
+
+    @server.tool(
+        title="Mark an Equanta listing as no longer listed",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
+    )
+    def mark_listing_gone(listing_id: int, gone: bool = True) -> str:
+        """Mark a saved listing as no longer for sale (its page is gone or says sold), or undo it.
+
+        Only when the user asks. The listing keeps its rank and is shown faded. gone=False
+        clears the mark. Re-adding the listing's link also clears it. Never changes the score.
+        """
+        _, where, path = setup()
+        try:
+            with locked(where):
+                data = load(path)
+                entry = mark_gone(data, listing_id, gone, datetime.date.today().isoformat())
+                save(path, data)
+        except PortfolioError as e:
+            raise ToolError(f"Not changed: {e}") from None
+        except OSError as e:
+            raise ToolError(f"Not changed: can't write the portfolio ({e.strerror})") from None
+        name = short(entry["fields"].get("name") or "(unnamed)")
+        if gone:
+            return f"ID {listing_id} {name}: marked no longer listed (since {entry['gone']})."
+        return f"ID {listing_id} {name}: no longer marked as gone."
 
     @server.tool(
         title="Remove a listing from the Equanta portfolio",

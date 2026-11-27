@@ -46,6 +46,7 @@ uv run equanta add --name "Harbor Pest Control" --asking-price '$1.1M' --revenue
 uv run equanta import my_listings.csv     # save every row of a CSV
 uv run equanta list                       # ranked portfolio, with IDs
 uv run equanta status 3 contacted --note "Called the broker"   # your own tracking
+uv run equanta gone 3                     # listing #3 is no longer for sale (--undo clears it)
 uv run equanta remove 3                   # remove listing #3 (archived, not deleted)
 uv run equanta restore 3                  # undo a removal
 uv run equanta list --removed             # see what you've removed
@@ -59,14 +60,17 @@ uv run equanta report                     # write ranked.md + memos
 - Equanta saves the listing's **text as written**, never computed numbers. Every command re-reads and rescores, so changing `config.toml` rescores the whole portfolio automatically.
 - `--quote FIELD=TEXT` records the exact listing text a value came from. The memo shows it next to the value, so you can check it.
 - Any field you leave out is saved as missing and flagged, like a blank CSV cell.
-- The same link, or exactly the same details, can't be added twice. Importing a CSV again skips rows already saved.
+- Exactly the same details can't be added twice. Importing a CSV again skips rows already saved.
+- **Spotting changes.** Run `add` again with a link that's already saved and Equanta updates that listing instead of adding a copy. It replaces the details and quotes, keeps your status, note, research and ratings, and records what changed (the old and new text) in the listing's history. With `equanta add --source URL`, any detail flag you leave out keeps its saved value. If nothing changed it says so and records nothing. The connector does the same when Claude re-adds a saved link.
+- **Badges.** `list`, the page and the memos mark what moved: **New** (saved recently), **Price down N%** or **Price up N%** (the asking price changed recently), **Changed** (another detail changed recently) and **No longer listed**. "Recently" is `changes.recent_days` in `config.toml` (7 days). A no-longer-listed row fades like a passed one and keeps its rank. Each memo has a `## Changes` section with every change in plain words. Changes never affect the score.
+- `gone` marks a saved listing as no longer for sale (it keeps its rank and its history). Adding its link again clears the mark, or run `equanta gone 3 --undo`.
 - `status` keeps your own progress on a listing: `new` (the default), `contacted`, `nda` (under NDA) or `passed`, plus an optional note. `--note ""` clears the note. It shows in `list`, the memos and the page, and it never changes the score or the rank.
 - `report` writes to `~/Equanta/output/`, including `portfolio.html`: a page ranking every saved business, with each score explained. It works offline and runs no scripts. Open the link `report` prints.
 - Only `http://` or `https://` links are accepted as a source. Listing text is escaped in the memos, so it can't create links or HTML.
 - If another user can open the portfolio folder, Equanta warns you but doesn't change it. A folder Equanta creates is private.
 - A CSV file named like a command (`list`, `add`, ...) needs a path: `equanta ./list`.
 
-Exit codes: `0` ok, `1` empty portfolio for `report` (nothing written), `2` bad input (duplicate, unknown ID, bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
+Exit codes: `0` ok, `1` empty portfolio for `report` (nothing written), `2` bad input (duplicate, unknown ID (also for `gone`), bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
 
 ## Connector: use Equanta from Claude
 
@@ -83,7 +87,9 @@ To add it to Claude Code (run from the project folder):
 claude mcp add equanta -- uv run --directory "$PWD" --extra mcp equanta-mcp --config "$PWD/config.toml"
 ```
 
-Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `remove_listing`, `restore_listing`, `write_portfolio_page`.
+Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `mark_listing_gone`, `remove_listing`, `restore_listing`, `write_portfolio_page`.
+
+**Re-checking.** Calling `add_listing` with a link that's already saved updates that listing (price drops show as "Price down 12%") or replies "No changes since <date>". `mark_listing_gone` marks a saved listing as no longer for sale. A link you removed counts as new: adding it again makes a fresh listing (restore the old one instead if you want its history).
 
 **Research.** Claude can look into a listing's market, claims, comparable sales and risks, and save what it finds with `save_research`. Every finding needs a source link. Equanta checks it, stores it with the listing, and shows it on the page and in the memo, marked as background. Each finding can be marked `good`, `concern` or `info`; good and concern findings show up in the listing's "At a glance" lists. Research never changes the On paper score, and Equanta itself still makes no network calls.
 
@@ -124,6 +130,7 @@ Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researc
 | `[scoring]` | Where each sub-score hits 100 and 0, risk-flag limits, and the suspect-SDE cap |
 | `[sanity]` | Limits for numbers that look like typos |
 | `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Equanta`). `note_max_chars`: the longest note per listing |
+| `[changes]` | `recent_days`: how long a New or changed badge shows (default 7) |
 | `[research]` | limits on saved research: text length, findings per run, sources per finding, researchers per deep dive |
 | `[industries.<name>]` | `fit` (your view, 0–100), plus an optional `multiple_median` and `sde_margin_typical` from sale comps |
 

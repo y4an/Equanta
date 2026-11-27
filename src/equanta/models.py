@@ -48,6 +48,10 @@ class Listing:
     status_changed: str = ""  # date the status last changed
     research: dict = field(default_factory=dict)  # "quick"/"deep" -> saved run
     ratings: dict = field(default_factory=dict)  # factor -> saved rating
+    added: str = ""  # date it was saved (portfolio only)
+    history: list = field(default_factory=list)  # [{"date", "changes"}], oldest first
+    gone: str = ""  # date it was marked no longer listed; blank if still listed
+    last_checked: str = ""  # date the link was last re-added
 
     @property
     def where(self) -> str:
