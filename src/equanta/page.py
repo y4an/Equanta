@@ -21,6 +21,7 @@ from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_labe
 from .glance import glance
 from .verdict import MOVE, CALL, WATCH, verdict
 from .ratings import RATED_FACTORS, rated_count
+from .stress import stress_sentence
 from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
@@ -231,6 +232,13 @@ def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
     )
 
 
+def _stress(r: ScoreResult, cfg: Config) -> str:
+    s = stress_sentence(r.metrics, cfg)
+    if not s:
+        return ""
+    return f'<h4>Earnings cushion</h4><p>{e(s)} <small class="quiet">(SDE cushion; not scored)</small></p>'
+
+
 def _flags(r: ScoreResult) -> str:
     flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
     if not flags:
@@ -375,7 +383,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     <div class="body">
       {glance_html}
       <section><h4>Why this score</h4>{'<h4 class="sub">On paper</h4>' if r.factors else ''}{_parts(r)}{factors_html}{research_html}</section>
-      <section>{_note(l)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
+      <section>{_note(l)}{_stress(r, cfg)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
         <p class="links">{''.join(links)}</p></section>
     </div>
   </details>

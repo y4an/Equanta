@@ -132,6 +132,14 @@ class GlanceSettings:
 
 
 @dataclass(frozen=True)
+class StressSettings:
+    """Earnings stress test: how far SDE can fall. Display only."""
+
+    concern_below: float  # a cushion under this fraction is worth checking
+    good_at: float  # at or above this fraction is in the listing's favour
+
+
+@dataclass(frozen=True)
 class VerdictSettings:
     """Score cut-offs for the action verdict."""
 
@@ -162,6 +170,7 @@ class Config:
     verdict: VerdictSettings
     app: "AppSettings"
     recent_days: int  # how long a New or changed badge stays on a listing
+    stress: StressSettings
 
 
 @dataclass(frozen=True)
@@ -314,7 +323,7 @@ def parse_config(data: dict) -> Config:
     return Config(
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
-        _verdict(data), _app(data), _recent_days(data),
+        _verdict(data), _app(data), _recent_days(data), _stress(data),
     )
 
 
@@ -343,6 +352,13 @@ def _glance(data: dict) -> GlanceSettings:
     if not (isinstance(g.max_points, int) and g.max_points > 0):
         raise ConfigError("glance.max_points must be a whole number above 0")
     return g
+
+
+def _stress(data: dict) -> StressSettings:
+    s = _section(data, "stress", StressSettings)
+    if not 0 <= s.concern_below < s.good_at <= 1:
+        raise ConfigError("stress needs 0 <= concern_below < good_at <= 1")
+    return s
 
 
 def _verdict(data: dict) -> VerdictSettings:
