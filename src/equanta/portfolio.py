@@ -189,6 +189,15 @@ def _clean(values: dict[str, str], what: str) -> dict[str, str]:
     return {k: str(v) for k, v in values.items()}
 
 
+def _check_duplicate(data: dict, source_url: str, fields: dict[str, str]) -> None:
+    # same link or same fields as a live listing
+    for e in data["listings"]:
+        if source_url and e.get("source_url") == source_url:
+            raise DuplicateError(f"{source_url} is already in the portfolio as #{e['id']}")
+        if _same(e["fields"], fields):
+            raise DuplicateError(f"the same listing is already in the portfolio as #{e['id']}")
+
+
 def add(
     data: dict,
     fields: dict[str, str],
@@ -205,11 +214,7 @@ def add(
         raise PortfolioError(
             "source link must start with http:// or https:// and have no spaces or < >"
         )
-    for e in data["listings"]:
-        if source_url and e.get("source_url") == source_url:
-            raise DuplicateError(f"{source_url} is already in the portfolio as #{e['id']}")
-        if _same(e["fields"], entry_fields):
-            raise DuplicateError(f"the same listing is already in the portfolio as #{e['id']}")
+    _check_duplicate(data, source_url, entry_fields)
     entry = {
         "id": data["next_id"],
         "added": today,
@@ -322,6 +327,7 @@ def restore(data: dict, listing_id: int) -> dict:
     archived = data.get("archived", [])
     for i, e in enumerate(archived):
         if e["id"] == listing_id:
+            _check_duplicate(data, e.get("source_url", ""), e["fields"])
             entry = archived.pop(i)
             entry.pop("removed", None)
             data["listings"].append(entry)

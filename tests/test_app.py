@@ -39,8 +39,22 @@ def srv(tmp_path):
     server.server_close()
 
 
-def request(srv, method, path, body=None, headers=None, host=None, token=True, ctype=True):
+def login(srv):
+    """Use the launch code once, like the browser does. Returns the session cookie value."""
+    conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+    conn.request("GET", f"/?k={srv.launch_code}", headers={"Host": f"127.0.0.1:{srv.port}"})
+    r = conn.getresponse()
+    r.read()
+    conn.close()
+    return re.search(r"equanta_session=([^;]+)", r.getheader("Set-Cookie")).group(1)
+
+
+def request(srv, method, path, body=None, headers=None, host=None, token=True, ctype=True, cookie=True):
     h = {"Host": host or f"127.0.0.1:{srv.port}"}
+    if cookie:
+        if getattr(srv, "test_session", None) is None:
+            srv.test_session = login(srv)
+        h["Cookie"] = f"equanta_session={srv.test_session}"
     if token:
         h[TOKEN_HEADER] = srv.token
     if ctype and body is not None:
@@ -211,3 +225,112 @@ def test_app_page_renders_with_gone_listing_and_price_drop(tmp_path):
     save(folder / FILE_NAME, data)
     html = AppServer(folder, CFG).render()
     assert "Price down" in html and "No longer listed" in html and "Third Co" in html
+
+# --- launch code and session cookie ---------------------------------------------
+
+def test_get_without_cookie_is_403_and_leaks_nothing(srv):
+    status, out, _ = request(srv, "GET", "/", cookie=False)
+    assert status == 403
+    assert "Open Equanta with the link `equanta open` printed." in out
+    assert "Test HVAC" not in out and srv.token not in out and "<html" not in out
+
+
+def test_valid_code_gives_303_and_session_cookie(srv):
+    status, _, r = request(srv, "GET", f"/?k={srv.launch_code}", cookie=False)
+    assert status == 303 and r.getheader("Location") == "/"
+    c = r.getheader("Set-Cookie")
+    assert c.startswith("equanta_session=") and "HttpOnly" in c and "SameSite=Strict" in c
+    assert "Path=/" in c and "Max-Age" not in c and "Expires" not in c
+
+
+def test_code_works_only_once(srv):
+    assert request(srv, "GET", f"/?k={srv.launch_code}", cookie=False)[0] == 303
+    assert request(srv, "GET", f"/?k={srv.launch_code}", cookie=False)[0] == 403
+
+
+def test_wrong_code_is_403_and_does_not_burn_the_real_one(srv):
+    assert request(srv, "GET", "/?k=wrong", cookie=False)[0] == 403
+    assert request(srv, "GET", "/?k=", cookie=False)[0] == 403
+    assert request(srv, "GET", f"/?k={srv.launch_code}", cookie=False)[0] == 303
+
+
+def test_wrong_cookie_is_403(srv):
+    login(srv)
+    assert request(srv, "GET", "/", cookie=False, headers={"Cookie": "equanta_session=nope"})[0] == 403
+
+
+def test_get_with_cookie_works_and_page_is_not_cached(srv):
+    status, html, r = request(srv, "GET", "/")
+    assert status == 200 and "Test HVAC" in html
+    assert r.getheader("Cache-Control") == "no-store"
+    assert r.getheader("Referrer-Policy") == "no-referrer"
+
+
+def test_post_without_cookie_is_403_even_with_token(srv):
+    status, out = post(srv, "/api/remove", {"id": 1}, cookie=False)
+    assert status == 403 and not out["ok"]
+    login(srv)  # a session exists now, but this request doesn't carry it
+    assert post(srv, "/api/remove", {"id": 1}, cookie=False)[0] == 403
+    assert ids_in(srv.folder / FILE_NAME) == [1, 2]
+
+
+def test_serve_prints_link_with_code(tmp_path, monkeypatch, capsys):
+    import equanta.app as app
+
+    def stop(self, *a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(app.AppServer, "serve_forever", stop)
+    opened = []
+    monkeypatch.setattr(app.webbrowser, "open", opened.append)
+    app.serve(tmp_path / "e", CFG)
+    out = capsys.readouterr().out
+    m = re.search(r"http://127\.0\.0\.1:\d+/\?k=[\w-]+", out)
+    assert m and opened == [m.group(0)]
+
+
+# --- restore duplicates, timeouts, unexpected errors -----------------------------
+
+def test_restore_duplicate_is_409(srv):
+    path = srv.folder / FILE_NAME
+    assert post(srv, "/api/remove", {"id": 1})[0] == 200
+    data = load(path)
+    add(data, FIELDS, today="2026-11-27")  # same listing comes back as #3
+    save(path, data)
+    status, out = post(srv, "/api/restore", {"id": 1})
+    assert status == 409 and not out["ok"] and "#3" in out["message"]
+    assert ids_in(path) == [2, 3] and [e["id"] for e in load(path)["archived"]] == [1]
+
+
+def test_idle_connection_is_dropped_after_timeout(tmp_path):
+    import dataclasses
+    import socket
+
+    cfg = dataclasses.replace(CFG, app=dataclasses.replace(CFG.app, request_timeout_seconds=1))
+    server = AppServer(tmp_path / "e", cfg)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        s = socket.create_connection(("127.0.0.1", server.port), timeout=5)
+        assert s.recv(1) == b""  # server closed the silent connection
+        s.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_unexpected_error_is_generic_500(srv, monkeypatch, capsys):
+    def boom(self):
+        raise RuntimeError("secret-detail")
+
+    monkeypatch.setattr(AppServer, "render", boom)
+    status, out, _ = request(srv, "GET", "/")
+    assert status == 500 and "Something went wrong in Equanta; see the terminal." in out
+    assert "secret-detail" not in out and "Traceback" not in out
+    assert "secret-detail" in capsys.readouterr().err
+
+    def boom2(self, action, listing_id):
+        raise RuntimeError("secret-detail")
+
+    monkeypatch.setattr(AppServer, "change", boom2)
+    status, out = post(srv, "/api/remove", {"id": 1})
+    assert status == 500 and not out["ok"] and "secret-detail" not in out["message"]

@@ -403,3 +403,37 @@ def test_archived_entry_keeps_history_and_is_shape_checked(tmp_path):
     save(p, data)
     with pytest.raises(PortfolioError):
         load(p)
+
+def test_restore_refuses_a_duplicate_of_a_live_listing():
+    from equanta.portfolio import DuplicateError
+
+    data = empty()
+    f = dict(name="Dup Co", asking_price="500k", sde="100k")
+    add(data, f)
+    add(data, {**f, "name": "Other"})
+    remove(data, 1)
+    add(data, f)  # same listing, now #3
+    with pytest.raises(DuplicateError, match="#3"):
+        restore(data, 1)
+    assert [e["id"] for e in data["archived"]] == [1]
+
+
+def test_restore_refuses_same_source_url():
+    from equanta.portfolio import DuplicateError
+
+    data = empty()
+    add(data, dict(name="A"), source_url="https://x.example/1")
+    remove(data, 1)
+    add(data, dict(name="B"), source_url="https://x.example/1")
+    with pytest.raises(DuplicateError, match="#2"):
+        restore(data, 1)
+
+
+def test_cli_restore_duplicate_exits_2(tmp_path, capsys):
+    f = ["--name", "Dup Co", "--asking-price", "500k", "--sde", "100k"]
+    assert cli(tmp_path, "add", *f) == 0
+    assert cli(tmp_path, "remove", "1") == 0
+    assert cli(tmp_path, "add", *f) == 0
+    capsys.readouterr()
+    assert cli(tmp_path, "restore", "1") == 2
+    assert "#2" in capsys.readouterr().err
