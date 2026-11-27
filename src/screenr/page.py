@@ -6,6 +6,7 @@ anything. All listing text is escaped, since it may come from web pages.
 
 import datetime
 import math
+import re
 import os
 import tempfile
 from pathlib import Path
@@ -19,6 +20,8 @@ from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
 MAX_LANES = 5
+TIP_CHARS = 30  # longest name in the hover label on the scale
+TIP_EDGE = 15  # % from either end where the label lines up with the edge instead of centring
 
 
 def write_page(path: Path, html: str) -> None:
@@ -70,6 +73,15 @@ FAVICON = (
 
 # --- the scale at the top ---------------------------------------------------
 
+def short_name(name: str) -> str:
+    """The headline before any | or - separator, cut at a word if too long."""
+    head = re.split(r"\s+[|–—-]\s+|\|", name, maxsplit=1)[0].strip() or name.strip()
+    if len(head) <= TIP_CHARS:
+        return head
+    cut = head[: TIP_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return cut + "…"
+
+
 def _scale(results: list[ScoreResult]) -> str:
     # place each business on 0-100; nearby marks move to another lane
     lanes: list[float] = []
@@ -92,9 +104,12 @@ def _scale(results: list[ScoreResult]) -> str:
         rank = i + 1
         kind = "issue" if r.has_data_issues else ("lead" if rank == 1 else "")
         label = f"Rank {rank}: {r.listing.label}, score {r.total:.1f}"
+        side = " at-start" if pos < TIP_EDGE else (" at-end" if pos > 100 - TIP_EDGE else "")
         marks.append(
-            f'<a class="pin {kind}" href="#listing-{rank}" style="--x:{pos:.2f}%;--lane:{lane}" '
-            f'title="{e(label)}" aria-label="{e(label)}"><span>{rank}</span></a>'
+            f'<a class="pin {kind}{side}" href="#listing-{rank}" style="--x:{pos:.2f}%;--lane:{lane}" '
+            f'aria-label="{e(label)}"><span class="n">{rank}</span>'
+            f'<span class="tip" aria-hidden="true"><b>{e(short_name(r.listing.label))}</b>'
+            f'Score {r.total:.1f}{" (capped)" if r.capped else ""}</span></a>'
         )
     lanes_used = max(1, len(lanes))
     ticks = "".join(f'<span class="tick" style="--x:{t}%">{t}</span>' for t in (0, 25, 50, 75, 100))
@@ -346,11 +361,23 @@ h1 { font: 500 clamp(36px, 5.6vw, 64px)/1.05 var(--display); letter-spacing: -.0
 .pin { position: absolute; left: var(--x); bottom: calc(36px + var(--lane) * 40px);
   transform: translateX(-50%); text-decoration: none; display: flex; flex-direction: column; align-items: center; }
 .pin::after { content: ""; width: 1px; height: calc(6px + var(--lane) * 40px); background: var(--ink); opacity: .45; }
-.pin span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+.pin .n { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
   background: var(--ink); color: var(--paper); font: 600 14px/1 var(--text); transition: transform .15s ease; }
-.pin.lead span { background: var(--brass-text); color: var(--paper); width: 36px; height: 36px; font-size: 16px; }
-.pin.issue span { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
-.pin:hover span, .pin:focus-visible span { transform: scale(1.12); }
+.pin.lead .n { background: var(--brass-text); color: var(--paper); width: 36px; height: 36px; font-size: 16px; }
+.pin.issue .n { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.pin:hover .n, .pin:focus-visible .n { transform: scale(1.12); }
+.tip { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translate(-50%, 4px);
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 6px; white-space: nowrap;
+  background: var(--ink); color: var(--paper); font: 400 13px/1.3 var(--text);
+  box-shadow: 0 6px 18px -8px rgba(23, 48, 42, .55);
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s ease, transform .15s ease; z-index: 2; }
+.tip b { font: 500 16px/1.2 var(--display); }
+.at-start .tip { left: 0; transform: translate(-6px, 4px); }
+.at-end .tip { left: auto; right: 0; transform: translate(6px, 4px); }
+.pin:hover .tip, .pin:focus-visible .tip { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.at-start:hover .tip, .at-start:focus-visible .tip { transform: translate(-6px, 0); }
+.at-end:hover .tip, .at-end:focus-visible .tip { transform: translate(6px, 0); }
+.pin:hover, .pin:focus-visible { z-index: 3; }
 .scale figcaption { color: var(--soft); font-size: 15px; margin-top: 18px; max-width: 70ch; }
 
 /* groups */
@@ -452,8 +479,8 @@ h4 { font: 600 15px/1.3 var(--text); margin: 0 0 12px; }
   .body { grid-template-columns: 1fr; padding-left: 0; gap: 28px; }
   .intro { padding-top: 48px; }
   .scale { margin-top: 44px; }
-  .pin span { width: 24px; height: 24px; font-size: 12px; }
-  .pin.lead span { width: 28px; height: 28px; font-size: 13px; }
+  .pin .n { width: 24px; height: 24px; font-size: 12px; }
+  .pin.lead .n { width: 28px; height: 28px; font-size: 13px; }
   .parts .opt { display: none; }
   .parts tbody th { white-space: normal; }
 }

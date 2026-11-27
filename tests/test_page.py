@@ -106,3 +106,35 @@ def test_report_writes_the_page(tmp_path, capsys):
     page = d / "output" / "portfolio.html"
     assert page.exists()
     assert "portfolio.html" in capsys.readouterr().out
+
+
+# --- hover label on the scale -------------------------------------------------
+
+from screenr.page import short_name  # noqa: E402
+
+
+def test_short_name_takes_the_headline_before_separators():
+    assert short_name("Profitable Skincare Brand | $1.7M Annual Net Profit | 700K Units") == "Profitable Skincare Brand"
+    assert short_name("Sample Co A - HVAC Service") == "Sample Co A"
+    assert short_name("Harbor Pest Control") == "Harbor Pest Control"
+
+
+def test_short_name_is_bounded_at_a_word():
+    long = "Established Regional Commercial And Residential Cleaning Company Serving Three Counties"
+    s = short_name(long)
+    assert len(s) <= 30 and s.endswith("…") and " " not in s[-2:]
+
+
+def test_scale_pins_show_a_hover_label_with_name_and_score():
+    results, html = page_for(read_listings(FIXTURE))
+    assert html.count('class="tip"') == len(results)
+    top = results[0]
+    assert f"{short_name(top.listing.label)}</b>" in html.replace("&amp;", "&")
+    assert f"Score {top.total:.1f}" in html
+
+
+def test_hover_label_is_escaped(tmp_path):
+    from screenr.ingest import parse_row
+    l = parse_row(1, {"name": "<img src=x onerror=alert(1)> | more", "asking_price": "500k"})
+    _, html = page_for([l])
+    assert "<img" not in html
