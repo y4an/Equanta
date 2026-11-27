@@ -200,6 +200,9 @@ def red_flags(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> li
         # explains missing inputs, so don't flag either again
         if metric == "cash_return" and (cfg.weights.cash_return == 0 or note == m.notes.get("dscr")):
             continue
+        # the earnings cushion is display only; its n/a reasons repeat notes above
+        if metric == "sde_cushion":
+            continue
         flags.append(f"{metric}: {note}")
     for issue in listing.issues:
         raw = f' ("{issue.raw}")' if issue.raw.strip() else ""

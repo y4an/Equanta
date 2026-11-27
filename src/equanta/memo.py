@@ -9,6 +9,7 @@ from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
+from .ratings import footnote
 from .stress import stress_cell, stress_sentence
 from .verdict import verdict, verdict_sources
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
@@ -146,7 +147,7 @@ def _factor_rows(result: ScoreResult, numbers: dict[str, int]) -> list[str]:
 
 def _number(numbers: dict[str, int], url: str) -> int:
     # one number per link across the memo, in order of first use
-    return numbers.setdefault(url, len(numbers) + 1)
+    return footnote(numbers, url)
 
 
 def _glance_lines(result: ScoreResult, cfg: Config, numbers: dict[str, int]) -> list[str]:

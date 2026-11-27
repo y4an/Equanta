@@ -35,6 +35,17 @@ def norm_url(url: str) -> str:
     return urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path.rstrip("/"), p.query, ""))
 
 
+def footnote(numbers: dict[str, int], url: str) -> int:
+    """The footnote number for a link, in order of first use. Two spellings of
+    a link (see norm_url) share one number; the dict keeps the first spelling."""
+    key = norm_url(url)
+    for seen, n in numbers.items():
+        if norm_url(seen) == key:
+            return n
+    numbers[url] = len(numbers) + 1
+    return numbers[url]
+
+
 def _is_score(v) -> bool:
     return (isinstance(v, (int, float)) and not isinstance(v, bool)
             and math.isfinite(v) and 0 <= v <= 100)

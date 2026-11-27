@@ -86,3 +86,17 @@ def test_max_sources_limit_and_config_check():
     bad["verdict"]["max_sources"] = 0
     with pytest.raises(ConfigError):
         parse_config(bad)
+
+
+def test_two_spellings_of_a_link_share_one_footnote():
+    # same link: trailing slash, #fragment, upper-case host
+    variants = (E1, E1 + "/", "https://EV.example.com/1#top")
+    r = res(L1, variants)
+    assert len(verdict_sources(r, SPEC)) == 2  # the listing and one evidence link
+    html = page(r)
+    assert 'target="_blank">3</a>' not in html and ">3<" not in vline(html)
+    assert html.count(f'href="{E1}"') >= 2  # verdict line and Full picture table, both number 2
+    memo = render_memo(1, 1, r, SPEC, today="2026-11-26")
+    assert "[3" not in memo and "3. <" not in memo
+    assert f"2. <{E1}>" in memo
+    assert memo.count("[2]") >= 4  # verdict line and the three factor rows
