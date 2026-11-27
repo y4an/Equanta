@@ -405,9 +405,9 @@ def test_red_flags_lead_checking_and_dscr_flag_not_repeated():
     )
     _, checking = glance(r, DEFAULT)
     assert texts(checking) == [
+        "Earns $1.10 for every $1 of loan payment; lenders look for $1.25.",  # in the flag's place
         "No reason for sale given",
         "A cash return of 5% a year on the money put in.",
-        "Earns $1.10 for every $1 of loan payment; lenders look for $1.25.",
     ]
 
 
@@ -570,3 +570,46 @@ def test_cli_add_reports_both(tmp_path, capsys):
     assert code == 0
     out = capsys.readouterr().out
     assert "Full picture" in out and "On paper" in out and "0 of 4 rated" in out
+
+
+# --- final review fixes ---
+
+def test_full_picture_uses_capped_on_paper():
+    r = score_listing(portfolio_listing(sde=900_000), DEFAULT)
+    assert r.capped
+    assert factor(r, "On paper").score == pytest.approx(r.total)
+
+
+def test_completeness_plus_only_when_all_filled():
+    from screenr.models import Issue
+    l = listing(years_in_business=None)
+    l.issues = [Issue("years_in_business", "", "missing")]
+    favour, _ = glance(score_listing(l, DEFAULT), DEFAULT)
+    assert "Every number on the listing is filled in." not in texts(favour)
+
+
+def test_debt_point_survives_many_flags():
+    r = result(
+        [ScorePart("Debt safety", "1.10", 10.0, 0.25)],
+        red_flags=[f"flag {i}" for i in range(6)] + ["DSCR 1.10 is below 1.25; profit may not cover the debt"],
+        metrics=Metrics(dscr=1.1),
+    )
+    r.red_flags.insert(0, r.red_flags.pop())  # the DSCR flag comes first
+    _, checking = glance(r, DEFAULT)
+    assert any(t.startswith("Earns $1.10") for t in texts(checking))
+    assert not any(t.startswith("DSCR ") for t in texts(checking))
+
+
+def test_odd_url_never_crashes_ratings():
+    assert isinstance(norm_url("http://[x"), str)
+    with pytest.raises(PortfolioError, match="evidence"):
+        set_ratings(saved(), 1, {"hands_off": rating(evidence=["http://[x"])}, "d", cfg=DEFAULT)
+    data = saved()
+    data["listings"][0]["source_url"] = "http://[x"
+    set_ratings(data, 1, {"hands_off": rating(evidence=[RES])}, "d", cfg=DEFAULT)
+
+
+def test_research_footer_no_longer_says_not_part_of_score():
+    (r,) = portfolio_results()
+    assert "not part of the score" not in render_memo(1, 1, r, DEFAULT)
+    assert "not part of the score" not in render_page([r], DEFAULT, ids=[1], today="2026-11-27")

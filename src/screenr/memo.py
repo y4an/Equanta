@@ -201,7 +201,7 @@ def _research_lines(l) -> list[str]:
         lines += [f"  - {md(s['title'])}: <{s['url']}>" for s in f["sources"]]
     if needs_brand_note(run):
         lines.append(f"- {BRAND_NOTE}")
-    lines += ["", "_Background research, not part of the score._"]
+    lines += ["", "_Background research. It never changes On paper; ratings drawn from it shape Full picture._"]
     return lines
 
 

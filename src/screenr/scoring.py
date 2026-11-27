@@ -211,14 +211,15 @@ def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
         parts=score_parts(listing, m, risks, cfg),
         red_flags=red_flags(listing, m, risks, cfg),
     )
-    if listing.origin:  # saved listings only; a CSV has no ratings
-        result.factors = factor_parts(listing, result.raw_total, cfg)
     # Inflated sde makes multiple and dscr look too good, so cap the total.
     margin = margin_suspect(listing, cfg)
     if margin:
         cap = cfg.scoring.suspect_sde_cap
         result.cap = cap
         result.cap_reason = f"{margin}, so multiple and DSCR may be inflated; scores capped at {cap:g}"
+    # Full picture starts from the capped On paper, so inflated SDE can't lift it
+    if listing.origin:  # saved listings only; a CSV has no ratings
+        result.factors = factor_parts(listing, result.total, cfg)
     return result
 
 

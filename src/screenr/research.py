@@ -165,4 +165,4 @@ def needs_brand_note(run: dict) -> bool:
 
 
 BRAND_NOTE = "Brand: not researched yet, name revealed after NDA."
-BACKGROUND = "Background, not part of the score."
+BACKGROUND = "Background. It never changes On paper; ratings drawn from it shape Full picture."

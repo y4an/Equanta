@@ -273,7 +273,7 @@ def test_memo_research_section():
     assert "Deep dive, 2 researchers, 3 sources, 2026-11-28" in memo
     assert "- **Claims:** Deep claims line" in memo
     assert "https://example.com/3" in memo
-    assert "Background research, not part of the score." in memo
+    assert "Background research. It never changes On paper" in memo
     assert memo.index("## Red flags") < memo.index("## Research")
 
 

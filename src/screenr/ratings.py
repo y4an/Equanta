@@ -28,7 +28,10 @@ NOT_RATED = "not rated yet"
 def norm_url(url: str) -> str:
     """A link in a form two spellings of it share: no #part, no trailing /,
     and the scheme and host in lower case. The path and query keep their case."""
-    p = urlsplit(url.strip())
+    try:
+        p = urlsplit(url.strip())
+    except ValueError:  # e.g. a broken [ipv6] host; it matches nothing
+        return "invalid:" + url.strip()
     return urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path.rstrip("/"), p.query, ""))
 
 

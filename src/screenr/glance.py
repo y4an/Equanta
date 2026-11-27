@@ -55,10 +55,10 @@ def _sentence(p: ScorePart, r: ScoreResult, cfg: Config, good: bool) -> str | No
     if p.name == "Risk flags" and good:
         return "No risk flags from the listing's own numbers."
     if p.name == "Data completeness":
-        if good:
-            return "Every number on the listing is filled in."
         have, total = (int(x) for x in p.raw.split()[0].split("/"))
-        return f"{total - have} of {total} fields missing or unclear."
+        if have == total:
+            return "Every number on the listing is filled in."
+        return None if good else f"{total - have} of {total} fields missing or unclear."
     if p.name == "Industry fit" and p.note == "" and p.raw != "missing":
         return f"{p.raw} is an industry you rate {p.score:g} of 100."
     return None  # n/a parts are already in the red flags
@@ -96,9 +96,16 @@ def glance(result: ScoreResult, cfg: Config) -> tuple[list[Point], list[Point]]:
             point = Point(f"{f['topic'].capitalize()}: {f['text']}", tuple(s["url"] for s in f["sources"]))
             {"good": good_notes, "concern": bad_notes}.get(f.get("signal", "info"), []).append(point)
 
-    # the plain debt sentence replaces the technical DSCR flag
-    has_debt_point = any(t.text.startswith("Earns $") for _, t in concern)
-    flags = [Point(f) for f in result.red_flags if not (has_debt_point and f.startswith("DSCR "))]
+    # the plain debt sentence takes the technical DSCR flag's place
+    debt = next((t for _, t in concern if t.text.startswith("Earns $")), None)
+    flags = []
+    for f in result.red_flags:
+        if debt is not None and f.startswith("DSCR "):
+            flags.append(debt)
+        else:
+            flags.append(Point(f))
+    if debt in flags:
+        concern = [(sc, t) for sc, t in concern if t is not debt]
 
     favour.sort(key=lambda x: -x[0])
     concern.sort(key=lambda x: x[0])
