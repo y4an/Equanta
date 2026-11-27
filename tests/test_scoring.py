@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 from conftest import SPEC
-from screenr.models import Issue, Listing
-from screenr.scoring import (
+from equanta.models import Issue, Listing
+from equanta.scoring import (
     linear_high_is_good,
     linear_low_is_good,
     rank,
@@ -141,7 +141,7 @@ def test_cap_of_100_turns_rule_off():
 
 # v0.2: industry benchmarks and sanity checks
 
-from screenr.config import Industry  # noqa: E402
+from equanta.config import Industry  # noqa: E402
 
 
 def with_industry(**kw):
@@ -208,7 +208,7 @@ def test_seller_financing_one_is_flagged(raw, flagged):
 
 def test_seller_financing_one_flagged_from_csv(tmp_path):
     # same check, but through the real CSV reader
-    from screenr.ingest import read_listings
+    from equanta.ingest import read_listings
     p = tmp_path / "in.csv"
     p.write_text(
         "name,asking_price,revenue,sde,industry,years_in_business,reason_for_sale,seller_financing_pct\n"

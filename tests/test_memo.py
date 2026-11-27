@@ -1,11 +1,11 @@
 from pathlib import Path
 
-from screenr.cli import main
+from equanta.cli import main
 from conftest import SPEC
-from screenr.memo import memo_filename, render_memo, slug
-from screenr.models import Issue, Listing
-from screenr.report import DISCLAIMER
-from screenr.scoring import score_listing
+from equanta.memo import memo_filename, render_memo, slug
+from equanta.models import Issue, Listing
+from equanta.report import DISCLAIMER
+from equanta.scoring import score_listing
 
 ROOT = Path(__file__).resolve().parents[1]
 CFG = SPEC
@@ -87,7 +87,7 @@ def test_cli_clears_stale_memos_only(tmp_path):
 
 
 def test_memos_carry_marker_and_old_marked_memos_are_cleared(tmp_path):
-    from screenr.memo import MEMO_MARKER
+    from equanta.memo import MEMO_MARKER
     out = tmp_path / "out"
     out.mkdir()
     (out / "98-old.md").write_text(MEMO_MARKER + "\n# old memo, older disclaimer wording\n")

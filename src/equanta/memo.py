@@ -10,7 +10,7 @@ from .glance import glance
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
 
 # Hidden first line in every memo, so cleanup knows the file is ours
-MEMO_MARKER = "<!-- screenr-memo -->"
+MEMO_MARKER = "<!-- equanta-memo -->"
 
 # Matches memo files this tool writes, e.g. 03-sample-co-c.md
 MEMO_NAME = re.compile(r"^\d{2,}-[a-z0-9-]*\.md$")

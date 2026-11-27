@@ -1,4 +1,4 @@
-# Screenr settings. Every number the tool uses lives here; nothing is
+# Equanta settings. Every number the tool uses lives here; nothing is
 # hardcoded. Sources are noted next to researched values. "OWNER'S CHOICE"
 # marks values with no outside source that the owner has reviewed and
 # confirmed; "ASSUMPTION" marks anything not yet confirmed.
@@ -85,7 +85,7 @@ suspect_sde_cap = 50      # max total when SDE margin is flagged (inflated
                           # set to 100 to turn off
 
 [portfolio]
-dir = "~/Screenr"         # saved listings (portfolio.json) and their reports.
+dir = "~/Equanta"         # saved listings (portfolio.json) and their reports.
 note_max_chars = 1000     # longest note per listing. ASSUMPTION: room for a
                           # few sentences; raise it if you keep longer notes
                           # Kept outside the repo so your research stays private.

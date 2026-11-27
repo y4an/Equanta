@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from screenr.cli import main
-from screenr.portfolio import (
+from equanta.cli import main
+from equanta.portfolio import (
     PortfolioError,
     add,
     empty,
@@ -14,7 +14,7 @@ from screenr.portfolio import (
     save,
     to_listings,
 )
-from screenr.report import DISCLAIMER
+from equanta.report import DISCLAIMER
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "fixtures" / "sample_listings.csv"
@@ -121,7 +121,7 @@ def test_to_listings_carries_origin_and_quotes():
 # --- command line ----------------------------------------------------------
 
 def cli(tmp_path, *args):
-    return main([*args, "--dir", str(tmp_path / "screenr"), "--config", str(CONFIG)])
+    return main([*args, "--dir", str(tmp_path / "equanta"), "--config", str(CONFIG)])
 
 
 def add_args(**over):
@@ -167,7 +167,7 @@ def test_cli_import_fixture_then_report(tmp_path, capsys):
     assert cli(tmp_path, "import", str(FIXTURE)) == 0
     assert "Imported 0" in capsys.readouterr().out
     assert cli(tmp_path, "report") == 0
-    out_dir = tmp_path / "screenr" / "output"
+    out_dir = tmp_path / "equanta" / "output"
     text = (out_dir / "ranked.md").read_text()
     assert text.count("](") == 10 and DISCLAIMER in text
     memos = [p for p in out_dir.glob("*.md") if p.name != "ranked.md"]
@@ -177,11 +177,11 @@ def test_cli_import_fixture_then_report(tmp_path, capsys):
 
 def test_cli_report_empty_writes_nothing(tmp_path):
     assert cli(tmp_path, "report") == 1
-    assert not (tmp_path / "screenr" / "output").exists()
+    assert not (tmp_path / "equanta" / "output").exists()
 
 
 def test_cli_corrupt_portfolio_is_bad_input(tmp_path, capsys):
-    d = tmp_path / "screenr"
+    d = tmp_path / "equanta"
     d.mkdir()
     (d / "portfolio.json").write_text("{oops")
     assert cli(tmp_path, "list") == 2
@@ -191,7 +191,7 @@ def test_cli_corrupt_portfolio_is_bad_input(tmp_path, capsys):
 def test_memo_shows_source_and_quotes(tmp_path):
     cli(tmp_path, *add_args(), "--source", "https://example.com/1", "--quote", "sde=SDE: 400k")
     cli(tmp_path, "report")
-    [memo] = [p for p in (tmp_path / "screenr" / "output").glob("01-*.md")]
+    [memo] = [p for p in (tmp_path / "equanta" / "output").glob("01-*.md")]
     text = memo.read_text()
     assert "https://example.com/1" in text
     assert "SDE: 400k" in text
@@ -256,7 +256,7 @@ def test_duplicate_ignores_spacing_and_case():
 
 def test_lock_blocks_a_second_writer(tmp_path):
     import fcntl
-    from screenr.portfolio import locked
+    from equanta.portfolio import locked
     folder = tmp_path / "pf"
     with locked(folder):
         with open(folder / ".lock") as f:
@@ -271,7 +271,7 @@ def test_hostile_text_cannot_make_links_or_html(tmp_path):
     cli(tmp_path, *add_args(name=HOSTILE), "--source", "https://example.com/ok",
         "--quote", f"sde={HOSTILE}")
     cli(tmp_path, "report")
-    out = tmp_path / "screenr" / "output"
+    out = tmp_path / "equanta" / "output"
     for p in out.glob("*.md"):
         text = p.read_text()
         import re
@@ -295,10 +295,10 @@ def test_report_keeps_old_memos_until_new_ones_are_written(tmp_path):
     cli(tmp_path, "report")
     cli(tmp_path, "remove", "1")
     cli(tmp_path, "report")
-    memos = [p for p in (tmp_path / "screenr" / "output").glob("*.md") if p.name != "ranked.md"]
+    memos = [p for p in (tmp_path / "equanta" / "output").glob("*.md") if p.name != "ranked.md"]
     assert len(memos) == 9
 
 
 def test_url_with_trailing_newline_rejected():
-    from screenr.portfolio import safe_url
+    from equanta.portfolio import safe_url
     assert not safe_url("https://example.com/x\n")

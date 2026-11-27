@@ -86,7 +86,7 @@ def ranked_table(
     ids: list[int] | None = None,
     show_status: bool = False,
 ) -> str:
-    lines = ["# Screenr shortlist", ""]
+    lines = ["# Equanta shortlist", ""]
     if source:
         lines.append(f"Source: `{source}`  ")
     lines += [f"Assumptions: {assumptions_line(cfg)}", ""]

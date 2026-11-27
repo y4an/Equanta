@@ -320,8 +320,8 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     if l.source_url and safe_url(l.source_url):
         links.append(f'<a href="{e(l.source_url)}" rel="noopener noreferrer" target="_blank">View the original listing</a>')
     if pid is not None:
-        links.append(f'<span class="pid">Portfolio ID {pid}. Track it with <code>screenr status {pid} contacted</code>, '
-                     f'or remove it with <code>screenr remove {pid}</code></span>')
+        links.append(f'<span class="pid">Portfolio ID {pid}. Track it with <code>equanta status {pid} contacted</code>, '
+                     f'or remove it with <code>equanta remove {pid}</code></span>')
     if r.full_total is None:
         score_note = '<small class="capped">capped</small>' if r.capped else ""
     else:
@@ -398,13 +398,13 @@ def render_page(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<title>Screenr: {count}, ranked</title>
+<title>Equanta: {count}, ranked</title>
 <link rel="icon" href="{FAVICON}">
 <style>{CSS}</style>
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#top" id="top">{MARK_SVG}<span>Screenr</span></a>
+  <a class="brand" href="#top" id="top">{MARK_SVG}<span>Equanta</span></a>
   <span class="asof">Scored {_date(today)}</span>
 </header>
 <main>
@@ -422,7 +422,7 @@ def render_page(
 </main>
 <footer class="foot">
   <p class="disclaimer">{e(DISCLAIMER)}</p>
-  <p><b>Assumptions used:</b> {e(assumptions_line(cfg))}. Change them in <code>config.toml</code>; every listing is rescored the next time you run <code>screenr report</code>.</p>
+  <p><b>Assumptions used:</b> {e(assumptions_line(cfg))}. Change them in <code>config.toml</code>; every listing is rescored the next time you run <code>equanta report</code>.</p>
 </footer>
 </body>
 </html>

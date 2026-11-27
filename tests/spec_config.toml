@@ -50,7 +50,7 @@ industry_default = 50
 suspect_sde_cap = 50
 
 [portfolio]
-dir = "~/Screenr"         # saved listings (portfolio.json) and their reports.
+dir = "~/Equanta"         # saved listings (portfolio.json) and their reports.
 note_max_chars = 1000     # longest note per listing. ASSUMPTION: room for a
                           # few sentences; raise it if you keep longer notes
                           # Kept outside the repo so your research stays private.

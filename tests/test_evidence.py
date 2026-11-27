@@ -1,6 +1,6 @@
 import pytest
 
-from screenr.evidence import check_quotes
+from equanta.evidence import check_quotes
 
 
 @pytest.mark.parametrize("field,value,quote", [

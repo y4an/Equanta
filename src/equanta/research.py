@@ -1,6 +1,6 @@
 """Sourced research Claude saves next to a listing.
 
-Claude does the web work; Screenr only checks, stores and shows it. Research
+Claude does the web work; Equanta only checks, stores and shows it. Research
 is background: it never changes a score, a rank or a red flag. Text comes
 from web pages, so it's cleaned here and escaped wherever it's shown.
 """

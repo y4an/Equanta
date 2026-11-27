@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from screenr.config import ConfigError, load_config, parse_config
+from equanta.config import ConfigError, load_config, parse_config
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -129,7 +129,7 @@ def _with_prime_checked(toml_value: str):
 ])
 def test_prime_checked_date_shown(toml_value, shown):
     # R5: the date prime was last checked shows in the assumptions line
-    from screenr.report import assumptions_line
+    from equanta.report import assumptions_line
     cfg = _with_prime_checked(toml_value)
     assert cfg.loan_rate.prime_checked == shown
     assert (f"checked {shown}" in assumptions_line(cfg)) is (shown is not None)
@@ -142,7 +142,7 @@ def test_prime_checked_rejects_non_dates(toml_value):
 
 
 def test_prime_checked_optional():
-    from screenr.report import assumptions_line
+    from equanta.report import assumptions_line
     data = base_data()
     del data["loan_rate"]["prime_checked"]
     cfg = parse_config(data)

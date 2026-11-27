@@ -1,6 +1,6 @@
 """At a glance: what works in a listing's favour and what's worth checking.
 
-Built only from Screenr's own data (score parts, ratings, red flags and
+Built only from Equanta's own data (score parts, ratings, red flags and
 research signals), in plain sentences with the numbers in them.
 """
 
@@ -25,7 +25,7 @@ def _price(r: ScoreResult, cfg: Config) -> str:
         bench = f"the typical {r.listing.industry} sale is {ind.multiple_median:.1f}×"
     else:
         best, worst, _ = multiple_range(None, cfg)
-        bench = f"Screenr's default range is {best:g}–{worst:g}×"
+        bench = f"Equanta's default range is {best:g}–{worst:g}×"
     return f"Price is {m:.1f}× a year's earnings; {bench}."
 
 

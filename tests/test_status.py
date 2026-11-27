@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 
 from conftest import DEFAULT
-from screenr.cli import main
-from screenr.config import ConfigError, load_config
-from screenr.memo import render_memo
-from screenr.page import render_page
-from screenr.portfolio import (
+from equanta.cli import main
+from equanta.config import ConfigError, load_config
+from equanta.memo import render_memo
+from equanta.page import render_page
+from equanta.portfolio import (
     STATUSES,
     PortfolioError,
     add,
@@ -20,8 +20,8 @@ from screenr.portfolio import (
     set_status,
     to_listings,
 )
-from screenr.report import ranked_table
-from screenr.scoring import score_all
+from equanta.report import ranked_table
+from equanta.scoring import score_all
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config.toml"
@@ -179,7 +179,7 @@ def test_page_shows_status_and_escaped_note():
     assert 'class="status contacted"' in html and ">Contacted<" in html
     assert "&lt;script&gt;alert(1)&lt;/script&gt; &amp; co" in html
     assert "<script>" not in html
-    assert "screenr status 1" in html
+    assert "equanta status 1" in html
 
 
 def test_page_hides_new_and_marks_passed():

@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from screenr.cli import main
-from screenr.report import DISCLAIMER
+from equanta.cli import main
+from equanta.report import DISCLAIMER
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "fixtures" / "sample_listings.csv"

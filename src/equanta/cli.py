@@ -1,7 +1,7 @@
 """Command line entry point.
 
-screenr <csv>          screen a CSV (as in v0.1)
-screenr add|import|list|remove|status|report   work with your saved portfolio
+equanta <csv>          screen a CSV (as in v0.1)
+equanta add|import|list|remove|status|report   work with your saved portfolio
 """
 
 import argparse
@@ -72,7 +72,7 @@ def plain(text: str) -> str:
 
 
 def _fail(msg: str, code: int = BAD_INPUT) -> int:
-    print(f"screenr: {plain(msg)}", file=sys.stderr)
+    print(f"equanta: {plain(msg)}", file=sys.stderr)
     return code
 
 
@@ -80,10 +80,10 @@ def _fail(msg: str, code: int = BAD_INPUT) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="screenr",
+        prog="equanta",
         description="Screen small-business listings into a ranked shortlist. "
         "Screening only, not financial advice. "
-        f"Portfolio commands: {', '.join(COMMANDS)} (see screenr <command> -h).",
+        f"Portfolio commands: {', '.join(COMMANDS)} (see equanta <command> -h).",
     )
     p.add_argument("csv", type=Path, help="listings CSV")
     p.add_argument("--config", type=Path, default=Path("config.toml"), help="settings file (default: config.toml)")
@@ -132,7 +132,7 @@ def portfolio_parser() -> argparse.ArgumentParser:
     common.add_argument("--config", type=Path, default=Path("config.toml"), help="settings file (default: config.toml)")
     common.add_argument("--dir", type=Path, help="portfolio folder (default: portfolio.dir in config)")
 
-    p = argparse.ArgumentParser(prog="screenr", description="Your saved portfolio. Screening only, not financial advice.")
+    p = argparse.ArgumentParser(prog="equanta", description="Your saved portfolio. Screening only, not financial advice.")
     sub = p.add_subparsers(dest="command", required=True)
 
     a = sub.add_parser("add", parents=[common], help="save one listing")
@@ -244,7 +244,7 @@ def portfolio_main(argv: list[str]) -> int:
 
     try:
         if folder.exists() and not is_private(folder):
-            print(f"screenr: warning: other users can open {folder}. "
+            print(f"equanta: warning: other users can open {folder}. "
                   f"Run: chmod 700 {folder}", file=sys.stderr)
         if args.command in ("add", "import", "remove", "status"):
             with locked(folder):  # load, change and save as one step
@@ -253,7 +253,7 @@ def portfolio_main(argv: list[str]) -> int:
 
         if not data["listings"]:
             if args.command == "list":
-                print(f"Portfolio is empty ({path}). Add one with: screenr add --name ...")
+                print(f"Portfolio is empty ({path}). Add one with: equanta add --name ...")
                 return OK
             return _fail(f"portfolio is empty ({path}). Nothing written.", EMPTY)
 

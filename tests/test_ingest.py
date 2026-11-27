@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from screenr.ingest import EmptyCSVError, MissingColumnsError, read_listings
+from equanta.ingest import EmptyCSVError, MissingColumnsError, read_listings
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = "name,asking_price,revenue,sde,industry,years_in_business,reason_for_sale,seller_financing_pct\n"

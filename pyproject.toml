@@ -1,5 +1,5 @@
 [project]
-name = "screenr"
+name = "equanta"
 version = "0.3.0"
 description = "Screen small-business listings into a ranked shortlist and memos"
 requires-python = ">=3.12"
@@ -8,8 +8,8 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]
-screenr = "screenr.cli:main"
-screenr-mcp = "screenr.cli:connector_main"
+equanta = "equanta.cli:main"
+equanta-mcp = "equanta.cli:connector_main"
 
 [project.optional-dependencies]
 mcp = [

@@ -2,7 +2,7 @@
 
 Claude rates a few things the listing's numbers can't show (how hands-off
 the business is, its risks, how durable its revenue is, whether its claims
-hold up). Screenr checks each rating cites the listing's own link or a saved
+hold up). Equanta checks each rating cites the listing's own link or a saved
 research source, stores it, and weighs it into the Full picture score.
 On paper never uses ratings.
 """

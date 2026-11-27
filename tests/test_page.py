@@ -2,12 +2,12 @@ import re
 from pathlib import Path
 
 from conftest import DEFAULT
-from screenr.cli import main
-from screenr.ingest import read_listings
-from screenr.memo import memo_filename
-from screenr.page import render_page
-from screenr.report import DISCLAIMER
-from screenr.scoring import score_all
+from equanta.cli import main
+from equanta.ingest import read_listings
+from equanta.memo import memo_filename
+from equanta.page import render_page
+from equanta.report import DISCLAIMER
+from equanta.scoring import score_all
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "fixtures" / "sample_listings.csv"
@@ -99,7 +99,7 @@ def test_memo_link_is_url_encoded():
 
 
 def test_report_writes_the_page(tmp_path, capsys):
-    d = tmp_path / "screenr"
+    d = tmp_path / "equanta"
     args = ["--dir", str(d), "--config", str(CONFIG)]
     main(["import", str(FIXTURE), *args])
     assert main(["report", *args]) == 0
@@ -110,7 +110,7 @@ def test_report_writes_the_page(tmp_path, capsys):
 
 # --- hover label on the scale -------------------------------------------------
 
-from screenr.page import short_name  # noqa: E402
+from equanta.page import short_name  # noqa: E402
 
 
 def test_short_name_takes_the_headline_before_separators():
@@ -134,7 +134,7 @@ def test_scale_pins_show_a_hover_label_with_name_and_score():
 
 
 def test_hover_label_is_escaped(tmp_path):
-    from screenr.ingest import parse_row
+    from equanta.ingest import parse_row
     l = parse_row(1, {"name": "<img src=x onerror=alert(1)> | more", "asking_price": "500k"})
     _, html = page_for([l])
     assert "<img" not in html

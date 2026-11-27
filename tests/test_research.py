@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 
 from conftest import DEFAULT
-from screenr.config import ConfigError, load_config
-from screenr.portfolio import PortfolioError, add, empty, load, save, to_listings
-from screenr.research import DEPTHS, TOPICS, run_summary, set_research
-from screenr.scoring import score_all
+from equanta.config import ConfigError, load_config
+from equanta.portfolio import PortfolioError, add, empty, load, save, to_listings
+from equanta.research import DEPTHS, TOPICS, run_summary, set_research
+from equanta.scoring import score_all
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config.toml"
@@ -191,10 +191,10 @@ def test_research_limits_from_config(tmp_path):
 
 # --- display -------------------------------------------------------------------
 
-from screenr.ingest import read_listings  # noqa: E402
-from screenr.memo import render_memo  # noqa: E402
-from screenr.page import render_page  # noqa: E402
-from screenr.report import ranked_table  # noqa: E402
+from equanta.ingest import read_listings  # noqa: E402
+from equanta.memo import render_memo  # noqa: E402
+from equanta.page import render_page  # noqa: E402
+from equanta.report import ranked_table  # noqa: E402
 
 
 def scored(data):

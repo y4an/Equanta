@@ -1,4 +1,4 @@
-# Screenr
+# Equanta
 
 Screens small-business listings from a CSV. It writes a ranked shortlist and a one-page memo for each listing, and each memo lists the red flags to verify.
 
@@ -9,14 +9,14 @@ Screens small-business listings from a CSV. It writes a ranked shortlist and a o
 Needs [uv](https://docs.astral.sh/uv/). uv fetches Python 3.12 if you don't have it.
 
 ```sh
-cd screenr
+cd equanta
 uv sync
 ```
 
 ## Run
 
 ```sh
-uv run screenr fixtures/sample_listings.csv
+uv run equanta fixtures/sample_listings.csv
 ```
 
 This writes to `output/`:
@@ -27,10 +27,10 @@ This writes to `output/`:
 Options:
 
 ```sh
-uv run screenr my_listings.csv --config my_config.toml --out results/
+uv run equanta my_listings.csv --config my_config.toml --out results/
 ```
 
-Each run deletes the old memo files in the output folder: files named like `NN-something.md` that Screenr wrote (they contain its disclaimer). Your own files are left alone, even if they're named like a memo.
+Each run deletes the old memo files in the output folder: files named like `NN-something.md` that Equanta wrote (they contain its disclaimer). Your own files are left alone, even if they're named like a memo.
 
 Exit codes: `0` ok, `1` empty CSV (nothing written), `2` bad input (file not found, missing columns, or bad config).
 
@@ -39,52 +39,52 @@ Exit codes: `0` ok, `1` empty CSV (nothing written), `2` bad input (file not fou
 Instead of one CSV per run, you can keep every listing you find in one private portfolio and see them all ranked together.
 
 ```sh
-uv run screenr add --name "Harbor Pest Control" --asking-price '$1.1M' --revenue "2.4 million" \
+uv run equanta add --name "Harbor Pest Control" --asking-price '$1.1M' --revenue "2.4 million" \
   --sde 380k --industry "pest control" --years 14 --reason "Retiring" --seller-financing 10% \
   --source "https://example.com/listing/123" \
   --quote "sde=Seller's Discretionary Earnings: $380,000"
-uv run screenr import my_listings.csv     # save every row of a CSV
-uv run screenr list                       # ranked portfolio, with IDs
-uv run screenr status 3 contacted --note "Called the broker"   # your own tracking
-uv run screenr remove 3                   # remove listing #3
-uv run screenr report                     # write ranked.md + memos
+uv run equanta import my_listings.csv     # save every row of a CSV
+uv run equanta list                       # ranked portfolio, with IDs
+uv run equanta status 3 contacted --note "Called the broker"   # your own tracking
+uv run equanta remove 3                   # remove listing #3
+uv run equanta report                     # write ranked.md + memos
 ```
 
-- The portfolio lives in `~/Screenr/` by default (`portfolio.dir` in `config.toml`, or `--dir`). It's outside the project folder, and only you can read it.
-- Screenr saves the listing's **text as written**, never computed numbers. Every command re-reads and rescores, so changing `config.toml` rescores the whole portfolio automatically.
+- The portfolio lives in `~/Equanta/` by default (`portfolio.dir` in `config.toml`, or `--dir`). It's outside the project folder, and only you can read it.
+- Equanta saves the listing's **text as written**, never computed numbers. Every command re-reads and rescores, so changing `config.toml` rescores the whole portfolio automatically.
 - `--quote FIELD=TEXT` records the exact listing text a value came from. The memo shows it next to the value, so you can check it.
 - Any field you leave out is saved as missing and flagged, like a blank CSV cell.
 - The same link, or exactly the same details, can't be added twice. Importing a CSV again skips rows already saved.
 - `status` keeps your own progress on a listing: `new` (the default), `contacted`, `nda` (under NDA) or `passed`, plus an optional note. `--note ""` clears the note. It shows in `list`, the memos and the page, and it never changes the score or the rank.
-- `report` writes to `~/Screenr/output/`, including `portfolio.html`: a page ranking every saved business, with each score explained. It works offline and runs no scripts. Open the link `report` prints.
+- `report` writes to `~/Equanta/output/`, including `portfolio.html`: a page ranking every saved business, with each score explained. It works offline and runs no scripts. Open the link `report` prints.
 - Only `http://` or `https://` links are accepted as a source. Listing text is escaped in the memos, so it can't create links or HTML.
-- If another user can open the portfolio folder, Screenr warns you but doesn't change it. A folder Screenr creates is private.
-- A CSV file named like a command (`list`, `add`, ...) needs a path: `screenr ./list`.
+- If another user can open the portfolio folder, Equanta warns you but doesn't change it. A folder Equanta creates is private.
+- A CSV file named like a command (`list`, `add`, ...) needs a path: `equanta ./list`.
 
 Exit codes: `0` ok, `1` empty portfolio for `report` (nothing written), `2` bad input (duplicate, unknown ID, bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
 
-## Connector: use Screenr from Claude
+## Connector: use Equanta from Claude
 
-Screenr can run as a local MCP connector, so Claude Code or Claude Desktop can add listings and show your portfolio for you. It runs on your computer only, with no server and no account.
+Equanta can run as a local MCP connector, so Claude Code or Claude Desktop can add listings and show your portfolio for you. It runs on your computer only, with no server and no account.
 
 ```sh
 uv sync --extra mcp
-uv run screenr-mcp --config /full/path/to/config.toml
+uv run equanta-mcp --config /full/path/to/config.toml
 ```
 
 To add it to Claude Code (run from the project folder):
 
 ```sh
-claude mcp add screenr -- uv run --directory "$PWD" --extra mcp screenr-mcp --config "$PWD/config.toml"
+claude mcp add equanta -- uv run --directory "$PWD" --extra mcp equanta-mcp --config "$PWD/config.toml"
 ```
 
 Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `remove_listing`, `write_portfolio_page`.
 
-**Research.** Claude can look into a listing's market, claims, comparable sales and risks, and save what it finds with `save_research`. Every finding needs a source link. Screenr checks it, stores it with the listing, and shows it on the page and in the memo, marked as background. Each finding can be marked `good`, `concern` or `info`; good and concern findings show up in the listing's "At a glance" lists. Research never changes the On paper score, and Screenr itself still makes no network calls.
+**Research.** Claude can look into a listing's market, claims, comparable sales and risks, and save what it finds with `save_research`. Every finding needs a source link. Equanta checks it, stores it with the listing, and shows it on the page and in the memo, marked as background. Each finding can be marked `good`, `concern` or `info`; good and concern findings show up in the listing's "At a glance" lists. Research never changes the On paper score, and Equanta itself still makes no network calls.
 
-**Ratings.** Claude can rate four buyer factors with `save_ratings`: hands-off, risk exposure, revenue durability and whether the listing's claims hold up. Each rating is 0–100 with a one-line reason and must cite the listing's own link or a saved research source; Screenr refuses anything else. Ratings feed the Full picture score only. Limits are in `[research]` in `config.toml`.
+**Ratings.** Claude can rate four buyer factors with `save_ratings`: hands-off, risk exposure, revenue durability and whether the listing's claims hold up. Each rating is 0–100 with a one-line reason and must cite the listing's own link or a saved research source; Equanta refuses anything else. Ratings feed the Full picture score only. Limits are in `[research]` in `config.toml`.
 
-**Numbers must be backed by the listing's own words.** `add_listing` takes a quote for every number, the exact listing text it came from, and refuses any number that doesn't appear in its quote. A misread, converted or estimated value is never saved; a value the listing doesn't state is left blank and flagged. Claude reads the page; Screenr does all the math.
+**Numbers must be backed by the listing's own words.** `add_listing` takes a quote for every number, the exact listing text it came from, and refuses any number that doesn't appear in its quote. A misread, converted or estimated value is never saved; a value the listing doesn't state is left blank and flagged. Claude reads the page; Equanta does all the math.
 
 The check also requires the same sign (a loss stays a loss) and a written percentage for seller financing. One limit remains: a number can appear in the quote but mean something else, so each memo shows the quotes for you to check.
 
@@ -118,7 +118,7 @@ Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researc
 | `[glance]` | Which sub-scores count as a plus or a concern in "At a glance", and how many points each list shows |
 | `[scoring]` | Where each sub-score hits 100 and 0, risk-flag limits, and the suspect-SDE cap |
 | `[sanity]` | Limits for numbers that look like typos |
-| `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Screenr`). `note_max_chars`: the longest note per listing |
+| `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Equanta`). `note_max_chars`: the longest note per listing |
 | `[research]` | limits on saved research: text length, findings per run, sources per finding, researchers per deep dive |
 | `[industries.<name>]` | `fit` (your view, 0–100), plus an optional `multiple_median` and `sde_margin_typical` from sale comps |
 

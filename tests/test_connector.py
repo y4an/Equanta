@@ -11,8 +11,8 @@ pytest.importorskip("mcp")
 
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
-from screenr.connector import build_server  # noqa: E402
-from screenr.report import DISCLAIMER  # noqa: E402
+from equanta.connector import build_server  # noqa: E402
+from equanta.report import DISCLAIMER  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config.toml"
@@ -39,7 +39,7 @@ def call(server, tool, **args):
 
 @pytest.fixture
 def server(tmp_path):
-    return build_server(CONFIG, tmp_path / "screenr")
+    return build_server(CONFIG, tmp_path / "equanta")
 
 
 def test_tools_are_listed_with_safety_hints(server):
@@ -64,7 +64,7 @@ def test_number_not_in_quote_is_refused_and_not_saved(server, tmp_path):
     bad = {**LISTING, "sde": "450k"}
     with pytest.raises(ToolError, match="sde"):
         asyncio.run(server.call_tool("add_listing", bad))
-    assert not (tmp_path / "screenr" / "portfolio.json").exists()
+    assert not (tmp_path / "equanta" / "portfolio.json").exists()
 
 
 def test_number_without_quote_is_refused(server):
@@ -97,7 +97,7 @@ def test_write_portfolio_page(server, tmp_path):
     call(server, "add_listing", **LISTING)
     text = call(server, "write_portfolio_page")
     assert "portfolio.html" in text
-    assert (tmp_path / "screenr" / "output" / "portfolio.html").exists()
+    assert (tmp_path / "equanta" / "output" / "portfolio.html").exists()
 
 
 def test_instructions_tell_claude_the_rules(server):
@@ -108,7 +108,7 @@ def test_instructions_tell_claude_the_rules(server):
 def test_real_stdio_handshake(tmp_path):
     # start the real server process and speak MCP to it over stdin/stdout
     proc = subprocess.Popen(
-        [sys.executable, "-m", "screenr.connector", "--config", str(CONFIG), "--dir", str(tmp_path / "s")],
+        [sys.executable, "-m", "equanta.connector", "--config", str(CONFIG), "--dir", str(tmp_path / "s")],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
     )
@@ -120,7 +120,7 @@ def test_real_stdio_handshake(tmp_path):
             "protocolVersion": "2025-06-18", "capabilities": {},
             "clientInfo": {"name": "test", "version": "0"}}})
         init = json.loads(proc.stdout.readline())
-        assert init["result"]["serverInfo"]["name"] == "screenr"
+        assert init["result"]["serverInfo"]["name"] == "equanta"
         send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = json.loads(proc.stdout.readline())
@@ -175,7 +175,7 @@ def test_save_research_then_memo_shows_it(server):
 
 def test_save_research_refusals(server, tmp_path):
     call(server, "add_listing", **LISTING)
-    path = tmp_path / "screenr" / "portfolio.json"
+    path = tmp_path / "equanta" / "portfolio.json"
     before = path.read_bytes()
     bad_url = {**FINDING, "sources": [{"title": "x", "url": "javascript:alert(1)"}]}
     for args, why in (
@@ -226,7 +226,7 @@ def test_save_ratings_then_both_scores(server):
 
 def test_save_ratings_refusals(server, tmp_path):
     call(server, "add_listing", **LISTING)
-    path = tmp_path / "screenr" / "portfolio.json"
+    path = tmp_path / "equanta" / "portfolio.json"
     before = path.read_bytes()
     for args, why in (
         ({"listing_id": 9, "ratings": {"hands_off": RATING}}, "#9"),

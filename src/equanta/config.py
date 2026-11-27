@@ -286,7 +286,7 @@ def parse_config(data: dict) -> Config:
 
     port = _table(data, "portfolio")
     if not isinstance(port.get("dir"), str) or not port["dir"].strip():
-        raise ConfigError("portfolio.dir must be a folder path, e.g. \"~/Screenr\"")
+        raise ConfigError("portfolio.dir must be a folder path, e.g. \"~/Equanta\"")
     limit = port.get("note_max_chars")
     if not (isinstance(limit, int) and not isinstance(limit, bool) and limit > 0):
         raise ConfigError("portfolio.note_max_chars must be a whole number above 0, e.g. 1000")

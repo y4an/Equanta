@@ -5,9 +5,9 @@ from dataclasses import replace
 import pytest
 
 from conftest import DEFAULT, SPEC
-from screenr import formulas
-from screenr.models import Listing
-from screenr.scoring import score_listing
+from equanta import formulas
+from equanta.models import Listing
+from equanta.scoring import score_listing
 
 
 def listing(**kw):
@@ -69,7 +69,7 @@ def test_cash_return_negative_scores_zero_but_shown():
 
 
 def test_cash_return_scoring_is_linear():
-    from screenr.scoring import linear_high_is_good
+    from equanta.scoring import linear_high_is_good
 
     s = DEFAULT.scoring
     assert (s.cash_return_best, s.cash_return_worst) == (0.40, 0.10)
@@ -106,11 +106,11 @@ def test_spec_breakdown_unchanged():
 import copy
 import json
 
-from screenr.config import ConfigError, parse_config
-from screenr.portfolio import PortfolioError, add, empty, load, to_listings
-from screenr.ratings import FACTOR_LABELS, RATED_FACTORS, norm_url, rated_count, set_ratings
-from screenr.research import set_research
-from screenr.scoring import rank, score_all
+from equanta.config import ConfigError, parse_config
+from equanta.portfolio import PortfolioError, add, empty, load, to_listings
+from equanta.ratings import FACTOR_LABELS, RATED_FACTORS, norm_url, rated_count, set_ratings
+from equanta.research import set_research
+from equanta.scoring import rank, score_all
 
 FIELDS = dict(
     name="Test HVAC", asking_price="$1.2M", revenue="2,500,000", sde="400k",
@@ -334,9 +334,9 @@ def test_factor_weights_from_config(key, value):
 
 # --- Task 3: At a glance and research signals ---
 
-from screenr.glance import Point, glance
-from screenr.ingest import read_listings
-from screenr.models import Metrics, ScorePart, ScoreResult
+from equanta.glance import Point, glance
+from equanta.ingest import read_listings
+from equanta.models import Metrics, ScorePart, ScoreResult
 
 
 def result(parts, red_flags=(), metrics=None, l=None):
@@ -372,13 +372,13 @@ def test_glance_sides_follow_thresholds():
     assert texts(favour) == [
         "No risk flags from the listing's own numbers.",
         "Every number on the listing is filled in.",
-        "Price is 2.8× a year's earnings; Screenr's default range is 2–6×.",
+        "Price is 2.8× a year's earnings; Equanta's default range is 2–6×.",
     ]
     assert texts(checking) == ["A cash return of 18% a year on the money put in."]
 
 
 def test_price_sentence_uses_industry_median():
-    from screenr.config import Industry
+    from equanta.config import Industry
     cfg = replace(DEFAULT, industries={"hvac": Industry(fit=70, multiple_median=2.8)})
     r = result([ScorePart("Price vs market", "2.10x", 90.0, 0.25)], metrics=Metrics(multiple=2.1))
     favour, _ = glance(r, cfg)
@@ -470,9 +470,9 @@ def test_hand_edited_bad_signal_rejected(tmp_path):
 
 # --- Task 4: display ---
 
-from screenr.memo import render_memo
-from screenr.page import render_page
-from screenr.report import ranked_table, score_summary
+from equanta.memo import render_memo
+from equanta.page import render_page
+from equanta.report import ranked_table, score_summary
 
 
 def portfolio_results(rate=True):
@@ -564,7 +564,7 @@ def test_table_two_score_columns():
 
 
 def test_cli_add_reports_both(tmp_path, capsys):
-    from screenr.cli import main
+    from equanta.cli import main
     code = main(["add", "--dir", str(tmp_path), "--name", "X", "--asking-price", "600k",
                  "--revenue", "1.5M", "--sde", "200k"])
     assert code == 0
@@ -581,7 +581,7 @@ def test_full_picture_uses_capped_on_paper():
 
 
 def test_completeness_plus_only_when_all_filled():
-    from screenr.models import Issue
+    from equanta.models import Issue
     l = listing(years_in_business=None)
     l.issues = [Issue("years_in_business", "", "missing")]
     favour, _ = glance(score_listing(l, DEFAULT), DEFAULT)

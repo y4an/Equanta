@@ -1,10 +1,10 @@
 import pytest
 
-from screenr import formulas as f
+from equanta import formulas as f
 from dataclasses import replace
 
 from conftest import SPEC
-from screenr.models import Listing
+from equanta.models import Listing
 
 A = SPEC
 
@@ -121,7 +121,7 @@ def test_revenue_zero():
 
 
 def test_invalid_seller_pct_makes_loan_na():
-    from screenr.models import Issue
+    from equanta.models import Issue
     l = listing()
     l.issues = [Issue("seller_financing_pct", "abc", "not a number")]
     m = f.compute_metrics(l, A)
@@ -137,7 +137,7 @@ def test_na_reason_names_only_missing_field():
 # v0.2: rate tiers, scaled salary, seller note in DSCR
 
 from conftest import DEFAULT  # noqa: E402
-from screenr.config import LoanRate, ManagerSalary, RateTier  # noqa: E402
+from equanta.config import LoanRate, ManagerSalary, RateTier  # noqa: E402
 
 TIERS = LoanRate("prime_plus", 0.10, 0.07, (
     RateTier(50_000, 0.065), RateTier(250_000, 0.06),
