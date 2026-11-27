@@ -221,7 +221,7 @@ def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
 
 
 def _flags(r: ScoreResult) -> str:
-    flags = ([r.cap_reason] if r.capped else []) + r.red_flags
+    flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
     if not flags:
         return '<p class="quiet">No red flags found by screening. That does not mean there are none.</p>'
     return '<ul class="flags">' + "".join(f"<li>{e(f)}</li>" for f in flags) + "</ul>"
@@ -313,7 +313,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     glance_html = _glance(r, cfg, numbers)
     factors_html = _factors(r, numbers)
     research_html = _research(l, pid, numbers)
-    n_flags = len(r.red_flags) + (1 if r.capped else 0)
+    n_flags = len(r.red_flags) + (1 if r.capped or r.full_capped else 0)
     links = []
     if memo:
         links.append(f'<a href="./{e(quote(memo))}">Open the full memo</a>')

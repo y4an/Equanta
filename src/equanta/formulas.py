@@ -175,6 +175,6 @@ def compute_metrics(listing: Listing, cfg: Config) -> Metrics:
         equity = price * a.down_payment if all_debt else price  # no debt: all cash
         m.cash_return = cash_return(m.cash_flow_for_debt, all_debt, equity)
         if m.cash_return is None:
-            m.notes["cash_return"] = "no down payment, nothing to earn a return on"
+            m.notes["cash_return"] = "no money put in (price or down payment is 0), nothing to earn a return on"
 
     return m

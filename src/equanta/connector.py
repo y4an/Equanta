@@ -132,7 +132,7 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
             raise ToolError(f"Not saved: can't write the portfolio ({e.strerror})") from None
         _, results = scored(cfg, path)
         rank, r = next((i, r) for i, r in enumerate(results, 1) if r.listing.row == entry["id"])
-        flags = ([r.cap_reason] if r.capped else []) + r.red_flags
+        flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
         lines = [
             f"Saved as portfolio ID {entry['id']}: {short(r.listing.label)}.",
             f"{score_summary(r)}, rank {rank} of {len(results)}.",

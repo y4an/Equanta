@@ -194,8 +194,13 @@ def red_flags(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> li
         flags.append(f"DSCR {m.dscr:.2f} is below {t:g}; profit may not cover the debt")
     flags += sanity_flags(listing, m, cfg)
     for metric, note in m.notes.items():
-        if note != "no debt":
-            flags.append(f"{metric}: {note}")
+        if note == "no debt":
+            continue
+        # cash return is unscored in SPEC mode, and the dscr note already
+        # explains missing inputs, so don't flag either again
+        if metric == "cash_return" and (cfg.weights.cash_return == 0 or note == m.notes.get("dscr")):
+            continue
+        flags.append(f"{metric}: {note}")
     for issue in listing.issues:
         raw = f' ("{issue.raw}")' if issue.raw.strip() else ""
         flags.append(f"Data: {issue.field} {issue.message}{raw}")

@@ -613,3 +613,106 @@ def test_research_footer_no_longer_says_not_part_of_score():
     (r,) = portfolio_results()
     assert "not part of the score" not in render_memo(1, 1, r, DEFAULT)
     assert "not part of the score" not in render_page([r], DEFAULT, ids=[1], today="2026-11-27")
+
+
+# --- second review fixes ---
+
+NO_RISK = "No risk flags from the listing's own numbers."
+
+
+def test_no_risk_flags_sentence_only_with_zero_flags():
+    cfg = replace(DEFAULT, scoring=replace(DEFAULT.scoring, risk_flag_penalty=20.0))
+    one = score_listing(listing(years_in_business=1), cfg)  # one flag, risk score 80
+    assert part(one, "Risk flags").score == 80
+    assert NO_RISK not in texts(glance(one, cfg)[0])
+    none = score_listing(listing(), cfg)
+    assert NO_RISK in texts(glance(none, cfg)[0])
+
+
+def test_cash_return_na_not_a_duplicate_flag():
+    # cash flow unknown: the dscr note already explains it
+    r = score_listing(listing(sde=None), DEFAULT)
+    assert not any(f.startswith("cash_return") for f in r.red_flags)
+    assert any(f.startswith("dscr") for f in r.red_flags)
+    assert "cash_return" in r.metrics.notes  # memo still shows why
+
+
+def test_cash_return_not_flagged_in_spec_mode():
+    cfg = replace(SPEC, assumptions=replace(SPEC.assumptions, down_payment=0.0))
+    r = score_listing(listing(), cfg)
+    assert cfg.weights.cash_return == 0
+    assert not any(f.startswith("cash_return") for f in r.red_flags)
+    assert "cash_return" in r.metrics.notes
+
+
+def test_cash_return_no_money_still_flagged_when_weighted():
+    cfg = replace(DEFAULT, assumptions=replace(DEFAULT.assumptions, down_payment=0.0))
+    r = score_listing(listing(), cfg)
+    assert any(f.startswith("cash_return") for f in r.red_flags)
+
+
+def test_zero_price_reason_not_down_payment_only():
+    r = score_listing(listing(asking_price=0), DEFAULT)
+    note = r.metrics.notes["cash_return"]
+    assert "no down payment" not in note
+    assert "price or down payment is 0" in note
+
+
+def test_rating_stores_saved_url_not_typed_one():
+    data = saved()
+    out = set_ratings(data, 1, {"hands_off": rating(evidence=[RES + "/#x", URL + "/"])}, "d", cfg=DEFAULT)
+    assert out["hands_off"]["evidence"] == [RES, URL]
+    assert data["listings"][0]["ratings"]["hands_off"]["evidence"] == [RES, URL]
+
+
+def _full_only_capped():
+    # margin flag fires, On paper stays under the cap, ratings lift Full picture over it
+    # an overpriced listing: weak On paper, but all four ratings at 100
+    l = portfolio_listing({k: stored(100) for k in RATED_FACTORS}, sde=900_000, asking_price=6_000_000)
+    r = score_listing(l, DEFAULT)
+    assert r.cap is not None and not r.capped and r.full_capped
+    return r, DEFAULT
+
+
+def test_cap_reason_listed_when_only_full_picture_capped():
+    from html import escape
+    from equanta.page import _flags
+    r, cfg = _full_only_capped()
+    assert escape(r.cap_reason) in _flags(r)
+    assert f"- {r.cap_reason}" in render_memo(1, 1, r, cfg)
+    html = render_page([r], cfg, ids=[1], today="2026-11-27")
+    assert f"<span>Red flags</span><b>{len(r.red_flags) + 1}</b>" in html
+
+
+def test_cap_reason_not_listed_when_nothing_capped():
+    from equanta.page import _flags
+    cfg = replace(DEFAULT, scoring=replace(DEFAULT.scoring, suspect_sde_cap=100.0))
+    r = score_listing(portfolio_listing(sde=900_000), cfg)
+    assert r.cap is not None and not r.capped and not r.full_capped
+    assert r.cap_reason not in _flags(r)
+    assert r.cap_reason not in render_memo(1, 1, r, cfg)
+
+
+def test_memo_research_findings_carry_signal_marks():
+    l = portfolio_listing()
+    src = [{"title": "t", "url": RES}]
+    l.research = {"quick": {"date": "d", "researchers": 1, "findings": [
+        {"topic": "risks", "text": "Rival opened.", "signal": "concern", "sources": src},
+        {"topic": "brand", "text": "Good reviews.", "signal": "good", "sources": src},
+        {"topic": "market", "text": "Demand flat.", "signal": "info", "sources": src},
+    ]}}
+    text = render_memo(1, 1, score_listing(l, DEFAULT), DEFAULT)
+    assert "- ! **Risks:**" in text
+    assert "- ✓ **Brand:**" in text
+    assert "- **Market:**" in text
+
+
+@pytest.mark.parametrize("cfg", [DEFAULT, SPEC], ids=["default", "spec"])
+def test_page_and_memo_render_for_every_fixture_row_as_saved(cfg):
+    from conftest import ROOT
+    results = []
+    for l in read_listings(ROOT / "fixtures" / "sample_listings.csv"):
+        l.origin, l.status = "portfolio #1", "new"
+        results.append(score_listing(l, cfg))
+        render_memo(1, 1, results[-1], cfg)
+    render_page(results, cfg, ids=list(range(1, len(results) + 1)), today="2026-11-27")

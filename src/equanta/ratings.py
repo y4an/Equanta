@@ -58,16 +58,18 @@ def check_ratings(obj) -> None:
             raise bad
 
 
-def _evidence_pool(entry: dict) -> set[str]:
-    # links a rating may cite: the listing's own, plus every research source
-    pool = {norm_url(entry["source_url"])} if entry.get("source_url") else set()
+def _evidence_pool(entry: dict) -> dict[str, str]:
+    # links a rating may cite, as normalised -> the link as saved: the
+    # listing's own, plus every research source
+    pool = {norm_url(entry["source_url"]): entry["source_url"]} if entry.get("source_url") else {}
     for run in entry.get("research", {}).values():
         for f in run.get("findings", []):
-            pool |= {norm_url(s["url"]) for s in f.get("sources", [])}
+            for s in f.get("sources", []):
+                pool.setdefault(norm_url(s["url"]), s["url"])
     return pool
 
 
-def _clean(name, r, pool: set[str], cfg: Config) -> dict:
+def _clean(name, r, pool: dict[str, str], cfg: Config) -> dict:
     if name not in RATED_FACTORS:
         raise PortfolioError(f'unknown factor "{name}". Rate one of: {", ".join(RATED_FACTORS)}')
     if not isinstance(r, dict):
@@ -94,7 +96,7 @@ def _clean(name, r, pool: set[str], cfg: Config) -> dict:
             raise PortfolioError(
                 f"{name}: evidence must be the listing's own link or a saved research source; "
                 "save research first if it isn't")
-        urls.append(u)
+        urls.append(pool[norm_url(u)])  # the link as saved
     return {"score": r["score"], "reason": reason, "evidence": urls}
 
 

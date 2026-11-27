@@ -184,6 +184,9 @@ def _status_lines(l) -> list[str]:
     return [*lines, ""]
 
 
+SIGNAL_MARKS = {"good": "✓ ", "concern": "! "}  # like the page; info gets none
+
+
 def _research_lines(l) -> list[str]:
     shown = shown_run(l.research or {})
     if not shown:
@@ -195,7 +198,7 @@ def _research_lines(l) -> list[str]:
     lines.append("")
     by_topic = sorted(run["findings"], key=lambda f: TOPICS.index(f["topic"]))
     for f in by_topic:
-        lines.append(f"- **{f['topic'].capitalize()}:** {md(f['text'])}")
+        lines.append(f"- {SIGNAL_MARKS.get(f.get('signal'), '')}**{f['topic'].capitalize()}:** {md(f['text'])}")
         # the link is raw inside <>: safe_url already bars < > and spaces,
         # and markdown ignores backslash escapes in an autolink
         lines += [f"  - {md(s['title'])}: <{s['url']}>" for s in f["sources"]]
@@ -243,8 +246,9 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
         "## Red flags to verify",
         "",
     ]
-    if result.red_flags or result.capped:
-        if result.capped:
+    show_cap = result.capped or result.full_capped
+    if result.red_flags or show_cap:
+        if show_cap:
             lines.append(f"- {result.cap_reason}")
         lines += [f"- {md(f)}" for f in result.red_flags]
     else:

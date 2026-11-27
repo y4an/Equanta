@@ -52,7 +52,7 @@ def _sentence(p: ScorePart, r: ScoreResult, cfg: Config, good: bool) -> str | No
         if p.note == "no debt":
             return "No loan needed."
         return _debt(r, cfg) if m.dscr is not None else None
-    if p.name == "Risk flags" and good:
+    if p.name == "Risk flags" and p.raw == "0 flags":
         return "No risk flags from the listing's own numbers."
     if p.name == "Data completeness":
         have, total = (int(x) for x in p.raw.split()[0].split("/"))
