@@ -20,8 +20,8 @@ from .portfolio import STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
 from .verdict import MOVE, CALL, WATCH, verdict, verdict_sources
-from .ratings import RATED_FACTORS, rated_count
-from .stress import stress_sentence
+from .ratings import RATED_FACTORS, footnote, rated_count
+from .stress import stress_cell, stress_sentence
 from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
@@ -173,7 +173,7 @@ def _refs(urls, numbers: dict[str, int]) -> str:
     for u in urls:
         if not safe_url(u):
             continue
-        n = numbers.setdefault(u, len(numbers) + 1)
+        n = footnote(numbers, u)
         marks.append(f'<a href="{e(u)}" rel="noopener noreferrer" target="_blank">{n}</a>')
     return f' <sup class="src">{" ".join(marks)}</sup>' if marks else ""
 
@@ -217,7 +217,7 @@ def _verdict_sources(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> st
     # numbered links to what the verdict rests on; same numbers as the footnotes
     marks = []
     for name, u in verdict_sources(r, cfg):
-        n = numbers.setdefault(u, len(numbers) + 1)
+        n = footnote(numbers, u)
         text = f"{n} {e(name)}" if name else str(n)
         marks.append(f'<a href="{e(u)}" rel="noopener noreferrer" target="_blank">{text}</a>')
     if not marks:
@@ -246,9 +246,12 @@ def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
 
 
 def _stress(r: ScoreResult, cfg: Config) -> str:
-    s = stress_sentence(r.metrics, cfg)
+    m = r.metrics
+    s = stress_sentence(m, cfg)
     if not s:
-        return ""
+        # no debt or n/a: the same words as the memo's table
+        cell = stress_cell(m)
+        s = cell if cell == "no debt" else f"{cell}: {m.notes.get('sde_cushion', 'not worked out')}"
     return f'<h4>Earnings cushion</h4><p>{e(s)} <small class="quiet">(SDE cushion; not scored)</small></p>'
 
 
@@ -316,7 +319,7 @@ def _research(l, pid: int | None, numbers: dict[str, int]) -> str:
     for f in sorted(run["findings"], key=lambda f: TOPICS.index(f["topic"])):
         marks = []
         for src in f["sources"]:
-            n = numbers.setdefault(src["url"], len(numbers) + 1)
+            n = footnote(numbers, src["url"])
             marks.append(f'<a href="{e(src["url"])}" title="{e(src["title"])}" '
                          f'rel="noopener noreferrer" target="_blank">{n}</a>')
         signal = f.get("signal", "info")

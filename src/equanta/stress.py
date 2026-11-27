@@ -8,13 +8,19 @@ def _money(x: float) -> str:
     return f"${abs(x):,.0f}"
 
 
-def stress_sentence(m: Metrics, cfg: Config, with_dollars: bool = True) -> str | None:
-    """One plain sentence, or None when there is no cushion to report."""
+def stress_sentence(m: Metrics, cfg: Config, joined: bool = False) -> str | None:
+    """One plain sentence, or None when there is no cushion to report.
+    joined=True is the short form that follows the DSCR sentence, which has
+    already named the threshold, so it is not repeated."""
     if m.sde_cushion is None or m.breakeven_sde is None:
         return None
-    t = cfg.assumptions.dscr_threshold
     pct = f"{abs(m.sde_cushion):.0%}"
-    to = f" (to {_money(m.breakeven_sde)})" if with_dollars else ""
+    if joined:
+        if m.sde_cushion < 0:
+            return f"Earnings would need to rise {pct} to reach that."
+        return f"Earnings can fall {pct} before dropping below that."
+    t = cfg.assumptions.dscr_threshold
+    to = f" (to {_money(m.breakeven_sde)})"
     if m.sde_cushion < 0:
         return f"Earnings would need to rise {pct}{to} to cover the loan payments {t:g}×."
     return f"Earnings can fall {pct}{to} before the loan payments are no longer covered {t:g}×."

@@ -105,7 +105,7 @@ def glance(result: ScoreResult, cfg: Config) -> tuple[list[Point], list[Point]]:
         i = next((i for i, (_, t) in enumerate(side) if t.text.startswith("Earns $")), None)
         if i is not None:
             score, t = side[i]
-            side[i] = (score, Point(f"{t.text} {stress_sentence(result.metrics, cfg, with_dollars=False)}"))
+            side[i] = (score, Point(f"{t.text} {stress_sentence(result.metrics, cfg, joined=True)}"))
         else:
             side.append((cushion * 100, Point(stress_sentence(result.metrics, cfg))))
 
