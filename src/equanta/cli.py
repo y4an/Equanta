@@ -1,7 +1,7 @@
 """Command line entry point.
 
 equanta <csv>          screen a CSV (as in v0.1)
-equanta add|import|list|remove|restore|status|gone|report|open   work with your saved portfolio
+equanta add|import|list|remove|restore|status|gone|clear|report|open   work with your saved portfolio
 """
 
 import argparse
@@ -10,16 +10,17 @@ import re
 import sys
 from pathlib import Path
 
-from .changes import summary
+from .changes import blank_words, cleared_list, summary
 from .config import Config, ConfigError, load_config
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_MARKER, MEMO_NAME, memo_filename, render_memo
-from .models import ScoreResult
+from .models import FIELDS, ScoreResult
 from .portfolio import (
     FILE_NAME,
     DuplicateError,
     PortfolioError,
     add,
+    clear_fields,
     is_private,
     load,
     locked,
@@ -40,7 +41,7 @@ from .verdict import verdict
 # exit codes
 OK, EMPTY, BAD_INPUT = 0, 1, 2
 
-COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "report", "open")
+COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "clear", "report", "open")
 
 
 def _is_our_memo(path: Path) -> bool:
@@ -175,6 +176,13 @@ def portfolio_parser() -> argparse.ArgumentParser:
     g.add_argument("id")
     g.add_argument("--undo", action="store_true", help="clear the mark")
 
+    c = sub.add_parser("clear", parents=[common], help="empty one or more fields on a saved listing",
+                       description="Blank saved fields on purpose. Adding a link again with a field left "
+                       "blank keeps the saved value, so use this to empty one. The old text stays in the "
+                       "listing's history, and the listing is flagged as missing the field.")
+    c.add_argument("id")
+    c.add_argument("fields", nargs="+", metavar="FIELD", help=f"one or more of: {', '.join(FIELDS)}")
+
     sub.add_parser("report", parents=[common], help="write the ranked table and memos")
     return p
 
@@ -235,7 +243,7 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
               f"Portfolio: {len(data['listings'])} listings.")
         return OK
 
-    if args.command in ("remove", "restore", "status", "gone"):
+    if args.command in ("remove", "restore", "status", "gone", "clear"):
         try:
             listing_id = int(args.id.lstrip("#"))
         except ValueError:
@@ -248,6 +256,20 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
         name = plain(entry["fields"].get("name") or "(unnamed)")
         done = "" if args.note is None else ("; note saved" if entry.get("note") else "; note cleared")
         print(f"#{listing_id} {name}: {STATUSES[entry['status']]}{done}.")
+        return OK
+
+    if args.command == "clear":
+        done = clear_fields(data, listing_id, args.fields, today=today)
+        who = f"#{listing_id} {plain(done.name or '(unnamed)')}"
+        blank = blank_words(done.already_blank)
+        if not done.changes:
+            print(f"Nothing to clear: {blank} on {who}.")  # nothing written
+            return OK
+        save(path, data)
+        result = next(r for r in _scored(data, cfg) if r.listing.row == listing_id)
+        also = f" ({blank})" if blank else ""
+        print(f"Cleared {plain(cleared_list(done.changes))} on {who}{also}. {score_summary(result)}, "
+              f"{len(result.red_flags)} red flags. Saved to {path}. Verdict: {verdict(result, cfg).label}.")
         return OK
 
     if args.command == "gone":
@@ -300,7 +322,7 @@ def portfolio_main(argv: list[str]) -> int:
         if folder.exists() and not is_private(folder):
             print(f"equanta: warning: other users can open {folder}. "
                   f"Run: chmod 700 {folder}", file=sys.stderr)
-        if args.command in ("add", "import", "remove", "restore", "status", "gone"):
+        if args.command in ("add", "import", "remove", "restore", "status", "gone", "clear"):
             with locked(folder):  # load, change and save as one step
                 return _change(args, cfg, path, today)
         if args.command == "open":

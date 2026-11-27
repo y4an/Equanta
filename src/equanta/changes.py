@@ -76,6 +76,33 @@ def _shown(field: str, raw: str) -> str:
     return f'"{" ".join(raw.split())}"'
 
 
+def _was(field: str, raw: str) -> str:
+    # the saved text of a cleared field: a number as saved, other text in quotes
+    text = " ".join(raw.split())
+    if field in MONEY_FIELDS and to_number(raw) is not None:
+        return text
+    return f'"{text}"'
+
+
+def _is_cleared(old: str, new: str) -> bool:
+    return bool(old.strip()) and not new.strip()
+
+
+def cleared_list(changes: dict[str, list[str]]) -> str:
+    """'revenue (was $1.2M), SDE (was 400k)' for the fields a clear emptied."""
+    return ", ".join(f"{LABELS[f]} (was {_was(f, changes[f][0])})" for f in FIELDS if f in changes)
+
+
+def blank_words(fields: list[str]) -> str:
+    """'revenue is already blank' for fields a clear found empty; '' for none."""
+    names = [LABELS[f] for f in fields]
+    if not names:
+        return ""
+    if len(names) == 1:
+        return f"{names[0]} is already blank"
+    return f"{', '.join(names[:-1])} and {names[-1]} are already blank"
+
+
 def pieces(changes: dict[str, list[str]]) -> list[str]:
     """Plain words for one history entry, one piece per changed field."""
     out = []
@@ -83,6 +110,9 @@ def pieces(changes: dict[str, list[str]]) -> list[str]:
         if field not in changes:
             continue
         old, new = changes[field]
+        if _is_cleared(old, new):
+            out.append(f"{LABELS[field]} cleared (was {_was(field, old)})")
+            continue
         text = f"{LABELS[field]} {_shown(field, old)} → {_shown(field, new)}"
         if field == "asking_price":
             move = price_move(old, new)
@@ -122,7 +152,9 @@ def summary(changes: dict[str, list[str]], history: list[dict] | None = None,
             continue
         old, new = changes[field]
         move = price_move(old, new) if field == "asking_price" else None
-        if move:
+        if _is_cleared(old, new):
+            out.append(f"{LABELS[field]} cleared (was {_was(field, old)})")
+        elif move:
             step = f"{'down' if move[2] < 0 else 'up'} {_pct(move[2])}"
             more = _since_first(history, current_price, step) if history else ""
             out.append(f"price {step} ({_money(move[0])} → {_money(move[1])}){more}")

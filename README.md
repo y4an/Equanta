@@ -47,6 +47,7 @@ uv run equanta import my_listings.csv     # save every row of a CSV
 uv run equanta list                       # ranked portfolio, with IDs
 uv run equanta status 3 contacted --note "Called the broker"   # your own tracking
 uv run equanta gone 3                     # listing #3 is no longer for sale (--undo clears it)
+uv run equanta clear 3 revenue sde        # empty saved fields on listing #3 (old text stays in its history)
 uv run equanta remove 3                   # remove listing #3 (archived, not deleted)
 uv run equanta restore 3                  # undo a removal
 uv run equanta list --removed             # see what you've removed
@@ -63,6 +64,7 @@ uv run equanta report                     # write ranked.md + memos
 - Exactly the same details can't be added twice. Importing a CSV again skips rows already saved.
 - **Spotting changes.** Run `add` again with a link that's already saved and Equanta updates that listing instead of adding a copy. It replaces the details and quotes, keeps your status, note, research and ratings, and records what changed (the old and new text) in the listing's history. With `equanta add --source URL`, any detail flag you leave out keeps its saved value. If nothing changed it says so and records nothing. The connector does the same when Claude re-adds a saved link.
 - **Badges.** `list`, the page and the memos mark what moved: **New** (saved recently), **Price down N%** or **Price up N%** (the asking price changed recently), **Changed** (another detail changed recently) and **No longer listed**. "Recently" is `changes.recent_days` in `config.toml` (7 days). A no-longer-listed row fades like a passed one and keeps its rank. Each memo has a `## Changes` section with every change in plain words. Changes never affect the score.
+- `clear ID FIELD [FIELD ...]` empties saved fields on purpose, because a blank in a re-add keeps the saved value. Field names are `name`, `asking_price`, `revenue`, `sde`, `industry`, `years_in_business`, `reason_for_sale` and `seller_financing_pct`. The field's quote is dropped, the old text goes into the listing's history ("revenue cleared (was $1.2M)"), and the listing is flagged as missing that field, so its score drops. Status, note, research and ratings stay. A field that is already blank is left alone and nothing is written. Adding the link again with the field filled puts it back as a normal change.
 - `gone` marks a saved listing as no longer for sale (it keeps its rank and its history). Adding its link again clears the mark, or run `equanta gone 3 --undo`.
 - `status` keeps your own progress on a listing: `new` (the default), `contacted`, `nda` (under NDA) or `passed`, plus an optional note. `--note ""` clears the note. It shows in `list`, the memos and the page, and it never changes the score or the rank.
 - `report` writes to `~/Equanta/output/`, including `portfolio.html`: a page ranking every saved business, with each score explained. It works offline and runs no scripts. Open the link `report` prints.
@@ -70,7 +72,7 @@ uv run equanta report                     # write ranked.md + memos
 - If another user can open the portfolio folder, Equanta warns you but doesn't change it. A folder Equanta creates is private.
 - A CSV file named like a command (`list`, `add`, ...) needs a path: `equanta ./list`.
 
-Exit codes: `0` ok, `1` empty portfolio for `report` (nothing written), `2` bad input (duplicate, unknown ID (also for `gone`), bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
+Exit codes: `0` ok, `1` empty portfolio for `report` (nothing written), `2` bad input (duplicate, unknown ID (also for `gone` and `clear`), unknown `clear` field, bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
 
 ## Connector: use Equanta from Claude
 
@@ -87,7 +89,7 @@ To add it to Claude Code (run from the project folder):
 claude mcp add equanta -- uv run --directory "$PWD" --extra mcp equanta-mcp --config "$PWD/config.toml"
 ```
 
-Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `mark_listing_gone`, `remove_listing`, `restore_listing`, `write_portfolio_page`.
+Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `mark_listing_gone`, `clear_listing_fields`, `remove_listing`, `restore_listing`, `write_portfolio_page`.
 
 **Re-checking.** Calling `add_listing` with a link that's already saved updates that listing (price drops show as "Price down 12%") or replies "No changes since <date>". `mark_listing_gone` marks a saved listing as no longer for sale. A link you removed counts as new: adding it again makes a fresh listing (restore the old one instead if you want its history).
 
