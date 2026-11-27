@@ -78,7 +78,9 @@ To add it to Claude Code (run from the project folder):
 claude mcp add screenr -- uv run --directory "$PWD" --extra mcp screenr-mcp --config "$PWD/config.toml"
 ```
 
-Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `remove_listing`, `write_portfolio_page`.
+Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `remove_listing`, `write_portfolio_page`.
+
+**Research.** Claude can look into a listing's market, claims, comparable sales and risks, and save what it finds with `save_research`. Every finding needs a source link. Screenr checks it, stores it with the listing, and shows it on the page and in the memo, marked as background. Research never changes a score, and Screenr itself still makes no network calls. Limits are in `[research]` in `config.toml`.
 
 **Numbers must be backed by the listing's own words.** `add_listing` takes a quote for every number, the exact listing text it came from, and refuses any number that doesn't appear in its quote. A misread, converted or estimated value is never saved; a value the listing doesn't state is left blank and flagged. Claude reads the page; Screenr does all the math.
 
@@ -113,6 +115,7 @@ Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researc
 | `[scoring]` | Where each sub-score hits 100 and 0, risk-flag limits, and the suspect-SDE cap |
 | `[sanity]` | Limits for numbers that look like typos |
 | `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Screenr`). `note_max_chars`: the longest note per listing |
+| `[research]` | limits on saved research: text length, findings per run, sources per finding, researchers per deep dive |
 | `[industries.<name>]` | `fit` (your view, 0–100), plus an optional `multiple_median` and `sde_margin_typical` from sale comps |
 
 Check `prime_rate` often; rates change. When you update it, update `prime_checked` too; every memo prints that date and the other assumptions it used.

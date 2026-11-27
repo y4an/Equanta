@@ -45,7 +45,7 @@ def server(tmp_path):
 def test_tools_are_listed_with_safety_hints(server):
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(tools) == {"add_listing", "show_portfolio", "get_memo", "remove_listing",
-                          "set_listing_status", "write_portfolio_page"}
+                          "set_listing_status", "save_research", "write_portfolio_page"}
     assert tools["show_portfolio"].annotations.read_only_hint is True
     assert tools["remove_listing"].annotations.destructive_hint is True
 
@@ -124,7 +124,7 @@ def test_real_stdio_handshake(tmp_path):
         send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = json.loads(proc.stdout.readline())
-        assert len(tools["result"]["tools"]) == 6
+        assert len(tools["result"]["tools"]) == 7
     finally:
         proc.stdin.close()
         proc.terminate()
@@ -155,3 +155,42 @@ def test_set_listing_status_refuses_bad_input(server):
                       ({"listing_id": 1}, "status or a note")):
         with pytest.raises(ToolError, match=why):
             asyncio.run(server.call_tool("set_listing_status", args))
+
+
+FINDING = {"topic": "market", "text": "Pest control demand is steady year round.",
+           "sources": [{"title": "Industry report", "url": "https://example.com/report"}]}
+
+
+def test_save_research_then_memo_shows_it(server):
+    call(server, "add_listing", **LISTING)
+    text = call(server, "save_research", listing_id=1, depth="deep", findings=[FINDING], researchers=4)
+    assert text == "Saved 1 finding from 1 source for ID 1 (deep)."
+    memo = call(server, "get_memo", listing_id=1)
+    assert "Pest control demand is steady" in memo and "Deep dive, 4 researchers" in memo
+    assert "| deep |" in call(server, "show_portfolio")
+    tools = {t.name: t for t in asyncio.run(server.list_tools())}
+    desc = tools["save_research"].description
+    assert "personal details" in desc and "source" in desc and "market, claims, comparables, brand, risks" in desc
+
+
+def test_save_research_refusals(server, tmp_path):
+    call(server, "add_listing", **LISTING)
+    path = tmp_path / "screenr" / "portfolio.json"
+    before = path.read_bytes()
+    bad_url = {**FINDING, "sources": [{"title": "x", "url": "javascript:alert(1)"}]}
+    for args, why in (
+        ({"listing_id": 9, "depth": "quick", "findings": [FINDING]}, "#9"),
+        ({"listing_id": 1, "depth": "quick", "findings": []}, "finding"),
+        ({"listing_id": 1, "depth": "quick", "findings": [{**FINDING, "topic": "gossip"}]}, "topic"),
+        ({"listing_id": 1, "depth": "quick", "findings": [bad_url]}, "link"),
+        ({"listing_id": 1, "depth": "deep", "findings": [FINDING], "researchers": 9}, "researchers"),
+    ):
+        with pytest.raises(ToolError, match=why):
+            asyncio.run(server.call_tool("save_research", args))
+    assert path.read_bytes() == before
+
+
+def test_nda_reply_suggests_deep_dive(server):
+    call(server, "add_listing", **LISTING)
+    assert "A deep dive is available: /research 1." in call(server, "set_listing_status", listing_id=1, status="nda")
+    assert "deep dive" not in call(server, "set_listing_status", listing_id=1, status="contacted")
