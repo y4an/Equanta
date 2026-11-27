@@ -45,7 +45,8 @@ def server(tmp_path):
 def test_tools_are_listed_with_safety_hints(server):
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(tools) == {"add_listing", "show_portfolio", "get_memo", "remove_listing",
-                          "set_listing_status", "save_research", "save_ratings", "write_portfolio_page"}
+                          "set_listing_status", "save_research", "save_ratings", "write_portfolio_page",
+                          "mark_listing_gone"}
     assert tools["show_portfolio"].annotations.read_only_hint is True
     assert tools["remove_listing"].annotations.destructive_hint is True
 
@@ -77,10 +78,11 @@ def test_missing_values_are_saved_and_flagged(server):
     assert "Saved as portfolio ID 1" in text and "missing" in text
 
 
-def test_duplicate_is_refused(server):
-    call(server, "add_listing", **LISTING)
+def test_same_details_without_a_link_is_refused(server):
+    plain = {k: v for k, v in LISTING.items() if k != "source_url"}
+    call(server, "add_listing", **plain)
     with pytest.raises(ToolError, match="already in the portfolio"):
-        asyncio.run(server.call_tool("add_listing", LISTING))
+        asyncio.run(server.call_tool("add_listing", plain))
 
 
 def test_bad_link_is_refused(server):
@@ -124,7 +126,7 @@ def test_real_stdio_handshake(tmp_path):
         send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = json.loads(proc.stdout.readline())
-        assert len(tools["result"]["tools"]) == 8
+        assert len(tools["result"]["tools"]) == 9
     finally:
         proc.stdin.close()
         proc.terminate()

@@ -13,6 +13,7 @@ from pathlib import Path
 from html import escape
 from urllib.parse import quote
 
+from .changes import badges, history_lines
 from .config import Config
 from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
@@ -307,7 +308,22 @@ def _note(l) -> str:
     return f'<h4>Your note</h4><p class="note">{e(l.note)}</p>'
 
 
-def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Config) -> str:
+def _badges(l, today: str, cfg: Config) -> str:
+    # New, Price down 12%, Changed, No longer listed
+    return "".join(f'<span class="chg {b.kind}">{e(b.text)}</span>'
+                   for b in badges(l, today, cfg.recent_days))
+
+
+def _changes(l) -> str:
+    lines = history_lines(l)
+    if not lines:
+        return ""
+    return ('<h4>Changes</h4><ul class="chglist">'
+            + "".join(f"<li>{e(x)}</li>" for x in lines) + "</ul>")
+
+
+def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Config,
+         today: str = "") -> str:
     l, m = r.listing, r.metrics
     numbers: dict[str, int] = {}  # source links, numbered in the order they first appear
     glance_html = _glance(r, cfg, numbers)
@@ -332,11 +348,11 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
             + (f'<small class="paper">{n} of {len(RATED_FACTORS)} rated</small>' if n < len(RATED_FACTORS) else "")
         )
     return f"""
-<li class="listing{' has-issues' if r.has_data_issues else ''}{' lead' if rank == 1 and not r.has_data_issues else ''}{' is-passed' if l.status == 'passed' else ''}" id="listing-{rank}">
+<li class="listing{' has-issues' if r.has_data_issues else ''}{' lead' if rank == 1 and not r.has_data_issues else ''}{' is-passed' if l.status == 'passed' else ''}{' is-gone' if l.gone else ''}" id="listing-{rank}">
   <details>
     <summary>
       <span class="rank">{rank}</span>
-      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
+      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{_badges(l, today, cfg)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
       <span class="score"><b>{_big(r):.1f}</b>{score_note}</span>
       <span class="fig"><span>Multiple</span><b>{ratio(m.multiple, '×')}</b></span>
       <span class="fig"><span>Price to revenue</span><b>{ratio(m.price_to_revenue)}</b></span>
@@ -346,7 +362,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     <div class="body">
       {glance_html}
       <section><h4>Why this score</h4>{'<h4 class="sub">On paper</h4>' if r.factors else ''}{_parts(r)}{factors_html}{research_html}</section>
-      <section>{_note(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
+      <section>{_note(l)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
         <p class="links">{''.join(links)}</p></section>
     </div>
   </details>
@@ -368,7 +384,7 @@ def render_page(
 
     def rows(items):
         return "".join(
-            _row(i, r, memo_names[i - 1] if memo_names else None, ids[i - 1] if ids else None, cfg)
+            _row(i, r, memo_names[i - 1] if memo_names else None, ids[i - 1] if ids else None, cfg, today)
             for i, r in items
         )
 
@@ -534,8 +550,15 @@ summary:hover .name { text-decoration: underline; text-decoration-color: var(--b
 .status.nda { color: var(--brass-text); }
 .status.nda::before { border-radius: 1px; transform: rotate(45deg); }
 .status.passed::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
-.is-passed summary { opacity: .55; }
-.is-passed summary:hover, .is-passed details[open] summary, .is-passed summary:focus-visible { opacity: 1; }
+.is-passed summary, .is-gone summary { opacity: .55; }
+.is-passed summary:hover, .is-passed details[open] summary, .is-passed summary:focus-visible,
+.is-gone summary:hover, .is-gone details[open] summary, .is-gone summary:focus-visible { opacity: 1; }
+.chg { font: 500 13px/1 var(--text); color: var(--soft); border: 1px solid var(--rule); border-radius: 3px;
+  padding: 3px 6px; position: relative; top: -2px; }
+.chg.down { color: var(--sage); border-color: currentColor; }
+.chg.up, .chg.gone { color: var(--garnet); border-color: currentColor; }
+.chg.new { color: var(--brass-text); border-color: currentColor; }
+.chglist { margin: 0 0 18px; padding-left: 18px; overflow-wrap: anywhere; }
 .researched { font: 500 14px/1 var(--text); color: var(--soft); position: relative; top: -2px; }
 .researched::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
   border: 1.5px solid var(--brass); border-radius: 1px; }

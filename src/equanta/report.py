@@ -1,7 +1,9 @@
 """Ranked shortlist as a markdown table."""
 
+import datetime
 import re
 
+from .changes import badge_text
 from .config import Config
 from .models import ScoreResult
 from .portfolio import STATUSES
@@ -85,13 +87,15 @@ def ranked_table(
     memo_names: list[str] | None = None,
     ids: list[int] | None = None,
     show_status: bool = False,
+    today: str = "",
 ) -> str:
+    today = today or datetime.date.today().isoformat()
     lines = ["# Equanta shortlist", ""]
     if source:
         lines.append(f"Source: `{source}`  ")
     lines += [f"Assumptions: {assumptions_line(cfg)}", ""]
     id_head, id_rule = ("ID | ", "---:|") if ids else ("", "")
-    st_head, st_rule = (" Status | Research |", "---|---|") if show_status else ("", "")
+    st_head, st_rule = (" Status | Research | Change |", "---|---|---|") if show_status else ("", "")
     two = any(r.full_total is not None for r in results)
     sc_head, sc_rule = ("Full picture | On paper", "---:|---:") if two else ("Score", "---:")
     lines += [
@@ -112,7 +116,8 @@ def ranked_table(
             f"{ratio(m.multiple, 'x')} | "
             f"{ratio(m.price_to_revenue)} | {dscr_text(r)} | {len(r.red_flags)} | "
             f"{'⚠' if r.has_data_issues else ''} |"
-            + (f" {STATUSES.get(r.listing.status, '')} | {_researched(r.listing)} |" if show_status else "")
+            + (f" {STATUSES.get(r.listing.status, '')} | {_researched(r.listing)} | "
+               f"{badge_text(r.listing, today, cfg.recent_days)} |" if show_status else "")
         )
 
     if any(r.capped for r in results):

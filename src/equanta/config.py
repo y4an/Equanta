@@ -149,6 +149,7 @@ class Config:
     research: ResearchLimits
     factors: Factors
     glance: GlanceSettings
+    recent_days: int  # how long a New or changed badge stays on a listing
 
 
 def _is_number(v) -> bool:
@@ -294,7 +295,15 @@ def parse_config(data: dict) -> Config:
     return Config(
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
+        _recent_days(data),
     )
+
+
+def _recent_days(data: dict) -> int:
+    days = _table(data, "changes").get("recent_days")
+    if not (isinstance(days, int) and not isinstance(days, bool) and days > 0):
+        raise ConfigError("changes.recent_days must be a whole number above 0, e.g. 7")
+    return days
 
 
 def _glance(data: dict) -> GlanceSettings:

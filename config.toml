@@ -90,6 +90,11 @@ note_max_chars = 1000     # longest note per listing. ASSUMPTION: room for a
                           # few sentences; raise it if you keep longer notes
                           # Kept outside the repo so your research stays private.
 
+[changes]                 # badges for what moved between your weekly checks
+recent_days = 7           # a New or changed badge shows for this many days.
+                          # ASSUMPTION: you check about once a week; raise it
+                          # if you look less often
+
 [factors]                 # "Full picture" = On paper x paper + each buyer
                           # factor's 0-100 rating x its weight (add up to 1.0).
                           # Ratings come from Claude with cited evidence.
