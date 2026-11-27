@@ -131,6 +131,16 @@ class GlanceSettings:
     max_points: int  # per list
 
 
+@dataclass(frozen=True)
+class VerdictSettings:
+    """Score cut-offs for the action verdict."""
+
+    move_at: float  # Move quickly needs at least this score
+    call_at: float  # Worth a call
+    watch_at: float  # Keep watching; below this is Likely a pass
+    min_rated_to_rush: int  # factors a saved listing needs rated for Move quickly
+
+
 FACTOR_WEIGHTS = ("paper", "hands_off", "risk_exposure", "durability", "claims", "industry_fit")
 
 
@@ -149,6 +159,7 @@ class Config:
     research: ResearchLimits
     factors: Factors
     glance: GlanceSettings
+    verdict: VerdictSettings
 
 
 def _is_number(v) -> bool:
@@ -294,6 +305,7 @@ def parse_config(data: dict) -> Config:
     return Config(
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
+        _verdict(data),
     )
 
 
@@ -304,6 +316,16 @@ def _glance(data: dict) -> GlanceSettings:
     if not (isinstance(g.max_points, int) and g.max_points > 0):
         raise ConfigError("glance.max_points must be a whole number above 0")
     return g
+
+
+def _verdict(data: dict) -> VerdictSettings:
+    v = _section(data, "verdict", VerdictSettings)
+    if not 0 <= v.watch_at < v.call_at < v.move_at <= 100:
+        raise ConfigError("verdict needs 0 <= watch_at < call_at < move_at <= 100")
+    n = v.min_rated_to_rush
+    if not (isinstance(n, int) and 0 <= n <= 4):
+        raise ConfigError("verdict.min_rated_to_rush must be a whole number from 0 to 4")
+    return v
 
 
 def _factors(data: dict) -> Factors:

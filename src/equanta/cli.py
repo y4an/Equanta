@@ -31,6 +31,7 @@ from .portfolio import (
 from .page import render_page, write_page
 from .report import DISCLAIMER, ranked_table, score_summary
 from .scoring import score_all
+from .verdict import verdict
 
 # exit codes
 OK, EMPTY, BAD_INPUT = 0, 1, 2
@@ -184,7 +185,7 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
         save(path, data)
         result = next(r for r in _scored(data, cfg) if r.listing.row == entry["id"])
         print(f"Added #{entry['id']} {plain(result.listing.label)}: {score_summary(result)}, "
-              f"{len(result.red_flags)} red flags. Saved to {path}")
+              f"{len(result.red_flags)} red flags. Saved to {path}. Verdict: {verdict(result, cfg).label}.")
         return OK
 
     if args.command == "import":

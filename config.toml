@@ -111,6 +111,12 @@ good_at = 70              # a part scoring at or above this is a plus
 concern_at = 40           # at or below this is worth checking
 max_points = 5            # most points per list
 
+[verdict]                 # the action label on each listing. All ASSUMPTION
+move_at = 75              # Move quickly: score at or above this (and clean)
+call_at = 60              # Worth a call
+watch_at = 45             # Keep watching; below this is Likely a pass
+min_rated_to_rush = 3     # of the 4 rated factors, a saved listing needs this many
+
 [research]                # sourced research Claude saves next to a listing.
                           # It never changes a score. ASSUMPTION: sized so a
                           # deep dive fits on one screen

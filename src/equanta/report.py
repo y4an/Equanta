@@ -6,6 +6,7 @@ from .config import Config
 from .models import ScoreResult
 from .portfolio import STATUSES
 from .ratings import RATED_FACTORS, rated_count
+from .verdict import verdict
 
 DISCLAIMER = (
     "Screening only. Verify tax returns, bank statements, and quality of "
@@ -94,6 +95,7 @@ def ranked_table(
     st_head, st_rule = (" Status | Research |", "---|---|") if show_status else ("", "")
     two = any(r.full_total is not None for r in results)
     sc_head, sc_rule = ("Full picture | On paper", "---:|---:") if two else ("Score", "---:")
+    sc_head, sc_rule = sc_head + " | Verdict", sc_rule + "|---"
     lines += [
         f"| Rank | {id_head}Listing | {sc_head} | Multiple | Price/Revenue | DSCR | Red flags | Data |{st_head}",
         f"|---:|{id_rule}---|{sc_rule}|---:|---:|---:|---:|:---:|{st_rule}",
@@ -107,6 +109,7 @@ def ranked_table(
         if two:
             full = "n/a" if r.full_total is None else f"{r.full_total:.1f}{'*' if r.full_capped else ''}"
             score = f"{full} | {score}"
+        score += f" | {verdict(r, cfg).label}"
         lines.append(
             f"| {i} | {f'#{ids[i - 1]} | ' if ids else ''}{name} | {score} | "
             f"{ratio(m.multiple, 'x')} | "
