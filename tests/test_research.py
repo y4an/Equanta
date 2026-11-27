@@ -147,6 +147,7 @@ GOOD = {"quick": {"date": "d", "researchers": 1, "findings": [finding()]}}
     {"quick": {**GOOD["quick"], "findings": [{**finding(), "text": 5}]}},
     {"quick": {**GOOD["quick"], "researchers": "4"}},
     {"quick": {**GOOD["quick"], "findings": [finding(sources=[])]}},
+    {"quick": {**GOOD["quick"], "findings": [{**finding(), "topic": ["market"]}]}},
 ])
 def test_hand_edited_bad_research_rejected(tmp_path, research):
     data = one()
@@ -231,7 +232,6 @@ def test_page_quick_label():
 
 
 def test_page_no_research_hint():
-    assert "/research 1" in page(one())
     results = score_all(read_listings(ROOT / "fixtures" / "sample_listings.csv"), DEFAULT)
     csv_page = render_page(results, DEFAULT, today="2026-11-27")
     assert "/research" not in csv_page and 'class="research"' not in csv_page
@@ -288,3 +288,57 @@ def test_table_research_column():
     table = ranked_table(results, DEFAULT, ids=[r.listing.row for r in results], show_status=True)
     assert "| Research |" in table and "| deep |" in table
     assert "Research" not in ranked_table(results, DEFAULT)
+
+
+# --- final review fixes ----------------------------------------------------------
+
+def test_memo_names_the_brand_after_a_rerun():
+    data = one()
+    set_research(data, 1, "deep", [finding("brand", "Reviews average 4.6")], 4, "d1", limits=LIMITS, brand="Acme")
+    set_research(data, 1, "deep", [finding()], 4, "d2", limits=LIMITS)
+    memo = render_memo(1, 1, scored(data)[0], DEFAULT)
+    assert "Brand researched: Acme" in memo
+
+
+@pytest.mark.parametrize("bad", [None, 5, {"x": 1}])
+def test_non_text_finding_refused(bad):
+    with pytest.raises(PortfolioError, match="text"):
+        save_quick(one(), [finding(text=bad)])
+
+
+def test_non_text_title_falls_back_to_url():
+    run = save_quick(one(), [finding(sources=[{"title": None, "url": "https://e.com/x"}])])
+    assert run["findings"][0]["sources"][0]["title"] == "https://e.com/x"
+
+
+def test_null_research_in_file_rejected(tmp_path):
+    data = one()
+    data["listings"][0]["research"] = None
+    path = tmp_path / "portfolio.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(PortfolioError):
+        load(path)
+
+
+def test_memo_source_link_kept_raw():
+    data = one()
+    url = "https://x.com/?f[a]=1|2"
+    save_quick(data, [finding(sources=[{"title": "t", "url": url}])])
+    memo = render_memo(1, 1, scored(data)[0], DEFAULT)
+    assert f"<{url}>" in memo
+
+
+def test_public_hint_names_no_internal_command():
+    html = page(one())
+    assert "/research" not in html
+    assert "Ask Claude to research this listing." in html
+
+
+def test_hand_edited_newline_rendered_on_one_line(tmp_path):
+    data = one()
+    data["listings"][0]["research"] = {"quick": {"date": "d", "researchers": 1,
+                                                 "findings": [finding(text="line one\nline two")]}}
+    path = tmp_path / "portfolio.json"
+    path.write_text(json.dumps(data))
+    memo = render_memo(1, 1, score_all(to_listings(load(path)), DEFAULT)[0], DEFAULT)
+    assert "line one line two" in memo

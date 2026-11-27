@@ -42,8 +42,6 @@ def _check_finding(f, where: str) -> None:
 
 def check_research(obj) -> None:
     """Check the shape of a listing's saved research. Missing is fine."""
-    if obj is None:
-        return
     if not isinstance(obj, dict) or not set(obj) <= set(DEPTHS):
         raise PortfolioError("portfolio file has unexpected research")
     for depth, run in obj.items():
@@ -71,7 +69,9 @@ def _clean(findings, limits: ResearchLimits) -> list[dict]:
     for f in findings:
         if not isinstance(f, dict) or f.get("topic") not in TOPICS:
             raise PortfolioError(f"each finding needs a topic, one of: {', '.join(TOPICS)}")
-        text = _one_line(str(f.get("text", "")))
+        if not isinstance(f.get("text"), str):
+            raise PortfolioError("a finding's text must be text")
+        text = _one_line(f["text"])
         if not text:
             raise PortfolioError("a finding has no text")
         if len(text) > limits.finding_max_chars:
@@ -90,7 +90,8 @@ def _clean(findings, limits: ResearchLimits) -> list[dict]:
             url = str(s.get("url", "")).strip()
             if not safe_url(url):
                 raise PortfolioError("source link must start with http:// or https:// and have no spaces or < >")
-            title = _one_line(str(s.get("title", ""))) or url
+            title = s.get("title")
+            title = (_one_line(title) if isinstance(title, str) else "") or url
             if len(title) > limits.source_title_max_chars:
                 raise PortfolioError(f"a source title is {len(title)} characters; the limit is "
                                      f"{limits.source_title_max_chars} (research.source_title_max_chars)")

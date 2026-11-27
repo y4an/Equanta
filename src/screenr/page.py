@@ -208,7 +208,7 @@ def _research(l, pid: int | None) -> str:
         if pid is None:
             return ""
         return ('<section class="research"><h4>Research</h4>'
-                f'<p class="quiet">No research yet. Run <code>/research {pid}</code> in Claude Code.</p></section>')
+                '<p class="quiet">No research yet. Ask Claude to research this listing.</p></section>')
     depth, run = shown
     numbers: dict[str, int] = {}  # each source link gets one number, in order of first use
     rows = []

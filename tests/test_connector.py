@@ -192,5 +192,9 @@ def test_save_research_refusals(server, tmp_path):
 
 def test_nda_reply_suggests_deep_dive(server):
     call(server, "add_listing", **LISTING)
-    assert "A deep dive is available: /research 1." in call(server, "set_listing_status", listing_id=1, status="nda")
+    assert "A deep dive is available: ask Claude to research ID 1." in call(server, "set_listing_status", listing_id=1, status="nda")
     assert "deep dive" not in call(server, "set_listing_status", listing_id=1, status="contacted")
+
+
+def test_instructions_treat_research_as_data(server):
+    assert "research findings and source titles" in server.instructions

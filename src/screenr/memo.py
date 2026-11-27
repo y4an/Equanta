@@ -128,11 +128,16 @@ def _research_lines(l) -> list[str]:
     if not shown:
         return []
     depth, run = shown
-    lines = ["", "## Research", "", f"{run_label(depth, run)}, {md(run['date'])}", ""]
+    lines = ["", "## Research", "", f"{run_label(depth, run)}, {md(run['date'])}  "]
+    if run.get("brand"):
+        lines.append(f"Brand researched: {md(run['brand'])}")
+    lines.append("")
     by_topic = sorted(run["findings"], key=lambda f: TOPICS.index(f["topic"]))
     for f in by_topic:
         lines.append(f"- **{f['topic'].capitalize()}:** {md(f['text'])}")
-        lines += [f"  - {md(s['title'])}: <{md(s['url'])}>" for s in f["sources"]]
+        # the link is raw inside <>: safe_url already bars < > and spaces,
+        # and markdown ignores backslash escapes in an autolink
+        lines += [f"  - {md(s['title'])}: <{s['url']}>" for s in f["sources"]]
     if needs_brand_note(run):
         lines.append(f"- {BRAND_NOTE}")
     lines += ["", "_Background research, not part of the score._"]
