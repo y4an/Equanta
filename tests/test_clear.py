@@ -10,7 +10,7 @@ from equanta import cli as cli_module
 from equanta.changes import badges, history_lines, pieces, summary
 from equanta.cli import main
 from equanta.portfolio import (
-    PortfolioError, clear_fields, empty, load, mark_gone, save, save_listing, set_status, to_listings,
+    PortfolioError, add, clear_fields, empty, load, mark_gone, save, save_listing, set_status, to_listings,
 )
 from equanta.scoring import completeness, score_all
 
@@ -61,7 +61,8 @@ def test_clear_one_field_blanks_it_drops_quote_and_records_history():
     assert done.changes == {"revenue": ["$1.2M", ""]} and done.already_blank == []
     assert e["fields"]["revenue"] == ""
     assert "revenue" not in e["quotes"] and e["quotes"]["sde"] == "SDE: 400k"
-    assert e["history"] == [{"date": "2026-11-10", "changes": {"revenue": ["$1.2M", ""]}}]
+    assert e["history"] == [{"date": "2026-11-10", "changes": {"revenue": ["$1.2M", ""]},
+                             "quotes": {"revenue": "Revenue: $1.2M"}}]  # the quote moves here
 
 
 def test_clear_two_fields_at_once_makes_one_history_entry():
@@ -72,7 +73,8 @@ def test_clear_two_fields_at_once_makes_one_history_entry():
     assert e["fields"]["sde"] == "" and e["fields"]["revenue"] == ""
     assert e["quotes"] == {"asking_price": "Price $500,000"}
     assert e["history"] == [{"date": "2026-11-10", "changes": {
-        "sde": ["400k", ""], "revenue": ["$1.2M", ""]}}]
+        "sde": ["400k", ""], "revenue": ["$1.2M", ""]},
+        "quotes": {"sde": "SDE: 400k", "revenue": "Revenue: $1.2M"}}]
 
 
 def test_clear_makes_the_listing_flagged_and_less_complete():
@@ -292,7 +294,7 @@ def test_cleared_price_after_a_real_drop_still_shows_no_bogus_percent():
     save_listing(data, {**FIELDS, "asking_price": "$440,000"}, source_url=URL, today="2026-11-05")
     clear_fields(data, 1, ["asking_price"], today="2026-11-10")
     texts = [b.text for b in badges(to_listings(data)[0], "2026-11-11", DAYS)]
-    assert not any("100%" in t for t in texts)
+    assert texts == ["Changed"]  # no price badge, no bogus percent
 
 
 # --- re-adding the link afterwards ----------------------------------------------------
@@ -315,3 +317,58 @@ def test_readd_with_the_field_blank_keeps_it_cleared():
     clear_fields(data, 1, ["revenue"], today="2026-11-10")
     _, upd = save_listing(data, {**FIELDS, "revenue": ""}, source_url=URL, today="2026-11-12")
     assert upd.changes == {} and data["listings"][0]["fields"]["revenue"] == ""
+
+
+# --- refused clear, long names, old quotes -----------------------------------------------------------
+
+def test_cli_clear_that_would_make_two_listings_identical_exits_2_and_writes_nothing(tmp_path, capsys):
+    data = empty()
+    save_listing(data, FIELDS, source_url=URL, today="2026-11-01")
+    save_listing(data, {**FIELDS, "revenue": ""}, source_url="https://example.com/2", today="2026-11-01")
+    save(path_of(tmp_path), data)
+    before = path_of(tmp_path).read_bytes()
+    capsys.readouterr()
+    assert cli(tmp_path, "clear", "1", "revenue") == 2
+    assert "same as #2" in capsys.readouterr().err
+    assert path_of(tmp_path).read_bytes() == before  # byte for byte
+
+
+def test_unknown_field_names_are_cut_short_in_errors():
+    data = empty()
+    save_listing(data, FIELDS, source_url=URL, today="2026-11-01")
+    with pytest.raises(PortfolioError, match="unknown field") as e:
+        clear_fields(data, 1, ["x" * 500], today="2026-11-10")
+    assert "x" * 500 not in str(e.value) and len(str(e.value)) < 400
+    with pytest.raises(PortfolioError, match="unknown field in quotes") as e:
+        add(empty(), FIELDS, quotes={"y" * 500: "text"})
+    assert "y" * 500 not in str(e.value) and len(str(e.value)) < 400
+
+
+def test_clear_keeps_the_old_quote_in_that_history_entry_only_for_fields_that_had_one():
+    data = empty()
+    save_listing(data, FIELDS, source_url=URL, quotes=QUOTES, today="2026-11-01")
+    clear_fields(data, 1, ["revenue", "industry"], today="2026-11-10")  # industry had no quote
+    (h,) = data["listings"][0]["history"]
+    assert h["quotes"] == {"revenue": "Revenue: $1.2M"}
+    assert "revenue" not in data["listings"][0]["quotes"]
+    # nothing to keep: the entry has no quotes key at all
+    clear_fields(data, 1, ["reason_for_sale"], today="2026-11-11")
+    assert "quotes" not in data["listings"][0]["history"][1]
+
+
+def test_history_without_quotes_still_loads_and_shows(tmp_path):
+    # an entry saved before quotes were kept (and a plain re-add entry)
+    data = empty()
+    save_listing(data, FIELDS, source_url=URL, today="2026-11-01")
+    data["listings"][0]["history"] = [
+        {"date": "2026-11-05", "changes": {"revenue": ["$1.1M", "$1.2M"]}},
+        {"date": "2026-11-10", "changes": {"sde": ["400k", ""]}, "quotes": {"sde": "SDE: 400k"}},
+    ]
+    save(path_of(tmp_path), data)
+    loaded = load(path_of(tmp_path))
+    lines = history_lines(to_listings(loaded)[0])
+    assert len(lines) == 2 and "SDE cleared (was 400k)" in lines[1]
+    loaded["listings"][0]["history"][1]["quotes"] = {"sde": 5}  # a hand edit gone wrong
+    save(path_of(tmp_path), loaded)
+    with pytest.raises(PortfolioError, match="unexpected layout"):
+        load(path_of(tmp_path))

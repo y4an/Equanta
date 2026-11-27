@@ -6,12 +6,14 @@ from pathlib import Path
 
 import pytest
 
+from conftest import DEFAULT
 from equanta.cli import main
-from equanta.links import clean_link as links_clean_link
+from equanta.links import clean_link as links_clean_link, same_link
 from equanta.portfolio import (
     FILE_NAME, PortfolioError, add, empty, find_by_url, load, save_listing,
 )
-from equanta.ratings import clean_link, norm_url
+from equanta.ratings import clean_link, footnote, norm_url, set_ratings
+from equanta.research import set_research
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config.toml"
@@ -139,7 +141,8 @@ def test_find_by_url_ignores_blank_and_tracking_only_input():
     data = empty()
     add(data, FIELDS, today="2026-11-01")  # saved without a link
     assert find_by_url(data, "") is None
-    assert find_by_url(data, "?utm_source=x") is None
+    with pytest.raises(PortfolioError, match="http"):  # not a link at all
+        find_by_url(data, "?utm_source=x")
 
 
 def test_add_rejects_a_link_that_only_differs_by_tracking():
@@ -200,3 +203,130 @@ def test_connector_add_listing_stores_the_clean_form(tmp_path):
     again = asyncio.run(server.call_tool("add_listing", {**args, "source_url": BASE + "?id=9&utm_source=e"}))
     assert not again.is_error, again.content
     assert len(json.loads((tmp_path / "equanta" / FILE_NAME).read_text())["listings"]) == 1
+
+
+# --- hash routes: the listing ID can live after the # ----------------------------------------------
+
+ROUTE = "https://broker.example/#/listing/"
+OTHER = dict(FIELDS, name="Other Plumbing", asking_price="$300,000")
+
+
+def test_clean_link_keeps_a_hash_route():
+    for url in (ROUTE + "123", "https://broker.example/#!/listing/123", "https://broker.example/#!listing-123"):
+        assert clean_link(url) == url
+
+
+def test_clean_link_cleans_tracking_before_and_inside_a_hash_route():
+    assert clean_link("https://broker.example/?utm_source=x#/listing/1") == ROUTE + "1"
+    assert clean_link(ROUTE + "1?utm_source=x&id=4") == ROUTE + "1?id=4"
+    assert clean_link(ROUTE + "1?gclid=g") == ROUTE + "1"
+
+
+def test_hash_routes_tell_links_apart_and_matching_ignores_spelling():
+    assert norm_url(ROUTE + "123") != norm_url(ROUTE + "456")
+    assert not same_link(ROUTE + "123", ROUTE + "456")
+    assert norm_url("HTTPS://Broker.example/#/listing/123/") == norm_url(ROUTE + "123")
+    assert "#/listing/123" in norm_url(ROUTE + "123")
+    assert same_link(ROUTE + "123", ROUTE + "123/?utm_source=a")
+    assert norm_url("https://broker.example/#!/a").endswith("#!/a")
+    assert norm_url("https://broker.example/#!/a") != norm_url("https://broker.example/#!/b")
+    assert norm_url("https://broker.example/#/") == norm_url("https://broker.example/")
+
+
+def test_plain_anchor_is_still_dropped_and_still_matches():
+    assert clean_link(BASE + "#reviews") == BASE
+    assert norm_url(BASE + "#reviews") == norm_url(BASE)
+    assert same_link(BASE + "#reviews", BASE)
+    data = empty()
+    entry = add(data, FIELDS, source_url=BASE, today="2026-11-01")
+    assert find_by_url(data, BASE + "#reviews") is entry
+
+
+def test_two_hash_routed_listings_stay_separate():
+    data = empty()
+    one, _ = save_listing(data, FIELDS, source_url=ROUTE + "123", today="2026-11-01")
+    two, upd = save_listing(data, OTHER, source_url=ROUTE + "456", today="2026-11-02")
+    assert upd is None and two is not one and len(data["listings"]) == 2
+    assert one["fields"]["name"] == "Test HVAC" and one["source_url"] == ROUTE + "123"
+    assert "history" not in one
+    # the same route again is an update of its own listing
+    again, upd = save_listing(data, CHEAPER, source_url=ROUTE + "123/?utm_source=a", today="2026-11-03")
+    assert again is one and upd is not None and len(data["listings"]) == 2
+
+
+def test_cli_add_source_keeps_hash_routed_listings_separate(tmp_path, capsys):
+    assert cli(tmp_path, *add_cli("$500,000", ROUTE + "123")) == 0
+    assert cli(tmp_path, "add", "--name", "Other Plumbing", "--asking-price", "$300,000", "--revenue", "2.5M",
+               "--sde", "400k", "--industry", "HVAC", "--years", "12", "--reason", "Retiring",
+               "--source", ROUTE + "456") == 0
+    out = capsys.readouterr().out
+    assert "Added #1" in out and "Added #2" in out and "Updated" not in out
+    listings = load(tmp_path / "equanta" / FILE_NAME)["listings"]
+    assert [e["source_url"] for e in listings] == [ROUTE + "123", ROUTE + "456"]
+    assert [e["fields"]["name"] for e in listings] == ["Test HVAC", "Other Plumbing"]
+
+
+# --- the safe-link check runs on the cleaned link, and before matching -------------------------------
+
+def test_a_link_that_is_empty_after_cleaning_is_refused():
+    for bad in ("https://#x", "http://?utm_source=a#x"):
+        with pytest.raises(PortfolioError, match="http"):
+            add(empty(), FIELDS, source_url=bad, today="2026-11-01")
+
+
+def test_cleaning_leaves_no_trailing_question_mark():
+    page = "https://example.com/a"
+    assert clean_link(page + "?&utm_source=x") == page
+    assert clean_link(page + "?utm_source=x&") == page
+    assert clean_link(page + "?id=1&&utm_source=x") == page + "?id=1"
+    assert clean_link(page + "?") == page
+
+
+def test_unsafe_link_is_refused_instead_of_updating_a_saved_listing():
+    data = empty()
+    add(data, FIELDS, source_url=BASE, today="2026-11-01")
+    before = json.dumps(data, sort_keys=True)
+    for bad in (BASE + "#<x>", BASE + "?utm_source=a b", BASE + "?utm_source=<x>", BASE + "/\x00"):
+        with pytest.raises(PortfolioError, match="http"):
+            find_by_url(data, bad)
+        with pytest.raises(PortfolioError, match="http"):
+            save_listing(data, CHEAPER, source_url=bad, today="2026-11-02")
+    assert json.dumps(data, sort_keys=True) == before
+    assert find_by_url(data, "") is None and find_by_url(data, "   ") is None
+
+
+def test_cli_unsafe_link_does_not_update_a_saved_listing(tmp_path, capsys):
+    assert cli(tmp_path, *add_cli("$500,000", BASE)) == 0
+    path = tmp_path / "equanta" / FILE_NAME
+    before = path.read_bytes()
+    assert cli(tmp_path, *add_cli("$440,000", BASE + "#<x>")) == 2
+    assert path.read_bytes() == before
+
+
+# --- ratings and footnotes compare the cleaned link ---------------------------------------------------
+
+RES = "https://news.example.com/hvac-market"
+
+
+def test_rating_may_cite_the_listing_link_with_tracking_parameters():
+    data = empty()
+    add(data, FIELDS, source_url=BASE, today="2026-11-01")
+    set_research(data, 1, "quick",
+                 [{"topic": "market", "text": "Steady.", "sources": [{"title": "News", "url": RES}]}],
+                 1, "2026-11-27", limits=DEFAULT.research)
+    rating = {"score": 80, "reason": "Manager runs it."}
+    set_ratings(data, 1, {"hands_off": {**rating, "evidence": [BASE + "?utm_source=alert"]},
+                          "claims": {**rating, "evidence": [RES + "/?fbclid=z#top"]}}, "d", cfg=DEFAULT)
+    saved = data["listings"][0]["ratings"]
+    assert saved["hands_off"]["evidence"] == [BASE] and saved["claims"]["evidence"] == [RES]
+    with pytest.raises(PortfolioError, match="evidence"):
+        set_ratings(data, 1, {"durability": {**rating, "evidence": [BASE + "?id=2&utm_source=a"]}}, "d", cfg=DEFAULT)
+
+
+def test_footnote_counts_spellings_with_tracking_as_one_link():
+    numbers = {}
+    a = footnote(numbers, BASE + "?utm_source=alert")
+    assert footnote(numbers, BASE) == a and footnote(numbers, BASE + "/#top") == a
+    assert len(numbers) == 1
+    assert footnote(numbers, BASE + "?id=2") != a
+    assert footnote(numbers, ROUTE + "1") != footnote(numbers, ROUTE + "2")

@@ -25,6 +25,12 @@ class Badge:
     text: str
 
 
+def short(text: str, limit: int = 80) -> str:
+    # listing text echoed back: one line, bounded length
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 def nice_date(iso: str) -> str:
     try:
         d = datetime.date.fromisoformat(iso)

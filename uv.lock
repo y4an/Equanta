@@ -215,6 +215,7 @@ mcp = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "mcp" },
     { name = "pytest" },
 ]
 
@@ -223,7 +224,10 @@ requires-dist = [{ name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3.0
 provides-extras = ["mcp"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=9.2.0" }]
+dev = [
+    { name = "mcp", specifier = ">=2.3.0" },
+    { name = "pytest", specifier = ">=9.2.0" },
+]
 
 [[package]]
 name = "h11"

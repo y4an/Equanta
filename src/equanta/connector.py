@@ -15,7 +15,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 
-from .changes import blank_words, cleared_list, summary
+from .changes import blank_words, cleared_list, short, summary
 from .config import ConfigError, load_config
 from .evidence import check_quotes
 from .memo import memo_filename, render_memo
@@ -65,10 +65,7 @@ and never changes the score.
 Scores are always recalculated from the saved listing text with the current settings."""
 
 
-def short(text: str, limit: int = 80) -> str:
-    # listing text echoed back to Claude: one line, bounded length
-    text = " ".join(text.split())
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+CHANGED = "The listing changed while saving. Check show_portfolio to see where it stands."
 
 
 def _verdict_line(r, cfg) -> str:
@@ -129,7 +126,7 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         quotes = {k: v.strip() for k, v in (quotes or {}).items() if v and v.strip()}
         unknown = sorted(set(quotes) - set(FIELDS))
         if unknown:
-            raise ToolError(f"quotes has unknown fields: {', '.join(unknown)}. Use: {', '.join(FIELDS)}")
+            raise ToolError(f"quotes has unknown fields: {short(', '.join(unknown), 200)}. Use: {', '.join(FIELDS)}")
         problems = check_quotes(fields, quotes)
         if problems:
             raise ToolError("Not saved. " + " ".join(problems))
@@ -145,7 +142,10 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         except OSError as e:
             raise ToolError(f"Not saved: can't write the portfolio ({e.strerror})") from None
         _, results = scored(cfg, path)
-        rank, r = next((i, r) for i, r in enumerate(results, 1) if r.listing.row == entry["id"])
+        found = next(((i, r) for i, r in enumerate(results, 1) if r.listing.row == entry["id"]), None)
+        if found is None:  # another run removed it after our lock was released
+            raise ToolError(CHANGED)
+        rank, r = found
         flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
         if upd:
             back = " It is listed again (it was marked no longer listed)." if upd.was_gone else ""
@@ -287,7 +287,9 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         except OSError as e:
             raise ToolError(f"Not saved: can't write the portfolio ({e.strerror})") from None
         _, results = scored(cfg, path)
-        r = next(r for r in results if r.listing.row == listing_id)
+        r = next((r for r in results if r.listing.row == listing_id), None)
+        if r is None:  # another run removed it after our lock was released
+            raise ToolError(CHANGED)
         n = len(saved)
         return f"Saved {n} rating{'' if n == 1 else 's'} for ID {listing_id}. {score_summary(r)}. {_verdict_line(r, cfg)}"
 
@@ -326,8 +328,10 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         A blank field in a re-add keeps the saved value, so this is the only way to empty one.
         fields is a list of: name, asking_price, revenue, sde, industry, years_in_business,
         reason_for_sale, seller_financing_pct. The old text is kept in the listing's history, the
-        field's quote is dropped, and the listing is flagged as missing the field. Status, note,
-        research and ratings stay. A field that is already blank is left as it is.
+        field's quote is kept with it in the history. A cleared field is flagged as missing, except
+        seller_financing_pct: blank there means no seller note (0%), so clearing it adds no flag
+        and makes the bank loan bigger, which changes the debt coverage and cash return. Status,
+        note, research and ratings stay. A field that is already blank is left as it is.
         """
         cfg, where, path = setup()
         try:
@@ -345,7 +349,10 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         if not done.changes:
             return f"Nothing to clear: {blank} on {who}.\n{DISCLAIMER}"
         _, results = scored(cfg, path)
-        rank, r = next((i, r) for i, r in enumerate(results, 1) if r.listing.row == listing_id)
+        found = next(((i, r) for i, r in enumerate(results, 1) if r.listing.row == listing_id), None)
+        if found is None:  # another run removed it after our lock was released
+            raise ToolError(CHANGED)
+        rank, r = found
         flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
         also = f" ({blank})" if blank else ""
         lines = [
