@@ -134,3 +134,29 @@ def run_summary(run: dict) -> tuple[int, int]:
     """(findings, unique source links) in a run."""
     urls = {s["url"] for f in run.get("findings", []) for s in f.get("sources", [])}
     return len(run.get("findings", [])), len(urls)
+
+
+def shown_run(research: dict) -> tuple[str, dict] | None:
+    """The run to show: the deep dive if there is one, else the quick read."""
+    for depth in ("deep", "quick"):
+        if research.get(depth):
+            return depth, research[depth]
+    return None
+
+
+def run_label(depth: str, run: dict) -> str:
+    """e.g. "Deep dive, 4 researchers, 14 sources" (no date)."""
+    _, n_src = run_summary(run)
+    sources = f"{n_src} source{'' if n_src == 1 else 's'}"
+    if depth == "deep":
+        n = run["researchers"]
+        return f"Deep dive, {n} researcher{'' if n == 1 else 's'}, {sources}"
+    return f"Quick read, {sources}"
+
+
+def needs_brand_note(run: dict) -> bool:
+    return not run.get("brand") and not any(f["topic"] == "brand" for f in run["findings"])
+
+
+BRAND_NOTE = "Brand: not researched yet, name revealed after NDA."
+BACKGROUND = "Background, not part of the score."

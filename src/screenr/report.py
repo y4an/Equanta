@@ -61,6 +61,11 @@ def assumptions_line(cfg: Config) -> str:
     )
 
 
+def _researched(l) -> str:
+    research = l.research or {}
+    return "deep" if research.get("deep") else ("quick" if research.get("quick") else "")
+
+
 def ranked_table(
     results: list[ScoreResult],
     cfg: Config,
@@ -74,7 +79,7 @@ def ranked_table(
         lines.append(f"Source: `{source}`  ")
     lines += [f"Assumptions: {assumptions_line(cfg)}", ""]
     id_head, id_rule = ("ID | ", "---:|") if ids else ("", "")
-    st_head, st_rule = (" Status |", "---|") if show_status else ("", "")
+    st_head, st_rule = (" Status | Research |", "---|---|") if show_status else ("", "")
     lines += [
         f"| Rank | {id_head}Listing | Score | Multiple | Price/Revenue | DSCR | Red flags | Data |{st_head}",
         f"|---:|{id_rule}---|---:|---:|---:|---:|---:|:---:|{st_rule}",
@@ -89,7 +94,7 @@ def ranked_table(
             f"{ratio(m.multiple, 'x')} | "
             f"{ratio(m.price_to_revenue)} | {dscr_text(r)} | {len(r.red_flags)} | "
             f"{'⚠' if r.has_data_issues else ''} |"
-            + (f" {STATUSES.get(r.listing.status, '')} |" if show_status else "")
+            + (f" {STATUSES.get(r.listing.status, '')} | {_researched(r.listing)} |" if show_status else "")
         )
 
     if any(r.capped for r in results):

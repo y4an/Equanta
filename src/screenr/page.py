@@ -16,6 +16,7 @@ from urllib.parse import quote
 from .config import Config
 from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
+from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
@@ -198,6 +199,36 @@ def _status(l) -> str:
             f'{e(STATUSES[l.status])}</span>')
 
 
+def _research(l, pid: int | None) -> str:
+    # Claude's sourced research; background only, never part of the score
+    if not l.status:
+        return ""  # a CSV row: no portfolio, no research
+    shown = shown_run(l.research or {})
+    if not shown:
+        if pid is None:
+            return ""
+        return ('<section class="research"><h4>Research</h4>'
+                f'<p class="quiet">No research yet. Run <code>/research {pid}</code> in Claude Code.</p></section>')
+    depth, run = shown
+    numbers: dict[str, int] = {}  # each source link gets one number, in order of first use
+    rows = []
+    for f in sorted(run["findings"], key=lambda f: TOPICS.index(f["topic"])):
+        marks = []
+        for src in f["sources"]:
+            n = numbers.setdefault(src["url"], len(numbers) + 1)
+            marks.append(f'<a href="{e(src["url"])}" title="{e(src["title"])}" '
+                         f'rel="noopener noreferrer" target="_blank">{n}</a>')
+        rows.append(f'<div><dt>{e(f["topic"].capitalize())}</dt>'
+                    f'<dd>{e(f["text"])} <sup class="src">{" ".join(marks)}</sup></dd></div>')
+    brand = f'<p class="quiet">{e(BRAND_NOTE)}</p>' if needs_brand_note(run) else ""
+    return (
+        '<section class="research"><h4>Research</h4>'
+        f'<p class="rmeta">{e(run_label(depth, run))}, {_date(run["date"])}</p>'
+        f'<dl class="findings">{"".join(rows)}</dl>{brand}'
+        f'<p class="quiet small">{e(BACKGROUND)}</p></section>'
+    )
+
+
 def _note(l) -> str:
     if not l.note:
         return ""
@@ -221,7 +252,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None) -> str:
   <details>
     <summary>
       <span class="rank">{rank}</span>
-      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}<span class="meta">{_meta(r)}</span></span>
+      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
       <span class="score"><b>{r.total:.1f}</b>{score_note}</span>
       <span class="fig"><span>Multiple</span><b>{ratio(m.multiple, '×')}</b></span>
       <span class="fig"><span>Price to revenue</span><b>{ratio(m.price_to_revenue)}</b></span>
@@ -229,7 +260,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None) -> str:
       <span class="fig flagcount{' none' if not n_flags else ''}"><span>Red flags</span><b>{n_flags}</b></span>
     </summary>
     <div class="body">
-      <section><h4>Why this score</h4>{_parts(r)}</section>
+      <section><h4>Why this score</h4>{_parts(r)}{_research(l, pid)}</section>
       <section>{_note(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
         <p class="links">{''.join(links)}</p></section>
     </div>
@@ -411,6 +442,22 @@ summary:hover .name { text-decoration: underline; text-decoration-color: var(--b
 .status.passed::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
 .is-passed summary { opacity: .55; }
 .is-passed summary:hover, .is-passed details[open] summary, .is-passed summary:focus-visible { opacity: 1; }
+.researched { font: 500 14px/1 var(--text); color: var(--soft); position: relative; top: -2px; }
+.researched::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
+  border: 1.5px solid var(--brass); border-radius: 1px; }
+.research { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--rule); }
+.research h4 { margin-bottom: 2px; }
+.rmeta { margin: 0 0 12px; color: var(--soft); font-size: 14px; }
+.findings { margin: 0 0 12px; }
+.findings div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; padding: 7px 0;
+  border-bottom: 1px solid var(--rule); font-size: 15px; }
+.findings dt { color: var(--soft); }
+.findings dd { margin: 0; overflow-wrap: anywhere; }
+.src { font-size: 11px; line-height: 0; white-space: nowrap; }
+.src a { color: var(--brass-text); text-decoration: none; font-weight: 600; padding: 0 1px; }
+.src a:hover { text-decoration: underline; }
+.research .quiet { margin: 0 0 8px; font-size: 15px; }
+.research .quiet.small { font-size: 13px; margin: 0; }
 .note { margin: 0 0 22px; padding-left: 14px; border-left: 2px solid var(--brass); max-width: 60ch; overflow-wrap: anywhere; }
 .meta { flex-basis: 100%; color: var(--soft); font-size: 15px; margin-top: 4px; }
 .meta::first-letter { text-transform: uppercase; }
@@ -483,6 +530,7 @@ h4 { font: 600 15px/1.3 var(--text); margin: 0 0 12px; }
   .pin.lead .n { width: 28px; height: 28px; font-size: 13px; }
   .parts .opt { display: none; }
   .parts tbody th { white-space: normal; }
+  .findings div { grid-template-columns: 1fr; gap: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

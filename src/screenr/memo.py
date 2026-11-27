@@ -5,6 +5,7 @@ import re
 from .config import Config
 from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
+from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
 
 # Hidden first line in every memo, so cleanup knows the file is ours
@@ -122,6 +123,22 @@ def _status_lines(l) -> list[str]:
     return [*lines, ""]
 
 
+def _research_lines(l) -> list[str]:
+    shown = shown_run(l.research or {})
+    if not shown:
+        return []
+    depth, run = shown
+    lines = ["", "## Research", "", f"{run_label(depth, run)}, {md(run['date'])}", ""]
+    by_topic = sorted(run["findings"], key=lambda f: TOPICS.index(f["topic"]))
+    for f in by_topic:
+        lines.append(f"- **{f['topic'].capitalize()}:** {md(f['text'])}")
+        lines += [f"  - {md(s['title'])}: <{md(s['url'])}>" for s in f["sources"]]
+    if needs_brand_note(run):
+        lines.append(f"- {BRAND_NOTE}")
+    lines += ["", "_Background research, not part of the score._"]
+    return lines
+
+
 def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
     l = result.listing
     lines = [
@@ -157,5 +174,6 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
         lines += [f"- {md(f)}" for f in result.red_flags]
     else:
         lines.append("- None found by screening. That does not mean there are none.")
+    lines += _research_lines(l)
     lines += ["", "---", "", DISCLAIMER, ""]
     return "\n".join(lines)

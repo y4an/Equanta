@@ -186,3 +186,105 @@ def test_research_limits_from_config(tmp_path):
     bad.write_text(CONFIG.read_text().replace("max_findings = ", "max_findings = -"))
     with pytest.raises(ConfigError, match="research.max_findings"):
         load_config(bad)
+
+
+# --- display -------------------------------------------------------------------
+
+from screenr.ingest import read_listings  # noqa: E402
+from screenr.memo import render_memo  # noqa: E402
+from screenr.page import render_page  # noqa: E402
+from screenr.report import ranked_table  # noqa: E402
+
+
+def scored(data):
+    return score_all(to_listings(data), DEFAULT)
+
+
+def page(data):
+    results = scored(data)
+    return render_page(results, DEFAULT, ids=[r.listing.row for r in results], today="2026-11-27")
+
+
+def with_both():
+    data = one()
+    save_quick(data, [finding(text="QUICK TEXT")])
+    set_research(data, 1, "deep", [
+        finding("market", "Deep market line", [src(1), src(2)]),
+        finding("claims", "Deep claims line", [src(2), src(3)]),
+    ], 2, "2026-11-28", limits=LIMITS)
+    return data
+
+
+def test_page_prefers_deep_and_counts_sources():
+    html = page(with_both())
+    assert "Deep dive, 2 researchers, 3 sources" in html
+    assert "Deep claims line" in html and "QUICK TEXT" not in html
+    assert 'class="researched"' in html
+
+
+def test_page_quick_label():
+    data = one()
+    save_quick(data)
+    html = page(data)
+    assert "Quick read, 1 source" in html
+    assert 'class="researched"' not in html
+
+
+def test_page_no_research_hint():
+    assert "/research 1" in page(one())
+    results = score_all(read_listings(ROOT / "fixtures" / "sample_listings.csv"), DEFAULT)
+    csv_page = render_page(results, DEFAULT, today="2026-11-27")
+    assert "/research" not in csv_page and 'class="research"' not in csv_page
+
+
+def test_brand_placeholder_only_when_missing():
+    data = one()
+    save_quick(data)
+    assert "Brand: not researched yet, name revealed after NDA." in page(data)
+    save_quick(data, [finding("brand", "Reviews average 4.6")])
+    assert "not researched yet" not in page(data)
+    data2 = one()
+    save_quick(data2, brand="Acme")
+    assert "not researched yet" not in page(data2)
+
+
+def test_hostile_research_text_escaped():
+    data = one()
+    hostile = "<script>x</script> | [a](b)\nnext"
+    save_quick(data, [finding(text=hostile, sources=[{"title": "<b>t</b>", "url": "https://e.com/?a=1&b=2"}])])
+    html = page(data)
+    assert "<script>" not in html and "<b>t</b>" not in html
+    assert "&lt;script&gt;" in html and "https://e.com/?a=1&amp;b=2" in html
+    memo = render_memo(1, 1, scored(data)[0], DEFAULT)
+    assert "\\<script\\>x\\</script\\> \\| \\[a\\](b) next" in memo
+
+
+def test_source_links_safe():
+    data = one()
+    save_quick(data)
+    html = page(data)
+    assert 'href="https://example.com/1"' in html
+    assert 'rel="noopener noreferrer" target="_blank"' in html
+
+
+def test_memo_research_section():
+    memo = render_memo(1, 1, scored(with_both())[0], DEFAULT)
+    assert "## Research" in memo
+    assert "Deep dive, 2 researchers, 3 sources, 2026-11-28" in memo
+    assert "- **Claims:** Deep claims line" in memo
+    assert "https://example.com/3" in memo
+    assert "Background research, not part of the score." in memo
+    assert memo.index("## Red flags") < memo.index("## Research")
+
+
+def test_memo_without_research_has_no_section():
+    assert "## Research" not in render_memo(1, 1, scored(one())[0], DEFAULT)
+
+
+def test_table_research_column():
+    data = with_both()
+    add(data, OTHER)
+    results = scored(data)
+    table = ranked_table(results, DEFAULT, ids=[r.listing.row for r in results], show_status=True)
+    assert "| Research |" in table and "| deep |" in table
+    assert "Research" not in ranked_table(results, DEFAULT)
