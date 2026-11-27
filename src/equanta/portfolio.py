@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from collections.abc import Iterator
 from pathlib import Path
 
-from .changes import MONEY_FIELDS
+from .changes import MONEY_FIELDS, short
 from .ingest import parse_row, to_number
 from .links import clean_link, same_link
 from .models import FIELDS, Listing
@@ -42,6 +42,19 @@ def safe_url(url: str) -> bool:
     return bool(SAFE_URL.fullmatch(url))
 
 
+def checked_link(url: str) -> str:
+    """The link to save or match: stripped and cleaned of tracking. Refused
+    if it isn't a safe http(s) link, as typed and again after cleaning."""
+    url = url.strip()
+    if not url:
+        return ""
+    if not safe_url(url) or not safe_url(clean_link(url)):
+        raise PortfolioError(
+            "source link must start with http:// or https:// and have no spaces or < >"
+        )
+    return clean_link(url)
+
+
 def empty() -> dict:
     return {"version": VERSION, "next_id": 1, "listings": []}
 
@@ -60,10 +73,12 @@ def _text_map(v) -> bool:
 
 
 def _history_ok(v) -> bool:
-    # [{"date": text, "changes": {field: [old text, new text]}}]
+    # [{"date": text, "changes": {field: [old text, new text]},
+    #   "quotes": {field: old quote}}]; quotes is only on a clear, and optional
     return isinstance(v, list) and all(
         isinstance(h, dict)
         and isinstance(h.get("date"), str)
+        and _text_map(h.get("quotes", {}))
         and isinstance(h.get("changes"), dict)
         and set(h["changes"]) <= set(FIELDS)
         and all(
@@ -187,7 +202,7 @@ def _same(a: dict[str, str], b: dict[str, str]) -> bool:
 def _clean(values: dict[str, str], what: str) -> dict[str, str]:
     unknown = sorted(set(values) - set(FIELDS))
     if unknown:
-        raise PortfolioError(f"unknown field in {what}: {', '.join(unknown)}")
+        raise PortfolioError(f"unknown field in {what}: {short(', '.join(unknown), 200)}")
     return {k: str(v) for k, v in values.items()}
 
 
@@ -211,12 +226,7 @@ def add(
     given = _clean(fields, "fields")
     entry_fields = {f: given.get(f, "") for f in FIELDS}
     quotes = _clean(quotes or {}, "quotes")
-    source_url = source_url.strip()
-    if source_url and not safe_url(source_url):
-        raise PortfolioError(
-            "source link must start with http:// or https:// and have no spaces or < >"
-        )
-    source_url = clean_link(source_url)  # no tracking parameters, no #part
+    source_url = checked_link(source_url)  # no tracking parameters, no plain #anchor
     _check_duplicate(data, source_url, entry_fields)
     entry = {
         "id": data["next_id"],
@@ -243,7 +253,7 @@ class Update:
 def find_by_url(data: dict, source_url: str) -> dict | None:
     """The saved listing for a link, ignoring tracking parameters on either
     side (older saved links may still have them)."""
-    source_url = clean_link(source_url.strip())
+    source_url = checked_link(source_url)  # an unsafe link is refused, never matched
     if not source_url:
         return None
     return next((e for e in data["listings"]
@@ -331,8 +341,8 @@ def clear_fields(data: dict, listing_id: int, fields: list[str], today: str = ""
     """Blank one or more fields on a saved listing, on purpose.
 
     A blank in a re-add keeps the saved value, so this is the way to empty
-    one. The old text goes into history (old -> blank) and the field's quote
-    is dropped. Nothing else changes: status, note, research, ratings, the
+    one. The old text goes into history (old -> blank), and the field's quote
+    moves there with it. Nothing else changes: status, note, research, ratings, the
     gone mark and the last-checked date stay. A field that is already blank
     is not a change; if nothing changes the listing is left untouched, so
     the caller should not save.
@@ -345,7 +355,8 @@ def clear_fields(data: dict, listing_id: int, fields: list[str], today: str = ""
     names = list(dict.fromkeys(_field_name(f) for f in fields))  # no repeats
     unknown = [f for f in fields if _field_name(f) not in FIELDS]
     if unknown:
-        raise PortfolioError(f"unknown field: {', '.join(unknown)}. Use: {', '.join(FIELDS)}")
+        raise PortfolioError(
+            f"unknown field: {short(', '.join(unknown), 200)}. Use: {', '.join(FIELDS)}")
     old = {f: entry["fields"].get(f, "") for f in FIELDS}
     changes = {f: [old[f], ""] for f in names if old[f].strip()}
     blank = [f for f in names if f not in changes]
@@ -359,8 +370,13 @@ def clear_fields(data: dict, listing_id: int, fields: list[str], today: str = ""
                 f"clearing that would make #{listing_id} the same as #{other['id']}, "
                 "which is already in the portfolio")
     entry["fields"] = new_fields
-    entry["quotes"] = {k: v for k, v in entry.get("quotes", {}).items() if k not in changes}
-    entry.setdefault("history", []).append({"date": today, "changes": changes})
+    old_quotes = entry.get("quotes", {})
+    entry["quotes"] = {k: v for k, v in old_quotes.items() if k not in changes}
+    record = {"date": today, "changes": changes}
+    kept = {k: old_quotes[k] for k in changes if k in old_quotes}  # moved, not lost
+    if kept:
+        record["quotes"] = kept
+    entry.setdefault("history", []).append(record)
     return result
 
 

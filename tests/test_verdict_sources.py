@@ -100,3 +100,8 @@ def test_two_spellings_of_a_link_share_one_footnote():
     assert "[3" not in memo and "3. <" not in memo
     assert f"2. <{E1}>" in memo
     assert memo.count("[2]") >= 4  # verdict line and the three factor rows
+
+
+def test_tracking_parameters_do_not_make_a_second_footnote():
+    r = res(L1 + "?utm_source=a", (E1, E1 + "?utm_medium=mail", L1))
+    assert [u for _, u in verdict_sources(r, SPEC)] == [L1 + "?utm_source=a", E1]

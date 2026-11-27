@@ -1,6 +1,7 @@
 """The clear_listing_fields connector tool (needs the mcp extra)."""
 
 import asyncio
+import contextlib
 from pathlib import Path
 
 import pytest
@@ -10,8 +11,9 @@ pytest.importorskip("mcp")
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
 from equanta.cli import main  # noqa: E402
+from equanta import connector  # noqa: E402
 from equanta.connector import INSTRUCTIONS, build_server  # noqa: E402
-from equanta.portfolio import load  # noqa: E402
+from equanta.portfolio import load, remove, save  # noqa: E402
 from equanta.report import DISCLAIMER  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -121,3 +123,48 @@ def test_cleared_field_then_readd_restores_it(server, tmp_path):
     text = call(server, "add_listing", **LISTING)
     assert text.startswith("Updated #1 Harbor Pest Control: revenue (blank) → $2,400,000")
     assert entry_of(tmp_path)["fields"]["revenue"] == "2.4 million"
+
+
+def test_clear_tool_refuses_to_make_two_listings_identical(server, tmp_path):
+    call(server, "add_listing", **LISTING)
+    call(server, "add_listing", **{
+        **LISTING, "revenue": "", "source_url": URL + "2",
+        "quotes": {k: v for k, v in LISTING["quotes"].items() if k != "revenue"}})
+    path = tmp_path / "equanta" / "portfolio.json"
+    before = path.read_bytes()
+    with pytest.raises(ToolError, match="same as #2"):
+        asyncio.run(server.call_tool("clear_listing_fields", {"listing_id": 1, "fields": ["revenue"]}))
+    assert path.read_bytes() == before
+
+
+def test_tools_leave_an_unreadable_portfolio_untouched(server, tmp_path):
+    path = tmp_path / "equanta" / "portfolio.json"
+    path.parent.mkdir()
+    path.write_text("{ not json")
+    for tool, args in (("clear_listing_fields", {"listing_id": 1, "fields": ["revenue"]}),
+                       ("add_listing", LISTING)):
+        with pytest.raises(ToolError, match="not valid JSON"):
+            asyncio.run(server.call_tool(tool, args))
+    assert path.read_text() == "{ not json"
+
+
+@pytest.mark.parametrize("tool", ["add_listing", "clear_listing_fields"])
+def test_listing_removed_by_another_run_after_saving_is_a_clean_tool_error(server, tmp_path, monkeypatch, tool):
+    call(server, "add_listing", **LISTING)
+    path = tmp_path / "equanta" / "portfolio.json"
+    real = connector.locked
+
+    @contextlib.contextmanager
+    def racing(folder):
+        with real(folder):
+            yield
+        data = load(path)  # the lock is free: another run removes the listing
+        remove(data, 1, "2026-11-28")
+        save(path, data)
+
+    monkeypatch.setattr(connector, "locked", racing)
+    args = ({**LISTING, "asking_price": "$450,000",
+             "quotes": {**LISTING["quotes"], "asking_price": "Asking Price: $450,000"}}
+            if tool == "add_listing" else {"listing_id": 1, "fields": ["revenue"]})
+    with pytest.raises(ToolError, match="changed while saving.*show_portfolio"):
+        asyncio.run(server.call_tool(tool, args))

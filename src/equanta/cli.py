@@ -179,7 +179,9 @@ def portfolio_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("clear", parents=[common], help="empty one or more fields on a saved listing",
                        description="Blank saved fields on purpose. Adding a link again with a field left "
                        "blank keeps the saved value, so use this to empty one. The old text stays in the "
-                       "listing's history, and the listing is flagged as missing the field.")
+                       "listing's history. A cleared field is flagged as missing, except seller_financing_pct: "
+                       "blank there means no seller note (0%), so clearing it adds no flag and makes the "
+                       "bank loan bigger.")
     c.add_argument("id")
     c.add_argument("fields", nargs="+", metavar="FIELD", help=f"one or more of: {', '.join(FIELDS)}")
 
