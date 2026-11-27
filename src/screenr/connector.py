@@ -172,6 +172,7 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         try:
             with locked(where):
                 data = load(path)
+                before = next((x.get("status", "new") for x in data["listings"] if x["id"] == listing_id), "")
                 entry = set_status(data, listing_id, status.strip() or None, note,
                                    today=datetime.date.today().isoformat(), max_note=cfg.note_max_chars)
                 save(path, data)
@@ -181,7 +182,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
             raise ToolError(f"Not changed: can't write the portfolio ({e.strerror})") from None
         name = short(entry["fields"].get("name") or "(unnamed)")
         note_text = f' Note: "{short(entry["note"], 200)}".' if entry.get("note") else " No note."
-        return f"ID {listing_id} {name}: {STATUSES[entry['status']]}.{note_text}"
+        was = f" (was {STATUSES.get(before, before)})" if before and before != entry["status"] else ""
+        return f"ID {listing_id} {name}: {STATUSES[entry['status']]}{was}.{note_text}"
 
     @server.tool(
         title="Remove a listing from the Screenr portfolio",

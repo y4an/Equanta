@@ -75,6 +75,7 @@ def _check_shape(data) -> None:
             and _text_map(e.get("quotes", {}))
             and isinstance(e.get("source_url", ""), str)
             and isinstance(e.get("added", ""), str)
+            and isinstance(e.get("status", "new"), str)
             and e.get("status", "new") in STATUSES
             and isinstance(e.get("note", ""), str)
             and isinstance(e.get("status_changed", ""), str)
@@ -227,7 +228,9 @@ def set_status(
 ) -> dict:
     """Set your status and/or note on a listing. None leaves that part as it is.
 
-    This never changes the score or the rank; it's only for you.
+    This never changes the score or the rank; it's only for you. The note
+    limit applies here, when a note is written; a hand-edited file is
+    still escaped everywhere it's shown.
     """
     if status is None and note is None:
         raise PortfolioError("give a status or a note to change")

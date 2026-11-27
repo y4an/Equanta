@@ -113,7 +113,8 @@ def test_saved_status_round_trips(tmp_path):
 
 
 @pytest.mark.parametrize("bad", [
-    {"status": "maybe"}, {"status": 3}, {"note": 5}, {"status_changed": None},
+    {"status": "maybe"}, {"status": 3}, {"status": []}, {"status": {}}, {"note": 5},
+    {"status_changed": None},
 ])
 def test_hand_edited_bad_status_rejected(tmp_path, bad):
     data = one()
@@ -240,3 +241,20 @@ def test_cli_status_errors(tmp_path, capsys):
     assert run(tmp_path, "status", "99", "passed") == 2
     assert run(tmp_path, "status", "abc", "passed") == 2
     assert run(tmp_path, "status", "1") == 2
+
+
+def test_hand_edited_note_is_escaped_in_memo_and_table():
+    data = one()
+    data["listings"][0]["note"] = "a | b [x](y) <b>\nnext"
+    data["listings"][0]["status"] = "contacted"
+    r = scored(data)
+    memo = render_memo(1, 1, r[0], DEFAULT)
+    assert "a \\| b \\[x\\](y) \\<b\\> next" in memo
+    assert "<b>" not in ranked_table(r, DEFAULT, ids=[1], show_status=True)
+
+
+def test_bad_status_date_is_escaped_once():
+    data = one()
+    set_status(data, 1, "nda", today="x&y", max_note=1000)
+    html = render_page(scored(data), DEFAULT, ids=[1], today="2026-11-26")
+    assert "since x&amp;y" in html and "&amp;amp;" not in html

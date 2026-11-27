@@ -140,7 +140,7 @@ def test_echoed_listing_text_is_one_bounded_line(server):
 def test_set_listing_status(server):
     call(server, "add_listing", **LISTING)
     text = call(server, "set_listing_status", listing_id=1, status="Under NDA", note="NDA signed")
-    assert "Under NDA" in text and "NDA signed" in text
+    assert "Under NDA (was New)" in text and "NDA signed" in text
     assert "Under NDA" in call(server, "show_portfolio")
     assert "Your note: NDA signed" in call(server, "get_memo", listing_id=1)
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
