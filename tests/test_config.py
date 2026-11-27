@@ -149,3 +149,17 @@ def test_prime_checked_optional():
     assert cfg.loan_rate.prime_checked is None
     assert "checked" not in assumptions_line(cfg)
 
+
+
+@pytest.mark.parametrize("key", ["confirm_seconds", "max_body_bytes"])
+@pytest.mark.parametrize("bad", [0, -1, "3", True])
+def test_app_settings_validated(key, bad):
+    data = base_data()
+    data["app"][key] = bad
+    with pytest.raises(ConfigError, match="app"):
+        parse_config(data)
+
+
+def test_app_settings_loaded():
+    cfg = load_config(ROOT / "config.toml")
+    assert (cfg.app.confirm_seconds, cfg.app.max_body_bytes) == (3, 1024)

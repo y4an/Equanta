@@ -160,6 +160,13 @@ class Config:
     factors: Factors
     glance: GlanceSettings
     verdict: VerdictSettings
+    app: "AppSettings"
+
+
+@dataclass(frozen=True)
+class AppSettings:
+    confirm_seconds: int  # wait before the "Yes, remove" button works
+    max_body_bytes: int  # biggest request body the local page server accepts
 
 
 def _is_number(v) -> bool:
@@ -305,8 +312,19 @@ def parse_config(data: dict) -> Config:
     return Config(
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
-        _verdict(data),
+        _verdict(data), _app(data),
     )
+
+
+def _app(data: dict) -> AppSettings:
+    t = _table(data, "app")
+    vals = {}
+    for key in AppSettings.__dataclass_fields__:
+        v = t.get(key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"app.{key} must be a whole number above 0")
+        vals[key] = v
+    return AppSettings(**vals)
 
 
 def _glance(data: dict) -> GlanceSettings:

@@ -1,7 +1,7 @@
 """Command line entry point.
 
 equanta <csv>          screen a CSV (as in v0.1)
-equanta add|import|list|remove|status|report   work with your saved portfolio
+equanta add|import|list|remove|restore|status|report|open   work with your saved portfolio
 """
 
 import argparse
@@ -24,6 +24,7 @@ from .portfolio import (
     locked,
     STATUSES,
     remove,
+    restore,
     save,
     set_status,
     to_listings,
@@ -36,7 +37,7 @@ from .verdict import verdict
 # exit codes
 OK, EMPTY, BAD_INPUT = 0, 1, 2
 
-COMMANDS = ("add", "import", "list", "remove", "status", "report")
+COMMANDS = ("add", "import", "list", "remove", "restore", "status", "report", "open")
 
 
 def _is_our_memo(path: Path) -> bool:
@@ -146,10 +147,16 @@ def portfolio_parser() -> argparse.ArgumentParser:
     i = sub.add_parser("import", parents=[common], help="save every row of a CSV")
     i.add_argument("csv", type=Path)
 
-    sub.add_parser("list", parents=[common], help="show the ranked portfolio")
+    ls = sub.add_parser("list", parents=[common], help="show the ranked portfolio")
+    ls.add_argument("--removed", action="store_true", help="show removed listings instead")
 
-    r = sub.add_parser("remove", parents=[common], help="remove a listing by its ID")
+    r = sub.add_parser("remove", parents=[common], help="remove a listing by its ID (it's archived; undo with restore)")
     r.add_argument("id")
+
+    rs = sub.add_parser("restore", parents=[common], help="put a removed listing back")
+    rs.add_argument("id")
+
+    sub.add_parser("open", parents=[common], help="open your portfolio in the browser, with Remove and Undo buttons")
 
     st = sub.add_parser("status", parents=[common], help="set your own status and note on a listing",
                         description="Your own tracking. It never changes the score or the rank.")
@@ -210,7 +217,7 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
               f"Portfolio: {len(data['listings'])} listings.")
         return OK
 
-    if args.command in ("remove", "status"):
+    if args.command in ("remove", "restore", "status"):
         try:
             listing_id = int(args.id.lstrip("#"))
         except ValueError:
@@ -226,11 +233,29 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
         return OK
 
     if args.command == "remove":
-        entry = remove(data, listing_id)
+        entry = remove(data, listing_id, today)
         save(path, data)
-        print(f"Removed #{listing_id} {plain(entry['fields'].get('name') or '(unnamed)')}.")
+        print(f"Removed #{listing_id} {plain(entry['fields'].get('name') or '(unnamed)')} "
+              f"(undo with: equanta restore {listing_id}).")
+        return OK
+
+    if args.command == "restore":
+        entry = restore(data, listing_id)
+        save(path, data)
+        print(f"Restored #{listing_id} {plain(entry['fields'].get('name') or '(unnamed)')}.")
         return OK
     raise AssertionError(args.command)
+
+
+def _print_removed(data: dict) -> None:
+    archived = data.get("archived", [])
+    if not archived:
+        print("No removed listings.")
+        return
+    for e in archived:
+        name = plain(e["fields"].get("name") or "(unnamed)")
+        print(f"#{e['id']} {name} (removed {plain(e.get('removed') or 'unknown date')}; "
+              f"undo with: equanta restore {e['id']})")
 
 
 def portfolio_main(argv: list[str]) -> int:
@@ -247,10 +272,18 @@ def portfolio_main(argv: list[str]) -> int:
         if folder.exists() and not is_private(folder):
             print(f"equanta: warning: other users can open {folder}. "
                   f"Run: chmod 700 {folder}", file=sys.stderr)
-        if args.command in ("add", "import", "remove", "status"):
+        if args.command in ("add", "import", "remove", "restore", "status"):
             with locked(folder):  # load, change and save as one step
                 return _change(args, cfg, path, today)
+        if args.command == "open":
+            from .app import serve  # only needed here
+
+            return serve(folder, cfg)
         data = load(path)
+
+        if args.command == "list" and args.removed:
+            _print_removed(data)
+            return OK
 
         if not data["listings"]:
             if args.command == "list":

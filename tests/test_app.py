@@ -1,0 +1,197 @@
+"""The local page server (`equanta open`), run on a random port against a temp folder."""
+
+import http.client
+import json
+import re
+import threading
+from pathlib import Path
+
+import pytest
+
+from equanta.app import TOKEN_HEADER, AppServer
+from equanta.cli import main
+from equanta.config import load_config
+from equanta.portfolio import FILE_NAME, add, empty, load, save
+
+ROOT = Path(__file__).resolve().parents[1]
+CFG = load_config(ROOT / "config.toml")
+
+FIELDS = dict(
+    name="Test HVAC", asking_price="$1.2M", revenue="2,500,000", sde="400k",
+    industry="HVAC", years_in_business="12", reason_for_sale="Retiring",
+    seller_financing_pct="10%",
+)
+HOSTILE = "<img src=x onerror=alert(1)>"
+
+
+@pytest.fixture
+def srv(tmp_path):
+    folder = tmp_path / "equanta"
+    data = empty()
+    add(data, FIELDS, today="2026-11-26")
+    add(data, {**FIELDS, "name": HOSTILE}, today="2026-11-26")
+    save(folder / FILE_NAME, data)
+    server = AppServer(folder, CFG)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def request(srv, method, path, body=None, headers=None, host=None, token=True, ctype=True):
+    h = {"Host": host or f"127.0.0.1:{srv.port}"}
+    if token:
+        h[TOKEN_HEADER] = srv.token
+    if ctype and body is not None:
+        h["Content-Type"] = "application/json"
+    h.update(headers or {})
+    conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+    raw = body if isinstance(body, (bytes, str)) else (json.dumps(body) if body is not None else None)
+    conn.request(method, path, body=raw, headers=h)
+    r = conn.getresponse()
+    out = r.read().decode()
+    conn.close()
+    return r.status, out, r
+
+
+def post(srv, path, body, **kw):
+    status, out, _ = request(srv, "POST", path, body, **kw)
+    return status, json.loads(out)
+
+
+def ids_in(path):
+    return [e["id"] for e in load(path)["listings"]]
+
+
+def test_binds_to_loopback_only(srv):
+    assert srv.server_address[0] == "127.0.0.1" and srv.port > 0
+
+
+def test_page_has_nonced_script_buttons_and_countdown(srv):
+    status, html, r = request(srv, "GET", "/")
+    assert status == 200
+    nonce = re.search(r"script-src 'nonce-([\w-]+)'", html).group(1)
+    assert f'<script nonce="{nonce}">' in html
+    assert "connect-src 'self'" in html and "default-src 'none'" in html
+    assert html.count("<script") == 1
+    assert html.count('class="rm"') == 2
+    assert "var SECONDS = 3;" in html  # from config app.confirm_seconds
+    assert "Yes, remove (" in html
+    assert srv.token in html and srv.token not in r.getheader("Content-Type")
+    assert r.getheader("X-Frame-Options") == "DENY"
+
+
+def test_nonce_changes_each_load(srv):
+    n = [re.search(r"nonce-([\w-]+)'", request(srv, "GET", "/")[1]).group(1) for _ in range(2)]
+    assert n[0] != n[1]
+
+
+def test_page_is_built_from_config_seconds(tmp_path):
+    import dataclasses
+
+    cfg = dataclasses.replace(CFG, app=dataclasses.replace(CFG.app, confirm_seconds=7))
+    server = AppServer(tmp_path / "e", cfg)
+    try:
+        assert "var SECONDS = 7;" in server.render()
+    finally:
+        server.server_close()
+
+
+def test_other_paths_are_404(srv):
+    for path in ("/x", "/config.toml", "/../etc/passwd", "/api/remove", "/index.html"):
+        assert request(srv, "GET", path)[0] in (403, 404)
+        assert request(srv, "GET", path)[0] == 404
+
+
+def test_hostile_name_is_escaped(srv):
+    html = request(srv, "GET", "/")[1]
+    assert HOSTILE not in html
+    assert "&lt;img src=x onerror=alert(1)&gt;" in html
+
+
+def test_post_without_token_is_403(srv):
+    status, out = post(srv, "/api/remove", {"id": 1}, token=False)
+    assert status == 403 and not out["ok"]
+    status, _ = post(srv, "/api/remove", {"id": 1}, token=False, headers={TOKEN_HEADER: "wrong"})
+    assert status == 403
+    assert ids_in(srv.folder / FILE_NAME) == [1, 2]
+
+
+def test_bad_host_is_403(srv):
+    assert post(srv, "/api/remove", {"id": 1}, host="evil.example")[0] == 403
+    assert post(srv, "/api/remove", {"id": 1}, host=f"localhost:{srv.port}")[0] == 403
+    assert request(srv, "GET", "/", host="evil.example:80")[0] == 403
+    assert ids_in(srv.folder / FILE_NAME) == [1, 2]
+
+
+def test_foreign_origin_is_403(srv):
+    for origin in ("http://evil.example", "null", f"http://localhost:{srv.port}"):
+        status, _ = post(srv, "/api/remove", {"id": 1}, headers={"Origin": origin})
+        assert status == 403
+    assert ids_in(srv.folder / FILE_NAME) == [1, 2]
+    own = f"http://127.0.0.1:{srv.port}"
+    assert post(srv, "/api/remove", {"id": 1}, headers={"Origin": own})[0] == 200
+
+
+def test_oversized_body_is_413(srv):
+    big = json.dumps({"id": 1, "pad": "x" * CFG.app.max_body_bytes})
+    assert post(srv, "/api/remove", big)[0] == 413
+    assert ids_in(srv.folder / FILE_NAME) == [1, 2]
+
+
+@pytest.mark.parametrize("body", [
+    {"id": "1"}, {"id": 1.5}, {"id": True}, {"id": -3}, {"id": None}, {"x": 1}, [1], "not json",
+])
+def test_bad_id_is_400(srv, body):
+    raw = body if body == "not json" else json.dumps(body)
+    status, out = post(srv, "/api/remove", raw)
+    assert status == 400 and not out["ok"] and out["message"]
+    assert ids_in(srv.folder / FILE_NAME) == [1, 2]
+
+
+def test_wrong_content_type_is_415(srv):
+    assert post(srv, "/api/remove", {"id": 1}, headers={"Content-Type": "text/plain"})[0] == 415
+
+
+def test_unknown_id_is_404_and_changes_nothing(srv):
+    status, out = post(srv, "/api/remove", {"id": 99})
+    assert status == 404 and not out["ok"]
+    assert post(srv, "/api/restore", {"id": 1})[0] == 404  # not removed
+    assert ids_in(srv.folder / FILE_NAME) == [1, 2]
+
+
+def test_remove_then_page_shows_removed_then_restore(srv):
+    path = srv.folder / FILE_NAME
+    status, out = post(srv, "/api/remove", {"id": 1})
+    assert status == 200 and out["ok"] and "Removed #1 Test HVAC" in out["message"]
+    assert ids_in(path) == [2] and load(path)["archived"][0]["id"] == 1
+    html = request(srv, "GET", "/")[1]
+    assert "<h2>Removed</h2>" in html and 'class="undo" data-id="1"' in html
+    assert html.count('class="rm"') == 1
+    status, out = post(srv, "/api/restore", {"id": 1})
+    assert status == 200 and out["ok"]
+    assert ids_in(path) == [1, 2] and load(path)["archived"] == []
+    assert "<h2>Removed</h2>" not in request(srv, "GET", "/")[1]
+
+
+def test_removed_hostile_name_is_escaped(srv):
+    post(srv, "/api/remove", {"id": 2})
+    html = request(srv, "GET", "/")[1]
+    assert HOSTILE not in html and "&lt;img src=x" in html
+
+
+def test_cli_and_app_share_the_archive(srv, capsys):
+    post(srv, "/api/remove", {"id": 1})
+    assert main(["list", "--removed", "--dir", str(srv.folder), "--config", str(ROOT / "config.toml")]) == 0
+    assert "#1 Test HVAC" in capsys.readouterr().out
+
+
+def test_static_report_page_has_no_script(tmp_path, capsys):
+    folder = tmp_path / "e"
+    assert main(["import", str(ROOT / "fixtures" / "sample_listings.csv"),
+                 "--dir", str(folder), "--config", str(ROOT / "config.toml")]) == 0
+    assert main(["report", "--dir", str(folder), "--config", str(ROOT / "config.toml")]) == 0
+    html = (folder / "output" / "portfolio.html").read_text()
+    assert "<script" not in html.lower() and 'class="rm"' not in html
+    assert "script-src" not in html

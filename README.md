@@ -46,10 +46,15 @@ uv run equanta add --name "Harbor Pest Control" --asking-price '$1.1M' --revenue
 uv run equanta import my_listings.csv     # save every row of a CSV
 uv run equanta list                       # ranked portfolio, with IDs
 uv run equanta status 3 contacted --note "Called the broker"   # your own tracking
-uv run equanta remove 3                   # remove listing #3
+uv run equanta remove 3                   # remove listing #3 (archived, not deleted)
+uv run equanta restore 3                  # undo a removal
+uv run equanta list --removed             # see what you've removed
+uv run equanta open                       # your portfolio in the browser, with Remove and Undo buttons
 uv run equanta report                     # write ranked.md + memos
 ```
 
+- Removing a listing archives it with its status, note, research and ratings. Its ID is never reused, and `restore` brings it back.
+- `equanta open` serves your portfolio on this computer only (127.0.0.1, a random port). Remove asks you to confirm after a short countdown, and the Removed section at the bottom has an Undo button. The static `equanta report` page stays script-free.
 - The portfolio lives in `~/Equanta/` by default (`portfolio.dir` in `config.toml`, or `--dir`). It's outside the project folder, and only you can read it.
 - Equanta saves the listing's **text as written**, never computed numbers. Every command re-reads and rescores, so changing `config.toml` rescores the whole portfolio automatically.
 - `--quote FIELD=TEXT` records the exact listing text a value came from. The memo shows it next to the value, so you can check it.
@@ -78,7 +83,7 @@ To add it to Claude Code (run from the project folder):
 claude mcp add equanta -- uv run --directory "$PWD" --extra mcp equanta-mcp --config "$PWD/config.toml"
 ```
 
-Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `remove_listing`, `write_portfolio_page`.
+Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `remove_listing`, `restore_listing`, `write_portfolio_page`.
 
 **Research.** Claude can look into a listing's market, claims, comparable sales and risks, and save what it finds with `save_research`. Every finding needs a source link. Equanta checks it, stores it with the listing, and shows it on the page and in the memo, marked as background. Each finding can be marked `good`, `concern` or `info`; good and concern findings show up in the listing's "At a glance" lists. Research never changes the On paper score, and Equanta itself still makes no network calls.
 
