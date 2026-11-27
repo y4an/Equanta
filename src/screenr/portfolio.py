@@ -84,6 +84,9 @@ def _check_shape(data) -> None:
         from .research import check_research  # research imports this module
 
         check_research(e.get("research", {}))
+        from .ratings import check_ratings
+
+        check_ratings(e.get("ratings", {}))
         ids.append(e["id"])
     if len(ids) != len(set(ids)):
         raise PortfolioError("portfolio file has the same listing ID twice")
@@ -263,5 +266,6 @@ def to_listings(data: dict) -> list[Listing]:
         listing.note = e.get("note", "")
         listing.status_changed = e.get("status_changed", "")
         listing.research = dict(e.get("research", {}))
+        listing.ratings = dict(e.get("ratings", {}))
         out.append(listing)
     return out

@@ -47,6 +47,7 @@ class Listing:
     note: str = ""  # your own note (portfolio only)
     status_changed: str = ""  # date the status last changed
     research: dict = field(default_factory=dict)  # "quick"/"deep" -> saved run
+    ratings: dict = field(default_factory=dict)  # factor -> saved rating
 
     @property
     def where(self) -> str:
@@ -88,6 +89,7 @@ class ScorePart:
     score: float  # 0-100
     weight: float  # 0-1
     note: str = ""
+    urls: tuple[str, ...] = ()  # evidence links, for rated factors
 
     @property
     def points(self) -> float:
@@ -102,6 +104,7 @@ class ScoreResult:
     red_flags: list[str]
     cap: float | None = None  # max total, if a cap rule applies
     cap_reason: str = ""
+    factors: list[ScorePart] = field(default_factory=list)  # Full picture; empty for CSV
 
     @property
     def raw_total(self) -> float:
@@ -116,6 +119,22 @@ class ScoreResult:
     @property
     def capped(self) -> bool:
         return self.cap is not None and self.raw_total > self.cap
+
+    @property
+    def full_raw_total(self) -> float | None:
+        return sum(p.points for p in self.factors) if self.factors else None
+
+    @property
+    def full_total(self) -> float | None:
+        raw = self.full_raw_total
+        if raw is None or self.cap is None:
+            return raw
+        return min(raw, self.cap)
+
+    @property
+    def full_capped(self) -> bool:
+        raw = self.full_raw_total
+        return raw is not None and self.cap is not None and raw > self.cap
 
     @property
     def has_data_issues(self) -> bool:

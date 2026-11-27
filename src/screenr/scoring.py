@@ -2,6 +2,7 @@
 
 from .config import Config, Industry
 from .formulas import compute_metrics
+from .ratings import FACTOR_LABELS, NOT_RATED, RATED_FACTORS
 from .models import FIELDS, Listing, Metrics, ScorePart, ScoreResult
 
 # On paper part names, as shown to people
@@ -115,6 +116,31 @@ def completeness(listing: Listing) -> tuple[int, int]:
     return len(FIELDS) - len(bad), len(FIELDS)
 
 
+def industry_part(listing: Listing, weight: float, cfg: Config) -> ScorePart:
+    # your own view of the industry, from [industries]
+    ind, default = industry_for(listing, cfg), cfg.scoring.industry_default
+    if listing.industry is None:
+        return ScorePart("Industry fit", "missing", default, weight, "default score")
+    if ind is None:
+        return ScorePart("Industry fit", listing.industry, default, weight, "not in table, default score")
+    return ScorePart("Industry fit", listing.industry, ind.fit, weight)
+
+
+def factor_parts(listing: Listing, on_paper: float, cfg: Config) -> list[ScorePart]:
+    """Full picture parts: On paper, each rated factor, and industry fit."""
+    f = cfg.factors
+    parts = [ScorePart("On paper", f"{on_paper:.1f}", on_paper, f.paper, "the listing's own numbers")]
+    for key in RATED_FACTORS:
+        r = listing.ratings.get(key)
+        if r is None:
+            parts.append(ScorePart(FACTOR_LABELS[key], NOT_RATED, f.unrated_score, getattr(f, key), NOT_RATED))
+        else:
+            parts.append(ScorePart(FACTOR_LABELS[key], r["reason"], float(r["score"]), getattr(f, key),
+                                   f"rated {r['date']}".strip(), tuple(r["evidence"])))
+    parts.append(industry_part(listing, f.industry_fit, cfg))
+    return parts
+
+
 def score_parts(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> list[ScorePart]:
     w, s = cfg.weights, cfg.scoring
     ind = industry_for(listing, cfg)
@@ -143,12 +169,7 @@ def score_parts(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> 
     else:
         parts.append(ScorePart(DEBT, "n/a", 0.0, w.dscr, m.notes.get("dscr", "")))
 
-    if listing.industry is None:
-        parts.append(ScorePart("Industry fit", "missing", s.industry_default, w.industry, "default score"))
-    elif ind is None:
-        parts.append(ScorePart("Industry fit", listing.industry, s.industry_default, w.industry, "not in table, default score"))
-    else:
-        parts.append(ScorePart("Industry fit", listing.industry, ind.fit, w.industry))
+    parts.append(industry_part(listing, w.industry, cfg))
 
     parts.append(
         ScorePart(
@@ -190,18 +211,25 @@ def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
         parts=score_parts(listing, m, risks, cfg),
         red_flags=red_flags(listing, m, risks, cfg),
     )
+    if listing.origin:  # saved listings only; a CSV has no ratings
+        result.factors = factor_parts(listing, result.raw_total, cfg)
     # Inflated sde makes multiple and dscr look too good, so cap the total.
     margin = margin_suspect(listing, cfg)
     if margin:
         cap = cfg.scoring.suspect_sde_cap
         result.cap = cap
-        result.cap_reason = f"{margin}, so multiple and DSCR may be inflated; total capped at {cap:g}"
+        result.cap_reason = f"{margin}, so multiple and DSCR may be inflated; scores capped at {cap:g}"
     return result
 
 
 def rank(results: list[ScoreResult]) -> list[ScoreResult]:
-    # Clean rows first, then rows with data issues; each by score, high to low.
-    return sorted(results, key=lambda r: (r.has_data_issues, -r.total, r.listing.label))
+    # Clean rows first, then rows with data issues; each by Full picture
+    # (saved listings), then On paper, high to low.
+    def key(r: ScoreResult):
+        full = r.full_total if r.full_total is not None else r.total
+        return (r.has_data_issues, -full, -r.total, r.listing.label)
+
+    return sorted(results, key=key)
 
 
 def score_all(listings: list[Listing], cfg: Config) -> list[ScoreResult]:

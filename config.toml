@@ -90,6 +90,21 @@ note_max_chars = 1000     # longest note per listing. ASSUMPTION: room for a
                           # few sentences; raise it if you keep longer notes
                           # Kept outside the repo so your research stays private.
 
+[factors]                 # "Full picture" = On paper x paper + each buyer
+                          # factor's 0-100 rating x its weight (add up to 1.0).
+                          # Ratings come from Claude with cited evidence.
+                          # ASSUMPTION: weighted for a hands-off, low-risk buyer
+paper = 0.50              # the On paper score
+hands_off = 0.15          # 100: absentee owner, manager in place, < 5 h/week
+risk_exposure = 0.15      # 100: no material legal, health, supplier, staff
+                          # or customer-concentration risk found
+durability = 0.10         # 100: long history, recurring, diversified revenue
+claims = 0.05             # 100: the listing's claims match public evidence
+industry_fit = 0.05       # from [industries.<name>].fit (your view)
+unrated_score = 40        # a factor nobody has rated yet. ASSUMPTION: cautious,
+                          # so an unresearched listing never looks better
+reason_max_chars = 300    # one plain line per rating
+
 [research]                # sourced research Claude saves next to a listing.
                           # It never changes a score. ASSUMPTION: sized so a
                           # deep dive fits on one screen

@@ -105,6 +105,27 @@ class ResearchLimits:
 
 
 @dataclass(frozen=True)
+class Factors:
+    """Full picture: On paper plus rated buyer factors."""
+
+    paper: float
+    hands_off: float
+    risk_exposure: float
+    durability: float
+    claims: float
+    industry_fit: float
+    unrated_score: float  # score for a factor nobody has rated yet
+    reason_max_chars: int
+
+    @property
+    def weights(self) -> dict[str, float]:
+        return {k: getattr(self, k) for k in FACTOR_WEIGHTS}
+
+
+FACTOR_WEIGHTS = ("paper", "hands_off", "risk_exposure", "durability", "claims", "industry_fit")
+
+
+@dataclass(frozen=True)
 class Config:
     assumptions: Assumptions
     loan_rate: LoanRate
@@ -117,6 +138,7 @@ class Config:
     portfolio_dir: str  # where saved listings and their reports live
     note_max_chars: int  # longest note you can keep on a listing
     research: ResearchLimits
+    factors: Factors
 
 
 def _is_number(v) -> bool:
@@ -261,8 +283,22 @@ def parse_config(data: dict) -> Config:
 
     return Config(
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
-        port["dir"].strip(), limit, _research(data),
+        port["dir"].strip(), limit, _research(data), _factors(data),
     )
+
+
+def _factors(data: dict) -> Factors:
+    f = _section(data, "factors", Factors)
+    w = f.weights
+    if any(v < 0 for v in w.values()):
+        raise ConfigError("factors weights cannot be negative")
+    if not math.isclose(sum(w.values()), 1.0, abs_tol=1e-9):
+        raise ConfigError(f"factors weights must add up to 1.0, got {sum(w.values())}")
+    if not 0 <= f.unrated_score <= 100:
+        raise ConfigError("factors.unrated_score must be between 0 and 100")
+    if not (isinstance(f.reason_max_chars, int) and f.reason_max_chars > 0):
+        raise ConfigError("factors.reason_max_chars must be a whole number above 0")
+    return f
 
 
 def _research(data: dict) -> ResearchLimits:
