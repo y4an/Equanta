@@ -1,6 +1,6 @@
 [project]
 name = "screenr"
-version = "0.2.0"
+version = "0.3.0"
 description = "Screen small-business listings into a ranked shortlist and memos"
 requires-python = ">=3.12"
 license = "MIT"
