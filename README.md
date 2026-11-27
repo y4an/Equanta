@@ -45,6 +45,7 @@ uv run screenr add --name "Harbor Pest Control" --asking-price '$1.1M' --revenue
   --quote "sde=Seller's Discretionary Earnings: $380,000"
 uv run screenr import my_listings.csv     # save every row of a CSV
 uv run screenr list                       # ranked portfolio, with IDs
+uv run screenr status 3 contacted --note "Called the broker"   # your own tracking
 uv run screenr remove 3                   # remove listing #3
 uv run screenr report                     # write ranked.md + memos
 ```
@@ -54,6 +55,7 @@ uv run screenr report                     # write ranked.md + memos
 - `--quote FIELD=TEXT` records the exact listing text a value came from. The memo shows it next to the value, so you can check it.
 - Any field you leave out is saved as missing and flagged, like a blank CSV cell.
 - The same link, or exactly the same details, can't be added twice. Importing a CSV again skips rows already saved.
+- `status` keeps your own progress on a listing: `new` (the default), `contacted`, `nda` (under NDA) or `passed`, plus an optional note. `--note ""` clears the note. It shows in `list`, the memos and the page, and it never changes the score or the rank.
 - `report` writes to `~/Screenr/output/`, including `portfolio.html`: a page ranking every saved business, with each score explained. It works offline and runs no scripts. Open the link `report` prints.
 - Only `http://` or `https://` links are accepted as a source. Listing text is escaped in the memos, so it can't create links or HTML.
 - If another user can open the portfolio folder, Screenr warns you but doesn't change it. A folder Screenr creates is private.
@@ -76,7 +78,7 @@ To add it to Claude Code (run from the project folder):
 claude mcp add screenr -- uv run --directory "$PWD" --extra mcp screenr-mcp --config "$PWD/config.toml"
 ```
 
-Tools: `add_listing`, `show_portfolio`, `get_memo`, `remove_listing`, `write_portfolio_page`.
+Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `remove_listing`, `write_portfolio_page`.
 
 **Numbers must be backed by the listing's own words.** `add_listing` takes a quote for every number, the exact listing text it came from, and refuses any number that doesn't appear in its quote. A misread, converted or estimated value is never saved; a value the listing doesn't state is left blank and flagged. Claude reads the page; Screenr does all the math.
 
@@ -110,7 +112,7 @@ Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researc
 | `[weights]` | How much each score part counts. They must add up to 1.0 |
 | `[scoring]` | Where each sub-score hits 100 and 0, risk-flag limits, and the suspect-SDE cap |
 | `[sanity]` | Limits for numbers that look like typos |
-| `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Screenr`) |
+| `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Screenr`). `note_max_chars`: the longest note per listing |
 | `[industries.<name>]` | `fit` (your view, 0–100), plus an optional `multiple_median` and `sde_margin_typical` from sale comps |
 
 Check `prime_rate` often; rates change. When you update it, update `prime_checked` too; every memo prints that date and the other assumptions it used.
