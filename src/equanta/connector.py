@@ -27,6 +27,7 @@ from .ratings import set_ratings
 from .report import DISCLAIMER, ranked_table, score_summary
 from .research import run_summary, set_research
 from .scoring import score_all
+from .verdict import verdict
 
 INSTRUCTIONS = f"""Equanta screens small-business listings a user is considering buying. \
 It is screening only and not financial advice. {DISCLAIMER}
@@ -60,6 +61,11 @@ def short(text: str, limit: int = 80) -> str:
     # listing text echoed back to Claude: one line, bounded length
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _verdict_line(r, cfg) -> str:
+    v = verdict(r, cfg)
+    return f"Verdict: {v.label} ({v.meaning})."
 
 
 def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
@@ -136,6 +142,7 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         lines = [
             f"Saved as portfolio ID {entry['id']}: {short(r.listing.label)}.",
             f"{score_summary(r)}, rank {rank} of {len(results)}.",
+            _verdict_line(r, cfg),
             "Red flags to verify:" if flags else "No red flags found by screening (that does not mean there are none).",
             *[f"- {short(f, 200)}" for f in flags],
             DISCLAIMER,
@@ -266,7 +273,7 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         _, results = scored(cfg, path)
         r = next(r for r in results if r.listing.row == listing_id)
         n = len(saved)
-        return f"Saved {n} rating{'' if n == 1 else 's'} for ID {listing_id}. {score_summary(r)}."
+        return f"Saved {n} rating{'' if n == 1 else 's'} for ID {listing_id}. {score_summary(r)}. {_verdict_line(r, cfg)}"
 
     @server.tool(
         title="Remove a listing from the Equanta portfolio",

@@ -18,6 +18,7 @@ from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
+from .verdict import MOVE, CALL, WATCH, verdict
 from .ratings import RATED_FACTORS, rated_count
 from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
 
@@ -203,8 +204,16 @@ def _factors(r: ScoreResult, numbers: dict[str, int]) -> str:
     )
 
 
+VERDICT_CLASS = {MOVE: "move", CALL: "call", WATCH: "watch"}  # anything else is "pass"
+
+
+def _verdict_class(label: str) -> str:
+    return VERDICT_CLASS.get(label, "pass")
+
+
 def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
     favour, checking = glance(r, cfg)
+    v = verdict(r, cfg)
 
     def items(points, empty):
         if not points:
@@ -212,6 +221,7 @@ def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
         return "<ul>" + "".join(f"<li>{e(p.text)}{_refs(p.urls, numbers)}</li>" for p in points) + "</ul>"
 
     return (
+        f'<p class="verdict-line {_verdict_class(v.label)}"><b>{e(v.label)}</b>: {e(v.meaning)}. {e(v.reason)}</p>'
         '<section class="glance">'
         f'<div class="good"><h4>Working in its favour</h4>{items(favour, "Nothing stands out yet.")}</div>'
         f'<div class="bad"><h4>Worth checking</h4>'
@@ -311,6 +321,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     l, m = r.listing, r.metrics
     numbers: dict[str, int] = {}  # source links, numbered in the order they first appear
     glance_html = _glance(r, cfg, numbers)
+    vd = verdict(r, cfg)
     factors_html = _factors(r, numbers)
     research_html = _research(l, pid, numbers)
     n_flags = len(r.red_flags) + (1 if r.capped or r.full_capped else 0)
@@ -337,7 +348,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     <summary>
       <span class="rank">{rank}</span>
       <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
-      <span class="score"><b>{_big(r):.1f}</b>{score_note}</span>
+      <span class="score"><b>{_big(r):.1f}</b>{score_note}<small class="badge {_verdict_class(vd.label)}">{e(vd.label)}</small></span>
       <span class="fig"><span>Multiple</span><b>{ratio(m.multiple, '×')}</b></span>
       <span class="fig"><span>Price to revenue</span><b>{ratio(m.price_to_revenue)}</b></span>
       <span class="fig"><span>DSCR</span><b>{e(dscr_text(r))}</b></span>
@@ -559,6 +570,12 @@ summary:hover .name { text-decoration: underline; text-decoration-color: var(--b
 .score b { font: 500 34px/1 var(--display); letter-spacing: -.01em; }
 .capped { display: block; color: var(--garnet); font-size: 13px; margin-top: 4px; }
 .paper { display: block; color: var(--soft); font-size: 13px; margin-top: 4px; }
+.badge { display: block; margin-top: 6px; font: 600 12px/1.2 var(--text); letter-spacing: .02em; white-space: nowrap; }
+.badge.move, .verdict-line.move b { color: var(--brass-text); }
+.badge.call, .verdict-line.call b { color: var(--sage); }
+.badge.watch, .verdict-line.watch b { color: var(--soft); }
+.badge.pass, .verdict-line.pass b { color: var(--garnet); }
+.verdict-line { grid-column: 1 / -1; margin: 0; padding: 14px 0 0; overflow-wrap: anywhere; }
 .glance { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 40px;
   padding: 18px 0 22px; border-bottom: 1px solid var(--rule); }
 .glance ul { list-style: none; margin: 0; padding: 0; }
@@ -640,6 +657,7 @@ h4 { font: 600 15px/1.3 var(--text); margin: 0 0 12px; }
   .parts tbody th { white-space: normal; }
   .findings div { grid-template-columns: 1fr; gap: 2px; }
   .glance { grid-template-columns: 1fr; gap: 18px; }
+  .badge { white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

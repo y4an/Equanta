@@ -7,6 +7,7 @@ from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
+from .verdict import verdict
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
 
 # Hidden first line in every memo, so cleanup knows the file is ours
@@ -211,6 +212,7 @@ def _research_lines(l) -> list[str]:
 def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
     l = result.listing
     numbers: dict[str, int] = {}
+    vd = verdict(result, cfg)
     glance_part = _glance_lines(result, cfg, numbers)
     factor_part = ["", "## Full picture", "",
                    "On paper plus how the business suits a hands-off, low-risk buyer, "
@@ -221,6 +223,8 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
         f"# {md(l.label)}",
         "",
         f"Rank {rank} of {count} · {_headline(result)} · {md(l.where)}",
+        "",
+        f"**Verdict: {vd.label}**, {vd.meaning}. {md(vd.reason)}",
         "",
         f"> {DISCLAIMER}",
         "",

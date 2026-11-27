@@ -154,6 +154,8 @@ Every listing gets two scores, weighted for one buyer: a fund that wants a high 
 
 Each listing and memo opens with **At a glance**: what's working in its favour and what's worth checking, in plain sentences.
 
+**Verdicts.** Every listing also gets one action label, shown wherever its score is shown: **Move quickly** (strong on every count; competition likely), **Worth a call** (promising, a few things to check first), **Keep watching** (mixed; wait for more data or a price drop) or **Likely a pass** (weak numbers or serious red flags). It follows the Full picture score (On paper for a CSV row) against the `[verdict]` cut-offs in `config.toml` (75, 60 and 45). Move quickly also needs a clean listing that isn't capped, DSCR at or above the threshold, and, for a saved listing, at least 3 of the 4 factors rated. A listing with data issues never goes above Keep watching. It is screening only, not financial advice.
+
 If the SDE margin is too high (over 1.75 × the industry's typical margin, or over 50% when there's no benchmark), both scores are capped at 50. Inflated SDE makes the multiple and DSCR look too good. Capped scores show a `*` in the table. Set `suspect_sde_cap = 100` to turn this off.
 
 Sanity checks add red flags, but no points, for numbers that look wrong: SDE above revenue, a price under 0.5x or over 10x SDE, a price over 3x revenue, and an absurd number of years.

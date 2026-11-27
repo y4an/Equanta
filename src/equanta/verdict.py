@@ -1,0 +1,52 @@
+"""Action verdict: what to do with a listing, in plain investor words."""
+
+from dataclasses import dataclass
+
+from .config import Config
+from .glance import glance
+from .models import ScoreResult
+from .ratings import RATED_FACTORS, rated_count
+
+MOVE, CALL, WATCH, PASS = "Move quickly", "Worth a call", "Keep watching", "Likely a pass"
+MEANINGS = {
+    MOVE: "strong on every count; competition likely",
+    CALL: "promising, a few things to check first",
+    WATCH: "mixed; wait for more data or a price drop",
+    PASS: "weak numbers or serious red flags",
+}
+
+
+@dataclass(frozen=True)
+class Verdict:
+    label: str
+    meaning: str
+    reason: str
+
+
+def _dscr_ok(r: ScoreResult, cfg: Config) -> bool:
+    m = r.metrics
+    if m.dscr is None:
+        return m.notes.get("dscr") == "no debt"
+    return m.dscr >= cfg.assumptions.dscr_threshold
+
+
+def _label(r: ScoreResult, cfg: Config) -> str:
+    v = cfg.verdict
+    score = r.full_total if r.full_total is not None else r.total
+    clean = not r.has_data_issues and not r.capped and not r.full_capped
+    rated_ok = not r.factors or rated_count(r.listing) >= min(v.min_rated_to_rush, len(RATED_FACTORS))
+    if score >= v.move_at and clean and _dscr_ok(r, cfg) and rated_ok:
+        return MOVE
+    if score >= v.call_at and clean:
+        return CALL
+    if score >= v.watch_at:
+        return WATCH
+    return PASS
+
+
+def verdict(result: ScoreResult, cfg: Config) -> Verdict:
+    label = _label(result, cfg)
+    meaning = MEANINGS[label]
+    favour, checking = glance(result, cfg)
+    points = favour if label in (MOVE, CALL) else checking
+    return Verdict(label, meaning, points[0].text if points else meaning)
