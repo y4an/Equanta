@@ -20,7 +20,6 @@ from .portfolio import (
     DuplicateError,
     PortfolioError,
     add,
-    find_by_url,
     is_private,
     load,
     locked,
@@ -190,11 +189,6 @@ def _parse_quotes(items: list[str]) -> dict[str, str]:
     return quotes
 
 
-def fields_given(args) -> set[str]:
-    # the listing fields passed as flags
-    return {f for flag, f in ADD_FLAGS.items() if getattr(args, flag.replace("-", "_")) is not None}
-
-
 def _scored(data: dict, cfg: Config) -> list[ScoreResult]:
     return score_all(to_listings(data), cfg)
 
@@ -206,12 +200,6 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
         fields = {f: getattr(args, flag.replace("-", "_")) for flag, f in ADD_FLAGS.items()}
         fields = {f: v for f, v in fields.items() if v is not None}
         quotes = _parse_quotes(args.quote)
-        saved = find_by_url(data, args.source)
-        if saved:
-            # a saved link is updated; what you left out keeps its saved value
-            fields = {**saved["fields"], **fields}
-            quotes = {**{k: v for k, v in saved.get("quotes", {}).items() if k not in fields_given(args)},
-                      **quotes}
         entry, upd = save_listing(data, fields, source_url=args.source, quotes=quotes, today=today)
         save(path, data)
         result = next(r for r in _scored(data, cfg) if r.listing.row == entry["id"])
