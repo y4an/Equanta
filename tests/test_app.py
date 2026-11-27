@@ -334,3 +334,50 @@ def test_unexpected_error_is_generic_500(srv, monkeypatch, capsys):
     monkeypatch.setattr(AppServer, "change", boom2)
     status, out = post(srv, "/api/remove", {"id": 1})
     assert status == 500 and not out["ok"] and "secret-detail" not in out["message"]
+
+
+# --- review fixes: cookies and launch link ------------------------------------
+
+@pytest.mark.parametrize("junk", ['x="a', 'theme={"x": 1}', "a=b"])
+def test_other_servers_bad_cookie_does_not_lock_us_out(srv, junk):
+    session = login(srv)
+    name = srv.cookie_name
+    h = {"Cookie": f"{junk}; {name}={session}"}
+    assert request(srv, "GET", "/", cookie=False, headers=h)[0] == 200
+    h = {"Cookie": f"{junk}; {name}=wrong"}
+    assert request(srv, "GET", "/", cookie=False, headers=h)[0] == 403
+
+
+def test_cookie_name_has_the_port_and_is_per_server(srv, tmp_path):
+    other = AppServer(tmp_path / "other", CFG)
+    try:
+        assert srv.cookie_name != other.cookie_name
+        assert str(srv.port) in srv.cookie_name
+    finally:
+        other.server_close()
+
+
+def test_each_server_cookie_works_only_on_its_own(srv, tmp_path):
+    (tmp_path / "other").mkdir()
+    save(tmp_path / "other" / FILE_NAME, empty())
+    other = AppServer(tmp_path / "other", CFG)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    try:
+        mine = f"{srv.cookie_name}={login(srv)}"
+        theirs = f"{other.cookie_name}={login(other)}"
+        both = f"{mine}; {theirs}"
+        assert request(srv, "GET", "/", cookie=False, headers={"Cookie": both})[0] == 200
+        assert request(other, "GET", "/", cookie=False, headers={"Cookie": both})[0] == 200
+        assert request(other, "GET", "/", cookie=False, headers={"Cookie": mine})[0] == 403
+        assert request(srv, "GET", "/", cookie=False, headers={"Cookie": theirs})[0] == 403
+    finally:
+        other.shutdown()
+        other.server_close()
+
+
+def test_reopening_launch_link_with_valid_session_redirects_home(srv):
+    session = login(srv)
+    h = {"Cookie": f"{srv.cookie_name}={session}"}
+    status, _, r = request(srv, "GET", "/?k=old", cookie=False, headers=h)
+    assert status == 303 and r.getheader("Location") == "/"
+    assert request(srv, "GET", "/?k=old", cookie=False)[0] == 403
