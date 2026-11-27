@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from .config import Config
 from .glance import glance
 from .models import ScoreResult
+from .portfolio import safe_url
 from .ratings import RATED_FACTORS, rated_count
 
 MOVE, CALL, WATCH, PASS = "Move quickly", "Worth a call", "Keep watching", "Likely a pass"
@@ -50,3 +51,21 @@ def verdict(result: ScoreResult, cfg: Config) -> Verdict:
     favour, checking = glance(result, cfg)
     points = favour if label in (MOVE, CALL) else checking
     return Verdict(label, meaning, points[0].text if points else meaning)
+
+
+def verdict_sources(result: ScoreResult, cfg: Config) -> list[tuple[str, str]]:
+    """What the verdict rests on: (name, url), the listing's own link first,
+    then the evidence of ratings that count toward Full picture. Only http(s)
+    links, no repeats, at most verdict.max_sources."""
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    l = result.listing
+    if l.source_url and safe_url(l.source_url):
+        found.append(("listing", l.source_url))
+        seen.add(l.source_url)
+    for p in result.factors:
+        for u in p.urls:
+            if u not in seen and safe_url(u):
+                found.append(("", u))
+                seen.add(u)
+    return found[: cfg.verdict.max_sources]

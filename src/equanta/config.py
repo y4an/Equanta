@@ -139,6 +139,7 @@ class VerdictSettings:
     call_at: float  # Worth a call
     watch_at: float  # Keep watching; below this is Likely a pass
     min_rated_to_rush: int  # factors a saved listing needs rated for Move quickly
+    max_sources: int  # source links shown next to the verdict label
 
 
 FACTOR_WEIGHTS = ("paper", "hands_off", "risk_exposure", "durability", "claims", "industry_fit")
@@ -352,6 +353,8 @@ def _verdict(data: dict) -> VerdictSettings:
     n = v.min_rated_to_rush
     if not (isinstance(n, int) and 0 <= n <= 4):
         raise ConfigError("verdict.min_rated_to_rush must be a whole number from 0 to 4")
+    if not (isinstance(v.max_sources, int) and not isinstance(v.max_sources, bool) and v.max_sources > 0):
+        raise ConfigError("verdict.max_sources must be a whole number above 0")
     return v
 
 

@@ -9,7 +9,7 @@ from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
-from .verdict import verdict
+from .verdict import verdict, verdict_sources
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
 
 # Hidden first line in every memo, so cleanup knows the file is ours
@@ -231,6 +231,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
     l = result.listing
     numbers: dict[str, int] = {}
     vd = verdict(result, cfg)
+    vsrc = "".join(f" [{_number(numbers, u)}{' ' + n if n else ''}]" for n, u in verdict_sources(result, cfg))
     glance_part = _glance_lines(result, cfg, numbers)
     factor_part = ["", "## Full picture", "",
                    "On paper plus how the business suits a hands-off, low-risk buyer, "
@@ -242,7 +243,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         "",
         f"Rank {rank} of {count} · {_headline(result)} · {md(l.where)}",
         "",
-        f"**Verdict: {vd.label}**, {vd.meaning}. {md(vd.reason)}",
+        f"**Verdict: {vd.label}**, {vd.meaning}. {md(vd.reason)}{vsrc}",
         "",
         f"> {DISCLAIMER}",
         "",

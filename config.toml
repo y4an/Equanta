@@ -129,6 +129,7 @@ move_at = 75              # Move quickly: score at or above this (and clean)
 call_at = 60              # Worth a call
 watch_at = 45             # Keep watching; below this is Likely a pass
 min_rated_to_rush = 3     # of the 4 rated factors, a saved listing needs this many
+max_sources = 6           # most source links shown next to the verdict label
 
 [research]                # sourced research Claude saves next to a listing.
                           # It never changes a score. ASSUMPTION: sized so a

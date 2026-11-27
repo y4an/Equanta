@@ -19,7 +19,7 @@ from .models import ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
-from .verdict import MOVE, CALL, WATCH, verdict
+from .verdict import MOVE, CALL, WATCH, verdict, verdict_sources
 from .ratings import RATED_FACTORS, rated_count
 from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
 
@@ -212,9 +212,22 @@ def _verdict_class(label: str) -> str:
     return VERDICT_CLASS.get(label, "pass")
 
 
+def _verdict_sources(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
+    # numbered links to what the verdict rests on; same numbers as the footnotes
+    marks = []
+    for name, u in verdict_sources(r, cfg):
+        n = numbers.setdefault(u, len(numbers) + 1)
+        text = f"{n} {e(name)}" if name else str(n)
+        marks.append(f'<a href="{e(u)}" rel="noopener noreferrer" target="_blank">{text}</a>')
+    if not marks:
+        return ' <span class="quiet vsrc">no sources yet</span>' if r.factors else ""
+    return f' <span class="vsrc">Sources: {" ".join(marks)}</span>'
+
+
 def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
     favour, checking = glance(r, cfg)
     v = verdict(r, cfg)
+    vsrc = _verdict_sources(r, cfg, numbers)
 
     def items(points, empty):
         if not points:
@@ -222,7 +235,7 @@ def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
         return "<ul>" + "".join(f"<li>{e(p.text)}{_refs(p.urls, numbers)}</li>" for p in points) + "</ul>"
 
     return (
-        f'<p class="verdict-line {_verdict_class(v.label)}"><b>{e(v.label)}</b>: {e(v.meaning)}. {e(v.reason)}</p>'
+        f'<p class="verdict-line {_verdict_class(v.label)}"><b>{e(v.label)}</b>: {e(v.meaning)}. {e(v.reason)}{vsrc}</p>'
         '<section class="glance">'
         f'<div class="good"><h4>Working in its favour</h4>{items(favour, "Nothing stands out yet.")}</div>'
         f'<div class="bad"><h4>Worth checking</h4>'
