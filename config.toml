@@ -105,6 +105,12 @@ unrated_score = 40        # a factor nobody has rated yet. ASSUMPTION: cautious,
                           # so an unresearched listing never looks better
 reason_max_chars = 300    # one plain line per rating
 
+[glance]                  # the "Working in its favour" / "Worth checking"
+                          # lists at the top of each listing. ASSUMPTION
+good_at = 70              # a part scoring at or above this is a plus
+concern_at = 40           # at or below this is worth checking
+max_points = 5            # most points per list
+
 [research]                # sourced research Claude saves next to a listing.
                           # It never changes a score. ASSUMPTION: sized so a
                           # deep dive fits on one screen

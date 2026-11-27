@@ -330,3 +330,139 @@ def test_factor_weights_from_config(key, value):
     data["factors"][key] = value
     with pytest.raises(ConfigError, match="factors"):
         parse_config(data)
+
+
+# --- Task 3: At a glance and research signals ---
+
+from screenr.glance import Point, glance
+from screenr.ingest import read_listings
+from screenr.models import Metrics, ScorePart, ScoreResult
+
+
+def result(parts, red_flags=(), metrics=None, l=None):
+    return ScoreResult(l or listing(), metrics or Metrics(), list(parts), list(red_flags))
+
+
+def texts(points):
+    return [p.text for p in points]
+
+
+def test_glance_settings():
+    g = DEFAULT.glance
+    assert (g.good_at, g.concern_at, g.max_points) == (70, 40, 5)
+
+
+def test_glance_dscr_sentence():
+    r = result([ScorePart("Debt safety", "1.22", 22.0, 0.25)], metrics=Metrics(dscr=1.2234))
+    favour, checking = glance(r, DEFAULT)
+    assert favour == []
+    assert texts(checking) == ["Earns $1.22 for every $1 of loan payment; lenders look for $1.25."]
+
+
+def test_glance_sides_follow_thresholds():
+    m = Metrics(multiple=2.8, cash_return=0.18, dscr=1.6)
+    r = result([
+        ScorePart("Price vs market", "2.80x", 80.0, 0.25),  # good
+        ScorePart("Cash return", "18% a year", 26.7, 0.25),  # concern
+        ScorePart("Debt safety", "1.60", 60.0, 0.25),  # middle: neither
+        ScorePart("Risk flags", "0 flags", 100.0, 0.15),
+        ScorePart("Data completeness", "8/8 fields", 100.0, 0.10),
+    ], metrics=m, l=listing(industry="Space Tourism"))  # no benchmark
+    favour, checking = glance(r, DEFAULT)
+    assert texts(favour) == [
+        "No risk flags from the listing's own numbers.",
+        "Every number on the listing is filled in.",
+        "Price is 2.8× a year's earnings; Screenr's default range is 2–6×.",
+    ]
+    assert texts(checking) == ["A cash return of 18% a year on the money put in."]
+
+
+def test_price_sentence_uses_industry_median():
+    from screenr.config import Industry
+    cfg = replace(DEFAULT, industries={"hvac": Industry(fit=70, multiple_median=2.8)})
+    r = result([ScorePart("Price vs market", "2.10x", 90.0, 0.25)], metrics=Metrics(multiple=2.1))
+    favour, _ = glance(r, cfg)
+    assert texts(favour) == ["Price is 2.1× a year's earnings; the typical HVAC sale is 2.8×."]
+
+
+def test_negative_cash_return_sentence():
+    r = result([ScorePart("Cash return", "-12% a year", 0.0, 0.25)], metrics=Metrics(cash_return=-0.12))
+    _, checking = glance(r, DEFAULT)
+    assert texts(checking) == ["After a manager and every loan payment, it loses 12% a year on the money put in."]
+
+
+def test_no_debt_sentence():
+    r = result([ScorePart("Debt safety", "n/a", 100.0, 0.25, "no debt")])
+    favour, _ = glance(r, DEFAULT)
+    assert texts(favour) == ["No loan needed."]
+
+
+def test_red_flags_lead_checking_and_dscr_flag_not_repeated():
+    r = result(
+        [ScorePart("Debt safety", "1.10", 10.0, 0.25), ScorePart("Cash return", "5% a year", 0.0, 0.25)],
+        red_flags=["DSCR 1.10 is below 1.25; profit may not cover the debt", "No reason for sale given"],
+        metrics=Metrics(dscr=1.1, cash_return=0.05),
+    )
+    _, checking = glance(r, DEFAULT)
+    assert texts(checking) == [
+        "No reason for sale given",
+        "A cash return of 5% a year on the money put in.",
+        "Earns $1.10 for every $1 of loan payment; lenders look for $1.25.",
+    ]
+
+
+def test_glance_max_points():
+    r = result([], red_flags=[f"flag {i}" for i in range(9)])
+    _, checking = glance(r, DEFAULT)
+    assert texts(checking) == [f"flag {i}" for i in range(5)]
+
+
+def test_rating_and_research_points_carry_urls():
+    l = portfolio_listing({"hands_off": {**stored(90), "reason": "Absentee owner."},
+                           "claims": {**stored(20), "reason": "Revenue claim not supported."}})
+    l.research = {"quick": {"date": "d", "researchers": 1, "findings": [
+        {"topic": "risks", "text": "A rival opened nearby.", "signal": "concern",
+         "sources": [{"title": "t", "url": RES}]},
+        {"topic": "market", "text": "Demand is flat.", "signal": "info",
+         "sources": [{"title": "t", "url": RES}]},
+    ]}}
+    favour, checking = glance(score_listing(l, DEFAULT), DEFAULT)
+    assert Point("Hands-off: Absentee owner.", (URL,)) in favour
+    assert Point("Claims hold up: Revenue claim not supported.", (URL,)) in checking
+    assert Point("Risks: A rival opened nearby.", (RES,)) in checking
+
+
+def test_info_research_not_in_glance():
+    l = portfolio_listing()
+    l.research = {"quick": {"date": "d", "researchers": 1, "findings": [
+        {"topic": "market", "text": "Demand is flat.", "sources": [{"title": "t", "url": RES}]}]}}
+    favour, checking = glance(score_listing(l, DEFAULT), DEFAULT)
+    assert not any("Demand" in p.text for p in favour + checking)
+
+
+def test_glance_handles_all_na():
+    from conftest import ROOT
+    for l in read_listings(ROOT / "fixtures" / "sample_listings.csv"):
+        for cfg in (DEFAULT, SPEC):
+            glance(score_listing(l, cfg), cfg)
+            l.origin = "portfolio #1"
+            favour, checking = glance(score_listing(l, cfg), cfg)
+            assert len(favour) <= 5 and len(checking) <= 5
+
+
+def test_signal_validated():
+    good = {"topic": "market", "text": "x", "sources": [{"title": "t", "url": RES}]}
+    data = saved()
+    run = set_research(data, 1, "quick", [good, {**good, "signal": "good"}], 1, "d", limits=DEFAULT.research)
+    assert [f["signal"] for f in run["findings"]] == ["info", "good"]
+    with pytest.raises(PortfolioError, match="signal"):
+        set_research(data, 1, "quick", [{**good, "signal": "great"}], 1, "d", limits=DEFAULT.research)
+
+
+def test_hand_edited_bad_signal_rejected(tmp_path):
+    data = saved()
+    data["listings"][0]["research"]["quick"]["findings"][0]["signal"] = "great"
+    path = tmp_path / "portfolio.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(PortfolioError):
+        load(path)

@@ -12,6 +12,7 @@ from .portfolio import PortfolioError, safe_url
 
 TOPICS = ("market", "claims", "comparables", "brand", "risks")
 DEPTHS = ("quick", "deep")
+SIGNALS = ("good", "concern", "info")  # good or bad for a buyer, or just background
 
 
 def _one_line(text: str) -> str:
@@ -25,6 +26,7 @@ def _check_finding(f, where: str) -> None:
     if not (
         isinstance(f, dict)
         and f.get("topic") in TOPICS
+        and f.get("signal", "info") in SIGNALS
         and isinstance(f.get("text"), str)
         and isinstance(f.get("sources"), list)
         and f["sources"]
@@ -96,7 +98,10 @@ def _clean(findings, limits: ResearchLimits) -> list[dict]:
                 raise PortfolioError(f"a source title is {len(title)} characters; the limit is "
                                      f"{limits.source_title_max_chars} (research.source_title_max_chars)")
             clean_sources.append({"title": title, "url": url})
-        out.append({"topic": f["topic"], "text": text, "sources": clean_sources})
+        signal = f.get("signal", "info")
+        if signal not in SIGNALS:
+            raise PortfolioError(f"a finding's signal must be one of: {', '.join(SIGNALS)}")
+        out.append({"topic": f["topic"], "text": text, "signal": signal, "sources": clean_sources})
     return out
 
 

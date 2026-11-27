@@ -122,6 +122,15 @@ class Factors:
         return {k: getattr(self, k) for k in FACTOR_WEIGHTS}
 
 
+@dataclass(frozen=True)
+class GlanceSettings:
+    """Which parts make the At a glance lists."""
+
+    good_at: float  # a sub-score at or above this is in the listing's favour
+    concern_at: float  # at or below this is worth checking
+    max_points: int  # per list
+
+
 FACTOR_WEIGHTS = ("paper", "hands_off", "risk_exposure", "durability", "claims", "industry_fit")
 
 
@@ -139,6 +148,7 @@ class Config:
     note_max_chars: int  # longest note you can keep on a listing
     research: ResearchLimits
     factors: Factors
+    glance: GlanceSettings
 
 
 def _is_number(v) -> bool:
@@ -283,8 +293,17 @@ def parse_config(data: dict) -> Config:
 
     return Config(
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
-        port["dir"].strip(), limit, _research(data), _factors(data),
+        port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
     )
+
+
+def _glance(data: dict) -> GlanceSettings:
+    g = _section(data, "glance", GlanceSettings)
+    if not 0 <= g.concern_at < g.good_at <= 100:
+        raise ConfigError("glance needs 0 <= concern_at < good_at <= 100")
+    if not (isinstance(g.max_points, int) and g.max_points > 0):
+        raise ConfigError("glance.max_points must be a whole number above 0")
+    return g
 
 
 def _factors(data: dict) -> Factors:

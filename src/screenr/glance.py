@@ -1,0 +1,107 @@
+"""At a glance: what works in a listing's favour and what's worth checking.
+
+Built only from Screenr's own data (score parts, ratings, red flags and
+research signals), in plain sentences with the numbers in them.
+"""
+
+from dataclasses import dataclass
+
+from .config import Config
+from .models import ScorePart, ScoreResult
+from .research import shown_run
+from .scoring import CASH, DEBT, PRICE, industry_for, multiple_range
+
+
+@dataclass(frozen=True)
+class Point:
+    text: str
+    urls: tuple[str, ...] = ()  # sources, shown as numbered links
+
+
+def _price(r: ScoreResult, cfg: Config) -> str:
+    m = r.metrics.multiple
+    ind = industry_for(r.listing, cfg)
+    if ind is not None and ind.multiple_median is not None:
+        bench = f"the typical {r.listing.industry} sale is {ind.multiple_median:.1f}×"
+    else:
+        best, worst, _ = multiple_range(None, cfg)
+        bench = f"Screenr's default range is {best:g}–{worst:g}×"
+    return f"Price is {m:.1f}× a year's earnings; {bench}."
+
+
+def _cash(r: ScoreResult, cfg: Config) -> str:
+    x = r.metrics.cash_return
+    if x < 0:
+        return f"After a manager and every loan payment, it loses {-x:.0%} a year on the money put in."
+    return f"A cash return of {x:.0%} a year on the money put in."
+
+
+def _debt(r: ScoreResult, cfg: Config) -> str:
+    return (f"Earns ${r.metrics.dscr:.2f} for every $1 of loan payment; "
+            f"lenders look for ${cfg.assumptions.dscr_threshold:.2f}.")
+
+
+def _sentence(p: ScorePart, r: ScoreResult, cfg: Config, good: bool) -> str | None:
+    # one plain sentence for an On paper part, or None to leave it out
+    m = r.metrics
+    if p.name == PRICE and m.multiple is not None:
+        return _price(r, cfg)
+    if p.name == CASH and m.cash_return is not None:
+        return _cash(r, cfg)
+    if p.name == DEBT:
+        if p.note == "no debt":
+            return "No loan needed."
+        return _debt(r, cfg) if m.dscr is not None else None
+    if p.name == "Risk flags" and good:
+        return "No risk flags from the listing's own numbers."
+    if p.name == "Data completeness":
+        if good:
+            return "Every number on the listing is filled in."
+        have, total = (int(x) for x in p.raw.split()[0].split("/"))
+        return f"{total - have} of {total} fields missing or unclear."
+    if p.name == "Industry fit" and p.note == "" and p.raw != "missing":
+        return f"{p.raw} is an industry you rate {p.score:g} of 100."
+    return None  # n/a parts are already in the red flags
+
+
+def glance(result: ScoreResult, cfg: Config) -> tuple[list[Point], list[Point]]:
+    """(working in its favour, worth checking), each at most max_points long."""
+    g = cfg.glance
+    favour: list[tuple[float, Point]] = []
+    concern: list[tuple[float, Point]] = []
+
+    def place(score: float, point: Point) -> None:
+        if score >= g.good_at:
+            favour.append((score, point))
+        elif score <= g.concern_at:
+            concern.append((score, point))
+
+    for p in result.parts:
+        if p.score >= g.good_at or p.score <= g.concern_at:
+            text = _sentence(p, result, cfg, p.score >= g.good_at)
+            if text:
+                place(p.score, Point(text))
+    for p in result.factors:
+        if p.urls:  # a rated factor
+            place(p.score, Point(f"{p.name}: {p.raw}", p.urls))
+        elif p.name == "Industry fit" and not any(q.name == p.name for q in result.parts):
+            text = _sentence(p, result, cfg, p.score >= g.good_at)
+            if text:
+                place(p.score, Point(text))
+
+    found = shown_run(result.listing.research)
+    good_notes, bad_notes = [], []
+    if found:
+        for f in found[1]["findings"]:
+            point = Point(f"{f['topic'].capitalize()}: {f['text']}", tuple(s["url"] for s in f["sources"]))
+            {"good": good_notes, "concern": bad_notes}.get(f.get("signal", "info"), []).append(point)
+
+    # the plain debt sentence replaces the technical DSCR flag
+    has_debt_point = any(t.text.startswith("Earns $") for _, t in concern)
+    flags = [Point(f) for f in result.red_flags if not (has_debt_point and f.startswith("DSCR "))]
+
+    favour.sort(key=lambda x: -x[0])
+    concern.sort(key=lambda x: x[0])
+    fav = [p for _, p in favour] + good_notes
+    chk = flags + [p for _, p in concern] + bad_notes
+    return fav[: g.max_points], chk[: g.max_points]
