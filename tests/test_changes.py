@@ -146,7 +146,7 @@ def test_price_badge_window_and_direction():
     assert [b.text for b in badges(l, "2026-11-17", DAYS)] == ["Price down 12%"]
     assert badges(l, "2026-11-18", DAYS) == []
     save_listing(data, dict(FIELDS, asking_price="$462,000"), source_url=URL, today="2026-11-20")
-    assert [b.text for b in badges(listing(data), "2026-11-20", DAYS)] == ["Price up 5%"]
+    assert [b.text for b in badges(listing(data), "2026-11-20", DAYS)] == ["Price down 8%"]  # total from $500,000, not the last step
 
 
 def test_recent_days_comes_from_config():
@@ -413,3 +413,90 @@ def test_percent_rounds_half_up():
     data, _ = saved("2026-10-01")
     save_listing(data, dict(FIELDS, asking_price="$437,500"), source_url=URL, today="2026-11-10")
     assert [b.text for b in badges(listing(data), "2026-11-11", DAYS)] == ["Price down 13%"]
+
+
+# --- total price change and partial re-adds ---------------------------------------------------
+
+def steps(*prices, start="2026-11-01"):
+    data, entry = saved(start)
+    for i, p in enumerate(prices):
+        save_listing(data, dict(FIELDS, asking_price=p), source_url=URL, today=f"2026-11-{10 + i:02d}")
+    return data, entry
+
+
+def test_badge_shows_total_change_over_several_steps():
+    data, _ = steps("$470,000", "$440,000")
+    assert [b.text for b in badges(listing(data), "2026-11-13", DAYS)] == ["Price down 12%"]
+
+
+def test_badge_down_then_back_to_original_falls_back_to_changed():
+    data, _ = steps("$440,000", "$500,000")
+    assert [b.text for b in badges(listing(data), "2026-11-13", DAYS)] == ["Changed"]
+
+
+def test_badge_up_then_down_nets_to_total():
+    data, _ = steps("$550,000", "$475,000")
+    assert [b.text for b in badges(listing(data), "2026-11-13", DAYS)] == ["Price down 5%"]
+
+
+def test_badge_uses_earliest_old_price_even_if_that_step_is_old():
+    data, _ = saved("2026-09-01")
+    save_listing(data, dict(FIELDS, asking_price="$470,000"), source_url=URL, today="2026-09-05")
+    save_listing(data, dict(FIELDS, asking_price="$440,000"), source_url=URL, today="2026-11-10")
+    assert [b.text for b in badges(listing(data), "2026-11-12", DAYS)] == ["Price down 12%"]
+
+
+def test_memo_history_still_shows_each_step():
+    from equanta.changes import history_lines
+    data, entry = steps("$470,000", "$440,000")
+    lines = history_lines(listing(data))
+    assert "(down 6%)" in lines[0] and "(down 6%)" in lines[1]
+
+
+def test_connector_reply_adds_since_first_saved_when_total_differs(server):
+    call(server, "add_listing", **LISTING)
+    call(server, "add_listing", **cheaper(
+        asking_price="$470,000", quotes={**LISTING["quotes"], "asking_price": "Asking Price: $470,000"}))
+    text = call(server, "add_listing", **cheaper())
+    assert "price down 6% ($470,000 → $440,000) (down 12% since first saved)" in text
+
+
+def test_connector_reply_single_step_has_no_since_note(server):
+    call(server, "add_listing", **LISTING)
+    assert "since first saved" not in call(server, "add_listing", **cheaper())
+
+
+def test_connector_readd_with_fewer_fields_keeps_saved_values(server, tmp_path):
+    call(server, "add_listing", **LISTING)
+    call(server, "add_listing", source_url=URL, asking_price="$440,000",
+         quotes={"asking_price": "Asking Price: $440,000"})
+    (e,) = load(tmp_path / "equanta" / "portfolio.json")["listings"]
+    assert e["fields"]["sde"] == "380k" and e["fields"]["name"] == "Harbor Pest Control"
+    assert e["fields"]["asking_price"] == "$440,000"
+    assert list(e["history"][0]["changes"]) == ["asking_price"]
+    assert e["quotes"]["sde"] == "Cash Flow (SDE): $380K"
+    assert e["quotes"]["asking_price"] == "Asking Price: $440,000"
+
+
+def test_connector_readd_with_only_link_changes_nothing(server, tmp_path):
+    call(server, "add_listing", **LISTING)
+    text = call(server, "add_listing", source_url=URL)
+    assert "No changes since" in text
+    (e,) = load(tmp_path / "equanta" / "portfolio.json")["listings"]
+    assert "history" not in e and e["fields"]["revenue"] == "2.4 million"
+
+
+def test_portfolio_update_blank_value_keeps_saved():
+    data, entry = saved()
+    _, upd = save_listing(data, dict(FIELDS, sde="  "), source_url=URL, today="2026-11-09")
+    assert upd.changes == {} and entry["fields"]["sde"] == "400k"
+    assert entry["quotes"] == {"sde": "SDE: 400k"}
+
+
+def test_cli_blank_flag_keeps_saved_value(tmp_path, capsys):
+    cli(tmp_path, *add_cli("$500,000", "--quote", "sde=SDE: 400k"))
+    cli(tmp_path, "add", "--source", URL, "--sde", "", "--asking-price", "$440,000")
+    capsys.readouterr()
+    (e,) = load(tmp_path / "equanta" / "portfolio.json")["listings"]
+    assert e["fields"]["sde"] == "400k" and list(e["history"][0]["changes"]) == ["asking_price"]
+    assert e["quotes"] == {"sde": "SDE: 400k"}

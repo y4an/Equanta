@@ -92,8 +92,30 @@ def pieces(changes: dict[str, list[str]]) -> list[str]:
     return out
 
 
-def summary(changes: dict[str, list[str]]) -> str:
-    """For a reply: 'price down 12% ($500,000 → $440,000); revenue ...'."""
+def total_move(history: list[dict], current_raw: str) -> tuple[float, float, float] | None:
+    """Price move from the original asking price (earliest recorded old value) to now."""
+    for entry in history:
+        if "asking_price" in entry["changes"]:
+            return price_move(entry["changes"]["asking_price"][0], current_raw)
+    return None
+
+
+def _since_first(history: list[dict], current_raw: str, step: str) -> str:
+    # ' (down 12% since first saved)' when the total differs from this step
+    move = total_move(history, current_raw)
+    if not move:
+        return ""
+    total = f"{'down' if move[2] < 0 else 'up'} {_pct(move[2])}"
+    return "" if total == step else f" ({total} since first saved)"
+
+
+def summary(changes: dict[str, list[str]], history: list[dict] | None = None,
+            current_price: str = "") -> str:
+    """For a reply: 'price down 12% ($500,000 → $440,000); revenue ...'.
+
+    With history and the current price, a price step also says the total
+    change since first saved when that differs.
+    """
     out = []
     for field in FIELDS:
         if field not in changes:
@@ -101,8 +123,9 @@ def summary(changes: dict[str, list[str]]) -> str:
         old, new = changes[field]
         move = price_move(old, new) if field == "asking_price" else None
         if move:
-            out.append(f"price {'down' if move[2] < 0 else 'up'} {_pct(move[2])} "
-                       f"({_money(move[0])} → {_money(move[1])})")
+            step = f"{'down' if move[2] < 0 else 'up'} {_pct(move[2])}"
+            more = _since_first(history, current_price, step) if history else ""
+            out.append(f"price {step} ({_money(move[0])} → {_money(move[1])}){more}")
         else:
             out.append(f"{LABELS[field]} {_shown(field, old)} → {_shown(field, new)}")
     return "; ".join(out)
@@ -113,20 +136,23 @@ def badges(l, today: str, recent_days: int) -> list[Badge]:
     out = []
     if _recent(getattr(l, "added", ""), today, recent_days):
         out.append(Badge("new", "New"))
-    price = None
+    price_recent = False
     other = False
     for entry in reversed(l.history):  # newest first
         if not _recent(entry["date"], today, recent_days):
             continue
         ch = entry["changes"]
         if "asking_price" in ch:
-            move = price_move(*ch["asking_price"])
-            if move and price is None:
-                price = move
-            elif not move:
+            if price_move(*ch["asking_price"]):
+                price_recent = True
+            else:
                 other = True
         if set(ch) - {"asking_price"}:
             other = True
+    # the badge shows the total change from the original price
+    price = total_move(l.history, l.raw.get("asking_price", "")) if price_recent else None
+    if price_recent and not price:
+        other = True  # back at the original price: just "Changed"
     if price:
         word = "down" if price[2] < 0 else "up"
         out.append(Badge(word, f"Price {word} {_pct(price[2])}"))

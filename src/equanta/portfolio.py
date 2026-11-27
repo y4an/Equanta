@@ -252,18 +252,22 @@ def update(
     quotes: dict[str, str] | None = None,
     today: str = "",
 ) -> Update:
-    """Replace a saved listing's fields and quotes with newly read ones.
+    """Update a saved listing with newly read fields and quotes.
 
+    Only fields given (not blank) are replaced; the rest keep their saved
+    value and quote.
     Status, note, research and ratings stay. Fields whose text changed (apart
     from spacing and case) go into history; if none did, there is no entry.
     """
-    given = _clean(fields, "fields")
-    new_fields = {f: given.get(f, "") for f in FIELDS}
-    new_quotes = _clean(quotes or {}, "quotes")
+    given = {k: v for k, v in _clean(fields, "fields").items() if v.strip()}
+    old = entry["fields"]
+    # a blank or missing value keeps the saved one (and its quote)
+    new_fields = {f: given.get(f, old.get(f, "")) for f in FIELDS}
+    new_quotes = {k: v for k, v in entry.get("quotes", {}).items() if k not in given}
+    new_quotes.update(_clean(quotes or {}, "quotes"))
     for other in data["listings"]:
         if other is not entry and _same(other["fields"], new_fields):
             raise DuplicateError(f"the same listing is already in the portfolio as #{other['id']}")
-    old = entry["fields"]
 
     def norm(v: str) -> str:
         return " ".join(v.split()).casefold()

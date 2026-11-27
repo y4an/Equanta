@@ -149,7 +149,7 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         if upd:
             back = " It is listed again (it was marked no longer listed)." if upd.was_gone else ""
             if upd.changes:
-                head = f"Updated #{entry['id']} {short(r.listing.label)}: {short(summary(upd.changes), 300)}.{back}"
+                head = f"Updated #{entry['id']} {short(r.listing.label)}: {short(summary(upd.changes, entry.get("history"), entry["fields"]["asking_price"]), 300)}.{back}"
             else:
                 head = f"No changes since {upd.previous_check} (#{entry['id']} {short(r.listing.label)}).{back}"
         else:
