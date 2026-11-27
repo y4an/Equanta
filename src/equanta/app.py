@@ -2,7 +2,8 @@
 
 Standard library only. It listens on 127.0.0.1 and nowhere else, serves
 one page built fresh from the portfolio, and never reads files from disk.
-Every change needs this run's secret token, a matching Host and (if
+The page needs a session cookie, which only the one-time launch link
+(`?k=...`, printed by `equanta open`) can set. Every change needs this run's secret token, a matching Host and (if
 sent) a matching Origin, so other web pages can't drive it.
 """
 
@@ -10,18 +11,25 @@ import datetime
 import json
 import secrets
 import sys
+import threading
+import traceback
 import webbrowser
+from http.cookies import CookieError, SimpleCookie
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from .config import Config
 from .page import render_page
-from .portfolio import FILE_NAME, PortfolioError, load, locked, remove, restore, save, to_listings
+from .portfolio import FILE_NAME, DuplicateError, PortfolioError, load, locked, remove, restore, save, to_listings
 from .scoring import score_all
 
 HOST = "127.0.0.1"
 TOKEN_HEADER = "X-Equanta-Token"
+COOKIE_NAME = "equanta_session"
+NO_SESSION = "Open Equanta with the link `equanta open` printed."
+GENERIC_ERROR = "Something went wrong in Equanta; see the terminal."
 
 
 # --- the page pieces (used by page.render_page) -----------------------------
@@ -139,6 +147,11 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "Equanta"
     sys_version = ""
 
+    def setup(self):
+        # a client that stalls is dropped, so it can't hold a thread forever
+        self.timeout = self.server.cfg.app.request_timeout_seconds
+        super().setup()
+
     def log_message(self, fmt, *args):  # keep the terminal quiet
         pass
 
@@ -163,11 +176,43 @@ class Handler(BaseHTTPRequestHandler):
         # blocks DNS rebinding: the Host must be exactly our own address
         return self.headers.get("Host") == f"{HOST}:{self.server.port}"
 
+    def _session_ok(self) -> bool:
+        try:
+            jar = SimpleCookie(self.headers.get("Cookie", ""))
+        except CookieError:
+            return False
+        morsel = jar.get(COOKIE_NAME)
+        sent = morsel.value if morsel else ""
+        return self.server.session_ok(sent)
+
     def do_GET(self):
+        try:
+            self._get()
+        except Exception:  # last resort: no details to the browser
+            traceback.print_exc()
+            self._text(500, GENERIC_ERROR)
+
+    def _get(self):
         if not self._host_ok():
             return self._text(403, "Wrong host.")
-        if self.path != "/":
+        url = urlsplit(self.path)
+        if url.path != "/":
             return self._text(404, "Not found.")
+        if url.query:
+            code = (parse_qs(url.query).get("k") or [""])[0]
+            session = self.server.use_launch_code(code)
+            if session is None:
+                return self._text(403, NO_SESSION)
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.send_header("Set-Cookie", f"{COOKIE_NAME}={session}; HttpOnly; SameSite=Strict; Path=/")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            return
+        if not self._session_ok():
+            return self._text(403, NO_SESSION)
         try:
             html = self.server.render()
         except (PortfolioError, OSError) as e:
@@ -175,11 +220,20 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
 
     def do_POST(self):
+        try:
+            self._post()
+        except Exception:
+            traceback.print_exc()
+            self._json(500, False, GENERIC_ERROR)
+
+    def _post(self):
         if not self._host_ok():
             return self._json(403, False, "Wrong host.")
         origin = self.headers.get("Origin")
         if origin is not None and origin != f"http://{HOST}:{self.server.port}":
             return self._json(403, False, "Wrong origin.")
+        if not self._session_ok():
+            return self._json(403, False, NO_SESSION)
         sent = self.headers.get(TOKEN_HEADER) or ""
         if not secrets.compare_digest(sent.encode(), self.server.token.encode()):
             return self._json(403, False, "Missing or wrong token. Reload the page.")
@@ -211,11 +265,32 @@ class AppServer(ThreadingHTTPServer):
         super().__init__((HOST, 0), Handler)  # port 0: any free port
         self.folder, self.cfg = Path(folder), cfg
         self.token = secrets.token_urlsafe(32)
+        self.launch_code: str | None = secrets.token_urlsafe(32)  # works once
+        self.session: str | None = None
+        self._lock = threading.Lock()
         self.port = self.server_address[1]
 
     @property
     def url(self) -> str:
         return f"http://{HOST}:{self.port}/"
+
+    @property
+    def launch_url(self) -> str:
+        return f"{self.url}?k={self.launch_code}"
+
+    def use_launch_code(self, sent: str) -> str | None:
+        """Burn the code and start the session; None if wrong or already used."""
+        with self._lock:
+            if self.launch_code is None or not secrets.compare_digest(sent.encode(), self.launch_code.encode()):
+                return None
+            self.launch_code = None
+            self.session = secrets.token_urlsafe(32)
+            return self.session
+
+    def session_ok(self, sent: str) -> bool:
+        with self._lock:
+            session = self.session
+        return session is not None and secrets.compare_digest(sent.encode(), session.encode())
 
     def render(self) -> str:
         data = load(self.folder / FILE_NAME)
@@ -246,6 +321,8 @@ class AppServer(ThreadingHTTPServer):
                 else:
                     entry = restore(data, listing_id)
                 save(path, data)
+        except DuplicateError as e:
+            return 409, False, str(e)
         except PortfolioError as e:
             return 500, False, str(e)
         except OSError as e:
@@ -255,9 +332,9 @@ class AppServer(ThreadingHTTPServer):
 
 def serve(folder: Path, cfg: Config, open_browser: bool = True) -> int:
     server = AppServer(folder, cfg)
-    print(f"Equanta is open at {server.url}  (Ctrl+C to stop)")
+    print(f"Equanta is open at {server.launch_url}  (Ctrl+C to stop; the link works once)", flush=True)
     if open_browser:
-        webbrowser.open(server.url)
+        webbrowser.open(server.launch_url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

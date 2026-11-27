@@ -54,7 +54,7 @@ uv run equanta report                     # write ranked.md + memos
 ```
 
 - Removing a listing archives it with its status, note, research and ratings. Its ID is never reused, and `restore` brings it back.
-- `equanta open` serves your portfolio on this computer only (127.0.0.1, a random port). Remove asks you to confirm after a short countdown, and the Removed section at the bottom has an Undo button. The static `equanta report` page stays script-free.
+- `equanta open` serves your portfolio on this computer only (127.0.0.1, a random port). Open the page with the link `equanta open` prints; the link works once, then your browser keeps a session cookie until you close it, so other programs on the computer can't read the page. Remove asks you to confirm after a short countdown, and the Removed section at the bottom has an Undo button. The static `equanta report` page stays script-free.
 - The portfolio lives in `~/Equanta/` by default (`portfolio.dir` in `config.toml`, or `--dir`). It's outside the project folder, and only you can read it.
 - Equanta saves the listing's **text as written**, never computed numbers. Every command re-reads and rescores, so changing `config.toml` rescores the whole portfolio automatically.
 - `--quote FIELD=TEXT` records the exact listing text a value came from. The memo shows it next to the value, so you can check it.

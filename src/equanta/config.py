@@ -167,6 +167,7 @@ class Config:
 class AppSettings:
     confirm_seconds: int  # wait before the "Yes, remove" button works
     max_body_bytes: int  # biggest request body the local page server accepts
+    request_timeout_seconds: int  # a stalled connection is dropped after this long
 
 
 def _is_number(v) -> bool:

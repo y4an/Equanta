@@ -95,6 +95,8 @@ confirm_seconds = 3       # wait before "Yes, remove" works. ASSUMPTION: long
                           # enough to stop a slip, short enough not to annoy
 max_body_bytes = 1024     # biggest request body accepted. ASSUMPTION: a
                           # request is just {"id": N}, so this is generous
+request_timeout_seconds = 10  # drop a connection that stalls this long.
+                          # ASSUMPTION: a local request takes milliseconds
 
 [factors]                 # "Full picture" = On paper x paper + each buyer
                           # factor's 0-100 rating x its weight (add up to 1.0).
