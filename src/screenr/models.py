@@ -43,6 +43,9 @@ class Listing:
     origin: str = ""  # e.g. "portfolio #3"; blank means a CSV row
     source_url: str = ""  # where the listing was found
     quotes: dict[str, str] = field(default_factory=dict)  # field -> source text
+    status: str = ""  # your own status (portfolio only), e.g. "contacted"
+    note: str = ""  # your own note (portfolio only)
+    status_changed: str = ""  # date the status last changed
 
     @property
     def where(self) -> str:

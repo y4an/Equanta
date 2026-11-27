@@ -4,7 +4,7 @@ import re
 
 from .config import Config
 from .models import ScoreResult
-from .portfolio import safe_url
+from .portfolio import STATUSES, safe_url
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
 
 # Hidden first line in every memo, so cleanup knows the file is ours
@@ -111,6 +111,17 @@ def _score_rows(result: ScoreResult) -> list[str]:
     return rows
 
 
+def _status_lines(l) -> list[str]:
+    # your own status and note; only saved listings have one
+    if not l.status:
+        return []
+    since = f" (since {md(l.status_changed)})" if l.status_changed else ""
+    lines = [f"Your status: **{STATUSES.get(l.status, md(l.status))}**{since}  "]
+    if l.note:
+        lines.append(f"Your note: {md(l.note)}")
+    return [*lines, ""]
+
+
 def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
     l = result.listing
     lines = [
@@ -122,6 +133,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config) -> str:
         f"> {DISCLAIMER}",
         "",
         *_source_line(l.source_url),
+        *_status_lines(l),
         "## Inputs",
         "",
         *_input_rows(result),

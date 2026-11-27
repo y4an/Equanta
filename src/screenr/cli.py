@@ -1,7 +1,7 @@
 """Command line entry point.
 
 screenr <csv>          screen a CSV (as in v0.1)
-screenr add|import|list|remove|report   work with your saved portfolio
+screenr add|import|list|remove|status|report   work with your saved portfolio
 """
 
 import argparse
@@ -22,8 +22,10 @@ from .portfolio import (
     is_private,
     load,
     locked,
+    STATUSES,
     remove,
     save,
+    set_status,
     to_listings,
 )
 from .page import render_page, write_page
@@ -33,7 +35,7 @@ from .scoring import score_all
 # exit codes
 OK, EMPTY, BAD_INPUT = 0, 1, 2
 
-COMMANDS = ("add", "import", "list", "remove", "report")
+COMMANDS = ("add", "import", "list", "remove", "status", "report")
 
 
 def _is_our_memo(path: Path) -> bool:
@@ -148,6 +150,12 @@ def portfolio_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("remove", parents=[common], help="remove a listing by its ID")
     r.add_argument("id")
 
+    st = sub.add_parser("status", parents=[common], help="set your own status and note on a listing",
+                        description="Your own tracking. It never changes the score or the rank.")
+    st.add_argument("id")
+    st.add_argument("status", nargs="?", default=None, help=f"one of: {', '.join(STATUSES)}")
+    st.add_argument("--note", default=None, help='your note (replaces the old one; "" clears it)')
+
     sub.add_parser("report", parents=[common], help="write the ranked table and memos")
     return p
 
@@ -201,11 +209,22 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
               f"Portfolio: {len(data['listings'])} listings.")
         return OK
 
-    if args.command == "remove":
+    if args.command in ("remove", "status"):
         try:
             listing_id = int(args.id.lstrip("#"))
         except ValueError:
             return _fail(f'listing ID must be a number like 3, got "{args.id}"')
+
+    if args.command == "status":
+        entry = set_status(data, listing_id, args.status, args.note, today=today,
+                           max_note=cfg.note_max_chars)
+        save(path, data)
+        name = plain(entry["fields"].get("name") or "(unnamed)")
+        done = "" if args.note is None else ("; note saved" if entry.get("note") else "; note cleared")
+        print(f"#{listing_id} {name}: {STATUSES[entry['status']]}{done}.")
+        return OK
+
+    if args.command == "remove":
         entry = remove(data, listing_id)
         save(path, data)
         print(f"Removed #{listing_id} {plain(entry['fields'].get('name') or '(unnamed)')}.")
@@ -227,7 +246,7 @@ def portfolio_main(argv: list[str]) -> int:
         if folder.exists() and not is_private(folder):
             print(f"screenr: warning: other users can open {folder}. "
                   f"Run: chmod 700 {folder}", file=sys.stderr)
-        if args.command in ("add", "import", "remove"):
+        if args.command in ("add", "import", "remove", "status"):
             with locked(folder):  # load, change and save as one step
                 return _change(args, cfg, path, today)
         data = load(path)
@@ -240,7 +259,8 @@ def portfolio_main(argv: list[str]) -> int:
 
         results = _scored(data, cfg)
         if args.command == "list":
-            print(ranked_table(results, cfg, source=str(path), ids=[r.listing.row for r in results]))
+            print(ranked_table(results, cfg, source=str(path), ids=[r.listing.row for r in results],
+                               show_status=True))
             return OK
 
         # report

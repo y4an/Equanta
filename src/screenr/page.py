@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 from .config import Config
 from .models import ScoreResult
-from .portfolio import safe_url
+from .portfolio import STATUSES, safe_url
 from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
@@ -174,6 +174,21 @@ def _meta(r: ScoreResult) -> str:
     return ", ".join(bits)
 
 
+def _status(l) -> str:
+    # "new" is the default, so it shows nothing
+    if not l.status or l.status == "new" or l.status not in STATUSES:
+        return ""
+    since = f" since {_date(l.status_changed)}" if l.status_changed else ""
+    return (f'<span class="status {l.status}" title="Your status{e(since)}">'
+            f'{e(STATUSES[l.status])}</span>')
+
+
+def _note(l) -> str:
+    if not l.note:
+        return ""
+    return f'<h4>Your note</h4><p class="note">{e(l.note)}</p>'
+
+
 def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None) -> str:
     l, m = r.listing, r.metrics
     n_flags = len(r.red_flags) + (1 if r.capped else 0)
@@ -183,14 +198,15 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None) -> str:
     if l.source_url and safe_url(l.source_url):
         links.append(f'<a href="{e(l.source_url)}" rel="noopener noreferrer" target="_blank">View the original listing</a>')
     if pid is not None:
-        links.append(f'<span class="pid">Portfolio ID {pid}. Remove it with <code>screenr remove {pid}</code></span>')
+        links.append(f'<span class="pid">Portfolio ID {pid}. Track it with <code>screenr status {pid} contacted</code>, '
+                     f'or remove it with <code>screenr remove {pid}</code></span>')
     score_note = '<small class="capped">capped</small>' if r.capped else ""
     return f"""
-<li class="listing{' has-issues' if r.has_data_issues else ''}{' lead' if rank == 1 and not r.has_data_issues else ''}" id="listing-{rank}">
+<li class="listing{' has-issues' if r.has_data_issues else ''}{' lead' if rank == 1 and not r.has_data_issues else ''}{' is-passed' if l.status == 'passed' else ''}" id="listing-{rank}">
   <details>
     <summary>
       <span class="rank">{rank}</span>
-      <span class="who"><span class="name">{e(l.label)}</span><span class="meta">{_meta(r)}</span></span>
+      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}<span class="meta">{_meta(r)}</span></span>
       <span class="score"><b>{r.total:.1f}</b>{score_note}</span>
       <span class="fig"><span>Multiple</span><b>{ratio(m.multiple, '×')}</b></span>
       <span class="fig"><span>Price to revenue</span><b>{ratio(m.price_to_revenue)}</b></span>
@@ -199,7 +215,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None) -> str:
     </summary>
     <div class="body">
       <section><h4>Why this score</h4>{_parts(r)}</section>
-      <section><h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
+      <section>{_note(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
         <p class="links">{''.join(links)}</p></section>
     </div>
   </details>
@@ -359,6 +375,16 @@ summary:hover .name { text-decoration: underline; text-decoration-color: var(--b
 .who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
 .name { font: 500 23px/1.25 var(--display); }
 .pid { color: var(--soft); font-weight: 400; flex-basis: 100%; font-size: 14px; }
+.status { display: inline-flex; align-items: center; gap: 7px; font: 500 14px/1 var(--text); color: var(--soft);
+  position: relative; top: -2px; }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.status.contacted { color: var(--sage); }
+.status.nda { color: var(--brass-text); }
+.status.nda::before { border-radius: 1px; transform: rotate(45deg); }
+.status.passed::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+.is-passed summary { opacity: .55; }
+.is-passed summary:hover, .is-passed details[open] summary, .is-passed summary:focus-visible { opacity: 1; }
+.note { margin: 0 0 22px; padding-left: 14px; border-left: 2px solid var(--brass); max-width: 60ch; overflow-wrap: anywhere; }
 .meta { flex-basis: 100%; color: var(--soft); font-size: 15px; margin-top: 4px; }
 .meta::first-letter { text-transform: uppercase; }
 .score { text-align: right; }

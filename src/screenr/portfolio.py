@@ -19,6 +19,9 @@ from .models import FIELDS, Listing
 VERSION = 1
 FILE_NAME = "portfolio.json"
 
+# your own status per listing: stored key -> what we show
+STATUSES = {"new": "New", "contacted": "Contacted", "nda": "Under NDA", "passed": "Passed"}
+
 
 class PortfolioError(Exception):
     """The portfolio can't be read or the change isn't allowed."""
@@ -72,6 +75,9 @@ def _check_shape(data) -> None:
             and _text_map(e.get("quotes", {}))
             and isinstance(e.get("source_url", ""), str)
             and isinstance(e.get("added", ""), str)
+            and e.get("status", "new") in STATUSES
+            and isinstance(e.get("note", ""), str)
+            and isinstance(e.get("status_changed", ""), str)
         ):
             raise bad
         ids.append(e["id"])
@@ -191,6 +197,54 @@ def remove(data: dict, listing_id: int) -> dict:
     raise PortfolioError(f"no listing #{listing_id} in the portfolio")
 
 
+def _status_key(text: str) -> str:
+    # "Under NDA", "under-nda" and "nda" all mean nda
+    key = "-".join(text.casefold().split()).removeprefix("under-")
+    if key not in STATUSES:
+        raise PortfolioError(f'unknown status "{text}". Use one of: {", ".join(STATUSES)}')
+    return key
+
+
+def _clean_note(note: str, max_note: int) -> str:
+    # one line, no control characters
+    note = re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]+", " ", note)
+    note = " ".join(note.split())
+    if len(note) > max_note:
+        raise PortfolioError(
+            f"note is {len(note)} characters; the limit is {max_note} (portfolio.note_max_chars)"
+        )
+    return note
+
+
+def set_status(
+    data: dict,
+    listing_id: int,
+    status: str | None = None,
+    note: str | None = None,
+    today: str = "",
+    *,
+    max_note: int,
+) -> dict:
+    """Set your status and/or note on a listing. None leaves that part as it is.
+
+    This never changes the score or the rank; it's only for you.
+    """
+    if status is None and note is None:
+        raise PortfolioError("give a status or a note to change")
+    entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
+    if entry is None:
+        raise PortfolioError(f"no listing #{listing_id} in the portfolio")
+    key = _status_key(status) if status is not None else None
+    clean = _clean_note(note, max_note) if note is not None else None
+    if key is not None and key != entry.get("status", "new"):
+        entry["status"] = key
+        entry["status_changed"] = today
+    entry.setdefault("status", "new")
+    if clean is not None:
+        entry["note"] = clean
+    return entry
+
+
 def to_listings(data: dict) -> list[Listing]:
     """Parse every saved listing the same way as a CSV row."""
     out = []
@@ -199,5 +253,8 @@ def to_listings(data: dict) -> list[Listing]:
         listing.origin = f"portfolio #{e['id']}"
         listing.source_url = e.get("source_url", "")
         listing.quotes = dict(e.get("quotes", {}))
+        listing.status = e.get("status", "new")
+        listing.note = e.get("note", "")
+        listing.status_changed = e.get("status_changed", "")
         out.append(listing)
     return out

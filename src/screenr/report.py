@@ -4,6 +4,7 @@ import re
 
 from .config import Config
 from .models import ScoreResult
+from .portfolio import STATUSES
 
 DISCLAIMER = (
     "Screening only. Verify tax returns, bank statements, and quality of "
@@ -66,15 +67,17 @@ def ranked_table(
     source: str = "",
     memo_names: list[str] | None = None,
     ids: list[int] | None = None,
+    show_status: bool = False,
 ) -> str:
     lines = ["# Screenr shortlist", ""]
     if source:
         lines.append(f"Source: `{source}`  ")
     lines += [f"Assumptions: {assumptions_line(cfg)}", ""]
     id_head, id_rule = ("ID | ", "---:|") if ids else ("", "")
+    st_head, st_rule = (" Status |", "---|") if show_status else ("", "")
     lines += [
-        f"| Rank | {id_head}Listing | Score | Multiple | Price/Revenue | DSCR | Red flags | Data |",
-        f"|---:|{id_rule}---|---:|---:|---:|---:|---:|:---:|",
+        f"| Rank | {id_head}Listing | Score | Multiple | Price/Revenue | DSCR | Red flags | Data |{st_head}",
+        f"|---:|{id_rule}---|---:|---:|---:|---:|---:|:---:|{st_rule}",
     ]
     for i, r in enumerate(results, 1):
         m = r.metrics
@@ -86,6 +89,7 @@ def ranked_table(
             f"{ratio(m.multiple, 'x')} | "
             f"{ratio(m.price_to_revenue)} | {dscr_text(r)} | {len(r.red_flags)} | "
             f"{'⚠' if r.has_data_issues else ''} |"
+            + (f" {STATUSES.get(r.listing.status, '')} |" if show_status else "")
         )
 
     if any(r.capped for r in results):
