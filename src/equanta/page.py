@@ -539,21 +539,26 @@ h1 { font: 500 clamp(36px, 5.6vw, 64px)/1.05 var(--display); letter-spacing: -.0
 .lede { color: var(--soft); max-width: 62ch; margin: 0; }
 
 /* the scale: the one bold element */
-.scale { margin: 64px 0 24px; padding: 0; }
-.track { position: relative; height: calc(var(--lanes) * 40px + 64px); }
-.rule { position: absolute; left: 0; right: 0; bottom: 30px; height: 2px; background: var(--ink); }
+/* vertical layout, all from these: lanes are --step apart, a circle's bottom sits --lift above the
+   top of the rule, and the track is --head taller than its lanes (room for the biggest circle) */
+.scale { margin: 64px 0 24px; padding: 0;
+  --step: 40px; --rule-bottom: 30px; --rule-height: 2px; --lift: 10px; --head: 64px; }
+.track { position: relative; height: calc(var(--lanes) * var(--step) + var(--head)); }
+.rule { position: absolute; left: 0; right: 0; bottom: var(--rule-bottom); height: var(--rule-height); background: var(--ink); }
 .rule::before { content: ""; position: absolute; inset: -6px 0 auto; height: 14px;
   background: repeating-linear-gradient(90deg, var(--ink) 0 1px, transparent 1px 10%); opacity: .35; }
 .tick { position: absolute; bottom: 0; left: var(--x); transform: translateX(-50%); font-size: 13px; color: var(--soft); }
 .tick:first-of-type { transform: none; }
 .tick:last-of-type { transform: translateX(-100%); }
-/* stems sit before the pins in the page, so every circle paints above every stem */
-.stem { position: absolute; left: var(--x); bottom: calc(36px + var(--lane) * 40px); width: 1px;
-  height: calc(6px + var(--lane) * 40px); transform: translateX(-50%);
+/* stems sit before the pins in the page, so every circle paints above every stem;
+   each runs from the top of the rule up to the bottom of its own circle */
+.stem { position: absolute; left: var(--x); bottom: calc(var(--rule-bottom) + var(--rule-height)); width: 1px;
+  height: calc(var(--lift) + var(--lane) * var(--step)); transform: translateX(-50%);
   background: var(--ink); opacity: .45; pointer-events: none; }
-/* the link is just the circle, at the same spot as before (above its stem); the number inside
+/* the link is just the circle, standing on top of its stem; the number inside
    only draws, so growing it never changes the hit area */
-.pin { position: absolute; left: var(--x); bottom: calc(42px + var(--lane) * 80px);
+.pin { position: absolute; left: var(--x);
+  bottom: calc(var(--rule-bottom) + var(--rule-height) + var(--lift) + var(--lane) * var(--step));
   transform: translateX(-50%); text-decoration: none; display: block;
   width: 30px; height: 30px; border-radius: 50%; }
 .pin .n { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%;

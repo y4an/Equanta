@@ -176,3 +176,48 @@ def test_pin_has_no_stem_inside_it_and_circle_is_the_hit_area():
     assert re.search(r"\.stem\s*{[^}]*pointer-events:\s*none", CSS)
     # the grown circle must not change what counts as hovered
     assert re.search(r"\.pin \.n\s*{[^}]*pointer-events:\s*none", CSS)
+
+
+# --- the scale's vertical layout uses one lane step ---------------------------
+
+def _px(expr, vars_, lane, lanes):
+    # evaluate a simple calc() of px values and var(--name), using + - * only
+    e = expr.strip().replace("calc(", "(")
+    e = e.replace("var(--lane)", str(lane)).replace("var(--lanes)", str(lanes))
+    for _ in range(5):  # custom properties may refer to each other
+        e = re.sub(r"var\(--([\w-]+)\)", lambda m: f"({vars_[m.group(1)]})", e)
+    e = re.sub(r"(\d+(?:\.\d+)?)px", r"\1", e)
+    assert re.fullmatch(r"[\d\s.+\-*()]+", e), e
+    return eval(e)  # noqa: S307  (digits and + - * only, checked above)
+
+
+def _rule(css, selector):
+    m = re.search(rf"(?m)^{re.escape(selector)}\s*{{([^}}]*)}}", css)
+    assert m, selector
+    return dict(re.findall(r"([\w-]+)\s*:\s*([^;]+);", m.group(1)))
+
+
+def test_scale_offsets_share_one_lane_step_with_the_track_height():
+    from equanta.page import CSS, MAX_LANES
+    scale = _rule(CSS, ".scale")
+    vars_ = {k[2:]: v.strip() for k, v in scale.items() if k.startswith("--")}
+    assert "step" in vars_
+    # the step is written once; nothing else hardcodes a lane multiple
+    assert not re.search(r"var\(--lane\)\s*\*\s*\d", CSS)
+    track, stem, pin, rule = (_rule(CSS, s) for s in (".track", ".stem", ".pin", ".rule"))
+    for part in (track["height"], stem["height"], pin["bottom"]):
+        assert "var(--step)" in part
+    step = _px("var(--step)", vars_, 0, 0)
+    rule_top = _px(rule["bottom"], vars_, 0, 1) + _px(rule["height"], vars_, 0, 1)
+    for lanes in range(1, MAX_LANES + 1):
+        height = _px(track["height"], vars_, 0, lanes)
+        for lane in range(lanes):
+            stem_bottom = _px(stem["bottom"], vars_, lane, lanes)
+            stem_top = stem_bottom + _px(stem["height"], vars_, lane, lanes)
+            circle_bottom = _px(pin["bottom"], vars_, lane, lanes)
+            assert stem_bottom == rule_top  # starts at the top of the rule
+            assert stem_top == circle_bottom  # ends at its own circle, never past it
+            if lane:  # lanes are one step apart
+                assert circle_bottom - _px(pin["bottom"], vars_, lane - 1, lanes) == step
+            assert circle_bottom + 36 <= height  # even the biggest (lead) circle fits
+    assert _px(stem["height"], vars_, 0, 1) > 0  # lane 0 keeps a short stem
