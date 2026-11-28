@@ -51,7 +51,6 @@ def _head(title: str, *, nonce: str, csrf: str) -> str:
 <meta name="csrf" content="{e(csrf)}">
 <meta name="theme-color" content="#0a0a0a">
 <meta name="robots" content="noindex">
-<meta name="referrer" content="no-referrer">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
 <script nonce="{e(nonce)}">{BOOT}</script>

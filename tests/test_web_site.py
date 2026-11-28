@@ -123,10 +123,21 @@ class Browser:
         self.app, self.host, self.scheme = app, host, scheme
         self.jar: dict[str, str] = {}
         self.log: list[Resp] = []
+        self.page: Resp | None = None  # the page a form post would come from
 
     @property
     def origin(self):
         return f"{self.scheme}://{self.host}"
+
+    def origin_sent(self):
+        """The Origin header a real browser sends for a form on the current page.
+
+        Chrome sends "null" when the page said `<meta name="referrer" content="no-referrer">`;
+        otherwise it sends the site's own origin. A test can set the header itself with `headers=`.
+        """
+        if self.page is not None and re.search(r'<meta\s+name="referrer"\s+content="no-referrer"', self.page.body):
+            return "null"
+        return self.origin
 
     def request(self, method, path, form=None, *, raw=None, ctype=FORM, headers=None, drop=(), query=""):
         data = raw if raw is not None else (
@@ -138,7 +149,7 @@ class Browser:
         }
         if method == "POST":
             environ["CONTENT_TYPE"] = ctype
-            environ["HTTP_ORIGIN"] = self.origin
+            environ["HTTP_ORIGIN"] = self.origin_sent()
         cookies = {k: v for k, v in self.jar.items() if k not in drop}
         if cookies:
             environ["HTTP_COOKIE"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
@@ -164,6 +175,8 @@ class Browser:
             else:
                 self.jar[name] = value
         self.log.append(resp)
+        if method == "GET" and resp.status == 200:
+            self.page = resp
         return resp
 
     def get(self, path, **kw):
@@ -810,6 +823,63 @@ def test_real_pages_forms_post_where_the_site_listens():
     actions = set(re.findall(r'<form[^>]*action="([^"]+)"', page))
     assert "/listing/1/restore" in actions
     assert actions <= {"/listing/1/restore", "/signout", "/signin"}, actions
+
+
+# --- the browser's Origin header on real forms ---
+
+def every_real_page(e):
+    """Bodies of every kind of page the real views draw, signed out and in."""
+    b = e.browser()
+    pages = [b.get("/signin"), b.login(password="wrong-password-1"), b.get("/nope"), b.get("/export")]
+    pages.append(b.request("PUT", "/signin"))
+    pages.append(b.post("/signout", csrf="bad"))
+    b.login()
+    for path in ("/", "/portfolio", "/listing/1", "/listing/404", "/settings"):
+        pages.append(b.get(path))
+    pages.append(b.post("/settings/keys", {"label": "k"}))
+    pages.append(b.post("/listing/1/status", {"status": "bogus"}))
+    pages.append(b.post("/settings/delete-all", {"confirm": "no"}))
+    return pages
+
+
+def test_no_real_page_sends_a_referrer_meta_that_hides_the_origin():
+    from equanta.web.site import _RealViews
+    pages = every_real_page(Env(views=_RealViews()))
+    assert len(pages) > 10
+    for r in pages:
+        for tag in re.findall(r"<meta\b[^>]*>", r.body):
+            if re.search(r'name="referrer"', tag):
+                assert re.search(r'content="(same-origin|strict-origin)"', tag), tag
+
+
+def test_real_forms_post_the_way_chrome_posts_them():
+    from equanta.web.site import _RealViews
+    e = Env(views=_RealViews())
+    b = e.browser()
+    page = b.get("/signin")
+    assert b.origin_sent() == b.origin  # the page leaves Chrome's Origin alone
+    assert b.post("/signin", {"email": EMAIL, "password": PASSWORD}, csrf=page.csrf()).status == 303
+    for path, form in (("/listing/1/status", {"status": "contacted"}), ("/settings/keys", {"label": "k"}),
+                       ("/listing/1/remove", {}), ("/signout", {})):
+        b.get("/settings")
+        assert b.post(path, form).status in (200, 303), path
+
+
+def test_a_page_that_hides_the_referrer_would_break_every_form():
+    # what the old meta did: the browser sends Origin: null and the site refuses it
+    def hiding(*a, **kw):
+        return _signin(*a, **kw).replace("<main", '<meta name="referrer" content="no-referrer"><main')
+    e = Env(views=fake_views(signin=hiding))
+    b = e.browser()
+    csrf = b.get("/signin").csrf()
+    assert b.origin_sent() == "null"
+    assert b.post("/signin", {"email": EMAIL, "password": PASSWORD}, csrf=csrf).status == 403
+
+
+def test_origin_null_is_refused_and_the_real_origin_passes(env, me):
+    me.get("/settings")
+    assert me.post("/listing/1/status", {"status": "contacted"}, headers={"Origin": "null"}).status == 403
+    assert me.post("/listing/1/status", {"status": "contacted"}, headers={"Origin": me.origin}).status == 200
 
 
 # --- secrets never leak ---
