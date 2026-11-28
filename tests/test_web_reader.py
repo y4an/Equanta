@@ -175,7 +175,7 @@ def test_number_fragment_inside_a_bigger_number_is_dropped():
 def test_number_with_clean_edges_is_kept():
     fields, _, not_read = _one("$1,100,000", "Asking Price: $1,100,000.")
     assert fields == {"asking_price": "v"} and not_read == []
-    assert _one("$1.1", "Price $1.1 million")[2] == []
+    assert _one("$1.1 million", "Price $1.1 million")[2] == []
     assert _one("$1", "Price: $1")[2] == []
     assert _one("Asking Price: $1,100", "Asking Price: $1,100\nnext")[2] == []
 
@@ -196,6 +196,48 @@ def test_comma_or_dot_before_a_quote_is_fine_unless_after_a_digit():
     assert _one("5", "Total.5")[2] == []
     assert _one("5", "Price 1.5")[2] == ["asking_price"]
     assert _one("5", "Price 1,5")[2] == ["asking_price"]
+
+
+@pytest.mark.parametrize("quote,page", [
+    ("$1", "Price $1 million"),
+    ("$1", "Price $1MM"),
+    ("$1", "Price $1 MM"),
+    ("$1", "Price $1 mm."),
+    ("$1.2", "Price $1.2M"),
+    ("$1.2", "Price $1.2 M"),
+    ("$450", "Price $450k"),
+    ("$450", "Price $450 K"),
+    ("1", "Sales 1 thousand"),
+    ("1", "Sales 1 Thousand"),
+    ("$2", "Price $2 billion"),
+    ("$2", "Price $2B"),
+    ("$2", "Price $2 b"),
+])
+def test_number_followed_by_a_scale_word_is_a_fragment(quote, page):
+    assert _one(quote, page)[2] == ["asking_price"]
+
+
+@pytest.mark.parametrize("quote,page", [
+    ("$1 million", "Price $1 million"),
+    ("$1MM", "Price $1MM"),
+    ("$1.2M", "Price $1.2M"),
+    ("$450k", "Price $450k"),
+    ("1 thousand", "Sales 1 thousand"),
+    ("1", "Lease: 1 month"),
+    ("5", "Team: 5 managers"),
+    ("5", "Team: 5 mmm"),
+    ("1", "Price $1 per share"),
+    ("1", "About 1 bakery"),
+    ("1", "About 1 kitchen"),
+    ("1", "About 1 bill"),
+    ("$450", "Price $450, k next"),
+])
+def test_scale_rule_leaves_other_words_and_full_values_alone(quote, page):
+    assert _one(quote, page)[2] == []
+
+
+def test_scale_word_on_another_occurrence_does_not_hide_a_clean_one():
+    assert _one("$1", "a $1 million deal, or just $1")[2] == []
 
 
 def test_one_clean_occurrence_is_enough():

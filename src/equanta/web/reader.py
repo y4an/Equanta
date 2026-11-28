@@ -84,16 +84,23 @@ def _clean_start(before: str, before2: str, quote: str) -> bool:
     return True
 
 
-def _clean_end(after: str, after2: str, quote: str) -> bool:
+# a scale word right after a number (1.1M, 380k, 2 million) makes the number a fragment
+_SCALE_AFTER = re.compile(r" ?(?:k|mm|m|b|thousand|million|billion)(?![^\W\d_])")
+
+
+_TAIL = 10  # enough to see " billion" plus the letter after it
+
+
+def _clean_end(tail: str, quote: str) -> bool:
     # a number quote must not stop in the middle of a bigger number
     # (a comma or full stop before a space or the end is just punctuation)
-    if not quote[-1].isdigit() or not after:
+    if not quote[-1].isdigit() or not tail:
         return True
-    if after.isdigit():
+    if tail[0].isdigit():
         return False
-    if after in (",", ".") and after2.isdigit():
+    if tail[0] in ",." and tail[1:2].isdigit():
         return False
-    if after in "kmb" and not after2.isalpha():  # 1.1M, 380k
+    if _SCALE_AFTER.match(tail):
         return False
     return True
 
@@ -105,9 +112,7 @@ def _on_page(quote: str, seen: str) -> bool:
         end = start + len(quote)
         before = seen[start - 1] if start >= 1 else ""
         before2 = seen[start - 2] if start >= 2 else ""
-        if _clean_start(before, before2, quote) and _clean_end(
-            seen[end : end + 1], seen[end + 1 : end + 2], quote
-        ):
+        if _clean_start(before, before2, quote) and _clean_end(seen[end : end + _TAIL], quote):
             return True
         start = seen.find(quote, start + 1)
     return False
