@@ -211,8 +211,20 @@ def test_static_report_page_has_no_script(tmp_path, capsys):
     assert "script-src" not in html
 
 
-def test_app_page_renders_with_gone_listing_and_price_drop(tmp_path):
+def test_app_page_renders_with_gone_listing_and_price_drop(tmp_path, monkeypatch):
+    import datetime
+    import types
+
+    from equanta import app as app_module
     from equanta.portfolio import mark_gone, remove, save_listing
+
+    # Fixed clock, so the price-drop badge never depends on the real date.
+    class FixedDate(datetime.date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 26)
+
+    monkeypatch.setattr(app_module, "datetime", types.SimpleNamespace(date=FixedDate))
     folder = tmp_path / "equanta"
     data = empty()
     url = "https://example.com/a"

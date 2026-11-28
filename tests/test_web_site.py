@@ -1411,12 +1411,18 @@ class DownAuth(MemoryAuth):
         return super().refresh(token)
 
 
+def _leaks_503(body):
+    # A bare "503" can sit inside a random token, so look for the real leak forms.
+    return bool(re.search(r"(status|code|error|http)\W{0,3}503|503\W{0,3}(error|unavailable|service)"
+                          r"|RestError|AuthError|unexpected_failure", body, re.I))
+
+
 def test_auth_down_is_a_plain_502_page():
     e = Env(auth=DownAuth())
     b = e.browser()
     r = b.post("/signin", {"email": EMAIL, "password": PASSWORD})
     assert r.status == 502 and "Sign-in is unavailable right now" in r.body
-    assert "SECRET-DETAIL" not in r.body and "503" not in r.body
+    assert "SECRET-DETAIL" not in r.body and not _leaks_503(r.body)
     b.jar["eq_at"] = "sometoken"
     r = b.get("/portfolio")
     assert r.status == 502 and "Sign-in is unavailable right now" in r.body
@@ -1553,7 +1559,7 @@ def test_store_down_is_a_502_without_details(env):
     b = e.signed_in()
     for path in ("/", "/portfolio", "/listing/1", "/export"):
         r = b.get(path)
-        assert r.status == 502 and "PGRST000" not in r.body and "503" not in r.body, path
+        assert r.status == 502 and "PGRST000" not in r.body and not _leaks_503(r.body), path
     r = b.post("/listing/1/status", {"status": "nda"})
     assert r.status == 502 and "PGRST000" not in r.body
 
