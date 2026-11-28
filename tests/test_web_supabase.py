@@ -31,12 +31,14 @@ class FakeRest:
     @staticmethod
     def _match(row, query):
         for col, cond in query.items():
-            if col in ("select", "limit"):
+            if col in ("select", "limit", "order"):
                 continue
             op, _, val = cond.partition(".")
             if op == "eq" and str(row.get(col)) != val:
                 return False
             if op == "is" and val == "null" and row.get(col) is not None:
+                return False
+            if op == "like" and not str(row.get(col)).startswith(val.rstrip("*")):
                 return False
         return True
 
@@ -494,3 +496,41 @@ def test_schema_columns_and_atomic_bump():
     assert "set search_path = public" in fn
     assert "insert into" in fn and "on conflict (user_id, month) do update" in fn
     assert "screens = usage.screens + 1" in fn and "returning screens" in fn
+
+
+def test_keys_list_and_revoke_by_id():
+    rest = FakeRest()
+    keys = SupabaseKeys(rest)
+    a, b = new_key(), new_key()
+    keys.add("alice", hash_key(a), "laptop")
+    keys.add("bob", hash_key(b), "phone")
+    # the database fills created_at; the fake does it by hand
+    rest.tables["api_keys"][0]["created_at"] = "2026-11-20T09:30:00+00:00"
+    assert keys.list("alice") == [(hash_key(a)[:16], "laptop", "2026-11-20")]
+    get = [c for c in rest.calls if c[0] == "GET"][-1]
+    assert get[2]["user_id"] == "eq.alice" and get[2]["revoked_at"] == "is.null"
+    assert keys.revoke_id("bob", hash_key(a)[:16]) is False
+    assert keys.user_for(hash_key(a)) == "alice"
+    assert keys.revoke_id("alice", hash_key(a)[:16]) is True
+    assert keys.user_for(hash_key(a)) is None
+    assert keys.list("alice") == []
+    assert keys.revoke_id("alice", hash_key(a)[:16]) is False
+
+
+@pytest.mark.parametrize("bad", ["", "abc", "*", "0" * 15, "G" * 16, "0" * 16 + "*", "a*"])
+def test_keys_revoke_by_id_sends_nothing_for_odd_ids(bad):
+    rest = FakeRest()
+    keys = SupabaseKeys(rest)
+    assert keys.revoke_id("alice", bad) is False
+    assert rest.calls == []
+
+
+def test_keys_list_copes_with_a_missing_label_and_date():
+    rest = FakeRest()
+    rest.tables["api_keys"].append({"key_hash": "ab" * 32, "user_id": "alice", "label": None, "created_at": None})
+    assert SupabaseKeys(rest).list("alice") == [("ab" * 8, "", "")]
+
+
+def test_schema_keeps_created_at_on_keys():
+    sql = SCHEMA.read_text()
+    assert "created_at timestamptz default now()" in sql

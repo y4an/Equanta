@@ -1,10 +1,15 @@
 """Personal keys for the hosted version. Only hashes are ever stored."""
 
+import datetime
 import hashlib
+import re
 import secrets
+from collections.abc import Callable
 from typing import Protocol
 
 PREFIX = "eq_"
+KEY_ID_CHARS = 16  # a key's public id is the first 16 hex characters of its hash
+_KEY_ID = re.compile(rf"[0-9a-f]{{{KEY_ID_CHARS}}}")
 
 
 def new_key() -> str:
@@ -13,6 +18,15 @@ def new_key() -> str:
 
 def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
+
+
+def key_id(key_hash: str) -> str:
+    """The short public id of a key. It is not enough to use the key."""
+    return key_hash[:KEY_ID_CHARS]
+
+
+def is_key_id(text: object) -> bool:
+    return isinstance(text, str) and _KEY_ID.fullmatch(text) is not None
 
 
 class KeyStore(Protocol):
@@ -24,18 +38,41 @@ class KeyStore(Protocol):
     def revoke(self, user_id: str, key_hash: str) -> bool:
         """Revoke one of this user's own keys. False if there is no such key."""
 
+    def list(self, user_id: str) -> list[tuple[str, str, str]]:
+        """This user's live keys as (key_id, label, created date), oldest first."""
+
+    def revoke_id(self, user_id: str, key_id: str) -> bool:
+        """Revoke one of this user's own keys by its short id. False if there is no such key."""
+
+
+def _today() -> str:
+    return datetime.date.today().isoformat()
+
 
 class MemoryKeyStore:
-    def __init__(self) -> None:
-        # key_hash -> (user_id, label)
-        self._keys: dict[str, tuple[str, str]] = {}
+    def __init__(self, today: Callable[[], str] = _today) -> None:
+        # key_hash -> (user_id, label, created date)
+        self._keys: dict[str, tuple[str, str, str]] = {}
+        self._today = today
 
     def user_for(self, key_hash: str) -> str | None:
         entry = self._keys.get(key_hash)
         return entry[0] if entry else None
 
     def add(self, user_id: str, key_hash: str, label: str) -> None:
-        self._keys[key_hash] = (user_id, label)
+        self._keys[key_hash] = (user_id, label, self._today())
+
+    def list(self, user_id: str) -> list[tuple[str, str, str]]:
+        return [(key_id(h), label, created) for h, (owner, label, created) in self._keys.items() if owner == user_id]
+
+    def revoke_id(self, user_id: str, key_id: str) -> bool:
+        if not is_key_id(key_id):
+            return False
+        for h, (owner, _, _) in tuple(self._keys.items()):
+            if owner == user_id and h.startswith(key_id):
+                del self._keys[h]
+                return True
+        return False
 
     def revoke(self, user_id: str, key_hash: str) -> bool:
         entry = self._keys.get(key_hash)

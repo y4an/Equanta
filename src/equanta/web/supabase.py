@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from .. import portfolio
 from ..portfolio import PortfolioError
 from ..store import ConflictError, _dump
+from .keys import is_key_id, key_id
 
 
 class RestError(PortfolioError):
@@ -198,6 +199,27 @@ class SupabaseKeys:
         rows = self._rest.request(
             "PATCH", "api_keys",
             {"key_hash": f"eq.{key_hash}", "user_id": f"eq.{user_id}", "revoked_at": "is.null"},
+            body={"revoked_at": now},
+            prefer="return=representation",
+        )
+        return bool(rows)
+
+
+    def list(self, user_id: str) -> list[tuple[str, str, str]]:
+        rows = self._rest.request(
+            "GET", "api_keys",
+            {"select": "key_hash,label,created_at", "user_id": f"eq.{user_id}",
+             "revoked_at": "is.null", "order": "created_at.asc"},
+        )
+        return [(key_id(r["key_hash"]), r.get("label") or "", (r.get("created_at") or "")[:10]) for r in rows]
+
+    def revoke_id(self, user_id: str, key_id: str) -> bool:
+        if not is_key_id(key_id):  # only 16 hex characters ever reach the query
+            return False
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        rows = self._rest.request(
+            "PATCH", "api_keys",
+            {"key_hash": f"like.{key_id}*", "user_id": f"eq.{user_id}", "revoked_at": "is.null"},
             body={"revoked_at": now},
             prefer="return=representation",
         )
