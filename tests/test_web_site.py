@@ -1561,6 +1561,20 @@ def test_a_live_site_needs_its_own_address():
         _site_args(secure_cookies=True, allowed_users=[EMAIL], public_origin="")
 
 
+@pytest.mark.parametrize("bad", ["http://equanta.example", "equanta.example", "https://equanta.example/",
+                                 "https://equanta.example/app", "https://u@equanta.example", "https://equanta.example?x=1",
+                                 "https://equanta.example#top", "https://equanta.example:abc", "https://", "ftp://equanta.example",
+                                 " https://equanta.example", "https://equanta.example:99999"])
+def test_a_live_sites_address_must_be_a_plain_https_origin(bad):
+    with pytest.raises(ValueError, match="public_origin"):
+        _site_args(secure_cookies=True, allowed_users=[EMAIL], public_origin=bad)
+
+
+@pytest.mark.parametrize("good", ["https://equanta.example", "https://equanta.example:8443", "https://sub.equanta.example"])
+def test_a_live_sites_address_can_be_host_or_host_and_port(good):
+    _site_args(secure_cookies=True, allowed_users=[EMAIL], public_origin=good)
+
+
 def test_a_live_site_needs_the_account_lock():
     with pytest.raises(ValueError, match="allowed_users"):
         _site_args(secure_cookies=True, public_origin="https://equanta.example")

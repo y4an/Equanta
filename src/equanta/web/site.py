@@ -24,7 +24,7 @@ from html import escape
 
 from .. import portfolio
 from ..actions import ActionError, Actions
-from ..config import Config
+from ..config import Config, is_https_origin
 from ..portfolio import PortfolioError, to_listings
 from ..report import DISCLAIMER
 from ..scoring import score_all
@@ -263,6 +263,8 @@ class _Site:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
             raise ValueError("A live site (secure_cookies) needs public_origin, such as https://equanta.example.")
+        if secure_cookies and not is_https_origin(public_origin):  # no path, slash, userinfo, query or fragment
+            raise ValueError("public_origin must be an https origin like https://equanta.example (no path or trailing slash).")
         if secure_cookies and allowed_users is None:  # a live site must say who may sign in
             raise ValueError("A live site (secure_cookies) needs allowed_users, the accounts that may sign in.")
         self.cfg, self.stores, self.auth, self.keys = cfg, stores, auth, keys

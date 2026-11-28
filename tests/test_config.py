@@ -273,3 +273,11 @@ def test_site_google_origin_validated(bad):
     data["site"]["google_origin"] = bad
     with pytest.raises(ConfigError, match="site.google_origin"):
         parse_config(data)
+
+
+@pytest.mark.parametrize("value,ok", [("https://a.com", True), ("https://a.com:8443", True), ("https://a.com/", False),
+                                      ("http://a.com", False), ("https://u@a.com", False), ("https://a.com#x", False),
+                                      ("https://a.com:x", False), ("https://[::1]:8443", True), (None, False)])
+def test_is_https_origin(value, ok):
+    from equanta.config import is_https_origin
+    assert is_https_origin(value) is ok
