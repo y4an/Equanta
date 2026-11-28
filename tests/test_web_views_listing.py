@@ -784,6 +784,42 @@ def test_every_setting_row_says_where_it_comes_from():
     assert "Each number shows where it comes from: a source, your choice, the original spec, or an assumption." in text(out)
 
 
+def _words(sentence):
+    return {w for w in re.findall(r"[a-z0-9]+", sentence.lower()) if w not in ("the", "a", "an")}
+
+
+def test_a_setting_note_does_not_repeat_the_description():
+    out = settings_page()
+    rows = re.findall(r'<div><dt>(.*?)</dt><dd class="v">(.*?)</dd><dd class="n">(.*?)</dd></div>', out, re.S)
+    for name, _, note in rows:
+        desc = re.split(r'\s*<span', note)[0]
+        src = re.search(r'<span class="srcnote">(.*?)</span>', note)
+        if not (desc and src):
+            continue
+        d = _words(re.sub("&[^;]+;", "", desc))
+        for sentence in re.split(r"(?<=[.!?])\s+", src.group(1)):
+            w = _words(re.sub("&[^;]+;", "", sentence))
+            assert not (w <= d or d <= w), (name, desc, sentence)
+    row = kv(out, "Cash down")
+    assert row.count("paid in cash") == 1 and "Share of the price paid in cash." in row
+    assert "SBA 7(a) minimum equity injection is 10% (SOP 50 10 8)" in row and "Your choice" in row
+    row = kv(out, "Years in business flag")
+    assert row.count("Fewer years in business is a risk flag") == 1 and "From the spec" in row
+    assert "srcnote" not in kv(out, "Years in business flag")  # nothing new to add beyond the tag
+
+
+def test_a_note_that_adds_something_is_kept_whole():
+    notes = {"loan_rate.prime_rate": ("Sourced", "WSJ prime. Verify often")}
+    row = kv(settings_page(notes=notes), "Prime rate")
+    assert "Last checked" in row and "WSJ prime. Verify often." in row and "Sourced" in row
+
+
+def test_a_note_with_a_trailing_colon_reads_cleanly():
+    row = kv(settings_page(notes={"scoring.multiple_best": ("From the spec", "Default when there is no benchmark:")}),
+             "Price vs market, default")
+    assert "no benchmark." in row and ":." not in row
+
+
 def test_settings_notes_are_escaped():
     out = settings_page(notes={"loan_rate.prime_rate": ("Sourced", EVIL)})
     assert "<script>alert" not in out and "&lt;script&gt;" in out

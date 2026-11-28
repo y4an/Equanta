@@ -22,7 +22,7 @@ Notes = dict[str, tuple[str, str]]
 
 
 def _sentence(text: str) -> str:
-    text = text.strip()
+    text = text.strip().rstrip(":;,").strip()
     if not text:
         return ""
     text = text[0].upper() + text[1:]
@@ -44,6 +44,20 @@ def _industry(name: str) -> str:
     return out[:1].upper() + out[1:] if out and out[0].islower() else out
 
 
+def _same_idea(a: str, b: str) -> bool:
+    # one sentence says no more than the other when all its words are in the other
+    wa, wb = (set(re.findall(r"[a-z0-9]+", t.lower())) - {"the", "a", "an"} for t in (a, b))
+    return bool(wa and wb) and (wa <= wb or wb <= wa)
+
+
+def _without_repeat(desc: str, source: str) -> str:
+    """The source note, minus any sentence that repeats the row's description."""
+    if not desc:
+        return source
+    sentences = re.split(r"(?<=[.!?])\s+", source)
+    return " ".join(x for x in sentences if not _same_idea(desc, x))
+
+
 def _tag_chip(notes: Notes | None, key: str) -> str:
     if not notes or not notes.get(key, ("", ""))[0]:
         return ""
@@ -58,6 +72,7 @@ def _row(label: str, value: str, desc: str, notes: Notes | None, key: str = "") 
     """One setting: its name, its real value, what it does, and where it came from."""
     # only a tagged note says where a value came from; the rest is the file's own jotting
     source = _sentence(_note(notes, key)) if notes and notes.get(key, ("", ""))[0] else ""
+    source = _without_repeat(desc, source)
     parts = [e(desc)] if desc else []
     if source:
         parts.append(f'<span class="srcnote">{e(source)}</span>')
