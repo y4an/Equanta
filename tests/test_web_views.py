@@ -682,6 +682,21 @@ def test_the_typed_delete_word_is_compared_exactly_like_the_server():
     assert "word.value === word.dataset.word" in js
 
 
+# classes the pages build from a value (a score, a verdict, a kind of change), so no view spells them out
+DYNAMIC_CLASSES = re.compile(r"v\d+|f\d|(chip|verdict)--(move|call|watch|pass|up|down)")
+
+
+def test_every_stylesheet_class_is_used_by_a_page_or_the_script():
+    css = re.sub(r"/\*.*?\*/", "", (STATIC / "style.css").read_text(encoding="utf-8"), flags=re.S)
+    classes = set(re.findall(r"\.([A-Za-z_][\w-]*)", re.sub(r"\{[^{}]*\}", "", css)))
+    code = "".join(p.read_text(encoding="utf-8") for p in
+                   [*(ROOT / "src" / "equanta" / "web" / "views").glob("*.py"), STATIC / "app.js",
+                    ROOT / "src" / "equanta" / "web" / "site.py"])
+    unused = sorted(c for c in classes
+                    if not DYNAMIC_CLASSES.fullmatch(c) and not re.search(rf"(?<![\w-]){re.escape(c)}(?![\w-])", code))
+    assert not unused, unused
+
+
 def test_static_files_ship():
     for f in ("style.css", "app.js", "favicon.svg"):
         assert (STATIC / f).is_file()

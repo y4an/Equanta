@@ -70,7 +70,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- type ---------- */
-.display { font-weight: 500; letter-spacing: -.045em; line-height: .98; font-feature-settings: "tnum"; }
 h1 { font-weight: 500; letter-spacing: -.045em; line-height: 1; text-wrap: balance; }
 h2 { font-size: clamp(1.75rem, 3.2vw, 3rem); font-weight: 500; letter-spacing: -.035em; line-height: 1.05; text-wrap: balance; }
 h3 { font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; line-height: 1.25; }
@@ -162,7 +161,6 @@ h3 { font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; line-height: 
     linear-gradient(90deg, rgba(255, 255, 255, .075) 1px, transparent 1px) 0 0 / 48px 48px;
   -webkit-mask-image: linear-gradient(#000 55%, rgba(0, 0, 0, .55)); mask-image: linear-gradient(#000 55%, rgba(0, 0, 0, .55)); }
 .ground-dark { background: var(--ink); color: #fff; }
-.ground-grey { background: var(--g50); }
 .section { padding-block: var(--s9) var(--s8); }
 @media (max-width: 639px) { .section { padding-block: var(--s8) var(--s7); } }
 .section__head { margin-bottom: var(--s7); display: flex; justify-content: space-between; align-items: end; gap: 24px; flex-wrap: wrap; }
@@ -196,11 +194,9 @@ h3 { font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; line-height: 
 
 /* ---------- window (product UI) ---------- */
 .win { background: #fff; color: var(--ink); border: 1px solid var(--ink); border-radius: var(--r-lg); box-shadow: 10px 10px 0 var(--ink); overflow: hidden; }
-.win--flat { box-shadow: none; }
 .win__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--g200); background: var(--g50); font: 500 .8125rem/1.2 var(--mono); }
 .win__bar b { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
 .win__bar b::before { content: ""; width: 8px; height: 8px; background: var(--blue); }
-.win__body { padding: 0; }
 
 /* ---------- list rows (this week, shortlist) ---------- */
 .items > li + li { border-top: 1px solid var(--g200); }
@@ -218,7 +214,6 @@ h3 { font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; line-height: 
 .meter { height: 6px; background: var(--g100); border-radius: 0; position: relative; }
 .meter > i { position: absolute; inset: 0 auto 0 0; width: calc(var(--v) * 1%); background: var(--blue); }
 .meter--ink > i { background: var(--ink); }
-.meter--cap::after { content: ""; position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); left: calc(var(--cap) * 1%); }
 
 /* ---------- Home hero ---------- */
 .hero { min-height: calc(100svh - var(--nav)); padding-block: var(--s7) var(--s7); display: flex; flex-direction: column; justify-content: flex-start; }
@@ -364,13 +359,11 @@ mark { background: var(--blue-l); color: var(--ink); box-shadow: inset 0 -2px 0 
 .foot__legal { border-top: 1px solid rgba(255, 255, 255, .35); padding-top: 20px; margin-top: var(--s7); display: grid; gap: 8px; }
 .foot__legal .big { font-size: 1.125rem; font-weight: 500; letter-spacing: -.02em; }
 .foot__legal .small { color: rgba(255, 255, 255, .9); max-width: 70ch; }
-.foot__legal .tiny { font-size: .8125rem; color: rgba(255, 255, 255, .82); }
 
 /* ---------- page headers on working pages ---------- */
 .phead { padding-block: var(--s8) var(--s7); }
 .phead .label { margin-bottom: 16px; display: block; }
 .phead h1 { max-width: 16em; }
-.phead__row { display: flex; gap: 32px; justify-content: space-between; align-items: end; flex-wrap: wrap; }
 
 /* ---------- Portfolio: the 0-100 scale ---------- */
 .scale { --tw: 1000px; --lh: 56px; --mw: 48px; --lanes: 3; position: relative; margin-top: var(--s7); padding-top: 12px; }
@@ -582,7 +575,6 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .sc .tot td, .sc .tot th { border-bottom: 0; border-top: 2px solid var(--ink); font-weight: 500; font-size: 1.0625rem; color: var(--ink); }
 .sc th .why, .sc td .why { display: block; text-align: left; font-size: .8125rem; color: var(--g600); max-width: 36ch; }
 .subh { font-size: 1.0625rem; font-weight: 500; margin-block: 24px 4px; }
-@media (max-width: 639px) { .sc td.why-c, .sc th.why-c { display: none; } }
 .side { display: grid; gap: 24px; position: sticky; top: calc(var(--nav) + 24px); }
 @media (max-width: 1023px) { .side { position: static; } }
 .card { border: 1px solid var(--ink); border-radius: var(--r-lg); padding: 24px; background: #fff; }
