@@ -13,7 +13,9 @@ import importlib
 import importlib.resources
 import json
 import re
+import math
 import secrets
+import time
 import urllib.parse
 from collections.abc import Callable
 from html import escape
@@ -26,6 +28,7 @@ from ..report import DISCLAIMER
 from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
+from .views.common import plural
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
 from .views.layout import MARK, STATEMENT, bare
 
@@ -36,6 +39,7 @@ _TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{1,4096}")  # what a cookie token may ho
 _CSRF_VALUE = re.compile(rf"[0-9a-f]{{{_CSRF_BYTES * 2}}}")
 _CODE = re.compile(r"[A-Za-z0-9._~-]{1,2048}")  # a Google sign-in code
 _HOST = re.compile(r"[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?")
+_ADDRESS = re.compile(r"[0-9A-Fa-f:.]{1,45}")  # an IPv4 or IPv6 address as text
 _FORM_TYPE = "application/x-www-form-urlencoded"
 _HTML = "text/html; charset=utf-8"
 
@@ -54,6 +58,7 @@ CSRF_FAILED = "That request could not be checked. Reload the page and try again.
 SERVER_ERROR = "Something went wrong on our side. Nothing was shown or changed that you did not ask for."
 UNAVAILABLE = "The portfolio can't be reached right now. Try again in a moment."
 SIGNIN_DOWN = "Sign-in is unavailable right now. Try again in a moment."
+SECONDS_PER_MINUTE = 60
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 
 
@@ -73,6 +78,47 @@ class _Stop(Exception):
     def __init__(self, out: _Out):
         super().__init__()
         self.out = out
+
+
+class _Limiter:
+    """Counts wrong passwords per key (an email or an address), in memory only.
+
+    A key that reaches `max_failures` wrong tries is locked for `lockout` seconds.
+    Tries made while locked are not counted, so the lock does not grow. A restart
+    forgets everything, which is fine for a small personal site.
+    """
+
+    def __init__(self, max_failures: int, lockout: int, clock: Callable[[], float]):
+        self.max, self.lockout, self.clock = max_failures, lockout, clock
+        self._fails: dict[str, list[float]] = {}  # key -> times of recent wrong tries
+        self._until: dict[str, float] = {}  # key -> when its lock ends
+
+    def _sweep(self, now: float) -> None:
+        # forget keys with nothing left to remember, so the tables stay small
+        for key in [k for k, t in self._fails.items() if all(now - x >= self.lockout for x in t)]:
+            del self._fails[key]
+        for key in [k for k, until in self._until.items() if until <= now]:
+            del self._until[key]
+
+    def wait(self, keys: list[str]) -> int:
+        """Seconds left on the longest lock among these keys, or 0."""
+        now = self.clock()
+        left = max((self._until.get(k, 0) - now for k in keys), default=0)
+        return math.ceil(left) if left > 0 else 0
+
+    def failed(self, keys: list[str]) -> None:
+        now = self.clock()
+        self._sweep(now)
+        for key in keys:
+            recent = [t for t in self._fails.get(key, []) if now - t < self.lockout] + [now]
+            if len(recent) >= self.max:
+                self._until[key] = now + self.lockout
+                recent = []
+            self._fails[key] = recent
+
+    def cleared(self, key: str) -> None:
+        self._fails.pop(key, None)
+        self._until.pop(key, None)
 
 
 def _today() -> str:
@@ -185,7 +231,7 @@ class _Req:
 class _Site:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
-                 today: Callable[[], str], views, public_origin: str):
+                 today: Callable[[], str], views, public_origin: str, clock: Callable[[], float]):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         self.cfg, self.stores, self.auth, self.keys = cfg, stores, auth, keys
@@ -195,6 +241,7 @@ class _Site:
         self.public_origin = public_origin.rstrip("/")
         self.allowed = None if allowed_users is None else {str(u).strip().casefold() for u in allowed_users}
         self._notes = None
+        self.limiter = _Limiter(cfg.site.signin_max_failures, cfg.site.signin_lockout_seconds, clock)
         # Chrome checks form-action on every redirect of the Google sign-in post
         sources = ["'self'"]
         if auth.google_enabled:
@@ -576,9 +623,28 @@ class _Site:
         self._set_session(req, s, login=True)
         return self.redirect("/")
 
+    def _client_address(self, req: _Req) -> str:
+        direct = req.environ.get("REMOTE_ADDR", "") or ""
+        if self.cfg.site.trust_forwarded_for:  # only behind a proxy that sets this header
+            first = req.environ.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip()
+            if _ADDRESS.fullmatch(first):
+                return first
+        return direct
+
     def signin(self, req: _Req) -> _Out:
         form = req.form()
-        s = self.auth.password(form.get("email", ""), form.get("password", ""))
+        email = form.get("email", "")
+        email_key = "email:" + " ".join(email.casefold().split())
+        keys = [email_key, "address:" + self._client_address(req)]
+        wait = self.limiter.wait(keys)
+        if wait:  # locked: the password is not even checked
+            minutes = max(1, math.ceil(wait / SECONDS_PER_MINUTE))
+            return self._signin_out(req, f"Too many tries. Wait {plural(minutes, 'minute')} and try again.", 429)
+        s = self.auth.password(email, form.get("password", ""))
+        if s is None:
+            self.limiter.failed(keys)
+        else:
+            self.limiter.cleared(email_key)
         return self._finish_signin(req, s, BAD_SIGNIN)
 
     def google_start(self, req: _Req) -> _Out:
@@ -627,14 +693,15 @@ class _Site:
 def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
               secret: bytes, secure_cookies: bool = True, allowed_users=None, tag: str = "",
               config_text: str = "", today: Callable[[], str] = _today, views=None,
-              public_origin: str = ""):
+              public_origin: str = "", clock: Callable[[], float] = time.time):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings and signin, each with a
     render function (the real modules by default). `public_origin`, when set
     (for example "https://equanta.example"), is the site's own address for the
     Google return link and the Origin check; otherwise the Host header is used.
+    `clock` gives the time in seconds, for the sign-in lockout.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
-                 views=views, public_origin=public_origin)
+                 views=views, public_origin=public_origin, clock=clock)

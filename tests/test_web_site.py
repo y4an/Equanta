@@ -124,6 +124,7 @@ class Browser:
         self.jar: dict[str, str] = {}
         self.log: list[Resp] = []
         self.page: Resp | None = None  # the page a form post would come from
+        self.addr = "203.0.113.5"  # where the requests come from
 
     @property
     def origin(self):
@@ -145,7 +146,7 @@ class Browser:
         environ = {
             "REQUEST_METHOD": method, "PATH_INFO": path, "QUERY_STRING": query, "HTTP_HOST": self.host,
             "wsgi.url_scheme": self.scheme, "wsgi.input": io.BytesIO(data),
-            "CONTENT_LENGTH": str(len(data)), "SERVER_NAME": "x", "SERVER_PORT": "80",
+            "CONTENT_LENGTH": str(len(data)), "SERVER_NAME": "x", "SERVER_PORT": "80", "REMOTE_ADDR": self.addr,
         }
         if method == "POST":
             environ["CONTENT_TYPE"] = ctype
@@ -215,7 +216,7 @@ class Env:
     """One site with its parts, so tests can look inside."""
 
     def __init__(self, tmp_path=None, **kw):
-        self.clock = Clock()
+        self.clock = kw.pop("clock", None) or Clock()
         self.auth = kw.pop("auth", None) or MemoryAuth(EMAIL, PASSWORD, user_id="alice", clock=self.clock,
                                                       ttl_seconds=100)
         self.stores: dict[str, MemoryStore] = {}
@@ -224,7 +225,8 @@ class Env:
         secure = kw.pop("secure_cookies", False)
         self.cfg = kw.pop("cfg", DEFAULT)
         self.app = make_site(self.cfg, self.store_for, self.auth, self.keys, secret=SECRET,
-                             secure_cookies=secure, views=self.views, today=lambda: "2026-11-27", **kw)
+                             secure_cookies=secure, views=self.views, today=lambda: "2026-11-27",
+                             clock=self.clock, **kw)
         self.secure = secure
         seed(self.store_for("alice"))
 
@@ -952,6 +954,182 @@ def test_a_session_for_a_user_not_on_the_list_is_signed_out():
 
 
 NOT_ALLOWED_TEXT = "not set up"
+
+
+# --- too many wrong passwords ---
+
+class CountingAuth(MemoryAuth):
+    def __init__(self, **kw):
+        super().__init__(EMAIL, PASSWORD, user_id="alice", ttl_seconds=100, **kw)
+        self.tries: list[str] = []
+
+    def password(self, email, password):
+        self.tries.append(email)
+        return super().password(email, password)
+
+
+MAX = DEFAULT.site.signin_max_failures
+WINDOW = DEFAULT.site.signin_lockout_seconds
+
+
+def limited_env(**kw):
+    clock = Clock()
+    auth = CountingAuth(clock=clock)
+    e = Env(auth=auth, clock=clock, **kw)
+    return e, auth
+
+
+def wrong(b, n, email=EMAIL):
+    return [b.login(email=email, password="wrong-pass-9999") for _ in range(n)]
+
+
+def test_wrong_password_is_still_a_plain_401_until_the_limit():
+    e, auth = limited_env()
+    rs = wrong(e.browser(), MAX)
+    assert [r.status for r in rs] == [401] * MAX and all(BAD_TEXT in r.body for r in rs)
+    assert len(auth.tries) == MAX
+
+
+def test_after_the_limit_signin_is_locked_and_auth_is_not_asked():
+    e, auth = limited_env()
+    b = e.browser()
+    wrong(b, MAX)
+    asked = len(auth.tries)
+    r = b.login()  # even the right password
+    minutes = WINDOW // 60
+    assert r.status == 429 and f"Too many tries. Wait {minutes} minutes and try again." in r.body
+    assert len(auth.tries) == asked
+    assert not any(c.startswith(("eq_at", "eq_rt")) for c in r.set_cookies)
+    assert b.get("/").location == "/signin"
+
+
+def test_lockout_wording_counts_down_and_says_one_minute():
+    e, _ = limited_env()
+    b = e.browser()
+    wrong(b, MAX)
+    e.clock.now += 60
+    assert f"Wait {WINDOW // 60 - 1} minutes" in b.login().body
+    e.clock.now += WINDOW - 60 - 30  # 30 seconds left
+    assert "Wait 1 minute and try again." in b.login().body
+
+
+def test_lockout_window_expires_and_attempts_during_it_do_not_extend_it():
+    e, auth = limited_env()
+    b = e.browser()
+    wrong(b, MAX)
+    e.clock.now += WINDOW - 1
+    assert b.login().status == 429  # still locked; this try is not counted
+    e.clock.now += 1
+    assert b.login().status == 303  # the window is over
+    assert auth.tries[-1] == EMAIL
+
+
+def test_the_count_starts_again_after_the_window():
+    e, _ = limited_env()
+    b = e.browser()
+    wrong(b, MAX - 1)
+    e.clock.now += WINDOW  # those old tries no longer count
+    wrong(b, MAX - 1)
+    assert b.login().status == 303
+
+
+def test_a_success_clears_that_emails_count():
+    e, _ = limited_env()
+    wrong(e.browser(), MAX - 1)
+    assert e.browser().login().status == 303
+    b = e.browser()
+    b.addr = "198.51.100.9"  # the address count is separate, so use a new address here
+    wrong(b, MAX - 1)
+    assert b.login().status == 303
+
+
+def test_the_email_is_counted_whatever_its_case_or_address():
+    e, auth = limited_env()
+    for i in range(MAX):
+        b = e.browser()
+        b.addr = f"198.51.100.{i + 1}"  # a new address every time
+        b.login(email=EMAIL.upper() if i % 2 else f" {EMAIL} ", password="wrong-pass-9999")
+    asked = len(auth.tries)
+    b = e.browser()
+    b.addr = "192.0.2.77"
+    assert b.login().status == 429 and len(auth.tries) == asked
+
+
+def test_the_address_is_counted_whatever_the_email():
+    e, auth = limited_env()
+    b = e.browser()
+    for i in range(MAX):
+        b.login(email=f"guess{i}@mail.test", password="wrong-pass-9999")
+    asked = len(auth.tries)
+    assert b.login().status == 429 and len(auth.tries) == asked
+    other = e.browser()
+    other.addr = "198.51.100.9"
+    assert other.login().status == 303  # another address and another email is fine
+
+
+def test_forwarded_for_is_ignored_unless_trusted():
+    e, auth = limited_env()
+    b = e.browser()
+    for i in range(MAX):
+        b.post("/signin", {"email": f"guess{i}@mail.test", "password": "x"},
+               headers={"X-Forwarded-For": f"10.0.0.{i}"})
+    asked = len(auth.tries)
+    r = b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"X-Forwarded-For": "10.9.9.9"})
+    assert r.status == 429 and len(auth.tries) == asked  # a faked header does not reset the count
+
+
+def test_forwarded_for_first_hop_is_used_when_trusted():
+    from dataclasses import replace
+    cfg = replace(DEFAULT, site=replace(DEFAULT.site, trust_forwarded_for=True))
+    e, auth = limited_env(cfg=cfg)
+    b = e.browser()
+    for i in range(MAX):
+        b.post("/signin", {"email": f"guess{i}@mail.test", "password": "x"},
+               headers={"X-Forwarded-For": "10.1.1.1, 172.16.0.9"})
+    asked = len(auth.tries)
+    same = b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"X-Forwarded-For": "10.1.1.1, 172.16.0.2"})
+    assert same.status == 429 and len(auth.tries) == asked  # the same first hop
+    other = b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"X-Forwarded-For": "10.2.2.2, 172.16.0.9"})
+    assert other.status == 303  # a different first hop, though the proxy is the same
+
+
+def test_trusted_forwarded_for_that_is_not_an_address_falls_back():
+    from dataclasses import replace
+    cfg = replace(DEFAULT, site=replace(DEFAULT.site, trust_forwarded_for=True))
+    e, auth = limited_env(cfg=cfg)
+    b = e.browser()
+    for i in range(MAX):
+        b.post("/signin", {"email": f"guess{i}@mail.test", "password": "x"}, headers={"X-Forwarded-For": "<script>"})
+    assert b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"X-Forwarded-For": ""}).status == 429
+
+
+def test_the_limiter_forgets_old_keys():
+    from equanta.web.site import _Limiter
+    clock = Clock()
+    lim = _Limiter(MAX, WINDOW, clock)
+    for i in range(50):
+        lim.failed([f"email:guess{i}"])
+    assert len(lim._fails) == 50
+    clock.now += WINDOW
+    lim.failed(["email:fresh"])
+    assert list(lim._fails) == ["email:fresh"]
+
+
+def test_a_locked_signin_with_the_real_page_renders_the_message():
+    from equanta.web.site import _RealViews
+    e, _ = limited_env(views=_RealViews())
+    b = e.browser()
+    wrong(b, MAX)
+    r = b.login()
+    assert r.status == 429 and "Too many tries." in r.body and 'name="password"' in r.body
+
+
+def test_google_sign_in_is_not_counted_as_a_password_try():
+    e, auth = limited_env()
+    b = e.browser()
+    wrong(b, MAX - 1)
+    assert b.get("/auth/callback", query="code=abc").status in (302, 303, 400)
+    assert b.login().status == 303
 
 
 # --- sign-in down ---
