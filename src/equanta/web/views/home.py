@@ -17,7 +17,6 @@ from .common import (NEXT_STEP, badge_chip, count_words, e, fill, flag_count, he
                      plural, recent_badges, score_text, sentence_case, verdict_chip)
 from .layout import page
 
-SHORTLIST_SIZE = 3  # the plan's "top 3"; the heading says so too
 FORMULA = "payment = L × r ÷ (1 − (1 + r)^−n)"  # the standard loan payment formula
 
 
@@ -306,7 +305,8 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
            account: str, tag: str = "") -> str:
     """Home. `results` are ranked (best first), as Actions.results() returns them."""
     active = [r for r in results if is_active(r)]
-    shortlist = active[:SHORTLIST_SIZE]
+    size = cfg.online.shortlist_size
+    shortlist = active[:size]
     clean = sum(1 for r in results if not r.has_data_issues)
     first, second = sentence(results, cfg, today)
     rate_dt, rate_dd = _rate_fact(cfg)
@@ -352,7 +352,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
 
 <section class="section" id="shortlist" aria-labelledby="short-h">
   <div class="wrap">
-    <div class="section__head"><h2 id="short-h">Your shortlist. <span class="muted">Top {SHORTLIST_SIZE} by Full picture.</span></h2><a class="link link--tap" href="/portfolio">See all {len(results)} ranked</a></div>
+    <div class="section__head"><h2 id="short-h">Your shortlist. <span class="muted">Top {size} by Full picture.</span></h2><a class="link link--tap" href="/portfolio">See all {len(results)} ranked</a></div>
     <div class="short">
       {left}
       {_todo(_todo_items(shortlist, active, cfg), counts)}
