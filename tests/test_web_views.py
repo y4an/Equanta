@@ -295,7 +295,7 @@ def test_shortlist_is_top_three_active(results):
         assert f'href="/listing/{r.listing.row}"' in box
         assert verdict(r, DEFAULT).label in box
         assert f"{r.full_total:.1f}" in box and f"On paper {r.total:.1f}" in box
-    assert "Top 3 by Full picture" in box
+    assert "Top 3 in ranked order." in box and "by Full picture" not in box
 
 
 def test_shortlist_size_comes_from_config(results):
@@ -303,7 +303,7 @@ def test_shortlist_size_comes_from_config(results):
     box = section(home.render(results, cfg, TODAY, **KW), 'id="short-h"')
     active = [r for r in results if not r.listing.gone]
     assert names_in(box.split('class="todo"')[0]) == [r.listing.label for r in active[:2]]
-    assert "Top 2 by Full picture" in box
+    assert "Top 2 in ranked order." in box
 
 
 def test_shortlist_excludes_gone_even_when_best():
@@ -338,6 +338,60 @@ def test_old_gone_listing_is_not_this_weeks_news():
     assert "No longer listed" not in win
 
 
+def lead_of(out):
+    return text(re.search(r'<p class="lead fade">(.*?)</p>', out, re.S).group(1))
+
+
+def test_hero_lead_shows_three_names_then_how_many_more():
+    from equanta.page import short_name
+    entries = numbered(7, new=7)
+    for i, (fields, _) in enumerate(entries):
+        fields["name"] = f"Harbor {i} Heating and Cooling Service of the Greater Valley | Est. 1987 | Call now"
+    res = build(entries)
+    lead = lead_of(home.render(res, DEFAULT, TODAY, **KW))
+    shown = [short_name(r.listing.label) for r in res]
+    assert lead == f"New: {shown[0]}, {shown[1]}, {shown[2]} and 4 more."
+    assert "|" not in lead and "Call now" not in lead and len(shown[0]) < len(res[0].listing.label)
+
+
+def test_hero_lead_lists_every_name_up_to_three():
+    res = build(numbered(3, new=3))
+    lead = lead_of(home.render(res, DEFAULT, TODAY, **KW))
+    assert lead == f"New: {res[0].listing.label}, {res[1].listing.label}, {res[2].listing.label}."
+    lead = lead_of(home.render(build(numbered(4, new=4)), DEFAULT, TODAY, **KW))
+    assert lead.count("Biz") == 3 and lead.endswith(" and 1 more.")
+
+
+def test_hero_lead_keeps_price_changes_beside_the_short_names():
+    res = build(fixture_entries(F={"history": [{"date": "2026-11-24", "changes": {"asking_price": ["400000", "360000"]}}],
+                                  "price": "360000"}))
+    lead = lead_of(home.render(res, DEFAULT, TODAY, **KW))
+    badge = next(b for r in res for b in badges(r.listing, TODAY, DEFAULT.recent_days) if b.kind == "down")
+    assert f"Price down: Test Business F ({badge.text.removeprefix('Price ')})" in lead
+
+
+def test_hero_lead_name_limit_comes_from_config():
+    cfg = replace(DEFAULT, online=replace(DEFAULT.online, lead_names_max=1))
+    res = build(numbered(3, new=3), cfg)
+    assert lead_of(home.render(res, cfg, TODAY, **KW)) == f"New: {res[0].listing.label} and 2 more."
+
+
+def test_to_do_names_a_missing_field_in_plain_words():
+    fields = dict(numbered(1)[0][0], years_in_business="abc")
+    res = build([(fields, {})])
+    todo = section(home.render(res, DEFAULT, TODAY, **KW), 'id="todo-h"')
+    t = text(todo)
+    assert "years_in_business" not in t and "years in business not a number" in t
+    assert 'not a number ("abc")' in t  # what was typed is still shown
+
+
+def test_friendly_only_renames_whole_field_names():
+    assert home.friendly("loan: seller_financing_pct is invalid") == "loan: seller financing is invalid"
+    assert home.friendly("multiple: missing asking_price, sde") == "multiple: missing asking price, SDE"
+    assert home.friendly("Data: reason_for_sale missing") == "Data: reason for sale missing"
+    assert home.friendly("an unrelated sentence about sdes and revenues") == "an unrelated sentence about sdes and revenues"
+
+
 def test_to_do_lists_checks_and_nda_without_deep_dive(results):
     out = home.render(results, DEFAULT, TODAY, **KW)
     todo = section(out, 'id="todo-h"')
@@ -346,7 +400,7 @@ def test_to_do_lists_checks_and_nda_without_deep_dive(results):
     for r in shortlist:
         _, checking = glance(r, DEFAULT)
         if checking:
-            assert e(checking[0].text.rstrip(".")) in todo
+            assert e(home.friendly(checking[0].text).rstrip(".")) in todo
     nda = next(r for r in results if r.listing.status == "nda")
     assert e(nda.listing.label) in todo and "no deep dive" in todo.lower()
     # a deep dive removes the item

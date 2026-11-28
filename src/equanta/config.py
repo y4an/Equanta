@@ -209,6 +209,7 @@ class OnlineSettings:
     auth_timeout_seconds: int  # wait for one sign-in call
     auth_max_response_bytes: int  # biggest sign-in reply read
     shortlist_size: int  # businesses on Home's shortlist
+    lead_names_max: int  # most names in one line of Home's lead
 
 
 @dataclass(frozen=True)

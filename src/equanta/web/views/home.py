@@ -5,11 +5,12 @@ invented: with an empty portfolio the page says what to do next.
 """
 
 import datetime
+import re
 
 from ...changes import nice_date
 from ...config import Config
 from ...glance import glance
-from ...models import ScoreResult
+from ...models import FIELDS, ScoreResult
 from ...page import FIELD_NAMES, short_name
 from ...report import assumptions_line, dscr_text, money, ratio
 from ...verdict import CALL, MOVE, verdict
@@ -44,6 +45,13 @@ def _long_date(today: str) -> str:
     return f"{d.strftime('%A')} {d.day} {d.strftime('%B')}"
 
 
+def _names(names: list[str], cfg: Config) -> str:
+    """A few names in a row, then how many more (a long list is a wall of text)."""
+    limit = cfg.online.lead_names_max
+    more = len(names) - limit
+    return ", ".join(names[:limit]) + (f" and {more} more" if more > 0 else "")
+
+
 def _lead(results: list[ScoreResult], cfg: Config, today: str) -> str:
     if not results:
         return NEXT_STEP
@@ -51,9 +59,9 @@ def _lead(results: list[ScoreResult], cfg: Config, today: str) -> str:
     for r in results:
         for b in recent_badges(r, today, cfg):
             extra = f" ({b.text.removeprefix('Price ')})" if b.kind in ("down", "up") else ""
-            groups[b.kind].append(r.listing.label + extra)
+            groups[b.kind].append(short_name(r.listing.label) + extra)
     titles = {"new": "New", "down": "Price down", "up": "Price up", "changed": "Changed", "gone": "No longer listed"}
-    parts = [f"{titles[k]}: {', '.join(names)}." for k, names in groups.items() if names]
+    parts = [f"{titles[k]}: {_names(names, cfg)}." for k, names in groups.items() if names]
     return " ".join(parts) or f"Nothing new or changed in the last {cfg.recent_days} days."
 
 
@@ -119,12 +127,23 @@ def _rank_card(n: int, r: ScoreResult, cfg: Config) -> str:
     )
 
 
+_FIELD_WORD = re.compile(r"\b(" + "|".join(FIELDS) + r")\b")
+
+
+def friendly(text: str) -> str:
+    """A flag's text with raw field names (years_in_business) as plain words (years in business)."""
+    def plain(m: re.Match) -> str:
+        label = FIELD_NAMES[m.group(1)]
+        return label if label.isupper() else label.lower()  # SDE stays in capitals
+    return _FIELD_WORD.sub(plain, text)
+
+
 def _todo_items(shortlist: list[ScoreResult], active: list[ScoreResult], cfg: Config) -> list[tuple[ScoreResult, str]]:
     items = []
     for r in shortlist:
         _, checking = glance(r, cfg)
         if checking:
-            items.append((r, _stop(checking[0].text)))
+            items.append((r, _stop(friendly(checking[0].text))))
     for r in active:
         if r.listing.status == "nda" and not (r.listing.research or {}).get("deep"):
             items.append((r, "Under NDA, no deep dive yet. Ask Claude to research this listing before you go further."))
@@ -352,7 +371,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
 
 <section class="section" id="shortlist" aria-labelledby="short-h">
   <div class="wrap">
-    <div class="section__head"><h2 id="short-h">Your shortlist. <span class="muted">Top {size} by Full picture.</span></h2><a class="link link--tap" href="/portfolio">See all {len(results)} ranked</a></div>
+    <div class="section__head"><h2 id="short-h">Your shortlist. <span class="muted">Top {size} in ranked order.</span></h2><a class="link link--tap" href="/portfolio">See all {len(results)} ranked</a></div>
     <div class="short">
       {left}
       {_todo(_todo_items(shortlist, active, cfg), counts)}
