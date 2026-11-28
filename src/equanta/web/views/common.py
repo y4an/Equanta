@@ -1,0 +1,111 @@
+"""Small helpers the page renderers share.
+
+Everything here returns HTML that is already escaped, or plain text meant to
+be escaped by the caller (named in each docstring).
+"""
+
+import datetime
+from html import escape
+
+from ...changes import Badge, badges
+from ...config import Config
+from ...models import ScoreResult
+from ...portfolio import STATUSES
+from ...verdict import CALL, MOVE, WATCH
+
+NEXT_STEP = "Screen a listing from the extension or with /equanta on your Mac."
+
+_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+_VERDICT_KEY = {MOVE: "move", CALL: "call", WATCH: "watch"}  # anything else is "pass"
+
+
+def e(text: object) -> str:
+    """Escape for HTML text and attribute values."""
+    return escape(str(text), quote=True)
+
+
+def plural(n: int, word: str, many: str = "") -> str:
+    return f"{n} {word if n == 1 else (many or word + 's')}"
+
+
+def count_words(n: int) -> str:
+    """One to ten as words, anything else as digits."""
+    return _WORDS[n] if 0 <= n <= 10 else str(n)
+
+
+def sentence_case(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def listing_id(r: ScoreResult) -> int:
+    """The portfolio ID, which the pages use in /listing/<id>."""
+    return r.listing.row
+
+
+def headline(r: ScoreResult) -> float:
+    """The score a listing is ranked by: Full picture when it has one."""
+    return r.full_total if r.full_total is not None else r.total
+
+
+def verdict_key(label: str) -> str:
+    return _VERDICT_KEY.get(label, "pass")
+
+
+def flag_count(r: ScoreResult) -> int:
+    # the cap counts as a flag, as it does on the local page
+    return len(r.red_flags) + (1 if r.capped or r.full_capped else 0)
+
+
+def is_active(r: ScoreResult) -> bool:
+    return not r.listing.gone
+
+
+def status_label(r: ScoreResult) -> str:
+    """Your status in words, or '' for a CSV row."""
+    return STATUSES.get(r.listing.status, "")
+
+
+def score_text(x: float | None, capped: bool = False) -> str:
+    if x is None:
+        return "n/a"
+    return f"{x:.1f}{'*' if capped else ''}"
+
+
+def fill(x: float) -> str:
+    """The class that fills a meter to x out of 100 (v0 to v100)."""
+    return f"v{max(0, min(100, round(x)))}"
+
+
+def verdict_chip(label: str) -> str:
+    return f'<span class="chip chip--{verdict_key(label)}">{e(label)}</span>'
+
+
+def badge_chip(b: Badge) -> str:
+    if b.kind == "new":
+        return f'<span class="chip chip--new">{e(b.text)}</span>'
+    if b.kind in ("down", "up"):
+        # one down arrow; the up chip turns it round in CSS
+        return f'<span class="chip chip--{b.kind}"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg>{e(b.text)}</span>'
+    if b.kind == "gone":
+        return f'<span class="chip chip--gone">{e(b.text)}</span>'
+    return f'<span class="chip chip--data">{e(b.text)}</span>'
+
+
+def _days_ago(iso: str, today: str) -> int | None:
+    try:
+        return (datetime.date.fromisoformat(today) - datetime.date.fromisoformat(iso)).days
+    except (ValueError, TypeError):
+        return None
+
+
+def recent_badges(r: ScoreResult, today: str, cfg: Config) -> list[Badge]:
+    """This week's news on a listing: the badges, but 'No longer listed' only
+    when it went gone inside the recent window (the badge itself never expires)."""
+    out = []
+    for b in badges(r.listing, today, cfg.recent_days):
+        if b.kind == "gone":
+            age = _days_ago(r.listing.gone, today)
+            if age is None or not 0 <= age <= cfg.recent_days:
+                continue
+        out.append(b)
+    return out
