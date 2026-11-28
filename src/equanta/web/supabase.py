@@ -8,7 +8,9 @@ URL or the query.
 import contextlib
 import copy
 import datetime
+import http.client
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -34,20 +36,39 @@ class RestError(Exception):
         super().__init__("Database call failed" + (f" ({', '.join(details)})" if details else ""))
 
 
+# PostgREST and Postgres codes look like "23505" or "PGRST116"
+_CODE = re.compile(r"[A-Za-z0-9_]{1,20}")
+# plain http is for a local test server only
+_LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+
 def _error_code(body: bytes) -> str | None:
     try:
         code = json.loads(body).get("code")
     except (ValueError, AttributeError):
         return None
-    return code if isinstance(code, str) else None
+    return code if isinstance(code, str) and _CODE.fullmatch(code) else None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: urllib would resend the service key to the new host."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 class Rest:
     """One PostgREST endpoint, called with the service key."""
 
     def __init__(self, base_url: str, service_key: str, timeout: float):
-        if not base_url.startswith(("http://", "https://")):
-            raise ValueError("The database URL must start with http:// or https://")
+        parts = urllib.parse.urlsplit(base_url)
+        if parts.scheme == "http" and parts.hostname not in _LOCAL_HOSTS:
+            raise ValueError("The database URL must use https:// (http:// is for localhost only)")
+        if parts.scheme not in ("http", "https"):
+            raise ValueError("The database URL must start with https://")
         self._base = base_url.rstrip("/")
         self._key = service_key
         self._timeout = timeout
@@ -72,14 +93,14 @@ class Rest:
             headers["Prefer"] = prefer
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            with _OPENER.open(req, timeout=self._timeout) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
             code = _error_code(e.read())
             if e.code == 409:
                 raise ConflictError() from None
             raise RestError(e.code, code) from None
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
             # the exception text can hold the URL, so only its type is kept
             raise RestError(None, reason=type(getattr(e, "reason", e)).__name__) from None
         if not raw.strip():

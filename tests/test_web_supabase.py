@@ -349,6 +349,89 @@ def test_rest_refuses_non_http_urls(url):
         Rest(url, SERVICE_KEY, 5)
 
 
+@pytest.mark.parametrize("url", ["http://example.com", "http://127.0.0.1.evil.com", "http://evil.com/localhost"])
+def test_rest_refuses_plain_http_off_localhost(url):
+    with pytest.raises(ValueError, match="https"):
+        Rest(url, SERVICE_KEY, 5)
+
+
+@pytest.mark.parametrize("url", ["https://abc.supabase.co", "http://localhost:54321", "http://127.0.0.1:1"])
+def test_rest_accepts_https_and_local_http(url):
+    Rest(url, SERVICE_KEY, 5)
+
+
+def test_rest_does_not_follow_redirects(server):
+    target = server()
+    srv = server(status=307)
+    srv.location = target.url + "/stolen"
+    # a handler that sends the redirect header: reuse the server with a custom reply
+    original = srv.httpd.RequestHandlerClass
+    orig_send = original.send_response
+
+    def send_with_location(handler, code, message=None):
+        orig_send(handler, code, message)
+        handler.send_header("Location", srv.location)
+
+    original.send_response = send_with_location
+    with pytest.raises(RestError) as e:
+        Rest(srv.url, SERVICE_KEY, 5).request("GET", "portfolios", {})
+    assert e.value.status == 307
+    assert len(srv.seen) == 1 and target.seen == []
+
+
+def test_rest_http_client_errors_are_rest_errors(server):
+    # a reply that is not HTTP at all raises http.client.BadStatusLine
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+
+    def junk():
+        conn, _ = sock.accept()
+        conn.recv(4096)
+        conn.sendall(b"garbage\r\n\r\n")
+        conn.close()
+
+    threading.Thread(target=junk, daemon=True).start()
+    try:
+        with pytest.raises(RestError) as e:
+            Rest(f"http://127.0.0.1:{sock.getsockname()[1]}", SERVICE_KEY, 2).request("GET", "usage", {})
+    finally:
+        sock.close()
+    assert e.value.status is None and "BadStatusLine" in str(e.value)
+    assert "garbage" not in str(e.value)
+
+
+@pytest.mark.parametrize("code", ["x" * 21, "has space", "a-b", "<script>", "", "PGRST1\nX", 5])
+def test_rest_odd_error_codes_are_dropped(server, code):
+    srv = server(status=400, body=json.dumps({"code": code}).encode())
+    with pytest.raises(RestError) as e:
+        Rest(srv.url, SERVICE_KEY, 5).request("GET", "usage", {})
+    assert e.value.code is None and str(e.value) == "Database call failed (status 400)"
+
+
+@pytest.mark.parametrize("code", ["23505", "PGRST116", "P0001"])
+def test_rest_normal_error_codes_are_kept(server, code):
+    srv = server(status=400, body=json.dumps({"code": code}).encode())
+    with pytest.raises(RestError) as e:
+        Rest(srv.url, SERVICE_KEY, 5).request("GET", "usage", {})
+    assert e.value.code == code
+
+
+@pytest.mark.parametrize("uid", ["x,user_id.eq.y", "a)", "in.(a,b)", "a%26b=c", "a&user_id=eq.b", "a b#c"])
+def test_odd_ids_stay_inside_one_filter(server, uid):
+    from urllib.parse import parse_qs, urlsplit
+    srv = server()
+    rest = Rest(srv.url, SERVICE_KEY, 5)
+    SupabaseStore(rest, uid).read()
+    SupabaseKeys(rest).revoke(uid, "h1")
+    SupabaseUsage(rest).count(uid, "2026-11")
+    assert len(srv.seen) == 3
+    for _, path, _, _ in srv.seen:
+        query = parse_qs(urlsplit(path).query, keep_blank_values=True)
+        assert query["user_id"] == ["eq." + uid]
+
+
 def test_store_through_the_real_client(server):
     # reads find no row; the save then meets a 409 from the database
     srv = server(status=200, body=b"[]")
@@ -375,6 +458,9 @@ def test_schema_locks_tables():
         assert re.search(rf"alter table (?:public\.)?{t} enable row level security", sql), t
     assert "create policy" not in sql
     assert not re.search(r"grant\b[^;]*\bto\b[^;]*\b(anon|authenticated|public)\b", sql)
+    revoked = re.search(r"revoke all on table ([^;]*?) from [^;]*anon[^;]*authenticated", sql)
+    assert revoked
+    assert {t.strip() for t in revoked.group(1).split(",")} == set(tables)
     assert re.search(r"revoke all on function (?:public\.)?bump_usage\(text, text\) from [^;]*anon[^;]*authenticated", sql)
 
 
