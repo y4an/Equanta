@@ -1,0 +1,209 @@
+"""What Equanta does with a portfolio, in one place.
+
+The connector and the web API both call these methods, so they give the same
+replies and the same refusals. Every refusal is an ActionError with a plain
+message. The store decides where the data lives (a file, or online).
+"""
+
+import contextlib
+import datetime
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+
+from .changes import blank_words, cleared_list, short, summary
+from .config import Config
+from .evidence import check_quotes
+from .memo import render_memo
+from .models import FIELDS
+from .portfolio import (
+    STATUSES, PortfolioError, clear_fields, mark_gone, remove, restore, save_listing, set_status,
+    to_listings,
+)
+from .ratings import set_ratings
+from .report import DISCLAIMER, ranked_table, score_summary
+from .research import run_summary, set_research
+from .scoring import ScoreResult, score_all
+from .store import ConflictError, Store
+from .verdict import verdict
+
+CHANGED = "The listing changed while saving. Check show_portfolio to see where it stands."
+MAYBE_SAVED = " It may not have been saved; check the portfolio before trying again."
+
+
+class ActionError(Exception):
+    """A refusal or a failure, with a message fit to show the user."""
+
+    def __init__(self, message: str, conflict: bool = False, unavailable: bool = False):
+        super().__init__(message)
+        self.conflict = conflict  # True when someone else saved in between
+        self.unavailable = unavailable  # True when the online store could not be reached
+
+
+@dataclass(frozen=True)
+class Saved:
+    listing_id: int
+    text: str
+
+
+def _today() -> str:
+    return datetime.date.today().isoformat()
+
+
+def _verdict_line(r, cfg) -> str:
+    v = verdict(r, cfg)
+    return f"Verdict: {v.label} ({v.meaning})."
+
+
+class Actions:
+    def __init__(self, store: Store, cfg: Config, today: Callable[[], str] = _today):
+        self.store = store
+        self.cfg = cfg
+        self.today = today
+
+    @contextlib.contextmanager
+    def _changing(self, prefix: str = "") -> Iterator[dict]:
+        """Open a change. Store errors become ActionError, with the prefix in front."""
+        try:
+            with self.store.change() as data:
+                yield data
+        except ConflictError as e:
+            raise ActionError(f"{prefix}{e}", conflict=True) from None
+        except PortfolioError as e:
+            if getattr(e, "unavailable", False):
+                # the call may have gone through, so never say "Not saved"
+                raise ActionError(f"{e}.{MAYBE_SAVED}", unavailable=True) from None
+            raise ActionError(f"{prefix}{e}") from None
+        except OSError as e:
+            raise ActionError(f"{prefix}can't write the portfolio ({e.strerror})") from None
+
+    def results(self) -> list[ScoreResult]:
+        """Every saved listing, scored and ranked."""
+        try:
+            data = self.store.read()
+        except PortfolioError as e:
+            raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
+        except OSError as e:
+            raise ActionError(f"can't read the portfolio: {e.strerror}") from None
+        return score_all(to_listings(data), self.cfg)
+
+    def _find(self, listing_id: int):
+        """The listing's rank and result, or ActionError if it was removed meanwhile."""
+        try:
+            results = self.results()
+        except ActionError as e:
+            if e.unavailable:  # we only get here after a save
+                raise ActionError(f"{e}.{MAYBE_SAVED}", unavailable=True) from None
+            raise
+        found = next(((i, r) for i, r in enumerate(results, 1) if r.listing.row == listing_id), None)
+        if found is None:  # another run removed it after our change was saved
+            raise ActionError(CHANGED)
+        return found[0], found[1], len(results)
+
+    def _screen_lines(self, rank: int, r, total: int) -> list[str]:
+        flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
+        return [
+            f"{score_summary(r)}, rank {rank} of {total}.",
+            _verdict_line(r, self.cfg),
+            "Red flags to verify:" if flags else "No red flags found by screening (that does not mean there are none).",
+            *[f"- {short(f, 200)}" for f in flags],
+            DISCLAIMER,
+        ]
+
+    def add_listing(self, fields: dict[str, str], quotes: dict[str, str], source_url: str = "") -> Saved:
+        unknown_fields = sorted(set(fields) - set(FIELDS))
+        if unknown_fields:
+            raise ActionError(f"fields has unknown fields: {short(', '.join(unknown_fields), 200)}. Use: {', '.join(FIELDS)}")
+        fields = {k: v.strip() for k, v in fields.items() if v and v.strip()}
+        quotes = {k: v.strip() for k, v in (quotes or {}).items() if v and v.strip()}
+        unknown = sorted(set(quotes) - set(FIELDS))
+        if unknown:
+            raise ActionError(f"quotes has unknown fields: {short(', '.join(unknown), 200)}. Use: {', '.join(FIELDS)}")
+        problems = check_quotes(fields, quotes)
+        if problems:
+            raise ActionError("Not saved. " + " ".join(problems))
+        with self._changing("Not saved: ") as data:
+            entry, upd = save_listing(data, fields, source_url=source_url, quotes=quotes,
+                                      today=self.today())
+        rank, r, total = self._find(entry["id"])
+        if upd:
+            back = " It is listed again (it was marked no longer listed)." if upd.was_gone else ""
+            if upd.changes:
+                head = f"Updated #{entry['id']} {short(r.listing.label)}: {short(summary(upd.changes, entry.get("history"), entry["fields"]["asking_price"]), 300)}.{back}"
+            else:
+                head = f"No changes since {upd.previous_check} (#{entry['id']} {short(r.listing.label)}).{back}"
+        else:
+            head = f"Saved as portfolio ID {entry['id']}: {short(r.listing.label)}."
+        return Saved(entry["id"], "\n".join([head, *self._screen_lines(rank, r, total)]))
+
+    def show_portfolio(self) -> str:
+        results = self.results()
+        if not results:
+            return "The portfolio is empty. Add a listing with add_listing."
+        return ranked_table(results, self.cfg, source=self.store.label,
+                            ids=[r.listing.row for r in results], show_status=True)
+
+    def get_memo(self, listing_id: int) -> str:
+        results = self.results()
+        for rank, r in enumerate(results, 1):
+            if r.listing.row == listing_id:
+                return render_memo(rank, len(results), r, self.cfg)
+        raise ActionError(f"No listing with ID {listing_id}. Use show_portfolio to see the IDs.")
+
+    def set_status(self, listing_id: int, status: str = "", note: str | None = None) -> str:
+        with self._changing("Not changed: ") as data:
+            before = next((x.get("status", "new") for x in data["listings"] if x["id"] == listing_id), "")
+            entry = set_status(data, listing_id, status.strip() or None, note,
+                               today=self.today(), max_note=self.cfg.note_max_chars)
+        name = short(entry["fields"].get("name") or "(unnamed)")
+        note_text = f' Note: "{short(entry["note"], 200)}".' if entry.get("note") else " No note."
+        was = f" (was {STATUSES.get(before, before)})" if before and before != entry["status"] else ""
+        tip = (f" A deep dive is available: ask Claude to research ID {listing_id}."
+               if entry["status"] == "nda" else "")
+        return f"ID {listing_id} {name}: {STATUSES[entry['status']]}{was}.{note_text}{tip}"
+
+    def save_research(self, listing_id: int, depth: str, findings: list[dict],
+                      researchers: int = 1, brand: str = "") -> str:
+        with self._changing("Not saved: ") as data:
+            run = set_research(data, listing_id, depth, findings, researchers,
+                               self.today(), limits=self.cfg.research, brand=brand)
+        n, srcs = run_summary(run)
+        return (f"Saved {n} finding{'' if n == 1 else 's'} from {srcs} source{'' if srcs == 1 else 's'} "
+                f"for ID {listing_id} ({depth}).")
+
+    def save_ratings(self, listing_id: int, ratings: dict[str, dict]) -> str:
+        with self._changing("Not saved: ") as data:
+            saved = set_ratings(data, listing_id, ratings, self.today(), cfg=self.cfg)
+        _, r, _ = self._find(listing_id)
+        n = len(saved)
+        return f"Saved {n} rating{'' if n == 1 else 's'} for ID {listing_id}. {score_summary(r)}. {_verdict_line(r, self.cfg)}"
+
+    def mark_gone(self, listing_id: int, gone: bool = True) -> str:
+        with self._changing("Not changed: ") as data:
+            entry = mark_gone(data, listing_id, gone, self.today())
+        name = short(entry["fields"].get("name") or "(unnamed)")
+        if gone:
+            return f"ID {listing_id} {name}: marked no longer listed (since {entry['gone']})."
+        return f"ID {listing_id} {name}: no longer marked as gone."
+
+    def clear_fields(self, listing_id: int, fields: list[str]) -> str:
+        with self._changing("Not changed: ") as data:
+            done = clear_fields(data, listing_id, fields, today=self.today())
+        who = f"#{listing_id} {short(done.name or '(unnamed)')}"
+        blank = blank_words(done.already_blank)
+        if not done.changes:
+            return f"Nothing to clear: {blank} on {who}.\n{DISCLAIMER}"
+        rank, r, total = self._find(listing_id)
+        also = f" ({blank})" if blank else ""
+        head = f"Cleared {short(cleared_list(done.changes), 300)} on {who}{also}."
+        return "\n".join([head, *self._screen_lines(rank, r, total)])
+
+    def remove(self, listing_id: int) -> str:
+        with self._changing() as data:
+            entry = remove(data, listing_id, self.today())
+        return (f"Removed ID {listing_id}: {short(entry['fields'].get('name') or '(unnamed)')}. "
+                f"It is archived; undo with restore_listing(listing_id={listing_id}).")
+
+    def restore(self, listing_id: int) -> str:
+        with self._changing() as data:
+            entry = restore(data, listing_id)
+        return f"Restored ID {listing_id}: {short(entry['fields'].get('name') or '(unnamed)')}."

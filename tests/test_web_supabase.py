@@ -1,0 +1,497 @@
+"""Supabase store, keys and usage over PostgREST. Fakes and a local server only."""
+
+import copy
+import json
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+from equanta import portfolio
+from equanta.portfolio import PortfolioError
+from equanta.store import ConflictError
+from equanta.web.keys import hash_key, new_key
+from equanta.portfolio import PortfolioError
+from equanta.web.supabase import KeyExistsError, Rest, RestError, SupabaseKeys, SupabaseStore, SupabaseUsage
+
+SERVICE_KEY = "service-key-SECRET-123"
+SCHEMA = Path(__file__).resolve().parent.parent / "src" / "equanta" / "web" / "schema.sql"
+
+
+class FakeRest:
+    """In-memory stand-in for the PostgREST calls the three classes make."""
+
+    PRIMARY = {"portfolios": ("user_id",), "api_keys": ("key_hash",), "usage": ("user_id", "month")}
+
+    def __init__(self):
+        self.tables = {name: [] for name in self.PRIMARY}
+        self.calls = []
+
+    @staticmethod
+    def _match(row, query):
+        for col, cond in query.items():
+            if col in ("select", "limit"):
+                continue
+            op, _, val = cond.partition(".")
+            if op == "eq" and str(row.get(col)) != val:
+                return False
+            if op == "is" and val == "null" and row.get(col) is not None:
+                return False
+        return True
+
+    def request(self, method, table, query, body=None, prefer=None):
+        self.calls.append((method, table, dict(query), copy.deepcopy(body), prefer))
+        if table == "rpc/bump_usage":
+            key = {"user_id": body["p_user"], "month": body["p_month"]}
+            rows = self.tables["usage"]
+            hit = [r for r in rows if self._match(r, {k: f"eq.{v}" for k, v in key.items()})]
+            if hit:
+                hit[0]["screens"] += 1
+                return [hit[0]["screens"]]
+            rows.append({**key, "screens": 1})
+            return [1]
+        rows = self.tables[table]
+        if method == "GET":
+            return [copy.deepcopy(r) for r in rows if self._match(r, query)]
+        if method == "POST":
+            pk = self.PRIMARY[table]
+            if any(all(r[c] == body[c] for c in pk) for r in rows):
+                raise ConflictError("duplicate")
+            rows.append(copy.deepcopy(body))
+            return [copy.deepcopy(body)] if prefer == "return=representation" else []
+        if method == "PATCH":
+            hit = [r for r in rows if self._match(r, query)]
+            for r in hit:
+                r.update(copy.deepcopy(body))
+            return [copy.deepcopy(r) for r in hit] if prefer == "return=representation" else []
+        raise AssertionError(method)
+
+
+def _add(data, name):
+    portfolio.add(data, {"name": name})
+
+
+def _names(store):
+    return [e["fields"]["name"] for e in store.read()["listings"]]
+
+
+def test_store_first_save_inserts():
+    rest = FakeRest()
+    store = SupabaseStore(rest, "alice")
+    assert store.label == "online"
+    assert store.read() == portfolio.empty()
+    with store.change() as data:
+        _add(data, "Cafe")
+    assert _names(store) == ["Cafe"]
+    (row,) = rest.tables["portfolios"]
+    assert (row["user_id"], row["version"]) == ("alice", 1)
+    post = [c for c in rest.calls if c[0] == "POST"]
+    assert len(post) == 1 and post[0][4] == "return=representation"
+
+
+def test_store_update_bumps_version():
+    rest = FakeRest()
+    store = SupabaseStore(rest, "alice")
+    for name in ("A", "B"):
+        with store.change() as data:
+            _add(data, name)
+    assert _names(store) == ["A", "B"]
+    assert rest.tables["portfolios"][0]["version"] == 2
+    patch = [c for c in rest.calls if c[0] == "PATCH"]
+    assert patch[0][2]["user_id"] == "eq.alice" and patch[0][2]["version"] == "eq.1"
+    assert patch[0][4] == "return=representation"
+
+
+def test_store_no_edit_saves_nothing():
+    rest = FakeRest()
+    store = SupabaseStore(rest, "alice")
+    with store.change():
+        pass
+    with store.change() as data:
+        _add(data, "A")
+    rest.calls.clear()
+    with store.change() as data:
+        data["listings"][0]
+    assert [c[0] for c in rest.calls] == ["GET"]
+
+
+def test_store_exception_saves_nothing():
+    rest = FakeRest()
+    store = SupabaseStore(rest, "alice")
+    with pytest.raises(RuntimeError):
+        with store.change() as data:
+            _add(data, "A")
+            raise RuntimeError("boom")
+    assert rest.tables["portfolios"] == []
+
+
+def test_store_conflict_on_stale_version():
+    rest = FakeRest()
+    one, two = SupabaseStore(rest, "alice"), SupabaseStore(rest, "alice")
+    # with a row already saved
+    with one.change() as data:
+        _add(data, "Base")
+    with pytest.raises(ConflictError, match="changed while saving"):
+        with one.change() as a:
+            _add(a, "A")
+            with two.change() as b:
+                _add(b, "B")
+    assert _names(one) == ["Base", "B"]
+    # first save race: both see no row
+    rest2 = FakeRest()
+    one, two = SupabaseStore(rest2, "bob"), SupabaseStore(rest2, "bob")
+    with pytest.raises(ConflictError):
+        with one.change() as a:
+            _add(a, "A")
+            with two.change() as b:
+                _add(b, "B")
+    assert _names(one) == ["B"]
+
+
+def test_store_users_are_separate():
+    rest = FakeRest()
+    alice, bob = SupabaseStore(rest, "alice"), SupabaseStore(rest, "bob")
+    with alice.change() as data:
+        _add(data, "Alice cafe")
+    assert _names(bob) == []
+    with bob.change() as data:
+        _add(data, "Bob shop")
+    assert _names(alice) == ["Alice cafe"]
+    assert all(c[2].get("user_id") == "eq.alice" for c in rest.calls if c[0] == "PATCH")
+
+
+def test_store_rejects_bad_doc():
+    rest = FakeRest()
+    store = SupabaseStore(rest, "alice")
+    with pytest.raises(PortfolioError):
+        with store.change() as data:
+            data["listings"] = "nonsense"
+    assert rest.tables["portfolios"] == [] and not [c for c in rest.calls if c[0] != "GET"]
+    # a bad doc already in the database is refused on read
+    rest.tables["portfolios"].append({"user_id": "alice", "doc": {"version": 1}, "version": 1})
+    with pytest.raises(PortfolioError):
+        store.read()
+
+
+def test_keys_and_usage_round_trip():
+    rest = FakeRest()
+    keys, usage = SupabaseKeys(rest), SupabaseUsage(rest)
+    key = new_key()
+    keys.add("alice", hash_key(key), "laptop")
+    assert keys.user_for(hash_key(key)) == "alice"
+    assert keys.user_for(hash_key("eq_other")) is None
+    assert key not in json.dumps(rest.tables)
+    with pytest.raises(KeyExistsError):
+        keys.add("mallory", hash_key(key), "stolen")
+    assert keys.user_for(hash_key(key)) == "alice"
+    assert keys.revoke("alice", hash_key(key)) is True
+    assert keys.user_for(hash_key(key)) is None
+    assert keys.revoke("alice", hash_key(key)) is False
+
+    assert usage.count("alice", "2026-11") == 0
+    assert [usage.bump("alice", "2026-11") for _ in range(3)] == [1, 2, 3]
+    assert usage.count("alice", "2026-11") == 3
+    assert usage.count("alice", "2026-12") == 0 and usage.count("bob", "2026-11") == 0
+    assert usage.bump("bob", "2026-11") == 1
+
+
+def test_bob_cannot_revoke_alices_key():
+    rest = FakeRest()
+    keys = SupabaseKeys(rest)
+    keys.add("alice", "h1", "laptop")
+    assert keys.revoke("bob", "h1") is False
+    assert keys.user_for("h1") == "alice"
+    patch = [c for c in rest.calls if c[0] == "PATCH"]
+    assert patch[0][2]["user_id"] == "eq.bob" and patch[0][2]["key_hash"] == "eq.h1"
+
+
+# --- the real HTTP client against a local server ---
+
+
+class _Server:
+    def __init__(self, status=200, body=b"[]"):
+        self.status, self.body, self.seen = status, body, []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _go(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                seen = {k.lower(): v for k, v in self.headers.items()}
+                outer.seen.append((self.command, self.path, seen, self.rfile.read(length)))
+                self.send_response(outer.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(outer.body)))
+                self.end_headers()
+                self.wfile.write(outer.body)
+
+            do_GET = do_POST = do_PATCH = _go
+
+            def log_message(self, *a):
+                pass
+
+        self.httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_port}"
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+@pytest.fixture
+def server():
+    made = []
+
+    def make(**kw):
+        s = _Server(**kw)
+        made.append(s)
+        return s
+
+    yield make
+    for s in made:
+        s.close()
+
+
+def test_rest_sends_headers_and_query(server):
+    srv = server(body=b'[{"doc": 1}]')
+    rest = Rest(srv.url + "/", SERVICE_KEY, 5)
+    out = rest.request("PATCH", "portfolios", {"user_id": "eq.a b&c", "version": "eq.3"},
+                       body={"doc": {"x": 1}}, prefer="return=representation")
+    assert out == [{"doc": 1}]
+    method, path, headers, body = srv.seen[0]
+    assert method == "PATCH"
+    assert path == "/rest/v1/portfolios?user_id=eq.a+b%26c&version=eq.3"
+    assert headers["apikey"] == SERVICE_KEY
+    assert headers["authorization"] == f"Bearer {SERVICE_KEY}"
+    assert headers["prefer"] == "return=representation"
+    assert headers["content-type"] == "application/json"
+    assert json.loads(body) == {"doc": {"x": 1}}
+
+
+def test_rest_no_body_no_prefer(server):
+    srv = server()
+    Rest(srv.url, SERVICE_KEY, 5).request("GET", "usage", {})
+    method, path, headers, body = srv.seen[0]
+    assert path == "/rest/v1/usage" and body == b"" and "prefer" not in headers
+
+
+def test_rest_rpc_scalar_is_wrapped_in_a_list(server):
+    srv = server(body=b"7")
+    out = Rest(srv.url, SERVICE_KEY, 5).request("POST", "rpc/bump_usage", {}, body={"p_user": "a", "p_month": "m"})
+    assert out == [7]
+    assert srv.seen[0][1] == "/rest/v1/rpc/bump_usage"
+
+
+def test_rest_empty_reply_is_an_empty_list(server):
+    srv = server(status=201, body=b"")
+    assert Rest(srv.url, SERVICE_KEY, 5).request("POST", "api_keys", {}, body={"a": 1}) == []
+
+
+def test_rest_409_is_conflict(server):
+    srv = server(status=409, body=b'{"code": "23505", "message": "duplicate key"}')
+    with pytest.raises(ConflictError):
+        Rest(srv.url, SERVICE_KEY, 5).request("POST", "portfolios", {}, body={"a": 1})
+
+
+def test_rest_error_is_a_portfolio_error_with_a_plain_message():
+    err = RestError(503)
+    assert isinstance(err, PortfolioError) and not isinstance(err, ConflictError)
+    assert str(err) == "Can't reach the online portfolio right now (status 503)"
+    assert str(RestError(None, reason="URLError")) == "Can't reach the online portfolio right now (URLError)"
+
+
+def test_adding_a_repeated_key_is_a_key_error(server):
+    srv = server(status=409, body=b'{"code": "23505"}')
+    keys = SupabaseKeys(Rest(srv.url, SERVICE_KEY, 5))
+    with pytest.raises(KeyExistsError, match="That key already exists.") as e:
+        keys.add("alice", "h1", "laptop")
+    assert isinstance(e.value, PortfolioError) and not isinstance(e.value, ConflictError)
+    assert str(e.value) == "That key already exists."
+    assert e.value.__suppress_context__
+
+
+def test_rest_error_has_status_and_code_only(server):
+    srv = server(status=400, body=b'{"code": "PGRST100", "message": "secret detail eq.alice"}')
+    with pytest.raises(RestError) as e:
+        Rest(srv.url, SERVICE_KEY, 5).request("GET", "portfolios", {"user_id": "eq.alice"})
+    text = str(e.value)
+    assert "400" in text and "PGRST100" in text
+    assert (e.value.status, e.value.code) == (400, "PGRST100")
+    assert "secret detail" not in text
+
+
+def test_rest_error_without_json_body(server):
+    srv = server(status=502, body=b"<html>bad gateway</html>")
+    with pytest.raises(RestError) as e:
+        Rest(srv.url, SERVICE_KEY, 5).request("GET", "portfolios", {})
+    assert e.value.status == 502 and e.value.code is None and "502" in str(e.value)
+
+
+def test_rest_error_hides_key(server):
+    srv = server(status=401, body=SERVICE_KEY.encode())
+    with pytest.raises(RestError) as e:
+        Rest(srv.url, SERVICE_KEY, 5).request("GET", "portfolios", {"user_id": "eq.alice"})
+    shown = str(e.value) + repr(e.value)
+    assert SERVICE_KEY not in shown and "alice" not in shown and "127.0.0.1" not in shown
+
+
+def test_rest_unreachable_hides_key_and_url():
+    # nothing listens on this port
+    probe = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    port = probe.server_port
+    probe.server_close()
+    with pytest.raises(RestError) as e:
+        Rest(f"http://127.0.0.1:{port}", SERVICE_KEY, 1).request("GET", "portfolios", {"user_id": "eq.alice"})
+    shown = str(e.value) + repr(e.value)
+    assert SERVICE_KEY not in shown and "alice" not in shown and "127.0.0.1" not in shown
+    assert e.value.__suppress_context__ and e.value.__cause__ is None
+
+
+def test_rest_timeout_is_a_rest_error():
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)  # accepts connections but never answers
+    try:
+        with pytest.raises(RestError):
+            Rest(f"http://127.0.0.1:{sock.getsockname()[1]}", SERVICE_KEY, 0.2).request("GET", "usage", {})
+    finally:
+        sock.close()
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://x", "", "example.com"])
+def test_rest_refuses_non_http_urls(url):
+    with pytest.raises(ValueError):
+        Rest(url, SERVICE_KEY, 5)
+
+
+@pytest.mark.parametrize("url", ["http://example.com", "http://127.0.0.1.evil.com", "http://evil.com/localhost"])
+def test_rest_refuses_plain_http_off_localhost(url):
+    with pytest.raises(ValueError, match="https"):
+        Rest(url, SERVICE_KEY, 5)
+
+
+@pytest.mark.parametrize("url", ["https://abc.supabase.co", "http://localhost:54321", "http://127.0.0.1:1"])
+def test_rest_accepts_https_and_local_http(url):
+    Rest(url, SERVICE_KEY, 5)
+
+
+def test_rest_does_not_follow_redirects(server):
+    target = server()
+    srv = server(status=307)
+    srv.location = target.url + "/stolen"
+    # a handler that sends the redirect header: reuse the server with a custom reply
+    original = srv.httpd.RequestHandlerClass
+    orig_send = original.send_response
+
+    def send_with_location(handler, code, message=None):
+        orig_send(handler, code, message)
+        handler.send_header("Location", srv.location)
+
+    original.send_response = send_with_location
+    with pytest.raises(RestError) as e:
+        Rest(srv.url, SERVICE_KEY, 5).request("GET", "portfolios", {})
+    assert e.value.status == 307
+    assert len(srv.seen) == 1 and target.seen == []
+
+
+def test_rest_http_client_errors_are_rest_errors(server):
+    # a reply that is not HTTP at all raises http.client.BadStatusLine
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+
+    def junk():
+        conn, _ = sock.accept()
+        conn.recv(4096)
+        conn.sendall(b"garbage\r\n\r\n")
+        conn.close()
+
+    threading.Thread(target=junk, daemon=True).start()
+    try:
+        with pytest.raises(RestError) as e:
+            Rest(f"http://127.0.0.1:{sock.getsockname()[1]}", SERVICE_KEY, 2).request("GET", "usage", {})
+    finally:
+        sock.close()
+    assert e.value.status is None and "BadStatusLine" in str(e.value)
+    assert "garbage" not in str(e.value)
+
+
+@pytest.mark.parametrize("code", ["x" * 21, "has space", "a-b", "<script>", "", "PGRST1\nX", 5])
+def test_rest_odd_error_codes_are_dropped(server, code):
+    srv = server(status=400, body=json.dumps({"code": code}).encode())
+    with pytest.raises(RestError) as e:
+        Rest(srv.url, SERVICE_KEY, 5).request("GET", "usage", {})
+    assert e.value.code is None and str(e.value) == "Can't reach the online portfolio right now (status 400)"
+
+
+@pytest.mark.parametrize("code", ["23505", "PGRST116", "P0001"])
+def test_rest_normal_error_codes_are_kept(server, code):
+    srv = server(status=400, body=json.dumps({"code": code}).encode())
+    with pytest.raises(RestError) as e:
+        Rest(srv.url, SERVICE_KEY, 5).request("GET", "usage", {})
+    assert e.value.code == code
+
+
+@pytest.mark.parametrize("uid", ["x,user_id.eq.y", "a)", "in.(a,b)", "a%26b=c", "a&user_id=eq.b", "a b#c"])
+def test_odd_ids_stay_inside_one_filter(server, uid):
+    from urllib.parse import parse_qs, urlsplit
+    srv = server()
+    rest = Rest(srv.url, SERVICE_KEY, 5)
+    SupabaseStore(rest, uid).read()
+    SupabaseKeys(rest).revoke(uid, "h1")
+    SupabaseUsage(rest).count(uid, "2026-11")
+    assert len(srv.seen) == 3
+    for _, path, _, _ in srv.seen:
+        query = parse_qs(urlsplit(path).query, keep_blank_values=True)
+        assert query["user_id"] == ["eq." + uid]
+
+
+def test_store_through_the_real_client(server):
+    # reads find no row; the save then meets a 409 from the database
+    srv = server(status=200, body=b"[]")
+    store = SupabaseStore(Rest(srv.url, SERVICE_KEY, 5), "alice")
+    with pytest.raises(ConflictError):
+        with store.change() as data:
+            _add(data, "A")
+            srv.status, srv.body = 409, b'{"code": "23505"}'
+    assert [c[0] for c in srv.seen] == ["GET", "POST"]
+
+
+# --- the schema ---
+
+
+def _schema():
+    return re.sub(r"--.*", "", SCHEMA.read_text())
+
+
+def test_schema_locks_tables():
+    sql = _schema().lower()
+    tables = re.findall(r"create table (?:if not exists )?(?:public\.)?(\w+)", sql)
+    assert sorted(tables) == ["api_keys", "portfolios", "usage"]
+    for t in tables:
+        assert re.search(rf"alter table (?:public\.)?{t} enable row level security", sql), t
+    assert "create policy" not in sql
+    assert not re.search(r"grant\b[^;]*\bto\b[^;]*\b(anon|authenticated|public)\b", sql)
+    revoked = re.search(r"revoke all on table ([^;]*?) from [^;]*anon[^;]*authenticated", sql)
+    assert revoked
+    assert {t.strip() for t in revoked.group(1).split(",")} == set(tables)
+    assert re.search(
+        r"alter default privileges in schema public revoke all on tables from [^;]*anon[^;]*authenticated", sql)
+    assert re.search(r"revoke all on function (?:public\.)?bump_usage\(text, text\) from [^;]*anon[^;]*authenticated", sql)
+
+
+def test_schema_columns_and_atomic_bump():
+    sql = re.sub(r"[ \t]+", " ", _schema().lower())
+    assert re.search(r"key_hash\s+text primary key", sql)
+    assert re.search(r"user_id text primary key,\s*doc jsonb not null,\s*version int not null", sql)
+    assert re.search(r"primary key \(user_id, month\)", sql)
+    assert "revoked_at timestamptz" in sql
+    fn = sql[sql.index("create or replace function"):]
+    assert "p_user text, p_month text" in fn and "returns int" in fn
+    assert "set search_path = public" in fn
+    assert "insert into" in fn and "on conflict (user_id, month) do update" in fn
+    assert "screens = usage.screens + 1" in fn and "returning screens" in fn

@@ -1,0 +1,45 @@
+-- Equanta online: the database tables. Run once in the Supabase SQL editor.
+--
+-- Only the server's service role may touch these tables. Row level security
+-- is on with no policies, so browser clients (anon and signed-in) are denied
+-- everything. This is the second lock; the first is that the web API checks
+-- the personal key before any query.
+
+create table if not exists portfolios (
+    user_id text primary key,
+    doc     jsonb not null,
+    version int not null
+);
+alter table portfolios enable row level security;
+
+create table if not exists api_keys (
+    key_hash   text primary key,       -- sha256 of the key; the key is never stored
+    user_id    text not null,
+    label      text,
+    created_at timestamptz default now(),
+    revoked_at timestamptz
+);
+alter table api_keys enable row level security;
+
+create table if not exists usage (
+    user_id text,
+    month   text,                      -- "YYYY-MM"
+    screens int not null default 0,
+    primary key (user_id, month)
+);
+alter table usage enable row level security;
+
+-- Supabase grants new public tables to anon and authenticated by default.
+-- Take that away, so row level security is not the only lock.
+revoke all on table portfolios, api_keys, usage from anon, authenticated;
+-- Tables made later start locked too.
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+
+-- Add one screen and return the new count, in a single atomic statement.
+create or replace function bump_usage(p_user text, p_month text) returns int
+language sql set search_path = public as $$
+    insert into usage (user_id, month, screens) values (p_user, p_month, 1)
+    on conflict (user_id, month) do update set screens = usage.screens + 1
+    returning screens;
+$$;
+revoke all on function bump_usage(text, text) from public, anon, authenticated;

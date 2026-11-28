@@ -220,3 +220,19 @@ multiple_median = 2.26    # calk-usa median
 fit = 30
 multiple_median = 1.85    # calk-usa median
 sde_margin_typical = 0.181 # bigideasdb
+
+[online]                  # the hosted version (web API and field reader)
+reader_model = "claude-haiku-5-5"  # model that reads listing text into fields.
+                          # ASSUMPTION: a small, fast model
+                          # is enough to copy fields
+reader_max_tokens = 2000  # most tokens the reader writes back. ASSUMPTION: 8
+                          # short fields plus their quotes
+page_text_max_chars = 200000  # longest page text accepted. ASSUMPTION:
+                          # about 200 KB covers a long listing page
+max_body_bytes = 1000000  # biggest request body accepted. ASSUMPTION: 200k chars
+                          # of page text, JSON-escaped, can pass 300 KB; Vercel's
+                          # limit is 4.5 MB
+monthly_screens_max = 2000  # screens per user per month. ASSUMPTION: a
+                          # safe monthly cap on paid page reads
+db_timeout_seconds = 10   # wait for one database call. ASSUMPTION: a PostgREST
+                          # call takes well under a second

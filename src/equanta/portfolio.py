@@ -136,6 +136,12 @@ def _check_shape(data) -> None:
         raise PortfolioError("portfolio file's next_id is not above every listing ID")
 
 
+def validate(data: object) -> dict:
+    """Check the portfolio layout and return it. Raises PortfolioError."""
+    _check_shape(data)
+    return data  # type: ignore[return-value]
+
+
 def load(path: str | Path) -> dict:
     """Read the portfolio. A missing file is an empty portfolio."""
     path = Path(path)
@@ -146,8 +152,7 @@ def load(path: str | Path) -> dict:
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         # never overwrite a file we can't read; the user may fix it by hand
         raise PortfolioError(f"{path} is not valid JSON ({e}). Fix or move it.") from None
-    _check_shape(data)
-    return data
+    return validate(data)
 
 
 def _make_folder(folder: Path) -> None:
