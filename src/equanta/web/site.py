@@ -1,0 +1,635 @@
+"""The website: server-rendered pages as a plain WSGI app.
+
+Pages are pure functions in `views/`; this file does the plumbing: sign-in
+sessions, CSRF checks, security headers, forms, and the same Actions the API
+and the connector use. It logs nothing, and it never puts a token, a password,
+page text or an internal error in a reply or a link.
+"""
+
+import datetime
+import hmac
+import http
+import importlib
+import importlib.resources
+import json
+import re
+import secrets
+import urllib.parse
+from collections.abc import Callable
+from html import escape
+
+from .. import portfolio
+from ..actions import ActionError, Actions
+from ..config import Config
+from ..portfolio import PortfolioError, to_listings
+from ..report import DISCLAIMER
+from ..scoring import score_all
+from ..store import ConflictError, Store
+from .auth import Auth, AuthError, Session
+from .keys import KeyStore, hash_key, is_key_id, new_key
+from .views.layout import MARK, STATEMENT, bare
+
+_NONCE_BYTES = 16  # a fresh page nonce: 128 random bits
+_CSRF_BYTES = 16  # the random half of a CSRF pair: 128 random bits
+_MIN_SECRET_BYTES = 16  # a signing secret shorter than this is refused
+_MAX_FORM_FIELDS = 20  # a form here has at most a handful of fields
+_TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{1,4096}")  # what a cookie token may hold
+_CSRF_VALUE = re.compile(rf"[0-9a-f]{{{_CSRF_BYTES * 2}}}")
+_CODE = re.compile(r"[A-Za-z0-9._~-]{1,2048}")  # a Google sign-in code
+_HOST = re.compile(r"[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?")
+_FORM_TYPE = "application/x-www-form-urlencoded"
+_HTML = "text/html; charset=utf-8"
+
+_STATIC = {  # the only files served from web/static/
+    "style.css": "text/css; charset=utf-8",
+    "app.js": "text/javascript; charset=utf-8",
+    "favicon.svg": "image/svg+xml",
+}
+
+BAD_SIGNIN = "That email and password do not match."
+NOT_ALLOWED = "This account is not set up to use Equanta yet."
+GOOGLE_OFF = "Google sign-in is not set up."
+GOOGLE_STALE = "That Google sign-in did not finish. Please try again."
+FORM_BAD = "That form could not be read. Reload the page and try again."
+CSRF_FAILED = "That request could not be checked. Reload the page and try again."
+SERVER_ERROR = "Something went wrong on our side. Nothing was shown or changed that you did not ask for."
+UNAVAILABLE = "The portfolio can't be reached right now. Try again in a moment."
+SIGNIN_DOWN = "Sign-in is unavailable right now. Try again in a moment."
+MAC_COPY = "A copy on your Mac, if you have one, is not touched."
+
+
+class _Out:
+    """One reply, before the standard headers are added."""
+
+    def __init__(self, status: int, body: bytes = b"", ctype: str = _HTML,
+                 headers: list[tuple[str, str]] | None = None, cache: str | None = None):
+        self.status, self.body, self.ctype = status, body, ctype
+        self.headers = headers or []
+        self.cache = cache  # a Cache-Control value; None means no-store
+
+
+class _Stop(Exception):
+    """Stop now and send this reply."""
+
+    def __init__(self, out: _Out):
+        super().__init__()
+        self.out = out
+
+
+def _today() -> str:
+    return datetime.date.today().isoformat()
+
+
+class _RealViews:
+    """The real page modules, imported when first used."""
+
+    def __getattr__(self, name: str):
+        return importlib.import_module(f"equanta.web.views.{name}")
+
+
+def _clean_label(text: str, limit: int) -> str:
+    # one line of plain text, capped
+    text = "".join(c if c.isprintable() else " " for c in text)
+    return " ".join(text.split())[:limit]
+
+
+class _Req:
+    """One request: its cookies, nonce, CSRF pair and the cookies to send back."""
+
+    def __init__(self, site: "_Site", environ: dict):
+        self.site, self.environ = site, environ
+        self.method = environ.get("REQUEST_METHOD", "GET").upper()
+        self.path = environ.get("PATH_INFO", "") or "/"
+        self.nonce = secrets.token_urlsafe(_NONCE_BYTES)
+        self.set_cookies: list[str] = []
+        self.cookies = self._parse_cookies(environ.get("HTTP_COOKIE", ""))
+        self._csrf: str | None = None
+        self._form: dict[str, str] | None = None
+        self.user: tuple[str, str] | None = None
+        self.access: str | None = None  # the access token this request ended up with
+        self._checked = False
+
+    @staticmethod
+    def _parse_cookies(header: str) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for pair in header.split(";"):
+            name, sep, value = pair.strip().partition("=")
+            if sep and name and name not in out:
+                out[name] = value.strip()
+        return out
+
+    def cookie(self, base: str) -> str:
+        value = self.cookies.get(self.site.cookie_name(base), "")
+        return value if _TOKEN.fullmatch(value) else ""
+
+    def query(self) -> dict[str, str]:
+        raw = self.environ.get("QUERY_STRING", "")
+        try:
+            pairs = urllib.parse.parse_qs(raw, keep_blank_values=True, max_num_fields=_MAX_FORM_FIELDS)
+        except ValueError:
+            return {}
+        return {k: v[0] for k, v in pairs.items()}
+
+    # CSRF: a random value lives in a cookie; the form carries its HMAC
+
+    def _csrf_random(self) -> str:
+        if self._csrf is None:
+            sent = self.cookies.get(self.site.cookie_name("csrf"), "")
+            if _CSRF_VALUE.fullmatch(sent):
+                self._csrf = sent
+            else:
+                self.new_csrf()
+        return self._csrf
+
+    def new_csrf(self) -> None:
+        self._csrf = secrets.token_hex(_CSRF_BYTES)
+        self.site.add_cookie(self, "csrf", self._csrf, self.site.cfg.site.cookie_max_age_seconds)
+
+    @property
+    def csrf(self) -> str:
+        """The value to put in a form's hidden csrf field."""
+        return self.site.sign(self._csrf_random())
+
+    def csrf_ok(self) -> bool:
+        sent = self.cookies.get(self.site.cookie_name("csrf"), "")
+        if not _CSRF_VALUE.fullmatch(sent):
+            return False
+        return hmac.compare_digest(self.form().get("csrf", "").encode(), self.site.sign(sent).encode())
+
+    # the form body
+
+    def form(self) -> dict[str, str]:
+        if self._form is not None:
+            return self._form
+        site = self.site
+        ctype = self.environ.get("CONTENT_TYPE", "").split(";")[0].strip().lower()
+        if ctype != _FORM_TYPE:
+            raise _Stop(site.message(self, 415, "That form was not understood", FORM_BAD))
+        try:
+            length = int(self.environ.get("CONTENT_LENGTH") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            raise _Stop(site.message(self, 400, "That form was not understood", FORM_BAD))
+        if length > site.cfg.site.form_max_bytes:
+            raise _Stop(site.message(self, 413, "That form is too large", "Shorten it and try again."))
+        raw = self.environ["wsgi.input"].read(length) if length else b""
+        try:
+            pairs = urllib.parse.parse_qs(raw.decode("utf-8"), keep_blank_values=True,
+                                          max_num_fields=_MAX_FORM_FIELDS)
+        except (ValueError, UnicodeDecodeError):
+            raise _Stop(site.message(self, 400, "That form was not understood", FORM_BAD)) from None
+        self._form = {k: v[0] for k, v in pairs.items()}
+        return self._form
+
+
+class _Site:
+    def __init__(self, cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
+                 secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
+                 today: Callable[[], str], views, public_origin: str):
+        if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
+            raise ValueError("The site secret must be at least 16 random bytes.")
+        self.cfg, self.stores, self.auth, self.keys = cfg, stores, auth, keys
+        self.secret, self.secure, self.tag = secret, secure_cookies, tag
+        self.config_text, self.today = config_text, today
+        self.views = views if views is not None else _RealViews()
+        self.public_origin = public_origin.rstrip("/")
+        self.allowed = None if allowed_users is None else {str(u).strip().casefold() for u in allowed_users}
+        self._notes = None
+        # Chrome checks form-action on every redirect of the Google sign-in post
+        sources = ["'self'"]
+        if auth.google_enabled:
+            sources += [o for o in (getattr(auth, "origin", ""), cfg.site.google_origin) if o]
+        self.form_action = " ".join(dict.fromkeys(sources))
+        ints = r"([0-9]{1,18})"
+        # (path, {method: handler}, needs a session)
+        self.routes = [
+            (re.compile(r"/"), {"GET": self.home}, True),
+            (re.compile(r"/portfolio"), {"GET": self.portfolio_page}, True),
+            (re.compile(rf"/listing/{ints}"), {"GET": self.listing_page}, True),
+            (re.compile(rf"/listing/{ints}/status"), {"POST": self.status}, True),
+            (re.compile(rf"/listing/{ints}/remove"), {"POST": self.remove}, True),
+            (re.compile(rf"/listing/{ints}/restore"), {"POST": self.restore}, True),
+            (re.compile(r"/settings"), {"GET": self.settings_page}, True),
+            (re.compile(r"/settings/keys"), {"POST": self.create_key}, True),
+            (re.compile(r"/settings/keys/([0-9a-f]{16})/revoke"), {"POST": self.revoke_key}, True),
+            (re.compile(r"/settings/delete-all"), {"POST": self.delete_all}, True),
+            (re.compile(r"/export"), {"GET": self.export}, True),
+            (re.compile(r"/signin"), {"GET": self.signin_page, "POST": self.signin}, False),
+            (re.compile(r"/signin/google"), {"POST": self.google_start}, False),
+            (re.compile(r"/auth/callback"), {"GET": self.google_callback}, False),
+            (re.compile(r"/signout"), {"POST": self.signout}, False),
+            (re.compile(r"/static/([^/]+)"), {"GET": self.static}, False),
+        ]
+
+    # --- small helpers ---
+
+    def cookie_name(self, base: str) -> str:
+        # __Host- pins a cookie to this exact host over https
+        return f"{'__Host-' if self.secure else ''}eq_{base}"
+
+    def sign(self, value: str) -> str:
+        return hmac.new(self.secret, b"csrf|" + value.encode(), "sha256").hexdigest()
+
+    def add_cookie(self, req: _Req, base: str, value: str, max_age: int | None) -> None:
+        parts = [f"{self.cookie_name(base)}={value}", "Path=/", "HttpOnly", "SameSite=Lax"]
+        if self.secure:
+            parts.append("Secure")
+        if max_age is not None:
+            parts.append(f"Max-Age={max_age}")
+        req.set_cookies.append("; ".join(parts))
+
+    def clear_cookie(self, req: _Req, base: str) -> None:
+        self.add_cookie(req, base, "", 0)
+
+    def csp(self, nonce: str) -> str:
+        return (f"default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; img-src 'self'; "
+                f"connect-src 'self'; form-action {self.form_action}; base-uri 'none'; frame-ancestors 'none'")
+
+    def own_origin(self, req: _Req) -> str:
+        if self.public_origin:
+            return self.public_origin
+        host = req.environ.get("HTTP_HOST", "")
+        if not _HOST.fullmatch(host):
+            raise _Stop(self.message(req, 400, "That address is not valid", SERVER_ERROR))
+        scheme = "https" if self.secure else req.environ.get("wsgi.url_scheme", "http")
+        return f"{scheme}://{host}"
+
+    def is_allowed(self, user_id: str, email: str) -> bool:
+        return self.allowed is None or user_id.casefold() in self.allowed or email.casefold() in self.allowed
+
+    def html(self, page: str, status: int = 200) -> _Out:
+        return _Out(status, page.encode("utf-8"))
+
+    def redirect(self, location: str) -> _Out:
+        return _Out(303, b"", headers=[("Location", location)])
+
+    def message(self, req: _Req, status: int, title: str, text: str, link: tuple[str, str] = ("/", "Back to Equanta")) -> _Out:
+        """A small plain page for errors and refusals."""
+        body = f"""<main id="top" class="signin ground-blue on-blue">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
+    <h1>{escape(title)}</h1>
+    <p class="lead">{escape(text)}</p>
+    <p><a class="btn" href="{escape(link[0], quote=True)}">{escape(link[1])}</a></p>
+    <div class="signin__legal">
+      <p class="big">{STATEMENT}</p>
+      <p class="small">{escape(DISCLAIMER)}</p>
+    </div>
+  </div>
+</main>"""
+        return self.html(bare(title, body, nonce=req.nonce, csrf=req.csrf), status)
+
+    def not_found(self, req: _Req) -> _Out:
+        return self.message(req, 404, "Not found", "There is nothing at that address.", ("/", "Back to Equanta"))
+
+    def shown(self, req: _Req) -> dict:
+        """The keyword arguments every signed-in page takes."""
+        return {"nonce": req.nonce, "csrf": req.csrf, "account": req.user[1], "tag": self.tag}
+
+    # --- sessions ---
+
+    def _set_session(self, req: _Req, s: Session, login: bool = False) -> None:
+        for token in (s.access_token, s.refresh_token):
+            if not _TOKEN.fullmatch(token):  # would not survive a cookie
+                raise AuthError(None, reason="odd token")
+        age = self.cfg.site.cookie_max_age_seconds
+        self.add_cookie(req, "at", s.access_token, age)
+        self.add_cookie(req, "rt", s.refresh_token, age)
+        if login:
+            req.new_csrf()  # a new login gets a new CSRF pair
+        req.user, req.access, req._checked = (s.user_id, s.email), s.access_token, True
+
+    def _clear_session(self, req: _Req) -> None:
+        self.clear_cookie(req, "at")
+        self.clear_cookie(req, "rt")
+        req.user, req.access, req._checked = None, None, True
+
+    def session(self, req: _Req) -> tuple[str, str] | None:
+        """The signed-in user, or None. Tries one refresh. Raises AuthError if sign-in is down."""
+        if req._checked:
+            return req.user
+        at, rt = req.cookie("at"), req.cookie("rt")
+        user = self.auth.user(at) if at else None
+        token = at
+        if user is None and rt:
+            fresh = self.auth.refresh(rt)
+            if fresh is not None:
+                self._set_session(req, fresh)
+                user, token = (fresh.user_id, fresh.email), fresh.access_token
+        if user is not None and not self.is_allowed(*user):
+            self.auth.sign_out(token)
+            self._clear_session(req)
+            raise _Stop(self.message(req, 403, "Not available", NOT_ALLOWED, ("/signin", "Sign in")))
+        if user is None:
+            if at or rt:
+                self._clear_session(req)  # stale cookies
+            req._checked = True
+            return None
+        req.user, req.access, req._checked = user, token, True
+        return user
+
+    # --- the request ---
+
+    def _check_origin(self, req: _Req) -> None:
+        expected = self.own_origin(req).casefold()
+        origin = req.environ.get("HTTP_ORIGIN")
+        referer = req.environ.get("HTTP_REFERER")
+        if origin is not None:
+            ok = origin.strip().casefold() == expected
+        elif referer is not None:
+            parts = urllib.parse.urlsplit(referer)
+            ok = f"{parts.scheme}://{parts.netloc}".casefold() == expected
+        else:  # neither header: only a request with no session may go on (the sign-in form)
+            ok = not (req.cookie("at") or req.cookie("rt"))
+        if not ok:
+            raise _Stop(self.message(req, 403, "Request refused", CSRF_FAILED))
+
+    def handle(self, req: _Req) -> _Out:
+        method = "GET" if req.method == "HEAD" else req.method
+        handlers, needs_session, args = None, True, []
+        allowed_methods: list[str] = []
+        for pattern, table, session in self.routes:
+            found = pattern.fullmatch(req.path)
+            if not found:
+                continue
+            allowed_methods = list(table)
+            if method in table:
+                handlers, needs_session, args = table[method], session, list(found.groups())
+                break
+        if handlers is None:
+            if allowed_methods:
+                out = self.message(req, 405, "Not allowed", "That page does not take this kind of request.")
+                out.headers.append(("Allow", ", ".join(allowed_methods)))
+                return out
+            return self.not_found(req)
+        if method == "POST":
+            self._check_origin(req)
+            if not req.csrf_ok():
+                raise _Stop(self.message(req, 403, "Request refused", CSRF_FAILED))
+        if needs_session and self.session(req) is None:
+            return self.redirect("/signin")
+        return handlers(req, *args)
+
+    def _error(self, req: _Req, exc: BaseException) -> _Out:
+        if isinstance(exc, _Stop):
+            return exc.out
+        if isinstance(exc, AuthError):
+            return self.message(req, 502, "Sign-in is unavailable", SIGNIN_DOWN)
+        if isinstance(exc, ActionError):
+            if exc.unavailable:
+                return self.message(req, 502, "Portfolio unavailable", UNAVAILABLE)
+            return self.message(req, 409 if exc.conflict else 500, "Something went wrong", SERVER_ERROR)
+        if isinstance(exc, ConflictError):
+            return self.message(req, 409, "Try again", str(exc))
+        if isinstance(exc, PortfolioError) and getattr(exc, "unavailable", False):
+            return self.message(req, 502, "Portfolio unavailable", UNAVAILABLE)
+        return self.message(req, 500, "Something went wrong", SERVER_ERROR)  # nothing inside is shown
+
+    def __call__(self, environ, start_response):
+        req = _Req(self, environ)
+        try:
+            try:
+                out = self.handle(req)
+            except Exception as exc:  # includes _Stop
+                out = self._error(req, exc)
+        except Exception:  # even the error page failed
+            out = _Out(500, SERVER_ERROR.encode(), "text/plain; charset=utf-8")
+        body = b"" if req.method == "HEAD" else out.body
+        headers = [
+            ("Content-Type", out.ctype),
+            ("Content-Length", str(len(out.body))),
+            ("Cache-Control", out.cache or "no-store"),
+            ("Content-Security-Policy", self.csp(req.nonce)),
+            ("X-Frame-Options", "DENY"),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Referrer-Policy", "same-origin"),
+            *out.headers,
+            *[("Set-Cookie", c) for c in req.set_cookies],
+        ]
+        status = http.HTTPStatus(out.status)
+        start_response(f"{status.value} {status.phrase}", headers)
+        return [body]
+
+    # --- reading the portfolio ---
+
+    def _actions(self, req: _Req) -> Actions:
+        return Actions(self.stores(req.user[0]), self.cfg, today=self.today)
+
+    def _snapshot(self, req: _Req) -> tuple[list, list[tuple[int, str, str]]]:
+        """(ranked results, removed listings as (id, name, date))."""
+        store = self.stores(req.user[0])
+        try:
+            data = store.read()
+        except PortfolioError as e:
+            raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
+        except OSError as e:
+            raise ActionError(f"can't read the portfolio: {e.strerror}") from None
+        results = score_all(to_listings(data), self.cfg)
+        removed = [(e["id"], (e["fields"].get("name") or "").strip() or "(unnamed)", e.get("removed", ""))
+                   for e in data.get("archived", [])]
+        return results, removed
+
+    # --- pages ---
+
+    def home(self, req: _Req) -> _Out:
+        results, _ = self._snapshot(req)
+        return self.html(self.views.home.render(results, self.cfg, self.today(), **self.shown(req)))
+
+    def portfolio_page(self, req: _Req) -> _Out:
+        results, removed = self._snapshot(req)
+        return self.html(self._portfolio_html(req, results, removed, undo_id=req.query().get("undo", "")))
+
+    def _portfolio_html(self, req: _Req, results, removed, undo_id: str = "", notice: str = "") -> str:
+        extra = {}
+        if undo_id.isdecimal() and len(undo_id) <= 18:
+            hit = next((r for r in removed if r[0] == int(undo_id)), None)
+            if hit:
+                extra["undo"] = (hit[0], hit[1])  # only passed when set
+        page = self.views.portfolio.render(results, removed, self.cfg, self.today(), **self.shown(req), **extra)
+        if notice:  # the page has no notice slot, so the message goes at the top of the page
+            banner = f'<div class="wrap"><p class="lead" role="alert">{escape(notice)}</p></div>'
+            page = page.replace('<main id="top">', '<main id="top">' + banner, 1)
+        return page
+
+    def _listing_out(self, req: _Req, listing_id: int, notice: str = "", status: int = 200) -> _Out:
+        results, _ = self._snapshot(req)
+        for rank, r in enumerate(results, 1):
+            if r.listing.row == listing_id:
+                page = self.views.listing.render(rank, len(results), r, self.cfg, self.today(),
+                                                 notice=notice, **self.shown(req))
+                return self.html(page, status)
+        return self.not_found(req)
+
+    def listing_page(self, req: _Req, listing_id: str) -> _Out:
+        return self._listing_out(req, int(listing_id))
+
+    def _settings_out(self, req: _Req, new_key_text: str | None = None, notice: str = "", status: int = 200) -> _Out:
+        notes = self._settings_notes()
+        page = self.views.settings.render(self.cfg, self.keys.list(req.user[0]), new_key_text,
+                                          notes=notes, notice=notice, **self.shown(req))
+        return self.html(page, status)
+
+    def _settings_notes(self):
+        if self._notes is None and self.config_text:
+            try:
+                self._notes = self.views.assumptions.notes_from_toml(self.config_text)
+            except (ModuleNotFoundError, AttributeError):  # that page module is not there yet
+                self._notes = None
+        return self._notes
+
+    def settings_page(self, req: _Req) -> _Out:
+        return self._settings_out(req)
+
+    # --- form actions ---
+
+    @staticmethod
+    def _action_status(e: ActionError) -> int:
+        return 502 if e.unavailable else 409 if e.conflict else 400
+
+    def status(self, req: _Req, listing_id: str) -> _Out:
+        lid, form = int(listing_id), req.form()
+        try:
+            self._actions(req).set_status(lid, form.get("status", ""), form["note"] if "note" in form else None)
+        except ActionError as e:
+            return self._listing_out(req, lid, str(e), self._action_status(e))
+        return self._listing_out(req, lid, "Saved.")
+
+    def remove(self, req: _Req, listing_id: str) -> _Out:
+        lid = int(listing_id)
+        try:
+            self._actions(req).remove(lid)
+        except ActionError as e:
+            return self._listing_out(req, lid, str(e), self._action_status(e))
+        return self.redirect(f"/portfolio?undo={lid}")
+
+    def restore(self, req: _Req, listing_id: str) -> _Out:
+        try:
+            self._actions(req).restore(int(listing_id))
+        except ActionError as e:
+            results, removed = self._snapshot(req)
+            return self.html(self._portfolio_html(req, results, removed, notice=str(e)), self._action_status(e))
+        return self.redirect("/portfolio")
+
+    def create_key(self, req: _Req) -> _Out:
+        uid = req.user[0]
+        if len(self.keys.list(uid)) >= self.cfg.site.keys_max:
+            return self._settings_out(req, notice=f"You have the most keys allowed ({self.cfg.site.keys_max}). "
+                                                  "Revoke one you no longer use.", status=409)
+        label = _clean_label(req.form().get("label", ""), self.cfg.site.key_label_max_chars) or "Key"
+        raw = new_key()
+        self.keys.add(uid, hash_key(raw), label)  # only the hash is kept
+        return self._settings_out(req, new_key_text=raw,
+                                  notice="Your new key is shown once. Copy it now; it can't be shown again.")
+
+    def revoke_key(self, req: _Req, key_id: str) -> _Out:
+        if not is_key_id(key_id) or not self.keys.revoke_id(req.user[0], key_id):  # own keys only
+            return self._settings_out(req, notice="That key was not found.", status=404)
+        return self._settings_out(req, notice="Key revoked. Anything using it stops working.")
+
+    def delete_all(self, req: _Req) -> _Out:
+        if req.form().get("confirm", "") != "delete":
+            return self._settings_out(req, notice='Type "delete" to confirm. Nothing was deleted.', status=400)
+        try:
+            with self.stores(req.user[0]).change() as data:
+                data.clear()
+                data.update(portfolio.empty())
+        except ConflictError as e:
+            return self._settings_out(req, notice=str(e), status=409)
+        return self._settings_out(req, notice=f"Your online portfolio is now empty. {MAC_COPY}")
+
+    def export(self, req: _Req) -> _Out:
+        try:
+            data = self.stores(req.user[0]).read()
+        except OSError as e:
+            raise ActionError(f"can't read the portfolio: {e.strerror}") from None
+        body = json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
+        name = f"equanta-portfolio-{self.today()}.json"
+        return _Out(200, body, "application/json; charset=utf-8",
+                    headers=[("Content-Disposition", f'attachment; filename="{name}"')])
+
+    # --- sign-in ---
+
+    def _signin_out(self, req: _Req, error: str = "", status: int = 200) -> _Out:
+        page = self.views.signin.render(error=error, google=self.auth.google_enabled, csrf=req.csrf, nonce=req.nonce)
+        return self.html(page, status)
+
+    def signin_page(self, req: _Req) -> _Out:
+        try:
+            if (req.cookie("at") or req.cookie("rt")) and self.session(req) is not None:
+                return self.redirect("/")
+        except AuthError:  # the form still shows; submitting it reports the outage
+            pass
+        return self._signin_out(req)
+
+    def _finish_signin(self, req: _Req, s: Session | None, error: str) -> _Out:
+        if s is None:
+            return self._signin_out(req, error, 401)
+        if not self.is_allowed(s.user_id, s.email):
+            self.auth.sign_out(s.access_token)
+            return self._signin_out(req, NOT_ALLOWED, 403)
+        self._set_session(req, s, login=True)
+        return self.redirect("/")
+
+    def signin(self, req: _Req) -> _Out:
+        form = req.form()
+        s = self.auth.password(form.get("email", ""), form.get("password", ""))
+        return self._finish_signin(req, s, BAD_SIGNIN)
+
+    def google_start(self, req: _Req) -> _Out:
+        try:
+            url, verifier = self.auth.google_start(f"{self.own_origin(req)}/auth/callback")
+        except ValueError:
+            return self._signin_out(req, GOOGLE_OFF, 400)
+        if urllib.parse.urlsplit(url).scheme not in ("http", "https") or not _TOKEN.fullmatch(verifier):
+            raise AuthError(None, reason="odd google start")
+        # the verifier waits in a short-lived cookie until Google sends the browser back
+        self.add_cookie(req, "pkce", verifier, self.cfg.site.google_verifier_seconds)
+        return self.redirect(url)
+
+    def google_callback(self, req: _Req) -> _Out:
+        query, verifier = req.query(), req.cookie("pkce")
+        self.clear_cookie(req, "pkce")  # a verifier works once
+        code = query.get("code", "")
+        if not verifier or not _CODE.fullmatch(code):
+            return self._signin_out(req, GOOGLE_STALE, 400)
+        return self._finish_signin(req, self.auth.google_finish(code, verifier), GOOGLE_STALE)
+
+    def signout(self, req: _Req) -> _Out:
+        at, rt = req.cookie("at"), req.cookie("rt")
+        token = at
+        if not token and rt:  # the access cookie ran out; a refresh gives a token to end
+            try:
+                fresh = self.auth.refresh(rt)
+            except AuthError:
+                fresh = None
+            token = fresh.access_token if fresh else ""
+        if token:
+            self.auth.sign_out(token)
+        self._clear_session(req)
+        return self.redirect("/signin")
+
+    # --- static files ---
+
+    def static(self, req: _Req, name: str) -> _Out:
+        ctype = _STATIC.get(name)
+        if ctype is None:
+            return self.not_found(req)
+        data = (importlib.resources.files("equanta.web") / "static" / name).read_bytes()
+        return _Out(200, data, ctype, cache=f"public, max-age={self.cfg.site.static_cache_seconds}")
+
+
+def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
+              secret: bytes, secure_cookies: bool = True, allowed_users=None, tag: str = "",
+              config_text: str = "", today: Callable[[], str] = _today, views=None,
+              public_origin: str = ""):
+    """The WSGI app for the pages. stores(user_id) gives that user's own store.
+
+    `views` has home, portfolio, listing, settings and signin, each with a
+    render function (the real modules by default). `public_origin`, when set
+    (for example "https://equanta.example"), is the site's own address for the
+    Google return link and the Origin check; otherwise the Host header is used.
+    """
+    return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
+                 allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
+                 views=views, public_origin=public_origin)

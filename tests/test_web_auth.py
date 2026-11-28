@@ -568,3 +568,20 @@ def test_sb_no_secret_in_any_error_across_paths():
         text = str(ei.value)
         for secret in (PASSWORD, ANON, URL, "AT-1", "RT-1"):
             assert secret not in text
+
+
+def test_supabase_auth_origin_is_scheme_and_host_only():
+    op = FakeOpener()
+    a = SupabaseAuth("https://h.example/sub/", ANON, opener=op, clock=Clock(), timeout=5, max_response_bytes=1000)
+    assert a.origin == "https://h.example"
+    b = SupabaseAuth("http://127.0.0.1:54321", ANON, opener=op, clock=Clock(), timeout=5, max_response_bytes=1000)
+    assert b.origin == "http://127.0.0.1:54321"
+
+
+def test_memory_expired_access_check_keeps_the_refresh_token_good():
+    a, clock = mem(ttl_seconds=100)
+    s = a.password(EMAIL, PASSWORD)
+    clock.t = NOW + 100
+    assert a.user(s.access_token) is None  # asking about an expired token must not end the login
+    s2 = a.refresh(s.refresh_token)
+    assert s2 is not None and a.user(s2.access_token) == ("local", EMAIL)

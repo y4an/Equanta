@@ -1,0 +1,1053 @@
+"""The website's WSGI app: sessions, CSRF, headers, forms, keys, export, static files.
+
+The app is driven directly with environ dicts. Pages come from fake renderers
+(each prints what it was given), so these tests do not depend on how a page
+looks. A few tests use the real Home, Portfolio and Sign-in pages as well.
+"""
+
+import io
+import json
+import re
+from types import SimpleNamespace
+
+import pytest
+
+from conftest import DEFAULT
+from equanta import portfolio
+from equanta.report import DISCLAIMER
+from equanta.store import MemoryStore
+from equanta.web.auth import AuthError, MemoryAuth
+from equanta.web.keys import MemoryKeyStore, authenticate, hash_key
+from equanta.web.site import make_site
+from equanta.web.supabase import RestError
+
+SECRET = b"test-secret-0123456789abcdef"
+EMAIL, PASSWORD = "alice@mail.test", "pw-SECRET-1234"
+FORM = "application/x-www-form-urlencoded"
+NAMES = ["Alpha HVAC", "Beta Plumbing", "Gamma Cleaning"]
+
+
+# --- fake pages ---
+
+CALLS: list[tuple[str, dict]] = []
+
+
+def _page(name, nonce, csrf, account="", extra=""):
+    return (f'<!doctype html><html><body><script nonce="{nonce}">1</script><main id="top"><h1>{name}</h1>'
+            f'<p class="acct">{account}</p><input type="hidden" name="csrf" value="{csrf}">{extra}</main></body></html>')
+
+
+def _home(results, cfg, today, *, nonce, csrf, account, tag=""):
+    return _page("home", nonce, csrf, account, f"<p>n={len(results)} tag={tag} today={today}</p>")
+
+
+def _portfolio(results, removed, cfg, today, *, nonce, csrf, account, tag="", undo=None):
+    CALLS.append(("portfolio", {"undo": undo}))
+    names = "|".join(n for _, n, _ in results_names(results))
+    gone = "|".join(f"{i}:{n}:{d}" for i, n, d in removed)
+    return _page("portfolio", nonce, csrf, account, f"<p>ranked={names}</p><p>removed={gone}</p><p>undo={undo}</p>")
+
+
+def results_names(results):
+    return [(r.listing.row, r.listing.label, "") for r in results]
+
+
+def _listing(rank, total, result, cfg, today, *, notice="", nonce, csrf, account, tag=""):
+    return _page("listing", nonce, csrf, account,
+                 f"<p>id={result.listing.row} rank={rank}/{total} status={result.listing.status} "
+                 f"note={result.listing.note}</p><p class='notice'>{notice}</p>")
+
+
+def _settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account, tag=""):
+    CALLS.append(("settings", {"notes": notes}))
+    rows = ";".join(f"{k}:{label}:{made}" for k, label, made in keys)
+    return _page("settings", nonce, csrf, account,
+                 f"<p>keys={rows}</p><p>newkey={new_key or ''}</p><p class='notice'>{notice}</p>")
+
+
+def _signin(*, error="", google=True, csrf, nonce):
+    return _page("signin", nonce, csrf, "", f"<p>google={google}</p><p class='error'>{error}</p>")
+
+
+def fake_views(**over):
+    ns = dict(home=SimpleNamespace(render=_home), portfolio=SimpleNamespace(render=_portfolio),
+              listing=SimpleNamespace(render=_listing), settings=SimpleNamespace(render=_settings),
+              signin=SimpleNamespace(render=_signin))
+    ns.update({k: SimpleNamespace(render=v) for k, v in over.items()})
+    return SimpleNamespace(**ns)
+
+
+# --- a tiny browser ---
+
+class Clock:
+    def __init__(self, now=1_000_000):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+class Resp:
+    def __init__(self, status, headers, body):
+        self.status = int(status.split()[0])
+        self.headers = headers
+        self.body = body.decode("utf-8")
+        self.raw = body
+
+    def header(self, name):
+        found = [v for k, v in self.headers if k.lower() == name.lower()]
+        return found[0] if found else None
+
+    @property
+    def location(self):
+        return self.header("Location")
+
+    @property
+    def set_cookies(self):
+        return [v for k, v in self.headers if k.lower() == "set-cookie"]
+
+    @property
+    def csp(self):
+        return self.header("Content-Security-Policy")
+
+    @property
+    def nonce(self):
+        return re.search(r"'nonce-([^']+)'", self.csp).group(1)
+
+    def csrf(self):
+        return re.search(r'name="csrf" value="([^"]+)"', self.body).group(1)
+
+
+class Browser:
+    def __init__(self, app, host="localhost", scheme="http"):
+        self.app, self.host, self.scheme = app, host, scheme
+        self.jar: dict[str, str] = {}
+        self.log: list[Resp] = []
+
+    @property
+    def origin(self):
+        return f"{self.scheme}://{self.host}"
+
+    def request(self, method, path, form=None, *, raw=None, ctype=FORM, headers=None, drop=(), query=""):
+        data = raw if raw is not None else (
+            "&".join(f"{k}={v}" for k, v in form.items()).encode() if form is not None else b"")
+        environ = {
+            "REQUEST_METHOD": method, "PATH_INFO": path, "QUERY_STRING": query, "HTTP_HOST": self.host,
+            "wsgi.url_scheme": self.scheme, "wsgi.input": io.BytesIO(data),
+            "CONTENT_LENGTH": str(len(data)), "SERVER_NAME": "x", "SERVER_PORT": "80",
+        }
+        if method == "POST":
+            environ["CONTENT_TYPE"] = ctype
+            environ["HTTP_ORIGIN"] = self.origin
+        cookies = {k: v for k, v in self.jar.items() if k not in drop}
+        if cookies:
+            environ["HTTP_COOKIE"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
+        for k, v in (headers or {}).items():
+            key = k.upper().replace("-", "_")
+            key = key if key == "CONTENT_LENGTH" else "HTTP_" + key
+            if v is None:
+                environ.pop(key, None)
+            else:
+                environ[key] = v
+        seen = {}
+
+        def start_response(status, hdrs):
+            seen["s"], seen["h"] = status, hdrs
+
+        body = b"".join(self.app(environ, start_response))
+        resp = Resp(seen["s"], seen["h"], body)
+        for c in resp.set_cookies:
+            name, _, rest = c.partition("=")
+            value = rest.split(";")[0]
+            if "Max-Age=0" in c:
+                self.jar.pop(name, None)
+            else:
+                self.jar[name] = value
+        self.log.append(resp)
+        return resp
+
+    def get(self, path, **kw):
+        return self.request("GET", path, **kw)
+
+    def post(self, path, form=None, csrf="auto", **kw):
+        form = dict(form or {})
+        if csrf == "auto":
+            csrf = self.token()
+        if csrf is not None:
+            form["csrf"] = csrf
+        return self.request("POST", path, form, **kw)
+
+    def token(self):
+        # the csrf value a page would put in its forms
+        for path in ("/settings", "/signin"):
+            r = self.get(path)
+            if r.status == 200:
+                return r.csrf()
+        raise AssertionError("no page to read a csrf value from")
+
+    def login(self, email=EMAIL, password=PASSWORD):
+        r = self.post("/signin", {"email": email, "password": password})
+        return r
+
+
+def seed(store, names=NAMES):
+    with store.change() as data:
+        for i, n in enumerate(names):
+            portfolio.add(data, {"name": n, "asking_price": "600000", "revenue": "1500000", "sde": "200000",
+                                 "industry": "HVAC", "years_in_business": "10", "reason_for_sale": "Retiring"},
+                          source_url=f"https://example.test/l/{i}")
+
+
+class Env:
+    """One site with its parts, so tests can look inside."""
+
+    def __init__(self, tmp_path=None, **kw):
+        self.clock = Clock()
+        self.auth = kw.pop("auth", None) or MemoryAuth(EMAIL, PASSWORD, user_id="alice", clock=self.clock,
+                                                      ttl_seconds=100)
+        self.stores: dict[str, MemoryStore] = {}
+        self.keys = MemoryKeyStore(today=lambda: "2026-11-27")
+        self.views = kw.pop("views", None) or fake_views()
+        secure = kw.pop("secure_cookies", False)
+        self.app = make_site(DEFAULT, self.store_for, self.auth, self.keys, secret=SECRET,
+                             secure_cookies=secure, views=self.views, today=lambda: "2026-11-27", **kw)
+        self.secure = secure
+        seed(self.store_for("alice"))
+
+    def store_for(self, user_id):
+        return self.stores.setdefault(user_id, MemoryStore())
+
+    def browser(self):
+        return Browser(self.app, host="site.test" if self.secure else "localhost",
+                       scheme="https" if self.secure else "http")
+
+    def signed_in(self):
+        b = self.browser()
+        assert b.login().status == 303
+        return b
+
+
+@pytest.fixture
+def env():
+    CALLS.clear()
+    return Env()
+
+
+@pytest.fixture
+def me(env):
+    return env.signed_in()
+
+
+def names_in(store):
+    return [e["fields"]["name"] for e in store.read()["listings"]]
+
+
+# --- signed out ---
+
+@pytest.mark.parametrize("path", ["/", "/portfolio", "/listing/1", "/settings", "/export"])
+def test_signed_out_pages_go_to_signin(env, path):
+    b = env.browser()
+    r = b.get(path)
+    assert (r.status, r.location) == (303, "/signin")
+
+
+def test_signed_out_post_changes_nothing(env):
+    b = env.browser()
+    r = b.post("/listing/1/remove")
+    assert (r.status, r.location) == (303, "/signin")
+    assert names_in(env.store_for("alice")) == NAMES
+
+
+def test_signin_page_renders_with_csrf_cookie(env):
+    r = env.browser().get("/signin")
+    assert r.status == 200 and "<h1>signin</h1>" in r.body
+    assert any("eq_csrf=" in c for c in r.set_cookies)
+
+
+# --- signing in ---
+
+def test_signin_sets_http_only_cookies(env):
+    b = env.browser()
+    r = b.login()
+    assert (r.status, r.location) == (303, "/")
+    cookies = {c.split("=")[0]: c for c in r.set_cookies}
+    for name in ("eq_at", "eq_rt"):
+        c = cookies[name]
+        assert "HttpOnly" in c and "SameSite=Lax" in c and "Path=/" in c
+        assert f"Max-Age={DEFAULT.site.cookie_max_age_seconds}" in c
+        assert "Secure" not in c
+    assert b.get("/").status == 200
+
+
+def test_secure_cookies_when_asked():
+    e = Env(secure_cookies=True)
+    b = e.browser()
+    r = b.login()
+    assert r.status == 303
+    for c in r.set_cookies:
+        assert c.startswith("__Host-eq_") and "; Secure" in c and "HttpOnly" in c and "Path=/" in c and "Domain" not in c
+    assert b.get("/").status == 200
+
+
+def test_signin_rotates_the_csrf_pair(env):
+    b = env.browser()
+    before = b.token()
+    r = b.login()
+    after = b.get("/settings").csrf()
+    assert before != after
+    assert any("eq_csrf=" in c for c in r.set_cookies)
+
+
+def test_wrong_password_shows_error_and_sets_no_session(env):
+    b = env.browser()
+    r = b.login(password="nope-nope")
+    assert r.status == 401 and BAD_TEXT in r.body
+    assert not any(c.startswith(("eq_at", "eq_rt")) for c in r.set_cookies)
+    assert "nope-nope" not in r.body
+    assert b.get("/").location == "/signin"
+
+
+BAD_TEXT = "do not match"
+
+
+def test_wrong_email_is_the_same_error(env):
+    r = env.browser().login(email="bob@mail.test")
+    assert r.status == 401 and BAD_TEXT in r.body
+
+
+def test_signed_in_visit_to_signin_goes_home(me):
+    assert (me.get("/signin").status, me.get("/signin").location) == (303, "/")
+
+
+def test_refresh_when_access_expired(env, me):
+    old_at, old_rt = me.jar["eq_at"], me.jar["eq_rt"]
+    env.clock.now += 101  # past the access token's life
+    r = me.get("/portfolio")
+    assert r.status == 200
+    assert me.jar["eq_at"] != old_at and me.jar["eq_rt"] != old_rt
+    assert any(c.startswith("eq_at=") and "HttpOnly" in c for c in r.set_cookies)
+    assert me.get("/portfolio").status == 200
+
+
+def test_refresh_failing_sends_to_signin_and_clears_cookies(env, me):
+    env.clock.now += 101
+    me.jar["eq_rt"] = "not-a-real-refresh-token"
+    r = me.get("/portfolio")
+    assert (r.status, r.location) == (303, "/signin")
+    assert "eq_at" not in me.jar and "eq_rt" not in me.jar
+
+
+def test_garbage_cookies_are_ignored(env):
+    b = env.browser()
+    b.jar.update({"eq_at": "bad value;<x>", "eq_rt": "../../etc"})
+    assert b.get("/").location == "/signin"
+
+
+def test_signout_clears_cookies_and_revokes(env, me):
+    at, rt = me.jar["eq_at"], me.jar["eq_rt"]
+    r = me.post("/signout")
+    assert (r.status, r.location) == (303, "/signin")
+    assert "eq_at" not in me.jar and "eq_rt" not in me.jar
+    assert sum("Max-Age=0" in c for c in r.set_cookies) >= 2
+    assert env.auth.user(at) is None and env.auth.refresh(rt) is None
+    # the old cookies no longer work
+    me.jar.update({"eq_at": at, "eq_rt": rt})
+    assert me.get("/").location == "/signin"
+
+
+def test_signout_with_expired_access_still_revokes(env, me):
+    rt = me.jar["eq_rt"]
+    env.clock.now += 101
+    me.jar.pop("eq_at")
+    me.post("/signout")
+    assert env.auth.refresh(rt) is None
+
+
+def test_signout_needs_csrf(env, me):
+    r = me.post("/signout", csrf=None)
+    assert r.status == 403
+    assert me.get("/").status == 200
+
+
+# --- CSRF and origin ---
+
+def test_post_without_csrf_field_is_refused_and_changes_nothing(env, me):
+    r = me.post("/listing/1/remove", csrf=None)
+    assert r.status == 403
+    assert names_in(env.store_for("alice")) == NAMES
+
+
+def test_post_with_wrong_csrf_is_refused(env, me):
+    assert me.post("/listing/1/remove", csrf="0" * 64).status == 403
+    assert me.post("/listing/1/remove", csrf="").status == 403
+    assert names_in(env.store_for("alice")) == NAMES
+
+
+def test_post_without_csrf_cookie_is_refused(env, me):
+    token = me.token()
+    me.jar.pop("eq_csrf")
+    assert me.post("/listing/1/remove", csrf=token).status == 403
+    assert names_in(env.store_for("alice")) == NAMES
+
+
+def test_csrf_value_is_tied_to_the_cookie(env, me):
+    # an attacker who plants their own cookie still can't sign it
+    token = me.token()
+    me.jar["eq_csrf"] = "1" * 32
+    assert me.post("/listing/1/remove", csrf=token).status == 403
+    me.jar["eq_csrf"] = "not-hex"
+    assert me.post("/listing/1/remove", csrf=token).status == 403
+    assert names_in(env.store_for("alice")) == NAMES
+
+
+@pytest.mark.parametrize("origin", ["http://evil.test", "null", "http://localhost.evil.test", "https://localhost",
+                                    "http://localhost:81", ""])
+def test_cross_origin_post_is_refused(env, me, origin):
+    r = me.post("/listing/1/remove", headers={"Origin": origin})
+    assert r.status == 403
+    assert names_in(env.store_for("alice")) == NAMES
+
+
+def test_origin_check_ignores_case(env, me):
+    assert me.post("/listing/1/status", {"status": "contacted"}, headers={"Origin": "HTTP://LOCALHOST"}).status == 200
+
+
+def test_no_origin_and_no_referer_on_a_session_post_is_refused(env, me):
+    r = me.post("/listing/1/remove", headers={"Origin": None})
+    assert r.status == 403
+    assert names_in(env.store_for("alice")) == NAMES
+
+
+def test_referer_stands_in_for_a_missing_origin(env, me):
+    ok = me.post("/listing/1/status", {"status": "contacted"},
+                 headers={"Origin": None, "Referer": "http://localhost/listing/1"})
+    assert ok.status == 200
+    bad = me.post("/listing/1/remove", headers={"Origin": None, "Referer": "http://evil.test/x"})
+    assert bad.status == 403
+
+
+def test_signin_form_works_without_origin_headers_before_a_session(env):
+    b = env.browser()
+    r = b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"Origin": None})
+    assert r.status == 303
+
+
+def test_signin_cross_origin_is_refused(env):
+    b = env.browser()
+    r = b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"Origin": "http://evil.test"})
+    assert r.status == 403 and "eq_at" not in b.jar
+
+
+def test_forged_host_header_is_refused(env):
+    b = env.browser()
+    b.host = "bad host!"
+    assert b.get("/signin").status == 200  # a page needs no origin
+    assert b.request("POST", "/signin", {"csrf": "x"}).status == 400
+
+
+def test_public_origin_is_the_one_that_counts():
+    e = Env(public_origin="https://equanta.example")
+    b = e.browser()
+    ok = b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"Origin": "https://equanta.example"})
+    assert ok.status == 303
+    bad = b.post("/signout", headers={"Origin": "http://localhost"})
+    assert bad.status == 403
+
+
+# --- form bodies ---
+
+def test_form_must_be_urlencoded(env, me):
+    r = me.request("POST", "/listing/1/remove", raw=b'{"csrf": "x"}', ctype="application/json")
+    assert r.status == 415
+
+
+def test_form_too_large(env, me):
+    big = b"note=" + b"a" * (DEFAULT.site.form_max_bytes + 1)
+    assert me.request("POST", "/listing/1/status", raw=big).status == 413
+
+
+def test_form_with_bad_bytes_or_length(env, me):
+    assert me.request("POST", "/listing/1/status", raw=b"note=\xff\xfe").status == 400
+    assert me.request("POST", "/listing/1/status", raw=b"a=1", headers={"Content-Length": "abc"}).status == 400
+    assert me.request("POST", "/listing/1/status", raw=b"a=1", headers={"Content-Length": "-5"}).status == 400
+
+
+# --- listing actions ---
+
+def test_listing_page(env, me):
+    r = me.get("/listing/1")
+    assert r.status == 200 and "id=1 rank=" in r.body and f"/{len(NAMES)}" in r.body
+    assert me.get("/listing/999").status == 404
+    assert me.get("/listing/abc").status == 404
+
+
+def test_status_and_note_saved(env, me):
+    r = me.post("/listing/1/status", {"status": "contacted", "note": "called+the+broker"})
+    assert r.status == 200 and "Saved." in r.body
+    assert "status=contacted" in r.body and "note=called the broker" in r.body
+    entry = env.store_for("alice").read()["listings"][0]
+    assert entry["status"] == "contacted" and entry["note"] == "called the broker"
+
+
+def test_status_alone_keeps_the_note(env, me):
+    me.post("/listing/1/status", {"status": "contacted", "note": "keep+me"})
+    me.post("/listing/1/status", {"status": "nda"})
+    entry = env.store_for("alice").read()["listings"][0]
+    assert (entry["status"], entry["note"]) == ("nda", "keep me")
+
+
+def test_bad_status_shows_the_message_as_a_notice(env, me):
+    r = me.post("/listing/1/status", {"status": "bogus"})
+    assert r.status == 400
+    assert "class='notice'>Not changed:" in r.body
+
+
+def test_status_on_unknown_listing_is_404(env, me):
+    assert me.post("/listing/77/status", {"status": "nda"}).status == 404
+
+
+def test_remove_redirects_with_undo_and_restore_brings_it_back(env, me):
+    r = me.post("/listing/2/remove")
+    assert (r.status, r.location) == (303, "/portfolio?undo=2")
+    assert names_in(env.store_for("alice")) == [NAMES[0], NAMES[2]]
+    page = me.get("/portfolio", query="undo=2")
+    assert "undo=(2, 'Beta Plumbing')" in page.body
+    assert f"removed=2:{NAMES[1]}:2026-11-27" in page.body
+    r = me.post("/listing/2/restore")
+    assert (r.status, r.location) == (303, "/portfolio")
+    assert names_in(env.store_for("alice")) == NAMES
+
+
+def test_undo_is_only_for_a_listing_that_was_removed(env, me):
+    for q in ("undo=1", "undo=abc", "undo=", "undo=99999999999999999999999", "undo=-1"):
+        page = me.get("/portfolio", query=q)
+        assert page.status == 200 and "undo=None" in page.body, q
+
+
+def test_portfolio_render_without_undo_support_still_works(env):
+    def old(results, removed, cfg, today, *, nonce, csrf, account, tag=""):  # no undo parameter
+        return _page("old-portfolio", nonce, csrf, account)
+    e = Env(views=fake_views(portfolio=old))
+    b = e.signed_in()
+    assert "old-portfolio" in b.get("/portfolio").body
+    assert "old-portfolio" in b.get("/portfolio", query="undo=1").body
+
+
+def test_remove_unknown_listing_is_404_and_restore_unknown_shows_notice(env, me):
+    assert me.post("/listing/42/remove").status == 404
+    r = me.post("/listing/42/restore")
+    assert r.status == 400 and "no removed listing #42" in r.body and 'role="alert"' in r.body
+
+
+def test_home_and_portfolio_pages_get_the_tag(env):
+    e = Env(tag="Local preview")
+    b = e.signed_in()
+    assert "tag=Local preview" in b.get("/").body
+    assert "ranked=" in b.get("/portfolio").body
+
+
+def test_each_user_sees_only_their_own_portfolio():
+    e = Env()
+    other = MemoryAuth("bob@mail.test", "bob-pass-9999", user_id="bob", clock=e.clock, ttl_seconds=100)
+    app_b = make_site(DEFAULT, e.store_for, other, e.keys, secret=SECRET, secure_cookies=False,
+                      views=e.views, today=lambda: "2026-11-27")
+    seed(e.store_for("bob"), ["Bob Only Co"])
+    bob = Browser(app_b)
+    assert bob.login("bob@mail.test", "bob-pass-9999").status == 303
+    page = bob.get("/portfolio")
+    assert "Bob Only Co" in page.body and "Alpha HVAC" not in page.body
+    assert bob.get("/listing/2").status == 404  # alice's id 2 is not his
+
+
+# --- Settings: keys, delete all ---
+
+def test_create_key_shows_it_once_and_stores_only_the_hash(env, me):
+    r = me.post("/settings/keys", {"label": "Work+laptop"})
+    assert r.status == 200
+    raw = re.search(r"newkey=(eq_[A-Za-z0-9_-]+)", r.body).group(1)
+    assert authenticate(f"Bearer {raw}", env.keys) == "alice"
+    assert raw not in repr(vars(env.keys)) and hash_key(raw) in repr(vars(env.keys))
+    assert env.keys.list("alice") == [(hash_key(raw)[:16], "Work laptop", "2026-11-27")]
+    assert raw not in (r.location or "") and not any(raw in c for c in r.set_cookies)
+    # a later visit does not show it again
+    assert raw not in me.get("/settings").body
+    assert f"{hash_key(raw)[:16]}:Work laptop:2026-11-27" in me.get("/settings").body
+
+
+def test_key_label_is_cleaned_and_capped(env, me):
+    me.post("/settings/keys", {"label": "%0A%0Dx%00%09" + "y" * 200})
+    (_, label, _), = env.keys.list("alice")
+    assert len(label) <= DEFAULT.site.key_label_max_chars
+    assert all(c.isprintable() for c in label) and label.startswith("x y")
+    me.post("/settings/keys", {"label": "+++"})
+    assert env.keys.list("alice")[1][1] == "Key"
+
+
+def test_key_count_is_capped(env, me):
+    for _ in range(DEFAULT.site.keys_max):
+        assert me.post("/settings/keys", {"label": "k"}).status == 200
+    r = me.post("/settings/keys", {"label": "one-too-many"})
+    assert r.status == 409 and "newkey=eq_" not in r.body
+    assert len(env.keys.list("alice")) == DEFAULT.site.keys_max
+
+
+def test_revoke_key(env, me):
+    me.post("/settings/keys", {"label": "a"})
+    raw_id = env.keys.list("alice")[0][0]
+    r = me.post(f"/settings/keys/{raw_id}/revoke")
+    assert r.status == 200 and "revoked" in r.body
+    assert env.keys.list("alice") == []
+
+
+def test_cannot_revoke_another_users_key(env, me):
+    env.keys.add("bob", hash_key("eq_bobs"), "phone")
+    bob_id = hash_key("eq_bobs")[:16]
+    r = me.post(f"/settings/keys/{bob_id}/revoke")
+    assert r.status == 404
+    assert authenticate("Bearer eq_bobs", env.keys) == "bob"
+
+
+def test_revoke_with_an_odd_id_is_not_found(env, me):
+    me.post("/settings/keys", {"label": "a"})
+    for bad in ("abc", "*", "0" * 15, "G" * 16, "..%2f"):
+        assert me.post(f"/settings/keys/{bad}/revoke").status in (404, 405)
+    assert len(env.keys.list("alice")) == 1
+
+
+def test_settings_gets_notes_only_when_the_assumptions_page_exists(env, me):
+    me.get("/settings")
+    assert CALLS[-1] == ("settings", {"notes": None})
+    asm = SimpleNamespace(notes_from_toml=lambda text: ["note from " + text])
+    views = fake_views()
+    views.assumptions = asm
+    e = Env(views=views, config_text="TOML TEXT")
+    e.signed_in().get("/settings")
+    assert CALLS[-1] == ("settings", {"notes": ["note from TOML TEXT"]})
+
+
+def test_delete_all_needs_the_word_delete(env, me):
+    for word in ("", "Delete", "delete ", "yes", "DELETE"):
+        r = me.post("/settings/delete-all", {"confirm": word.replace(" ", "+")})
+        assert r.status == 400, word
+    assert me.post("/settings/delete-all", csrf=me.token()).status == 400  # no confirm field at all
+    assert names_in(env.store_for("alice")) == NAMES
+
+
+def test_delete_all_empties_the_portfolio_and_mentions_the_mac(env, me):
+    me.post("/listing/3/remove")
+    r = me.post("/settings/delete-all", {"confirm": "delete"})
+    assert r.status == 200 and "Mac" in r.body and "empty" in r.body
+    data = env.store_for("alice").read()
+    assert data["listings"] == [] and data.get("archived", []) == []
+    assert "removed=" in me.get("/portfolio").body and "ranked=" in me.get("/portfolio").body
+
+
+def test_delete_all_touches_only_this_user(env, me):
+    seed(env.store_for("bob"), ["Bob Co"])
+    me.post("/settings/delete-all", {"confirm": "delete"})
+    assert names_in(env.store_for("bob")) == ["Bob Co"]
+
+
+# --- export ---
+
+def test_export_is_the_users_portfolio_as_a_download(env, me):
+    seed(env.store_for("bob"), ["Bob Secret Co"])
+    r = me.get("/export")
+    assert r.status == 200
+    assert r.header("Content-Type").startswith("application/json")
+    assert r.header("Content-Disposition") == 'attachment; filename="equanta-portfolio-2026-11-27.json"'
+    data = json.loads(r.body)
+    assert [e["fields"]["name"] for e in data["listings"]] == NAMES
+    assert "Bob Secret Co" not in r.body
+
+
+def test_export_after_remove_keeps_archived(env, me):
+    me.post("/listing/1/remove")
+    assert json.loads(me.get("/export").body)["archived"][0]["id"] == 1
+
+
+# --- static files ---
+
+@pytest.mark.parametrize("name,ctype", [("style.css", "text/css"), ("app.js", "text/javascript"),
+                                        ("favicon.svg", "image/svg+xml")])
+def test_static_files(env, name, ctype):
+    r = env.browser().get(f"/static/{name}")
+    assert r.status == 200 and r.header("Content-Type").startswith(ctype)
+    assert r.header("Cache-Control") == f"public, max-age={DEFAULT.site.static_cache_seconds}"
+    assert r.header("X-Content-Type-Options") == "nosniff"
+    assert r.raw and r.raw[:60]
+
+
+def test_static_is_the_real_file(env):
+    from pathlib import Path
+    real = Path(__file__).resolve().parent.parent / "src" / "equanta" / "web" / "static" / "style.css"
+    assert env.browser().get("/static/style.css").raw == real.read_bytes()
+
+
+@pytest.mark.parametrize("path", ["/static/", "/static", "/static/nope.css", "/static/..", "/static/../site.py",
+                                  "/static/../../config.toml", "/static/style.css/", "/static/style.css/x",
+                                  "/static/%2e%2e/auth.py", "/static//etc/passwd", "/static/STYLE.CSS",
+                                  "/static/app.js%00.css", "/static/__init__.py", "/static/style.css\x00"])
+def test_static_has_no_path_tricks(env, path):
+    r = env.browser().get(path)
+    assert r.status == 404
+    assert "def " not in r.body
+
+
+def test_static_takes_get_only(env):
+    r = env.browser().request("POST", "/static/style.css", {})
+    assert r.status == 405 and "GET" in r.header("Allow")
+
+
+# --- headers ---
+
+def all_paths():
+    return ["/signin", "/", "/portfolio", "/listing/1", "/listing/404", "/settings", "/export", "/nope"]
+
+
+def test_every_response_has_the_security_headers(env, me):
+    reqs = [me.get(p) for p in all_paths()] + [me.post("/listing/1/status", {"status": "nda"}),
+                                               me.post("/listing/1/remove", csrf="bad"), env.browser().get("/")]
+    reqs.append(me.get("/static/app.js"))
+    for r in reqs:
+        csp = r.csp
+        assert csp.startswith("default-src 'none'; script-src 'self' 'nonce-")
+        for part in ("style-src 'self'", "img-src 'self'", "connect-src 'self'", "form-action 'self'",
+                     "base-uri 'none'", "frame-ancestors 'none'"):
+            assert part in csp, part
+        assert "unsafe" not in csp and "*" not in csp
+        assert r.header("X-Frame-Options") == "DENY"
+        assert r.header("X-Content-Type-Options") == "nosniff"
+        assert r.header("Referrer-Policy") == "same-origin"
+        assert r.header("Cache-Control") in ("no-store", f"public, max-age={DEFAULT.site.static_cache_seconds}")
+    assert all(r.header("Cache-Control") == "no-store" for r in reqs if r.status == 200 and r.header("Content-Type").startswith("text/html"))
+
+
+def test_nonce_is_fresh_and_matches_the_scripts(env, me):
+    seen = set()
+    for p in ("/signin", "/", "/portfolio", "/listing/1", "/settings"):
+        r = me.get(p) if p != "/signin" else env.browser().get(p)
+        assert r.status == 200, p
+        scripts = re.findall(r"<script\b[^>]*>", r.body)
+        assert scripts and all(f'nonce="{r.nonce}"' in s for s in scripts), p
+        seen.add(r.nonce)
+    assert len(seen) == 5
+
+
+def test_error_pages_have_a_matching_nonce_too(env, me):
+    r = me.get("/nope")
+    assert r.status == 404
+    assert all(f'nonce="{r.nonce}"' in s for s in re.findall(r"<script\b[^>]*>", r.body))
+
+
+def test_form_action_allows_the_google_redirect_chain():
+    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True)
+    auth.origin = "https://proj.supabase.example"
+    e = Env(auth=auth)
+    csp = e.browser().get("/signin").csp
+    assert f"form-action 'self' https://proj.supabase.example {DEFAULT.site.google_origin};" in csp
+    plain = Env().browser().get("/signin").csp
+    assert "form-action 'self';" in plain and "google" not in plain
+
+
+# --- real pages (those that exist on this base) ---
+
+def real_views():
+    from equanta.web.views import home, portfolio as pv, signin
+    return fake_views(home=home.render, portfolio=pv.render, signin=signin.render)
+
+
+def test_real_pages_work_through_the_site():
+    e = Env(views=real_views())
+    b = e.browser()
+    sign = b.get("/signin")
+    assert sign.status == 200 and DISCLAIMER in sign.body
+    b.login()
+    for path in ("/", "/portfolio"):
+        r = b.get(path)
+        assert r.status == 200 and "Traceback" not in r.body, path
+        assert DISCLAIMER in r.body and EMAIL[0].upper() in r.body
+        assert all(f'nonce="{r.nonce}"' in s or "src=" in s for s in re.findall(r"<script\b[^>]*>", r.body))
+        assert not re.search(r"<[^>]+\sstyle=", r.body), "inline style would be blocked by the CSP"
+        assert not re.search(r"\son[a-z]+=", r.body), "inline handlers would be blocked by the CSP"
+    assert "Alpha HVAC" in b.get("/portfolio").body
+
+
+def test_real_pages_forms_post_where_the_site_listens():
+    e = Env(views=real_views())
+    b = e.signed_in()
+    b.post("/listing/1/remove")
+    page = b.get("/portfolio").body
+    actions = set(re.findall(r'<form[^>]*action="([^"]+)"', page))
+    assert "/listing/1/restore" in actions
+    assert actions <= {"/listing/1/restore", "/signout", "/signin"}, actions
+
+
+# --- secrets never leak ---
+
+def test_no_token_or_password_in_any_body_or_location(env):
+    b = env.browser()
+    steps = [b.get("/signin"), b.login(password="wrong-password-1"), b.login()]
+    tokens = [b.jar["eq_at"], b.jar["eq_rt"]]
+    for path in all_paths():
+        steps.append(b.get(path))
+    steps.append(b.post("/listing/1/status", {"status": "nda", "note": "x"}))
+    steps.append(b.post("/settings/keys", {"label": "k"}))
+    steps.append(b.post("/listing/1/remove"))
+    steps.append(b.post("/signout"))
+    for r in steps:
+        for secret in (*tokens, PASSWORD, "wrong-password-1"):
+            assert secret not in r.body and secret not in (r.location or ""), (r.status, secret)
+            assert not any(secret in v for k, v in r.headers if k.lower() not in ("set-cookie",)), (r.status, secret)
+    assert tokens[0] not in b.log[-1].body
+
+
+def test_csrf_secret_is_not_in_pages(env):
+    b = env.browser()
+    r = b.get("/signin")
+    assert SECRET.decode() not in r.body
+    assert r.csrf() != b.jar["eq_csrf"]  # the form carries the HMAC, never the cookie value
+
+
+# --- allowed users ---
+
+def test_allowed_users_by_email_and_by_id():
+    for allow in ({"Alice@Mail.test"}, {"alice"}):
+        e = Env(allowed_users=allow)
+        assert e.signed_in().get("/").status == 200
+
+
+def test_anyone_else_is_refused_at_signin():
+    e = Env(allowed_users={"someone-else@mail.test"})
+    b = e.browser()
+    r = b.login()
+    assert r.status == 403 and "eq_at" not in b.jar and "eq_rt" not in b.jar
+    assert not any(c.startswith(("eq_at", "eq_rt")) for c in r.set_cookies)
+    assert not e.auth._access  # the login was ended
+
+
+def test_a_session_for_a_user_not_on_the_list_is_signed_out():
+    e = Env(allowed_users={"someone-else@mail.test"})
+    s = e.auth.password(EMAIL, PASSWORD)
+    b = e.browser()
+    b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token})
+    r = b.get("/portfolio")
+    assert r.status == 403 and NOT_ALLOWED_TEXT in r.body
+    assert e.auth.user(s.access_token) is None
+    assert "eq_at" not in b.jar and "eq_rt" not in b.jar
+
+
+NOT_ALLOWED_TEXT = "not set up"
+
+
+# --- sign-in down ---
+
+class DownAuth(MemoryAuth):
+    def __init__(self, **kw):
+        super().__init__(EMAIL, PASSWORD, user_id="alice")
+        self.down = set(kw.get("down", ("password", "user", "refresh", "google_finish")))
+
+    def _maybe(self, what):
+        if what in self.down:
+            raise AuthError(503, "unexpected_failure", "SECRET-DETAIL")
+
+    def password(self, email, password):
+        self._maybe("password")
+        return super().password(email, password)
+
+    def user(self, token):
+        self._maybe("user")
+        return super().user(token)
+
+    def refresh(self, token):
+        self._maybe("refresh")
+        return super().refresh(token)
+
+
+def test_auth_down_is_a_plain_502_page():
+    e = Env(auth=DownAuth())
+    b = e.browser()
+    r = b.post("/signin", {"email": EMAIL, "password": PASSWORD})
+    assert r.status == 502 and "Sign-in is unavailable right now" in r.body
+    assert "SECRET-DETAIL" not in r.body and "503" not in r.body
+    b.jar["eq_at"] = "sometoken"
+    r = b.get("/portfolio")
+    assert r.status == 502 and "Sign-in is unavailable right now" in r.body
+    # the sign-in form still shows, even with a leftover cookie, and static files need no sign-in
+    assert b.get("/signin").status == 200 and b.get("/static/style.css").status == 200
+
+
+# --- Google ---
+
+@pytest.fixture
+def goog():
+    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True)
+    return Env(auth=auth)
+
+
+def start_google(b):
+    r = b.post("/signin/google")
+    assert r.status == 303
+    return r
+
+
+def test_google_start_sets_a_short_lived_verifier_cookie_and_redirects(goog):
+    b = goog.browser()
+    b.get("/signin")
+    r = start_google(b)
+    assert r.location.startswith("http://localhost/auth/callback?code=")
+    c = next(c for c in r.set_cookies if c.startswith("eq_pkce="))
+    assert "HttpOnly" in c and "SameSite=Lax" in c and f"Max-Age={DEFAULT.site.google_verifier_seconds}" in c
+    verifier = b.jar["eq_pkce"]
+    assert verifier not in r.location and verifier not in r.body
+
+
+def test_google_round_trip_signs_in(goog):
+    b = goog.browser()
+    b.get("/signin")
+    r = start_google(b)
+    code_path = r.location.removeprefix("http://localhost")
+    path, _, query = code_path.partition("?")
+    done = b.get(path, query=query)
+    assert (done.status, done.location) == (303, "/")
+    assert "eq_pkce" not in b.jar and "eq_at" in b.jar
+    assert any("HttpOnly" in c for c in done.set_cookies if c.startswith("eq_at"))
+    assert b.get("/").status == 200
+    # the code works once
+    b2 = goog.browser()
+    b2.jar["eq_pkce"] = "x" * 43
+    assert b2.get(path, query=query).status == 401
+
+
+def test_google_callback_without_the_verifier_cookie_is_refused(goog):
+    b = goog.browser()
+    b.get("/signin")
+    r = start_google(b)
+    path, _, query = r.location.removeprefix("http://localhost").partition("?")
+    b.jar.pop("eq_pkce")
+    done = b.get(path, query=query)
+    assert done.status == 400 and "eq_at" not in b.jar
+
+
+def test_google_callback_with_a_wrong_verifier_is_refused(goog):
+    b = goog.browser()
+    b.get("/signin")
+    r = start_google(b)
+    path, _, query = r.location.removeprefix("http://localhost").partition("?")
+    b.jar["eq_pkce"] = "w" * 43
+    done = b.get(path, query=query)
+    assert done.status == 401 and "eq_at" not in b.jar and "eq_pkce" not in b.jar
+
+
+@pytest.mark.parametrize("query", ["", "error=access_denied&error_description=No", "code=", "code=a b", "code=" + "a" * 5000])
+def test_google_callback_odd_queries(goog, query):
+    b = goog.browser()
+    b.jar["eq_pkce"] = "v" * 43
+    r = b.get("/auth/callback", query=query)
+    assert r.status == 400 and "eq_at" not in b.jar
+
+
+def test_google_off_refuses_the_start(env):
+    b = env.browser()
+    b.get("/signin")
+    r = b.post("/signin/google")
+    assert r.status == 400 and "not set up" in r.body and "eq_pkce" not in b.jar
+
+
+def test_google_start_needs_csrf(goog):
+    b = goog.browser()
+    b.get("/signin")
+    assert b.post("/signin/google", csrf="bad").status == 403
+
+
+def test_google_return_uses_the_public_origin():
+    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True)
+    e = Env(auth=auth, public_origin="https://equanta.example/")
+    b = e.browser()
+    b.get("/signin")
+    r = b.post("/signin/google", headers={"Origin": "https://equanta.example"})
+    assert r.location.startswith("https://equanta.example/auth/callback?code=")
+
+
+def test_google_user_not_allowed_is_signed_out():
+    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True)
+    e = Env(auth=auth, allowed_users={"nobody@mail.test"})
+    b = e.browser()
+    b.get("/signin")
+    r = start_google(b)
+    path, _, query = r.location.removeprefix("http://localhost").partition("?")
+    done = b.get(path, query=query)
+    assert done.status == 403 and "eq_at" not in b.jar
+
+
+# --- errors ---
+
+def test_a_view_that_crashes_gives_a_generic_500(env):
+    def boom(*a, **k):
+        raise RuntimeError("secret internal detail /Users/x/.ssh token=abc")
+    e = Env(views=fake_views(home=boom))
+    b = e.signed_in()
+    r = b.get("/")
+    assert r.status == 500 and "secret" not in r.body and "RuntimeError" not in r.body and "Traceback" not in r.body
+    assert "Something went wrong" in r.body
+
+
+def test_store_down_is_a_502_without_details(env):
+    class Down:
+        label = "online"
+
+        def read(self):
+            raise RestError(503, "PGRST000")
+
+        def change(self):
+            raise RestError(503, "PGRST000")
+    e = Env()
+    e.stores["alice"] = Down()
+    b = e.signed_in()
+    for path in ("/", "/portfolio", "/listing/1", "/export"):
+        r = b.get(path)
+        assert r.status == 502 and "PGRST000" not in r.body and "503" not in r.body, path
+    r = b.post("/listing/1/status", {"status": "nda"})
+    assert r.status == 502 and "PGRST000" not in r.body
+
+
+def test_unexpected_store_error_is_a_generic_500():
+    class Weird:
+        label = "x"
+
+        def read(self):
+            raise ValueError("/secret/path/portfolio.json is broken")
+    e = Env()
+    e.stores["alice"] = Weird()
+    r = e.signed_in().get("/")
+    assert r.status == 500 and "/secret/path" not in r.body
+
+
+def test_unknown_path_and_wrong_method(env, me):
+    assert me.get("/nope").status == 404
+    assert me.get("/portfolio/").status == 404
+    r = me.request("POST", "/portfolio", {})
+    assert r.status == 405 and r.header("Allow") == "GET"
+    r = me.get("/listing/1/remove")
+    assert r.status == 405 and r.header("Allow") == "POST"
+    assert me.request("DELETE", "/portfolio").status == 405
+
+
+def test_head_is_like_get_without_a_body(env):
+    r = env.browser().request("HEAD", "/signin")
+    assert r.status == 200 and r.raw == b"" and int(r.header("Content-Length")) > 0
+
+
+def test_a_short_secret_is_refused():
+    with pytest.raises(ValueError):
+        make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD), MemoryKeyStore(), secret=b"short")
+    with pytest.raises(ValueError):
+        make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD), MemoryKeyStore(), secret="text" * 10)
+
+
+def test_nothing_is_printed(env, me, capsys):
+    me.get("/")
+    me.post("/listing/1/remove", csrf="bad")
+    me.get("/nope")
+    out = capsys.readouterr()
+    assert out.out == "" and out.err == ""

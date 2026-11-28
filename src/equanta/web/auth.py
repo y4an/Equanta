@@ -170,7 +170,7 @@ class MemoryAuth:
         if entry is None:
             return None
         if int(self._clock()) >= entry[0]:
-            self._drop(access=access_token)
+            del self._access[access_token]  # the refresh token stays good, as with Supabase
             return None
         return self._user_id, self._email_shown
 
@@ -219,6 +219,7 @@ class SupabaseAuth:
         if not isinstance(anon_key, str) or not _TOKEN.fullmatch(anon_key):
             raise ValueError("The sign-in key is missing or has odd characters")
         self._base = url.rstrip("/")
+        self.origin = f"{parts.scheme}://{parts.netloc}"  # for a page's form-action rule
         self._anon = anon_key
         self._opener = opener if opener is not None else urllib.request.build_opener(_NoRedirect)
         self._clock = clock
