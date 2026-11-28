@@ -145,6 +145,8 @@ auth_timeout_seconds = 10  # wait for one sign-in call. ASSUMPTION: Supabase Aut
                           # answers in under a second; a password check is a bit slower
 auth_max_response_bytes = 100000  # biggest sign-in reply read. ASSUMPTION: a
                           # session reply is about 2 KB, so 100 KB is far more than enough
+shortlist_size = 3        # businesses on Home's shortlist. ASSUMPTION: the
+                          # top three are enough to act on this week
 
 [site]                    # the hosted pages (sign-in, cookies, Settings keys)
 cookie_max_age_seconds = 2592000  # how long a sign-in cookie lasts (30 days).

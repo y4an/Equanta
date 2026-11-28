@@ -298,6 +298,14 @@ def test_shortlist_is_top_three_active(results):
     assert "Top 3 by Full picture" in box
 
 
+def test_shortlist_size_comes_from_config(results):
+    cfg = replace(DEFAULT, online=replace(DEFAULT.online, shortlist_size=2))
+    box = section(home.render(results, cfg, TODAY, **KW), 'id="short-h"')
+    active = [r for r in results if not r.listing.gone]
+    assert names_in(box.split('class="todo"')[0]) == [r.listing.label for r in active[:2]]
+    assert "Top 2 by Full picture" in box
+
+
 def test_shortlist_excludes_gone_even_when_best():
     res = build(fixture_entries(), DEFAULT)
     best = res[0].listing.name

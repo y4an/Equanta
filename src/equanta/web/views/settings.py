@@ -1,0 +1,353 @@
+"""Settings: the assumptions behind every score, keys, your data, sign out.
+
+Pure function. Every value comes from the Config it is given. The tag and
+the source beside a value come from `notes` (see assumptions.notes_from_toml);
+without notes the page shows the values alone.
+"""
+
+import re
+from urllib.parse import quote
+
+from ...changes import nice_date
+from ...config import Config
+from ...ratings import FACTOR_LABELS, RATED_FACTORS
+from ...report import money
+from .common import e, icon, notice as notice_html, plural
+from .layout import page
+
+DELETE_WORD = "delete"  # typed to confirm Delete all data; the server checks the same word
+ACRONYMS = frozenset({"hvac", "it"})  # industry names shown in capitals
+
+Notes = dict[str, tuple[str, str]]
+
+
+def _sentence(text: str) -> str:
+    text = text.strip()
+    if not text:
+        return ""
+    text = text[0].upper() + text[1:]
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
+def _pct(x: float) -> str:
+    return f"{x * 100:g}%"
+
+
+def _when(text: str) -> str:
+    # "2026-11-26" or "2026-11-26T10:00:00Z" as "26 Nov 2026"
+    return nice_date(text[:10]) if re.match(r"\d{4}-\d{2}-\d{2}", text) else text
+
+
+def _industry(name: str) -> str:
+    words = [w.upper() if w in ACRONYMS else w for w in name.split()]
+    out = " ".join(words)
+    return out[:1].upper() + out[1:] if out and out[0].islower() else out
+
+
+def _tag_chip(notes: Notes | None, key: str) -> str:
+    if not notes or not notes.get(key, ("", ""))[0]:
+        return ""
+    return f'<span class="chip chip--src">{e(notes[key][0])}</span>'
+
+
+def _note(notes: Notes | None, key: str) -> str:
+    return notes[key][1] if notes and key in notes else ""
+
+
+def _row(label: str, value: str, desc: str, notes: Notes | None, key: str = "") -> str:
+    """One setting: its name, its real value, what it does, and where it came from."""
+    # only a tagged note says where a value came from; the rest is the file's own jotting
+    source = _sentence(_note(notes, key)) if notes and notes.get(key, ("", ""))[0] else ""
+    parts = [e(desc)] if desc else []
+    if source:
+        parts.append(f'<span class="srcnote">{e(source)}</span>')
+    chip = _tag_chip(notes, key)
+    return (f'<div><dt>{e(label)}</dt><dd class="v">{e(value)}</dd>'
+            f'<dd class="n">{" ".join(parts)} {chip}</dd></div>')
+
+
+def _group(title: str, tag: str, body: str, open_: bool = False) -> str:
+    return (f'<details class="acc"{" open" if open_ else ""}><summary>{e(title)}<span class="tag">{e(tag)}</span>'
+            f'<span class="chev">{icon("chev")}</span></summary><div class="acc__body">{body}</div></details>')
+
+
+def _section_note(notes: Notes | None, key: str) -> str:
+    # a table's own note, with its tag, as a line under the group
+    if not notes or key not in notes:
+        return ""
+    tag, text = notes[key]
+    chip = f'<span class="chip chip--src">{e(tag)}</span> ' if tag else ""
+    body = f"{e(_sentence(text))}" if text else ""
+    return f'<p class="small muted mt-12">{chip}{body}</p>' if (chip or body) else ""
+
+
+# --- the groups ------------------------------------------------------------------------------
+
+def _bank_loan(cfg: Config, notes: Notes | None) -> str:
+    a, lr = cfg.assumptions, cfg.loan_rate
+    rows = [
+        _row("Cash down", _pct(a.down_payment), "Share of the price paid in cash.", notes, "assumptions.down_payment"),
+        _row("Loan term", f"{a.term_years:g} years", "Years the bank loan is paid over.", notes, "assumptions.term_years"),
+        _row("Loan cover floor (DSCR)", f"{a.dscr_threshold:g}×", "A red flag below this.", notes, "assumptions.dscr_threshold"),
+    ]
+    tiers = ""
+    if lr.mode == "fixed":
+        rows.append(_row("Interest rate", f"{lr.fixed_rate:.2%}", "One rate for every loan size.", notes, "loan_rate.fixed_rate"))
+    else:
+        rows.append(_row("Interest rate", "Prime + spread", "Prime plus a spread that depends on the loan size (below).",
+                         notes, "loan_rate.mode"))
+        checked = f" Last checked {_when(str(lr.prime_checked))}; every memo shows that date." if lr.prime_checked else ""
+        rows.append(_row("Prime rate", f"{lr.prime_rate:.2%}", checked.strip(), notes, "loan_rate.prime_rate"))
+        body, prev = [], None
+        for t in lr.tiers:
+            label = f"Bank loan up to {money(t.up_to)}" if t.up_to != float("inf") else \
+                (f"Above {money(prev)}" if prev is not None else "Any loan size")
+            body.append(f'<tr><td>{e(label)}</td><td class="num">+{t.spread:.2%}</td>'
+                        f'<td class="num">{lr.prime_rate + t.spread:.2%}</td></tr>')
+            prev = t.up_to
+        tiers = ('<div class="tblwrap"><table class="tbl mt-16"><thead><tr><th>Bank loan size</th>'
+                 '<th class="r">Spread over prime</th><th class="r">Rate today</th></tr></thead>'
+                 f'<tbody>{"".join(body)}</tbody></table></div>' + _section_note(notes, "loan_rate.tiers"))
+    if lr.mode == "fixed":
+        tag = f"{_pct(a.down_payment)} down · {a.term_years:g} years · {lr.fixed_rate:.2%}"
+    else:
+        tag = f"{_pct(a.down_payment)} down · {a.term_years:g} years · cover {a.dscr_threshold:g}×"
+    return _group("Bank loan", tag, f'<dl class="kv">{"".join(rows)}</dl>{tiers}', open_=True)
+
+
+def _seller_note(cfg: Config, notes: Notes | None) -> str:
+    s = cfg.seller_note
+    rows = [
+        _row("Seller note rate", f"{s.annual_rate:.2%}", "Yearly interest on the seller's note.", notes, "seller_note.annual_rate"),
+        _row("Seller note term", f"{s.term_years:g} years", "Amortized like the bank loan.", notes, "seller_note.term_years"),
+        _row("Standby period", f"{s.standby_years:g} years", "Years the note is not paid.", notes, "seller_note.standby_years"),
+        _row("Counted in DSCR", "Yes" if s.include_in_dscr else "No",
+             "Loan cover includes the note's payments. Each memo also shows bank-only cover." if s.include_in_dscr
+             else "Loan cover counts only the bank loan.", notes, "seller_note.include_in_dscr"),
+    ]
+    tag = f"{s.annual_rate:.0%} · {s.term_years:g} years · {s.standby_years:g} years standby"
+    return _group("Seller note", tag, f'<dl class="kv">{"".join(rows)}</dl>')
+
+
+def _manager(cfg: Config, notes: Notes | None) -> str:
+    m = cfg.manager_salary
+    if m.mode == "fixed":
+        rows = [_row("Manager pay", money(m.fixed), "A fixed amount for every listing.", notes, "manager_salary.fixed")]
+        tag = f"{money(m.fixed)} fixed"
+    else:
+        rows = [
+            _row("Manager pay", "Scaled", "Replacement manager cost is a share of revenue, kept between a floor and a cap.",
+                 notes, "manager_salary.mode"),
+            _row("Share of revenue", _pct(m.pct_of_revenue), "", notes, "manager_salary.pct_of_revenue"),
+            _row("Floor", money(m.min), "", notes, "manager_salary.min"),
+            _row("Cap", money(m.max), "", notes, "manager_salary.max"),
+            _row("When revenue is missing", money(m.fixed), "A fixed amount is used instead.", notes, "manager_salary.fixed"),
+        ]
+        tag = f"{_pct(m.pct_of_revenue)} of revenue · {money(m.min)} to {money(m.max)}"
+    return _group("Replacement manager", tag, f'<dl class="kv">{"".join(rows)}</dl>')
+
+
+def _weights(cfg: Config, notes: Notes | None) -> str:
+    w, f = cfg.weights, cfg.factors
+    paper = [("Price vs market", w.multiple), ("Cash return", w.cash_return), ("Debt safety", w.dscr),
+             ("Risk flags", w.risk), ("Data completeness", w.completeness), ("Industry", w.industry)]
+    full = [("On paper", f.paper)] + [(FACTOR_LABELS[k], getattr(f, k)) for k in RATED_FACTORS] \
+        + [("Industry fit", f.industry_fit)]
+
+    def grid(items) -> str:
+        cells = "".join(f'<div role="listitem"><b>{_pct(x)}</b><span>{e(name)}</span></div>' for name, x in items)
+        return f'<div class="wt" role="list">{cells}</div>'
+
+    body = (f'<p class="subh mt-0">On paper</p>{grid(paper)}<p class="subh">Full picture</p>{grid(full)}'
+            f'<p class="small muted mt-8">A factor nobody has rated yet counts as {f.unrated_score:g}, '
+            "so an unresearched listing never looks better.</p>"
+            f'{_section_note(notes, "weights")}{_section_note(notes, "factors")}')
+    return _group("Weights", "On paper and Full picture", body)
+
+
+def _scoring(cfg: Config, notes: Notes | None) -> str:
+    s = cfg.scoring
+    rows = [
+        _row("Price vs market, default", f"{s.multiple_best:g}× to {s.multiple_worst:g}×",
+             f"At or under {s.multiple_best:g}× scores 100; at or over {s.multiple_worst:g}× scores 0.", notes, "scoring.multiple_best"),
+        _row("Price vs market, with an industry median", f"{s.benchmark_best_ratio:g}× to {s.benchmark_worst_ratio:g}×",
+             f"Best is median × {s.benchmark_best_ratio:g}; worst is median × {s.benchmark_worst_ratio:g}.",
+             notes, "scoring.benchmark_best_ratio"),
+        _row("Cash return", f"{_pct(s.cash_return_worst)} to {_pct(s.cash_return_best)}",
+             f"{_pct(s.cash_return_worst)} or less scores 0; {_pct(s.cash_return_best)} or more scores 100.",
+             notes, "scoring.cash_return_worst"),
+        _row("Debt safety (DSCR)", f"{s.dscr_worst:g} to {s.dscr_best:g}",
+             f"{s.dscr_worst:g} or less scores 0; {s.dscr_best:g} or more scores 100. No debt at all scores 100.",
+             notes, "scoring.dscr_best"),
+        _row("Cost of a red flag", f"{s.risk_flag_penalty:g} pts", "Taken off the Risk flags part for each flag.",
+             notes, "scoring.risk_flag_penalty"),
+        _row("Margin flag", f"{_pct(s.sde_revenue_max)} of revenue",
+             f"Default limit on cash flow as a share of revenue. With an industry margin it is that margin × {s.margin_flag_ratio:g}.",
+             notes, "scoring.sde_revenue_max"),
+        _row("Years in business flag", f"Under {s.min_years:g}", "Fewer years in business is a risk flag.", notes, "scoring.min_years"),
+        _row("Suspect cash flow cap", f"{s.suspect_sde_cap:g}", "When the margin flag fires, both scores stop here.",
+             notes, "scoring.suspect_sde_cap"),
+    ]
+    tag = f"{s.multiple_best:g}× to {s.multiple_worst:g}× · {_pct(s.cash_return_worst)} to {_pct(s.cash_return_best)} · {s.dscr_worst:g} to {s.dscr_best:g}"
+    return _group("Scoring rules", tag, f'<dl class="kv">{"".join(rows)}</dl>')
+
+
+def _verdicts(cfg: Config, notes: Notes | None) -> str:
+    v, g, st, sa = cfg.verdict, cfg.glance, cfg.stress, cfg.sanity
+    rows = [
+        _row("Move quickly", f"{v.move_at:g} and up", "Score at or above this, and clean.", notes, "verdict.move_at"),
+        _row("Worth a call", f"{v.call_at:g} and up", "", notes, "verdict.call_at"),
+        _row("Keep watching", f"{v.watch_at:g} and up", f"Below {v.watch_at:g} is Likely a pass.", notes, "verdict.watch_at"),
+        _row("Ratings needed to rush", f"{v.min_rated_to_rush} of {len(RATED_FACTORS)}",
+             "A saved listing needs this many rated factors for Move quickly.", notes, "verdict.min_rated_to_rush"),
+        _row("At a glance: a plus", f"{g.good_at:g} and up",
+             "A part scoring this high is listed under Working in its favour.", notes, "glance.good_at"),
+        _row("At a glance: worth checking", f"{g.concern_at:g} and under",
+             f"A part scoring this low is listed under Worth checking. {plural(g.max_points, 'point')} a list at most.",
+             notes, "glance.concern_at"),
+        _row("Earnings cushion", f"{_pct(st.concern_below)} / {_pct(st.good_at)}",
+             f"Under {_pct(st.concern_below)} is worth checking; {_pct(st.good_at)} or more is a plus. Display only.",
+             notes, "stress.concern_below"),
+        _row("Sanity limits", f"{sa.min_multiple:g}× to {sa.max_multiple:g}×",
+             f"A multiple outside this range, a price over {sa.max_price_to_revenue:g}× revenue, or over "
+             f"{sa.max_years:g} years in business is flagged.", notes, "sanity.min_multiple"),
+    ]
+    return _group("Verdicts and checks", f"{v.move_at:g} · {v.call_at:g} · {v.watch_at:g}",
+                  f'<dl class="kv">{"".join(rows)}</dl>')
+
+
+def _industries(cfg: Config, notes: Notes | None) -> str:
+    rows = []
+    for name, ind in cfg.industries.items():
+        med = f"{ind.multiple_median:.2f}×" if ind.multiple_median is not None else "—"
+        margin = f"{ind.sde_margin_typical:.1%}" if ind.sde_margin_typical is not None else "—"
+        rows.append(f'<tr><td>{e(_industry(name))}</td><td class="num">{ind.fit:g}</td>'
+                    f'<td class="num">{med}</td><td class="num">{margin}</td></tr>')
+    sources = []
+    for key, (_, text) in (notes or {}).items():
+        if re.fullmatch(r"industries\..+\.(multiple_median|sde_margin_typical)", key) and text and text not in sources:
+            sources.append(text)
+    src = f"Medians and margins: {', '.join(sources)}. " if sources else ""
+    foot = (f"{src}The fit scores are your own view. An industry not listed scores {cfg.scoring.industry_default:g}.")
+    table = ('<div class="tblwrap"><table class="tbl"><thead><tr><th>Industry</th><th class="r">Your fit (0 to 100)</th>'
+             '<th class="r">Median multiple</th><th class="r">Typical margin</th></tr></thead>'
+             f'<tbody>{"".join(rows)}</tbody></table></div><p class="small muted mt-8">{e(foot)}</p>')
+    return _group("Industries", f"{len(rows)} listed", table)
+
+
+def _assumptions(cfg: Config, notes: Notes | None) -> str:
+    groups = "".join((_bank_loan(cfg, notes), _seller_note(cfg, notes), _manager(cfg, notes),
+                      _weights(cfg, notes), _scoring(cfg, notes), _verdicts(cfg, notes), _industries(cfg, notes)))
+    return f"""<section class="block" id="assumptions" aria-labelledby="a-h">
+        <h2 id="a-h">Assumptions in use.</h2>
+        <p class="lead">Loan terms, manager pay, weights and cutoffs. They are read-only here; they come from the settings file Equanta runs with.</p>
+        {groups}
+      </section>"""
+
+
+# --- connect, keys ------------------------------------------------------------------------------------
+
+def _new_key(new_key: str | None) -> str:
+    if not new_key:
+        return ""
+    return f"""<div class="newkey" role="status">
+          <p><strong>Your new key. It is shown once.</strong> Copy it now and paste it where it is needed. Equanta keeps only a fingerprint, so a lost key is replaced, never recovered.</p>
+          <div class="keyrow"><code id="new-key" class="keyrow__code">{e(new_key)}</code><button class="btn btn--secondary" type="button" data-copy="new-key">{icon("copy")}Copy</button></div>
+        </div>"""
+
+
+def _keys(keys: list[tuple[str, str, str]], csrf: str) -> str:
+    if keys:
+        items = "".join(
+            f'<li><span class="keylist__name">{e(label)}</span><span class="small muted">Created {e(_when(created))}</span>'
+            f'<form method="post" action="/settings/keys/{e(quote(key_id, safe=""))}/revoke">'
+            f'<input type="hidden" name="csrf" value="{e(csrf)}">'
+            f'<button class="btn btn--secondary" type="submit">Revoke</button></form></li>'
+            for key_id, label, created in keys)
+        listing = f'<ul class="keylist">{items}</ul>'
+    else:
+        listing = '<p class="muted">No keys yet.</p>'
+    return listing
+
+
+def _connect(keys: list[tuple[str, str, str]], new_key: str | None, csrf: str) -> str:
+    return f"""<section class="block" id="connect" aria-labelledby="c-h">
+        <h2 id="c-h">Connect the extension and your Mac.</h2>
+        <p class="lead">The extension screens the page you are reading. Your Mac runs research with Claude and shows the results here.</p>
+        <div class="setcards">
+          <article class="setcard">
+            <h3>{icon("browser")}Connect the extension</h3>
+            <ol class="steps"><li>Install the Equanta extension in your browser.</li><li>Create a key below and paste it into the extension.</li><li>Open a listing and press the Equanta button.</li></ol>
+          </article>
+          <article class="setcard">
+            <h3>{icon("laptop")}Connect your Mac</h3>
+            <ol class="steps"><li>Create a key below.</li><li>Add it to Claude on your Mac.</li><li>Ask Claude to research a saved listing; the findings appear on its page.</li></ol>
+          </article>
+          <article class="setcard setcard--wide" aria-labelledby="k-h">
+            <h3 id="k-h">{icon("key")}Keys</h3>
+            <p class="muted">Each key works for one device and can be revoked here. Give it a name you will recognise, such as the browser or the Mac it is for.</p>
+            {_new_key(new_key)}
+            <form class="keyform" method="post" action="/settings/keys">
+              <input type="hidden" name="csrf" value="{e(csrf)}">
+              <div class="field"><label for="k-label">Key name</label><input class="txt" id="k-label" name="label" type="text" autocomplete="off" required></div>
+              <button class="btn" type="submit">{icon("key")}Create key</button>
+            </form>
+            {_keys(keys, csrf)}
+          </article>
+        </div>
+      </section>"""
+
+
+# --- data and account ------------------------------------------------------------------------------------
+
+def _data(csrf: str, cfg: Config) -> str:
+    return f"""<section class="block" id="data" aria-labelledby="d-h">
+        <h2 id="d-h">Your data.</h2>
+        <p class="lead">Everything saved lives in your account: listings, quotes, notes, ratings and research.</p>
+        <div>
+          <div class="data-row"><div><h3>Download everything</h3><p class="muted">One file with every saved listing, note, rating and research finding.</p></div><a class="btn" href="/export">{icon("dl")}Download everything</a></div>
+          <div class="data-row data-row--stack"><div class="data-row__head"><div><h3 class="danger-h">Delete all data</h3><p class="muted">Removes every saved listing and its history from your account. This cannot be undone. The copy on your Mac stays as it is.</p></div><button class="btn btn--danger" type="button" data-confirm="del">{icon("trash")}Delete all data</button></div>
+            <form class="confirm confirm--danger" id="del" data-confirm-seconds="{cfg.app.confirm_seconds}" method="post" action="/settings/delete-all">
+              <input type="hidden" name="csrf" value="{e(csrf)}">
+              <p><strong>Delete everything you saved online?</strong> This cannot be undone. Download everything first if you want a copy. The copy on your Mac is not touched.</p>
+              <div class="field"><label for="del-word">Type {DELETE_WORD} to confirm</label><input class="txt" id="del-word" name="confirm" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required pattern="{DELETE_WORD}" data-word="{DELETE_WORD}"></div>
+              <div class="btn-row"><button class="btn btn--danger" type="submit" data-yes>Yes, delete everything</button><button class="btn btn--secondary" type="button" data-no>Keep my data</button></div>
+            </form>
+          </div>
+        </div>
+      </section>"""
+
+
+def _account(account: str, csrf: str) -> str:
+    return f"""<section class="block block--last" id="account" aria-labelledby="ac-h">
+        <h2 id="ac-h">Account.</h2>
+        <div class="data-row mt-24"><div><h3>Sign out</h3><p class="muted">Signed in as {e(account)}. You will need your sign-in details to come back.</p></div>
+          <form method="post" action="/signout"><input type="hidden" name="csrf" value="{e(csrf)}"><button class="btn btn--line" type="submit">{icon("out")}Sign out</button></form></div>
+      </section>"""
+
+
+def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *, notes: Notes | None = None,
+           notice: str = "", nonce: str, csrf: str, account: str, tag: str = "") -> str:
+    """Settings. `keys` is (key id, name, created date); `new_key` is shown once."""
+    body = f"""<section class="phead" data-enter aria-labelledby="s-h">
+  <div class="wrap">
+    {notice_html(notice)}
+    <span class="label fade">Settings</span>
+    <h1 class="h1-page" id="s-h" data-split>The assumptions behind every score.</h1>
+    <p class="lead fade mt-24">Read-only for now. Every number below is read from the settings Equanta runs with, with its source or the word Assumption beside it.</p>
+  </div>
+</section>
+
+<section class="section pt-0">
+  <div class="wrap settings">
+    <nav class="sidenav" aria-label="On this page"><a href="#assumptions">Assumptions</a><a href="#connect">Connect</a><a href="#data">Your data</a><a href="#account">Account</a></nav>
+    <div>
+      {_assumptions(cfg, notes)}
+      {_connect(keys, new_key, csrf)}
+      {_data(csrf, cfg)}
+      {_account(account, csrf)}
+    </div>
+  </div>
+</section>"""
+    return page("the assumptions behind every score", "settings", body, nonce=nonce, csrf=csrf,
+                account=account, tag=tag)

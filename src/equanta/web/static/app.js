@@ -1,6 +1,6 @@
 /* Equanta, Signal bold. Plain JS, no libraries, no network.
    Parts: nav sheet, hero entrance, pinned chapters, letters moment,
-   the 0-100 scale, filters and sort, details, confirm steps, copy button.
+   the 0-100 scale, filters and sort, details, confirm steps, notices and toast, copy button.
    Page data is only read from attributes and shown with textContent.
    Everything rests under prefers-reduced-motion and the pages work without it. */
 (() => {
@@ -247,29 +247,55 @@
   if ($$('details[data-auto]').length) { syncDetails(); }
 
   /* ---- confirm steps: the final button wakes after the wait the server renders
-          in data-confirm-seconds (config [app].confirm_seconds). Without JS the
+          in data-confirm-seconds (config [app].confirm_seconds), and, when the panel
+          has an input with data-word, only once that word is typed. Without JS the
           panel is open and its form simply submits. ---- */
   $$('[data-confirm]').forEach((btn) => {
     const panel = document.getElementById(btn.dataset.confirm);
     if (!panel) return;
     const yes = $('[data-yes]', panel), no = $('[data-no]', panel);
     if (!yes || !no) return;
+    const word = $('[data-word]', panel);
     const label = yes.textContent;
     const secs = parseInt(panel.dataset.confirmSeconds || btn.dataset.confirmSeconds || '', 10);
-    let timer;
-    const close = () => { clearInterval(timer); panel.classList.remove('is-open'); yes.disabled = true; yes.textContent = label; btn.setAttribute('aria-expanded', 'false'); btn.focus(); };
+    let timer, waited = false;
+    const typed = () => !word || word.value.trim() === word.dataset.word;
+    const sync = () => { yes.disabled = !(waited && typed()); };
+    const close = () => {
+      clearInterval(timer); waited = false;
+      panel.classList.remove('is-open'); yes.disabled = true; yes.textContent = label;
+      if (word) word.value = '';
+      btn.setAttribute('aria-expanded', 'false'); btn.focus();
+    };
     btn.setAttribute('aria-expanded', 'false');
+    if (word) word.addEventListener('input', sync);
     btn.addEventListener('click', () => {
       panel.classList.add('is-open'); btn.setAttribute('aria-expanded', 'true');
       clearInterval(timer);
       let n = isNaN(secs) ? 0 : secs;
-      if (n <= 0) { yes.disabled = false; yes.textContent = label; no.focus(); return; }
-      yes.disabled = true; yes.textContent = label + ' (' + n + ')';
-      timer = setInterval(() => { n--; if (n <= 0) { clearInterval(timer); yes.disabled = false; yes.textContent = label; yes.focus(); } else yes.textContent = label + ' (' + n + ')'; }, 1000);
-      no.focus();
+      waited = n <= 0;
+      yes.textContent = label;
+      sync();
+      if (n <= 0) { (word || no).focus(); return; }
+      yes.textContent = label + ' (' + n + ')';
+      timer = setInterval(() => {
+        n--;
+        if (n <= 0) { clearInterval(timer); waited = true; yes.textContent = label; sync(); if (!word) yes.focus(); }
+        else yes.textContent = label + ' (' + n + ')';
+      }, 1000);
+      (word || no).focus();
     });
     no.addEventListener('click', (e) => { e.preventDefault(); close(); });
   });
+
+  /* ---- notices and the Undo toast: the toast slides in once; the x hides a toast or removes a notice ---- */
+  const toast = $('.toast');
+  if (toast) requestAnimationFrame(() => requestAnimationFrame(() => toast.classList.add('is-on')));
+  $$('[data-dismiss]').forEach((b) => b.addEventListener('click', () => {
+    const box = b.closest('.toast, .notice');
+    if (!box) return;
+    if (box.classList.contains('toast')) box.classList.remove('is-on'); else box.remove();
+  }));
 
   /* ---- copy button: copies the text of the element named in data-copy, then a check shows for 1.5 s ---- */
   $$('[data-copy]').forEach((b) => b.addEventListener('click', () => {

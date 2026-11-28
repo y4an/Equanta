@@ -181,9 +181,10 @@ def test_online_settings_loaded():
         assert (o.max_body_bytes, o.monthly_screens_max) == (1000000, 2000)
         assert o.db_timeout_seconds == 10
         assert (o.auth_timeout_seconds, o.auth_max_response_bytes) == (10, 100000)
+        assert o.shortlist_size == 3
 
 
-@pytest.mark.parametrize("key", ["reader_max_tokens", "page_text_max_chars", "max_body_bytes", "monthly_screens_max", "db_timeout_seconds", "auth_timeout_seconds", "auth_max_response_bytes"])
+@pytest.mark.parametrize("key", ["reader_max_tokens", "page_text_max_chars", "max_body_bytes", "monthly_screens_max", "db_timeout_seconds", "auth_timeout_seconds", "auth_max_response_bytes", "shortlist_size"])
 @pytest.mark.parametrize("bad", [0, -1, "3", True, 1.5])
 def test_online_numbers_validated(key, bad):
     data = base_data()
