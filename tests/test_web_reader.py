@@ -180,6 +180,24 @@ def test_number_with_clean_edges_is_kept():
     assert _one("Asking Price: $1,100", "Asking Price: $1,100\nnext")[2] == []
 
 
+def test_punctuation_after_a_number_is_fine():
+    assert _one("$1,100,000", "Asking Price: $1,100,000, negotiable.")[2] == []
+    assert _one("$1,100,000", "Asking Price: $1,100,000.")[2] == []
+    assert _one("$1,100,000", "Asking Price: $1,100,000,")[2] == []
+
+
+def test_dollar_sign_before_a_digit_quote_is_fine():
+    assert _one("1,100,000", "Asking Price: $1,100,000.")[2] == []
+    assert _one("1,100,000", "Asking Price: $1,100,000, negotiable")[2] == []
+
+
+def test_comma_or_dot_before_a_quote_is_fine_unless_after_a_digit():
+    assert _one("$5", "Price, $5")[2] == []
+    assert _one("5", "Total.5")[2] == []
+    assert _one("5", "Price 1.5")[2] == ["asking_price"]
+    assert _one("5", "Price 1,5")[2] == ["asking_price"]
+
+
 def test_one_clean_occurrence_is_enough():
     assert _one("$1", "a $1.1M and then $1 only")[2] == []
 
