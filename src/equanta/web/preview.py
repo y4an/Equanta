@@ -97,6 +97,12 @@ def local_only(app, port: int):
 class _Server(socketserver.ThreadingMixIn, WSGIServer):
     daemon_threads = True
 
+    def handle_error(self, request, client_address):
+        # an idle keep-alive socket timing out or a browser hanging up is normal, not an error
+        if isinstance(sys.exc_info()[1], (TimeoutError, ConnectionError)):
+            return
+        super().handle_error(request, client_address)
+
 
 def make_local_server(app, port: int, cfg: Config) -> WSGIServer:
     class Handler(WSGIRequestHandler):

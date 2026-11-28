@@ -192,6 +192,34 @@ def test_the_server_binds_127_0_0_1(folder):
         server.server_close()
 
 
+@pytest.mark.parametrize("error", [TimeoutError("idle"), ConnectionResetError(), BrokenPipeError(), ConnectionAbortedError()])
+def test_idle_or_dropped_connections_are_silent(folder, capsys, error):
+    p = preview.build_preview(folder, DEFAULT, "")
+    server = preview.make_local_server(p.app, 0, DEFAULT)
+    try:
+        try:
+            raise error
+        except OSError:
+            server.handle_error(None, ("127.0.0.1", 50000))
+    finally:
+        server.server_close()
+    out = capsys.readouterr()
+    assert out.err == "" and out.out == ""
+
+
+def test_other_errors_still_get_the_default_report(folder, capsys):
+    p = preview.build_preview(folder, DEFAULT, "")
+    server = preview.make_local_server(p.app, 0, DEFAULT)
+    try:
+        try:
+            raise ValueError("a real bug")
+        except ValueError:
+            server.handle_error(None, ("127.0.0.1", 50000))
+    finally:
+        server.server_close()
+    assert "a real bug" in capsys.readouterr().err
+
+
 def test_source_never_names_the_real_folder_by_reading_it():
     # the preview must not open ~/Equanta itself, only compare paths
     text = Path(preview.__file__).read_text()
