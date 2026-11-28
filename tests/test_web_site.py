@@ -687,6 +687,17 @@ def test_delete_all_empties_the_portfolio_and_mentions_the_mac(env, me):
     assert "removed=" in me.get("/portfolio").body and "ranked=" in me.get("/portfolio").body
 
 
+def test_delete_all_never_reuses_an_id(env, me):
+    from equanta.actions import Actions
+    old = [e["id"] for e in env.store_for("alice").read()["listings"]]
+    me.post("/listing/3/remove")  # a removed listing's id is not reused either
+    assert me.post("/settings/delete-all", {"confirm": "delete"}).status == 200
+    saved = Actions(env.store_for("alice"), DEFAULT, today=lambda: "2026-11-27").add_listing(
+        {"name": "Fresh Co"}, {}, source_url="https://example.test/fresh")
+    assert saved.listing_id > max(old)
+    assert env.store_for("alice").read()["next_id"] == saved.listing_id + 1
+
+
 def test_delete_all_touches_only_this_user(env, me):
     seed(env.store_for("bob"), ["Bob Co"])
     me.post("/settings/delete-all", {"confirm": "delete"})

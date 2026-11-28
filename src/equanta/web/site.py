@@ -584,8 +584,11 @@ class _Site:
             return self._settings_out(req, notice='Type "delete" to confirm. Nothing was deleted.', status=400)
         try:
             with self.stores(req.user[0]).change() as data:
+                next_id = data.get("next_id")  # kept, so an old ID is never given to a new listing
                 data.clear()
                 data.update(portfolio.empty())
+                if isinstance(next_id, int) and not isinstance(next_id, bool) and next_id > data["next_id"]:
+                    data["next_id"] = next_id
         except ConflictError as e:
             return self._settings_out(req, notice=str(e), status=409)
         return self._settings_out(req, notice=f"Your online portfolio is now empty. {MAC_COPY}")
