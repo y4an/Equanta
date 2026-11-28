@@ -205,7 +205,8 @@ def test_online_reader_model_validated(bad):
 
 SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cache_seconds",
                 "preview_port", "form_max_bytes", "key_label_max_chars", "keys_max", "form_max_fields",
-                "signin_max_failures", "signin_lockout_seconds", "preview_session_seconds"]
+                "signin_max_failures", "signin_max_failures_per_email", "signin_lockout_seconds",
+                "signin_max_tracked", "signin_email_max_chars", "preview_session_seconds"]
 
 
 def test_site_section_required():
@@ -223,7 +224,8 @@ def test_site_settings_loaded():
         assert (s.static_cache_seconds, s.preview_port) == (300, 8765)
         assert (s.form_max_bytes, s.key_label_max_chars, s.keys_max) == (65536, 60, 20)
         assert (s.form_max_fields, s.signin_max_failures, s.signin_lockout_seconds) == (20, 5, 900)
-        assert (s.trust_forwarded_for, s.preview_session_seconds) == (False, 3600)
+        assert (s.signin_max_failures_per_email, s.signin_max_tracked, s.signin_email_max_chars) == (50, 10000, 320)
+        assert (s.trusted_proxy_hops, s.preview_session_seconds) == (0, 3600)
         assert s.google_origin == "https://accounts.google.com"
 
 
@@ -236,11 +238,24 @@ def test_site_numbers_validated(key, bad):
         parse_config(data)
 
 
-@pytest.mark.parametrize("bad", [0, 1, "true", None])
-def test_site_trust_forwarded_for_must_be_true_or_false(bad):
+@pytest.mark.parametrize("bad", [-1, "1", True, 1.5, None])
+def test_site_trusted_proxy_hops_must_be_zero_or_more(bad):
     data = base_data()
-    data["site"]["trust_forwarded_for"] = bad
-    with pytest.raises(ConfigError, match="site.trust_forwarded_for"):
+    data["site"]["trusted_proxy_hops"] = bad
+    with pytest.raises(ConfigError, match="site.trusted_proxy_hops"):
+        parse_config(data)
+
+
+def test_site_trusted_proxy_hops_zero_is_allowed():
+    data = base_data()
+    data["site"]["trusted_proxy_hops"] = 0
+    assert parse_config(data).site.trusted_proxy_hops == 0
+
+
+def test_site_email_limit_must_not_be_below_the_pair_limit():
+    data = base_data()
+    data["site"]["signin_max_failures_per_email"] = data["site"]["signin_max_failures"] - 1
+    with pytest.raises(ConfigError, match="signin_max_failures_per_email"):
         parse_config(data)
 
 

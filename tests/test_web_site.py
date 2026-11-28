@@ -8,6 +8,7 @@ looks. A few tests use the real Home, Portfolio and Sign-in pages as well.
 import io
 import json
 import re
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -1057,16 +1058,37 @@ def test_a_success_clears_that_emails_count():
     assert b.login().status == 303
 
 
-def test_the_email_is_counted_whatever_its_case_or_address():
+def test_the_pair_is_counted_whatever_the_emails_case_or_spacing():
     e, auth = limited_env()
+    b = e.browser()
     for i in range(MAX):
-        b = e.browser()
-        b.addr = f"198.51.100.{i + 1}"  # a new address every time
         b.login(email=EMAIL.upper() if i % 2 else f" {EMAIL} ", password="wrong-pass-9999")
     asked = len(auth.tries)
-    b = e.browser()
-    b.addr = "192.0.2.77"
     assert b.login().status == 429 and len(auth.tries) == asked
+
+
+def test_a_stranger_cannot_lock_the_owner_out():
+    e, auth = limited_env()
+    stranger = e.browser()
+    stranger.addr = "198.51.100.66"
+    wrong(stranger, MAX)
+    assert stranger.login().status == 429  # the stranger is locked
+    asked = len(auth.tries)
+    owner = e.browser()  # another address
+    assert owner.login().status == 303 and len(auth.tries) == asked + 1
+
+
+def test_many_addresses_on_one_email_trip_the_email_only_limit():
+    per_email = DEFAULT.site.signin_max_failures_per_email
+    e, auth = limited_env()
+    for i in range(per_email):
+        b = e.browser()
+        b.addr = f"10.{i // 200}.{i % 200}.7"  # a new address every time, so no pair or address limit trips
+        b.login(email=EMAIL.upper() if i % 2 else f" {EMAIL} ", password="wrong-pass-9999")
+    asked = len(auth.tries)
+    owner = e.browser()
+    owner.addr = "192.0.2.77"
+    assert owner.login().status == 429 and len(auth.tries) == asked
 
 
 def test_the_address_is_counted_whatever_the_email():
@@ -1081,7 +1103,42 @@ def test_the_address_is_counted_whatever_the_email():
     assert other.login().status == 303  # another address and another email is fine
 
 
-def test_forwarded_for_is_ignored_unless_trusted():
+def test_right_passwords_are_not_counted():
+    e, _ = limited_env()
+    b = e.browser()
+    for _ in range(MAX * 3):
+        assert b.login().status == 303
+
+
+def test_an_auth_outage_is_not_counted():
+    from equanta.web.auth import AuthError
+    e, auth = limited_env()
+    b = e.browser()
+    real = auth.password
+    auth.password = lambda *a: (_ for _ in ()).throw(AuthError(None, reason="down"))
+    for _ in range(MAX * 2):
+        assert b.login().status != 429
+    auth.password = real
+    assert b.login().status == 303
+
+
+def test_an_email_over_the_limit_is_refused_before_counting_or_asking_auth():
+    cap = DEFAULT.site.signin_email_max_chars
+    e, auth = limited_env()
+    b = e.browser()
+    long = "a" * (cap - len("@x.test") + 1) + "@x.test"
+    assert len(long) == cap + 1
+    for _ in range(MAX * 2):
+        r = b.login(email=long, password="x")
+        assert r.status == 400 and "That email address is too long." in r.body
+    assert auth.tries == []
+    assert b.login().status == 303  # nothing was counted against this address
+    edge = "a" * (cap - len("@x.test")) + "@x.test"
+    assert b.login(email=edge, password="x").status == 401  # exactly at the limit goes through
+    assert auth.tries[-1] == edge
+
+
+def test_forwarded_for_is_ignored_by_default():
     e, auth = limited_env()
     b = e.browser()
     for i in range(MAX):
@@ -1092,41 +1149,180 @@ def test_forwarded_for_is_ignored_unless_trusted():
     assert r.status == 429 and len(auth.tries) == asked  # a faked header does not reset the count
 
 
-def test_forwarded_for_first_hop_is_used_when_trusted():
+def hops_env(hops):
     from dataclasses import replace
-    cfg = replace(DEFAULT, site=replace(DEFAULT.site, trust_forwarded_for=True))
-    e, auth = limited_env(cfg=cfg)
+    cfg = replace(DEFAULT, site=replace(DEFAULT.site, trusted_proxy_hops=hops))
+    return limited_env(cfg=cfg)
+
+
+def test_the_entry_the_trusted_proxy_added_is_used_and_a_faked_first_hop_does_not_help():
+    e, auth = hops_env(1)
+    b = e.browser()
+    for i in range(MAX):  # the client forges a new first entry every time; the proxy appends the real one last
+        b.post("/signin", {"email": f"guess{i}@mail.test", "password": "x"},
+               headers={"X-Forwarded-For": f"10.{i}.0.1, 172.16.0.9, 10.1.1.1"})
+    asked = len(auth.tries)
+    forged = b.post("/signin", {"email": EMAIL, "password": PASSWORD},
+                    headers={"X-Forwarded-For": "10.77.7.7, 10.1.1.1"})
+    assert forged.status == 429 and len(auth.tries) == asked
+    other = b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"X-Forwarded-For": "10.2.2.2"})
+    assert other.status == 303  # a different last entry is a different client
+
+
+def test_two_trusted_hops_take_the_second_entry_from_the_end():
+    e, auth = hops_env(2)
     b = e.browser()
     for i in range(MAX):
         b.post("/signin", {"email": f"guess{i}@mail.test", "password": "x"},
-               headers={"X-Forwarded-For": "10.1.1.1, 172.16.0.9"})
+               headers={"X-Forwarded-For": f"10.{i}.0.1, 10.1.1.1, 172.16.0.{i}"})
     asked = len(auth.tries)
-    same = b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"X-Forwarded-For": "10.1.1.1, 172.16.0.2"})
-    assert same.status == 429 and len(auth.tries) == asked  # the same first hop
-    other = b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"X-Forwarded-For": "10.2.2.2, 172.16.0.9"})
-    assert other.status == 303  # a different first hop, though the proxy is the same
+    same = b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"X-Forwarded-For": "1.1.1.1, 10.1.1.1, 172.16.0.99"})
+    assert same.status == 429 and len(auth.tries) == asked
 
 
-def test_trusted_forwarded_for_that_is_not_an_address_falls_back():
-    from dataclasses import replace
-    cfg = replace(DEFAULT, site=replace(DEFAULT.site, trust_forwarded_for=True))
-    e, auth = limited_env(cfg=cfg)
+def test_fewer_entries_than_hops_falls_back_to_the_connection_address():
+    e, auth = hops_env(3)
+    b = e.browser()
+    for i in range(MAX):
+        b.post("/signin", {"email": f"guess{i}@mail.test", "password": "x"}, headers={"X-Forwarded-For": f"10.0.0.{i}, 10.0.1.1"})
+    asked = len(auth.tries)
+    assert b.post("/signin", {"email": EMAIL, "password": PASSWORD}).status == 429 and len(auth.tries) == asked
+
+
+def test_a_trusted_entry_that_is_not_an_address_falls_back():
+    e, auth = hops_env(1)
     b = e.browser()
     for i in range(MAX):
         b.post("/signin", {"email": f"guess{i}@mail.test", "password": "x"}, headers={"X-Forwarded-For": "<script>"})
     assert b.post("/signin", {"email": EMAIL, "password": PASSWORD}, headers={"X-Forwarded-For": ""}).status == 429
 
 
-def test_the_limiter_forgets_old_keys():
+def make_limiter(max_tracked=1000, clock=None):
     from equanta.web.site import _Limiter
-    clock = Clock()
-    lim = _Limiter(MAX, WINDOW, clock)
+    clock = clock or Clock()
+    return _Limiter(WINDOW, max_tracked, clock), clock
+
+
+def key(n):
+    from equanta.web.site import _digest
+    return _digest("k", str(n))
+
+
+def test_the_limiter_forgets_old_keys():
+    lim, clock = make_limiter()
     for i in range(50):
-        lim.failed([f"email:guess{i}"])
-    assert len(lim._fails) == 50
+        lim.attempt([(key(i), MAX)])
+    assert len(lim._hits) == 50
     clock.now += WINDOW
-    lim.failed(["email:fresh"])
-    assert list(lim._fails) == ["email:fresh"]
+    lim.attempt([(key("fresh"), MAX)])
+    assert list(lim._hits) == [key("fresh")]
+
+
+def test_the_limiter_sweeps_at_most_once_per_window():
+    from equanta.web.site import _Limiter
+    sweeps = []
+
+    class Counting(_Limiter):
+        def _sweep(self, now):
+            sweeps.append(now)
+            super()._sweep(now)
+
+    clock = Clock()
+    lim = Counting(WINDOW, 1000, clock)
+    for i in range(100):
+        lim.attempt([(key(i), MAX)])
+    assert sweeps == []
+    clock.now += WINDOW
+    for i in range(100):
+        lim.attempt([(key(i), MAX)])
+    assert len(sweeps) == 1
+    clock.now += WINDOW - 1
+    lim.attempt([(key(1), MAX)])
+    assert len(sweeps) == 1
+
+
+def test_the_limiter_keeps_at_most_max_tracked_and_drops_the_oldest():
+    lim, _ = make_limiter(max_tracked=10)
+    for i in range(50):
+        lim.attempt([(key(i), MAX)])
+    assert len(lim._hits) == 10
+    assert list(lim._hits) == [key(i) for i in range(40, 50)]
+
+
+def test_the_limiter_table_holds_hashes_not_emails():
+    e, _ = limited_env()
+    e.browser().login(email=EMAIL, password="wrong-pass-9999")
+    from equanta.web import site as site_module
+    seen = []
+    real = site_module._Limiter.attempt
+
+    def spy(self, limits):
+        seen.extend(k for k, _ in limits)
+        return real(self, limits)
+
+    site_module._Limiter.attempt = spy
+    try:
+        e.browser().login(email=EMAIL, password="wrong-pass-9999")
+    finally:
+        site_module._Limiter.attempt = real
+    assert len(seen) == 3 and all(isinstance(k, bytes) and len(k) == 32 for k in seen)
+    assert EMAIL.encode() not in b"".join(seen)
+
+
+def test_the_limiter_counts_exactly_the_limit_across_threads():
+    import threading
+    lim, _ = make_limiter()
+    n = MAX * 8
+    start = threading.Barrier(n)
+    out = []
+
+    def go():
+        start.wait(timeout=5)
+        out.append(lim.attempt([(key("same"), MAX)])[0])
+
+    threads = [threading.Thread(target=go) for _ in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5)
+    assert out.count(0) == MAX and len(out) == n
+
+
+def test_parallel_wrong_posts_cannot_all_pass_the_check():
+    import threading
+    e, auth = limited_env()
+    n = MAX + 4
+    entered, release = [], threading.Event()
+    lock = threading.Lock()
+
+    def slow_password(email, password):  # a slow auth call: tries overlap
+        with lock:
+            entered.append(email)
+        release.wait(timeout=5)
+        return None
+
+    auth.password = slow_password
+    browsers = [e.browser() for _ in range(n)]
+    tokens = [b.token() for b in browsers]
+    results = []
+
+    def go(b, tok):
+        results.append(b.request("POST", "/signin", {"email": EMAIL, "password": "x", "csrf": tok}).status)
+
+    threads = [threading.Thread(target=go, args=(b, t)) for b, t in zip(browsers, tokens)]
+    for t in threads:
+        t.start()
+    deadline = time.time() + 5
+    while len(results) < n - MAX and time.time() < deadline:  # the locked ones answer at once
+        time.sleep(0.005)
+    try:
+        assert results.count(429) == n - MAX
+        assert len(entered) == MAX  # only the allowed tries reached the password check
+    finally:
+        release.set()
+        for t in threads:
+            t.join(timeout=5)
+    assert sorted(results) == sorted([401] * MAX + [429] * (n - MAX))
 
 
 def test_a_locked_signin_with_the_real_page_renders_the_message():

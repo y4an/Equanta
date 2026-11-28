@@ -7,6 +7,7 @@ page text or an internal error in a reply or a link.
 """
 
 import datetime
+import hashlib
 import hmac
 import http
 import importlib
@@ -15,6 +16,7 @@ import json
 import re
 import math
 import secrets
+import threading
 import time
 import urllib.parse
 from collections.abc import Callable
@@ -50,6 +52,7 @@ _STATIC = {  # the only files served from web/static/
 }
 
 BAD_SIGNIN = "That email and password do not match."
+EMAIL_TOO_LONG = "That email address is too long."
 NOT_ALLOWED = "This account is not set up to use Equanta yet."
 GOOGLE_OFF = "Google sign-in is not set up."
 GOOGLE_STALE = "That Google sign-in did not finish. Please try again."
@@ -81,44 +84,68 @@ class _Stop(Exception):
 
 
 class _Limiter:
-    """Counts wrong passwords per key (an email or an address), in memory only.
+    """Counts sign-in tries per key, in memory only. Keys are hashes, never raw emails.
 
-    A key that reaches `max_failures` wrong tries is locked for `lockout` seconds.
-    Tries made while locked are not counted, so the lock does not grow. A restart
-    forgets everything, which is fine for a small personal site.
+    A key may have `limit` tries in any `lockout` seconds. A try is counted before
+    the password is checked and given back if the password was right, so parallel
+    wrong tries cannot all slip past the check. Tries made while locked are not
+    counted, so the lock does not grow. A restart forgets everything, which is fine
+    for a small personal site.
     """
 
-    def __init__(self, max_failures: int, lockout: int, clock: Callable[[], float]):
-        self.max, self.lockout, self.clock = max_failures, lockout, clock
-        self._fails: dict[str, list[float]] = {}  # key -> times of recent wrong tries
-        self._until: dict[str, float] = {}  # key -> when its lock ends
+    def __init__(self, lockout: int, max_tracked: int, clock: Callable[[], float]):
+        self.lockout, self.max_tracked, self.clock = lockout, max_tracked, clock
+        self._hits: dict[bytes, list[float]] = {}  # key -> times of recent tries, least recently used first
+        self._next_sweep = clock() + lockout
+        self._lock = threading.Lock()
+
+    def _recent(self, key: bytes, now: float) -> list[float]:
+        return [t for t in self._hits.get(key, ()) if now - t < self.lockout]
 
     def _sweep(self, now: float) -> None:
-        # forget keys with nothing left to remember, so the tables stay small
-        for key in [k for k, t in self._fails.items() if all(now - x >= self.lockout for x in t)]:
-            del self._fails[key]
-        for key in [k for k, until in self._until.items() if until <= now]:
-            del self._until[key]
+        # forget keys with nothing left to remember, so the table stays small
+        for key in [k for k in self._hits if not self._recent(k, now)]:
+            del self._hits[key]
 
-    def wait(self, keys: list[str]) -> int:
-        """Seconds left on the longest lock among these keys, or 0."""
-        now = self.clock()
-        left = max((self._until.get(k, 0) - now for k in keys), default=0)
-        return math.ceil(left) if left > 0 else 0
+    def attempt(self, limits: list[tuple[bytes, int]]) -> tuple[int, float]:
+        """Count one try on every key. Returns (seconds to wait, stamp). Wait is 0 when
+        the try was counted and may go on; otherwise nothing was counted."""
+        with self._lock:
+            now = self.clock()
+            if now >= self._next_sweep:  # at most once per lockout
+                self._sweep(now)
+                self._next_sweep = now + self.lockout
+            wait = 0.0
+            for key, limit in limits:
+                recent = self._recent(key, now)
+                if len(recent) >= limit:  # free again when enough old tries expire
+                    wait = max(wait, recent[len(recent) - limit] + self.lockout - now)
+            if wait > 0:
+                return math.ceil(wait), now
+            for key, _ in limits:
+                recent = self._recent(key, now) + [now]
+                self._hits.pop(key, None)
+                while len(self._hits) >= self.max_tracked:  # full: drop the oldest
+                    del self._hits[next(iter(self._hits))]
+                self._hits[key] = recent
+            return 0, now
 
-    def failed(self, keys: list[str]) -> None:
-        now = self.clock()
-        self._sweep(now)
-        for key in keys:
-            recent = [t for t in self._fails.get(key, []) if now - t < self.lockout] + [now]
-            if len(recent) >= self.max:
-                self._until[key] = now + self.lockout
-                recent = []
-            self._fails[key] = recent
+    def refund(self, keys: list[bytes], stamp: float) -> None:
+        """Give back the try counted at `stamp` (the password was right, or never checked)."""
+        with self._lock:
+            for key in keys:
+                times = self._hits.get(key)
+                if times and stamp in times:
+                    times.remove(stamp)
 
-    def cleared(self, key: str) -> None:
-        self._fails.pop(key, None)
-        self._until.pop(key, None)
+    def cleared(self, key: bytes) -> None:
+        with self._lock:
+            self._hits.pop(key, None)
+
+
+def _digest(*parts: str) -> bytes:
+    # a fixed-size key, so long or odd emails cannot bloat the limiter's table
+    return hashlib.sha256("\0".join(parts).encode("utf-8", "surrogatepass")).digest()
 
 
 def _today() -> str:
@@ -245,7 +272,7 @@ class _Site:
         self.public_origin = public_origin.rstrip("/")
         self.allowed = None if allowed_users is None else {str(u).strip().casefold() for u in allowed_users}
         self._notes = None
-        self.limiter = _Limiter(cfg.site.signin_max_failures, cfg.site.signin_lockout_seconds, clock)
+        self.limiter = _Limiter(cfg.site.signin_lockout_seconds, cfg.site.signin_max_tracked, clock)
         # Chrome checks form-action on every redirect of the Google sign-in post
         sources = ["'self'"]
         if auth.google_enabled:
@@ -632,26 +659,37 @@ class _Site:
 
     def _client_address(self, req: _Req) -> str:
         direct = req.environ.get("REMOTE_ADDR", "") or ""
-        if self.cfg.site.trust_forwarded_for:  # only behind a proxy that sets this header
-            first = req.environ.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip()
-            if _ADDRESS.fullmatch(first):
-                return first
+        hops = self.cfg.site.trusted_proxy_hops
+        if hops:  # each trusted proxy appends the address it saw; earlier entries can be faked
+            entries = [e.strip() for e in req.environ.get("HTTP_X_FORWARDED_FOR", "").split(",")]
+            if len(entries) >= hops and _ADDRESS.fullmatch(entries[-hops]):
+                return entries[-hops]
         return direct
 
     def signin(self, req: _Req) -> _Out:
         form = req.form()
         email = form.get("email", "")
-        email_key = "email:" + " ".join(email.casefold().split())
-        keys = [email_key, "address:" + self._client_address(req)]
-        wait = self.limiter.wait(keys)
+        if len(email) > self.cfg.site.signin_email_max_chars:  # not counted, not sent on
+            return self._signin_out(req, EMAIL_TOO_LONG, 400)
+        name = " ".join(email.casefold().split())
+        address = self._client_address(req)
+        site = self.cfg.site
+        pair, by_address, by_email = (_digest(kind, *parts) for kind, parts in
+                                      (("pair", (name, address)), ("address", (address,)), ("email", (name,))))
+        limits = [(pair, site.signin_max_failures), (by_address, site.signin_max_failures),
+                  (by_email, site.signin_max_failures_per_email)]
+        wait, stamp = self.limiter.attempt(limits)
         if wait:  # locked: the password is not even checked
             minutes = max(1, math.ceil(wait / SECONDS_PER_MINUTE))
             return self._signin_out(req, f"Too many tries. Wait {plural(minutes, 'minute')} and try again.", 429)
-        s = self.auth.password(email, form.get("password", ""))
-        if s is None:
-            self.limiter.failed(keys)
-        else:
-            self.limiter.cleared(email_key)
+        try:
+            s = self.auth.password(email, form.get("password", ""))
+        except BaseException:  # an outage is not a wrong password
+            self.limiter.refund([pair, by_address, by_email], stamp)
+            raise
+        if s is not None:  # right: the try does not count, and the owner's own typos are forgiven
+            self.limiter.refund([pair, by_address, by_email], stamp)
+            self.limiter.cleared(pair)
         return self._finish_signin(req, s, BAD_SIGNIN)
 
     def google_start(self, req: _Req) -> _Out:

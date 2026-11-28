@@ -169,12 +169,23 @@ keys_max = 20             # most personal keys one user can hold. ASSUMPTION: a 
                           # devices; the cap stops runaway key creation
 form_max_fields = 20      # most fields in one form or query string. ASSUMPTION: a form
                           # here has a handful of fields; this stops a flood of them
-signin_max_failures = 5   # wrong password tries per email, and per address, before a
-                          # lockout. ASSUMPTION: enough for a mistyped password, too few to guess
+signin_max_failures = 5   # wrong password tries per email-and-address pair, and per address,
+                          # before a lockout. ASSUMPTION: enough for a mistyped password,
+                          # too few to guess
+signin_max_failures_per_email = 50  # wrong tries per email from all addresses together
+                          # before a lockout. ASSUMPTION: far above one person's typos, so
+                          # a stranger cannot lock you out, yet a spread-out guessing attack still stops
 signin_lockout_seconds = 900  # how long that lockout lasts (15 minutes). ASSUMPTION:
                           # slows guessing to a crawl without locking you out for long
-trust_forwarded_for = false  # read the client address from X-Forwarded-For. ASSUMPTION: off;
-                          # turn on only behind a proxy that sets it, or anyone could fake it
+signin_max_tracked = 10000  # most sign-in counters kept in memory; the oldest are
+                          # dropped when full. ASSUMPTION: a few hundred KB at most, far
+                          # more than one person's sign-ins
+signin_email_max_chars = 320  # longest email accepted at sign-in. RFC 5321 section 4.5.3.1:
+                          # 64 for the part before @, 255 for the domain, plus the @
+trusted_proxy_hops = 0    # proxies in front of the site that add to X-Forwarded-For. 0 uses
+                          # the connection's own address. ASSUMPTION: 0; with N, the Nth entry
+                          # from the end is the client, since each proxy appends the address
+                          # it saw and only the entries it added can be trusted
 preview_session_seconds = 3600  # how long a local preview sign-in lasts (an hour).
                           # ASSUMPTION: matches the usual hosted sign-in length
 google_origin = "https://accounts.google.com"  # where Supabase sends the browser for

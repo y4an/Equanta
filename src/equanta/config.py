@@ -189,9 +189,12 @@ class SiteSettings:
     key_label_max_chars: int  # longest label on a personal key
     keys_max: int  # most personal keys one user can hold
     form_max_fields: int  # most fields a form or query string may carry
-    signin_max_failures: int  # wrong password tries allowed before a lockout
+    signin_max_failures: int  # wrong tries per email-and-address pair, and per address, before a lockout
+    signin_max_failures_per_email: int  # wrong tries per email from all addresses before a lockout
     signin_lockout_seconds: int  # how long a lockout lasts
-    trust_forwarded_for: bool  # take the client address from X-Forwarded-For (only behind a proxy)
+    signin_max_tracked: int  # most sign-in counters kept in memory
+    signin_email_max_chars: int  # longest email accepted at sign-in
+    trusted_proxy_hops: int  # proxies adding to X-Forwarded-For; 0 uses the connection address
     preview_session_seconds: int  # how long a local preview sign-in lasts
     google_origin: str  # where Supabase sends the browser for Google sign-in
 
@@ -377,24 +380,39 @@ def _online(data: dict) -> OnlineSettings:
     return o
 
 
+def is_https_origin(v) -> bool:
+    """True for https://host or https://host:port and nothing more (no path, userinfo, query or fragment)."""
+    if not isinstance(v, str):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(v)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return False
+    if parts.scheme != "https" or not host or parts.path or parts.query or parts.fragment or "@" in parts.netloc:
+        return False
+    shown = f"[{host}]" if ":" in host else host
+    return v == f"https://{shown}" + (f":{port}" if port is not None else "")
+
+
 def _site(data: dict) -> SiteSettings:
     t = _table(data, "site")
     vals = {}
     for key in SiteSettings.__dataclass_fields__:
         v = t.get(key)
         if key == "google_origin":
-            parts = urllib.parse.urlsplit(v) if isinstance(v, str) else None
-            if not (parts and parts.scheme == "https" and parts.hostname and parts.netloc == parts.hostname
-                    and not parts.path and not parts.query and not parts.fragment and v == f"https://{parts.hostname}"):
+            if not is_https_origin(v):
                 raise ConfigError("site.google_origin must be a web origin like https://accounts.google.com")
-        elif key == "trust_forwarded_for":
-            if not isinstance(v, bool):
-                raise ConfigError("site.trust_forwarded_for must be true or false")
+        elif key == "trusted_proxy_hops":
+            if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
+                raise ConfigError("site.trusted_proxy_hops must be a whole number, 0 or more")
         elif not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
             raise ConfigError(f"site.{key} must be a whole number above 0")
         elif key == "preview_port" and v > 65535:
             raise ConfigError("site.preview_port must be a port number (1 to 65535)")
         vals[key] = v
+    if vals["signin_max_failures_per_email"] < vals["signin_max_failures"]:
+        raise ConfigError("site.signin_max_failures_per_email must be at least site.signin_max_failures")
     return SiteSettings(**vals)
 
 
