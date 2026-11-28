@@ -809,13 +809,26 @@ def test_a_setting_note_does_not_repeat_the_description():
         d = _words(re.sub("&[^;]+;", "", desc))
         for sentence in re.split(r"(?<=[.!?])\s+", src.group(1)):
             w = _words(re.sub("&[^;]+;", "", sentence))
-            assert not (w <= d or d <= w), (name, desc, sentence)
+            assert not (w and w <= d), (name, desc, sentence)  # a sentence that says more may stay
     row = kv(out, "Cash down")
     assert row.count("paid in cash") == 1 and "Share of the price paid in cash." in row
     assert "SBA 7(a) minimum equity injection is 10% (SOP 50 10 8)" in row and "Your choice" in row
     row = kv(out, "Years in business flag")
     assert row.count("Fewer years in business is a risk flag") == 1 and "From the spec" in row
     assert "srcnote" not in kv(out, "Years in business flag")  # nothing new to add beyond the tag
+
+
+def test_a_source_sentence_is_dropped_only_when_it_says_no_more_than_the_description():
+    same = settings._without_repeat("Amortized like the bank loan.", "Amortized like the bank loan.")
+    assert same == ""
+    fewer = settings._without_repeat("Amortized like the bank loan, over its own term.", "Amortized like the bank loan.")
+    assert fewer == ""
+    more = settings._without_repeat("Amortized like the bank loan.", "Amortized like the bank loan per SBA SOP 50 10.")
+    assert more == "Amortized like the bank loan per SBA SOP 50 10."
+    mixed = settings._without_repeat("Amortized like the bank loan.",
+                                     "Amortized like the bank loan. Source: SBA SOP 50 10.")
+    assert mixed == "Source: SBA SOP 50 10."
+    assert settings._without_repeat("", "Anything.") == "Anything."
 
 
 def test_a_note_that_adds_something_is_kept_whole():

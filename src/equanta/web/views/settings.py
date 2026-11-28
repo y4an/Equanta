@@ -44,10 +44,11 @@ def _industry(name: str) -> str:
     return out[:1].upper() + out[1:] if out and out[0].islower() else out
 
 
-def _same_idea(a: str, b: str) -> bool:
-    # one sentence says no more than the other when all its words are in the other
-    wa, wb = (set(re.findall(r"[a-z0-9]+", t.lower())) - {"the", "a", "an"} for t in (a, b))
-    return bool(wa and wb) and (wa <= wb or wb <= wa)
+def _same_idea(desc: str, sentence: str) -> bool:
+    # the sentence adds nothing when all its words are already in the description;
+    # a sentence that says more (a source, a number) is kept
+    wa, wb = (set(re.findall(r"[a-z0-9]+", t.lower())) - {"the", "a", "an"} for t in (desc, sentence))
+    return bool(wa and wb) and wb <= wa
 
 
 def _without_repeat(desc: str, source: str) -> str:
