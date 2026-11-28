@@ -7,6 +7,7 @@ Nothing here prints to stdout: stdout carries the MCP protocol.
 """
 
 import argparse
+import contextlib
 import datetime
 import sys
 from pathlib import Path
@@ -15,21 +16,12 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 
-from .changes import blank_words, cleared_list, short, summary
+from .actions import Actions, ActionError
 from .config import ConfigError, load_config
-from .evidence import check_quotes
-from .memo import memo_filename, render_memo
-from .models import FIELDS
+from .memo import memo_filename
 from .page import render_page, write_page
-from .portfolio import (
-    FILE_NAME, STATUSES, PortfolioError, clear_fields, load, locked, mark_gone, remove, restore, save,
-    save_listing, set_status, to_listings,
-)
-from .ratings import set_ratings
-from .report import DISCLAIMER, ranked_table, score_summary
-from .research import run_summary, set_research
-from .scoring import score_all
-from .verdict import verdict
+from .report import DISCLAIMER
+from .store import FileStore
 
 INSTRUCTIONS = f"""Equanta screens small-business listings a user is considering buying. \
 It is screening only and not financial advice. {DISCLAIMER}
@@ -65,14 +57,6 @@ and never changes the score.
 Scores are always recalculated from the saved listing text with the current settings."""
 
 
-CHANGED = "The listing changed while saving. Check show_portfolio to see where it stands."
-
-
-def _verdict_line(r, cfg) -> str:
-    v = verdict(r, cfg)
-    return f"Verdict: {v.label} ({v.meaning})."
-
-
 def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
     server = MCPServer("equanta", instructions=INSTRUCTIONS)
 
@@ -82,16 +66,18 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         except ConfigError as e:
             raise ToolError(f"Equanta settings problem: {e}") from None
         where = (folder or Path(cfg.portfolio_dir)).expanduser()
-        return cfg, where, where / FILE_NAME
+        return cfg, where
 
-    def scored(cfg, path):
+    def actions() -> Actions:
+        cfg, where = setup()
+        return Actions(FileStore(where), cfg)
+
+    @contextlib.contextmanager
+    def guard():
         try:
-            data = load(path)
-        except PortfolioError as e:
+            yield
+        except ActionError as e:
             raise ToolError(str(e)) from None
-        except OSError as e:
-            raise ToolError(f"can't read the portfolio: {e.strerror}") from None
-        return data, score_all(to_listings(data), cfg)
 
     @server.tool(
         title="Add a listing to the Equanta portfolio",
@@ -122,48 +108,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
             "industry": industry, "years_in_business": years_in_business,
             "reason_for_sale": reason_for_sale, "seller_financing_pct": seller_financing_pct,
         }
-        fields = {k: v.strip() for k, v in fields.items() if v and v.strip()}
-        quotes = {k: v.strip() for k, v in (quotes or {}).items() if v and v.strip()}
-        unknown = sorted(set(quotes) - set(FIELDS))
-        if unknown:
-            raise ToolError(f"quotes has unknown fields: {short(', '.join(unknown), 200)}. Use: {', '.join(FIELDS)}")
-        problems = check_quotes(fields, quotes)
-        if problems:
-            raise ToolError("Not saved. " + " ".join(problems))
-        cfg, where, path = setup()
-        try:
-            with locked(where):
-                data = load(path)
-                entry, upd = save_listing(data, fields, source_url=source_url, quotes=quotes,
-                                          today=datetime.date.today().isoformat())
-                save(path, data)
-        except PortfolioError as e:
-            raise ToolError(f"Not saved: {e}") from None
-        except OSError as e:
-            raise ToolError(f"Not saved: can't write the portfolio ({e.strerror})") from None
-        _, results = scored(cfg, path)
-        found = next(((i, r) for i, r in enumerate(results, 1) if r.listing.row == entry["id"]), None)
-        if found is None:  # another run removed it after our lock was released
-            raise ToolError(CHANGED)
-        rank, r = found
-        flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
-        if upd:
-            back = " It is listed again (it was marked no longer listed)." if upd.was_gone else ""
-            if upd.changes:
-                head = f"Updated #{entry['id']} {short(r.listing.label)}: {short(summary(upd.changes, entry.get("history"), entry["fields"]["asking_price"]), 300)}.{back}"
-            else:
-                head = f"No changes since {upd.previous_check} (#{entry['id']} {short(r.listing.label)}).{back}"
-        else:
-            head = f"Saved as portfolio ID {entry['id']}: {short(r.listing.label)}."
-        lines = [
-            head,
-            f"{score_summary(r)}, rank {rank} of {len(results)}.",
-            _verdict_line(r, cfg),
-            "Red flags to verify:" if flags else "No red flags found by screening (that does not mean there are none).",
-            *[f"- {short(f, 200)}" for f in flags],
-            DISCLAIMER,
-        ]
-        return "\n".join(lines)
+        with guard():
+            return actions().add_listing(fields, quotes or {}, source_url).text
 
     @server.tool(
         title="Show the ranked Equanta portfolio",
@@ -171,12 +117,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
     )
     def show_portfolio() -> str:
         """Every saved listing, ranked best to worst, with its ID and key numbers."""
-        cfg, _, path = setup()
-        data, results = scored(cfg, path)
-        if not results:
-            return "The portfolio is empty. Add a listing with add_listing."
-        return ranked_table(results, cfg, source=str(path), ids=[r.listing.row for r in results],
-                            show_status=True)
+        with guard():
+            return actions().show_portfolio()
 
     @server.tool(
         title="Get the full Equanta memo for one listing",
@@ -184,12 +126,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
     )
     def get_memo(listing_id: int) -> str:
         """The one-page memo for a saved listing: inputs, metrics, score breakdown, red flags."""
-        cfg, _, path = setup()
-        _, results = scored(cfg, path)
-        for rank, r in enumerate(results, 1):
-            if r.listing.row == listing_id:
-                return render_memo(rank, len(results), r, cfg)
-        raise ToolError(f"No listing with ID {listing_id}. Use show_portfolio to see the IDs.")
+        with guard():
+            return actions().get_memo(listing_id)
 
     @server.tool(
         title="Set your status or note on an Equanta listing",
@@ -201,24 +139,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         status is one of: new, contacted, nda, passed (blank keeps it). note replaces the old
         note; an empty string clears it; leave it out to keep it. Never changes the score.
         """
-        cfg, where, path = setup()
-        try:
-            with locked(where):
-                data = load(path)
-                before = next((x.get("status", "new") for x in data["listings"] if x["id"] == listing_id), "")
-                entry = set_status(data, listing_id, status.strip() or None, note,
-                                   today=datetime.date.today().isoformat(), max_note=cfg.note_max_chars)
-                save(path, data)
-        except PortfolioError as e:
-            raise ToolError(f"Not changed: {e}") from None
-        except OSError as e:
-            raise ToolError(f"Not changed: can't write the portfolio ({e.strerror})") from None
-        name = short(entry["fields"].get("name") or "(unnamed)")
-        note_text = f' Note: "{short(entry["note"], 200)}".' if entry.get("note") else " No note."
-        was = f" (was {STATUSES.get(before, before)})" if before and before != entry["status"] else ""
-        tip = (f" A deep dive is available: ask Claude to research ID {listing_id}."
-               if entry["status"] == "nda" else "")
-        return f"ID {listing_id} {name}: {STATUSES[entry['status']]}{was}.{note_text}{tip}"
+        with guard():
+            return actions().set_status(listing_id, status, note)
 
     @server.tool(
         title="Save research for an Equanta listing",
@@ -244,20 +166,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         actually ran. brand is the business's name when known. Research is background
         and never changes the score.
         """
-        cfg, where, path = setup()
-        try:
-            with locked(where):
-                data = load(path)
-                run = set_research(data, listing_id, depth, findings, researchers,
-                                   datetime.date.today().isoformat(), limits=cfg.research, brand=brand)
-                save(path, data)
-        except PortfolioError as e:
-            raise ToolError(f"Not saved: {e}") from None
-        except OSError as e:
-            raise ToolError(f"Not saved: can't write the portfolio ({e.strerror})") from None
-        n, srcs = run_summary(run)
-        return (f"Saved {n} finding{'' if n == 1 else 's'} from {srcs} source{'' if srcs == 1 else 's'} "
-                f"for ID {listing_id} ({depth}).")
+        with guard():
+            return actions().save_research(listing_id, depth, findings, researchers, brand)
 
     @server.tool(
         title="Rate an Equanta listing for a hands-off, low-risk buyer",
@@ -276,22 +186,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         Rate only what the evidence supports; leave the rest unrated. A new rating replaces
         the old one for that factor. Never rate from details about people.
         """
-        cfg, where, path = setup()
-        try:
-            with locked(where):
-                data = load(path)
-                saved = set_ratings(data, listing_id, ratings, datetime.date.today().isoformat(), cfg=cfg)
-                save(path, data)
-        except PortfolioError as e:
-            raise ToolError(f"Not saved: {e}") from None
-        except OSError as e:
-            raise ToolError(f"Not saved: can't write the portfolio ({e.strerror})") from None
-        _, results = scored(cfg, path)
-        r = next((r for r in results if r.listing.row == listing_id), None)
-        if r is None:  # another run removed it after our lock was released
-            raise ToolError(CHANGED)
-        n = len(saved)
-        return f"Saved {n} rating{'' if n == 1 else 's'} for ID {listing_id}. {score_summary(r)}. {_verdict_line(r, cfg)}"
+        with guard():
+            return actions().save_ratings(listing_id, ratings)
 
     @server.tool(
         title="Mark an Equanta listing as no longer listed",
@@ -303,20 +199,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         Only when the user asks. The listing keeps its rank and is shown faded. gone=False
         clears the mark. Re-adding the listing's link also clears it. Never changes the score.
         """
-        _, where, path = setup()
-        try:
-            with locked(where):
-                data = load(path)
-                entry = mark_gone(data, listing_id, gone, datetime.date.today().isoformat())
-                save(path, data)
-        except PortfolioError as e:
-            raise ToolError(f"Not changed: {e}") from None
-        except OSError as e:
-            raise ToolError(f"Not changed: can't write the portfolio ({e.strerror})") from None
-        name = short(entry["fields"].get("name") or "(unnamed)")
-        if gone:
-            return f"ID {listing_id} {name}: marked no longer listed (since {entry['gone']})."
-        return f"ID {listing_id} {name}: no longer marked as gone."
+        with guard():
+            return actions().mark_gone(listing_id, gone)
 
     @server.tool(
         title="Clear fields on a saved Equanta listing",
@@ -333,37 +217,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         and makes the bank loan bigger, which changes the debt coverage and cash return. Status,
         note, research and ratings stay. A field that is already blank is left as it is.
         """
-        cfg, where, path = setup()
-        try:
-            with locked(where):
-                data = load(path)
-                done = clear_fields(data, listing_id, fields, today=datetime.date.today().isoformat())
-                if done.changes:
-                    save(path, data)  # nothing to clear means nothing written
-        except PortfolioError as e:
-            raise ToolError(f"Not changed: {e}") from None
-        except OSError as e:
-            raise ToolError(f"Not changed: can't write the portfolio ({e.strerror})") from None
-        who = f"#{listing_id} {short(done.name or '(unnamed)')}"
-        blank = blank_words(done.already_blank)
-        if not done.changes:
-            return f"Nothing to clear: {blank} on {who}.\n{DISCLAIMER}"
-        _, results = scored(cfg, path)
-        found = next(((i, r) for i, r in enumerate(results, 1) if r.listing.row == listing_id), None)
-        if found is None:  # another run removed it after our lock was released
-            raise ToolError(CHANGED)
-        rank, r = found
-        flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
-        also = f" ({blank})" if blank else ""
-        lines = [
-            f"Cleared {short(cleared_list(done.changes), 300)} on {who}{also}.",
-            f"{score_summary(r)}, rank {rank} of {len(results)}.",
-            _verdict_line(r, cfg),
-            "Red flags to verify:" if flags else "No red flags found by screening (that does not mean there are none).",
-            *[f"- {short(f, 200)}" for f in flags],
-            DISCLAIMER,
-        ]
-        return "\n".join(lines)
+        with guard():
+            return actions().clear_fields(listing_id, fields)
 
     @server.tool(
         title="Remove a listing from the Equanta portfolio",
@@ -371,18 +226,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
     )
     def remove_listing(listing_id: int) -> str:
         """Remove one saved listing by its ID. It is archived, not deleted, and restore_listing brings it back. Only do this when the user asks."""
-        _, where, path = setup()
-        try:
-            with locked(where):
-                data = load(path)
-                entry = remove(data, listing_id, datetime.date.today().isoformat())
-                save(path, data)
-        except PortfolioError as e:
-            raise ToolError(str(e)) from None
-        except OSError as e:
-            raise ToolError(f"can't write the portfolio ({e.strerror})") from None
-        return (f"Removed ID {listing_id}: {short(entry['fields'].get('name') or '(unnamed)')}. "
-                f"It is archived; undo with restore_listing(listing_id={listing_id}).")
+        with guard():
+            return actions().remove(listing_id)
 
     @server.tool(
         title="Restore a removed listing to the Equanta portfolio",
@@ -390,17 +235,8 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
     )
     def restore_listing(listing_id: int) -> str:
         """Put a removed listing back with its old ID, notes, research and ratings."""
-        _, where, path = setup()
-        try:
-            with locked(where):
-                data = load(path)
-                entry = restore(data, listing_id)
-                save(path, data)
-        except PortfolioError as e:
-            raise ToolError(str(e)) from None
-        except OSError as e:
-            raise ToolError(f"can't write the portfolio ({e.strerror})") from None
-        return f"Restored ID {listing_id}: {short(entry['fields'].get('name') or '(unnamed)')}."
+        with guard():
+            return actions().restore(listing_id)
 
     @server.tool(
         title="Write the Equanta portfolio page",
@@ -408,8 +244,9 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
     )
     def write_portfolio_page() -> str:
         """Write portfolio.html (every listing ranked) and the memos. Returns the file link to open."""
-        cfg, where, path = setup()
-        _, results = scored(cfg, path)
+        cfg, where = setup()
+        with guard():
+            results = Actions(FileStore(where), cfg).results()
         if not results:
             raise ToolError("The portfolio is empty, so there is nothing to show yet.")
         from .cli import write_outputs  # shared with `equanta report`
@@ -417,7 +254,7 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         names = [memo_filename(i, r) for i, r in enumerate(results, 1)]
         page = out / "portfolio.html"
         try:
-            write_outputs(results, cfg, out, source=str(path))
+            write_outputs(results, cfg, out, source=FileStore(where).label)
             write_page(page, render_page(results, cfg, memo_names=names,
                                          ids=[r.listing.row for r in results],
                                          today=datetime.date.today().isoformat()))

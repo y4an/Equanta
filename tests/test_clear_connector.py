@@ -11,7 +11,7 @@ pytest.importorskip("mcp")
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
 from equanta.cli import main  # noqa: E402
-from equanta import connector  # noqa: E402
+from equanta import portfolio  # noqa: E402
 from equanta.connector import INSTRUCTIONS, build_server  # noqa: E402
 from equanta.portfolio import load, remove, save  # noqa: E402
 from equanta.report import DISCLAIMER  # noqa: E402
@@ -152,7 +152,7 @@ def test_tools_leave_an_unreadable_portfolio_untouched(server, tmp_path):
 def test_listing_removed_by_another_run_after_saving_is_a_clean_tool_error(server, tmp_path, monkeypatch, tool):
     call(server, "add_listing", **LISTING)
     path = tmp_path / "equanta" / "portfolio.json"
-    real = connector.locked
+    real = portfolio.locked
 
     @contextlib.contextmanager
     def racing(folder):
@@ -162,7 +162,7 @@ def test_listing_removed_by_another_run_after_saving_is_a_clean_tool_error(serve
         remove(data, 1, "2026-11-28")
         save(path, data)
 
-    monkeypatch.setattr(connector, "locked", racing)
+    monkeypatch.setattr(portfolio, "locked", racing)
     args = ({**LISTING, "asking_price": "$450,000",
              "quotes": {**LISTING["quotes"], "asking_price": "Asking Price: $450,000"}}
             if tool == "add_listing" else {"listing_id": 1, "fields": ["revenue"]})
