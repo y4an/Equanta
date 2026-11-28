@@ -185,6 +185,8 @@ class OnlineSettings:
     max_body_bytes: int  # biggest request body the web API accepts
     monthly_screens_max: int  # screens one user can run per month
     db_timeout_seconds: int  # wait for one database call
+    auth_timeout_seconds: int  # wait for one sign-in call
+    auth_max_response_bytes: int  # biggest sign-in reply read
 
 
 @dataclass(frozen=True)
