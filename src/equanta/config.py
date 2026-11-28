@@ -172,6 +172,18 @@ class Config:
     app: "AppSettings"
     recent_days: int  # how long a New or changed badge stays on a listing
     stress: StressSettings
+    online: "OnlineSettings"
+
+
+@dataclass(frozen=True)
+class OnlineSettings:
+    """The hosted version: field reader, request size and monthly cap."""
+
+    reader_model: str  # model that reads listing text into fields
+    reader_max_tokens: int  # most tokens the reader may write back
+    page_text_max_chars: int  # longest page text accepted
+    max_body_bytes: int  # biggest request body the web API accepts
+    monthly_screens_max: int  # screens one user can run per month
 
 
 @dataclass(frozen=True)
@@ -324,8 +336,19 @@ def parse_config(data: dict) -> Config:
     return Config(
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
-        _verdict(data), _app(data), _recent_days(data), _stress(data),
+        _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data),
     )
+
+
+def _online(data: dict) -> OnlineSettings:
+    o = _section(data, "online", OnlineSettings, text=("reader_model",))
+    if not o.reader_model.strip():
+        raise ConfigError("online.reader_model must be a model name")
+    for key in OnlineSettings.__dataclass_fields__:
+        v = getattr(o, key)
+        if key != "reader_model" and not (isinstance(v, int) and v > 0):
+            raise ConfigError(f"online.{key} must be a whole number above 0")
+    return o
 
 
 def _app(data: dict) -> AppSettings:

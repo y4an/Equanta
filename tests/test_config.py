@@ -163,3 +163,36 @@ def test_app_settings_validated(key, bad):
 def test_app_settings_loaded():
     cfg = load_config(ROOT / "config.toml")
     assert (cfg.app.confirm_seconds, cfg.app.max_body_bytes) == (3, 1024)
+
+
+def test_online_section_required():
+    data = base_data()
+    del data["online"]
+    with pytest.raises(ConfigError, match=r"missing \[online\] section"):
+        parse_config(data)
+
+
+def test_online_settings_loaded():
+    from conftest import SPEC
+    for cfg in (load_config(ROOT / "config.toml"), SPEC):
+        o = cfg.online
+        assert o.reader_model == "claude-haiku-5-5"
+        assert (o.reader_max_tokens, o.page_text_max_chars) == (2000, 200000)
+        assert (o.max_body_bytes, o.monthly_screens_max) == (300000, 2000)
+
+
+@pytest.mark.parametrize("key", ["reader_max_tokens", "page_text_max_chars", "max_body_bytes", "monthly_screens_max"])
+@pytest.mark.parametrize("bad", [0, -1, "3", True, 1.5])
+def test_online_numbers_validated(key, bad):
+    data = base_data()
+    data["online"][key] = bad
+    with pytest.raises(ConfigError, match="online"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("bad", ["", "  ", 5])
+def test_online_reader_model_validated(bad):
+    data = base_data()
+    data["online"]["reader_model"] = bad
+    with pytest.raises(ConfigError, match="online.reader_model"):
+        parse_config(data)
