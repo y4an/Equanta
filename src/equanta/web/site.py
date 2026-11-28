@@ -234,6 +234,10 @@ class _Site:
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float]):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
+        if secure_cookies and not public_origin:  # a live site must know its own address
+            raise ValueError("A live site (secure_cookies) needs public_origin, such as https://equanta.example.")
+        if secure_cookies and allowed_users is None:  # a live site must say who may sign in
+            raise ValueError("A live site (secure_cookies) needs allowed_users, the accounts that may sign in.")
         self.cfg, self.stores, self.auth, self.keys = cfg, stores, auth, keys
         self.secret, self.secure, self.tag = secret, secure_cookies, tag
         self.config_text, self.today = config_text, today

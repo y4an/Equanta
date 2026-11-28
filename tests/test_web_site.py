@@ -223,6 +223,9 @@ class Env:
         self.keys = MemoryKeyStore(today=lambda: "2026-11-27")
         self.views = kw.pop("views", None) or fake_views()
         secure = kw.pop("secure_cookies", False)
+        if secure:  # a live site needs both
+            kw.setdefault("public_origin", "https://site.test")
+            kw.setdefault("allowed_users", [EMAIL])
         self.cfg = kw.pop("cfg", DEFAULT)
         self.app = make_site(self.cfg, self.store_for, self.auth, self.keys, secret=SECRET,
                              secure_cookies=secure, views=self.views, today=lambda: "2026-11-27",
@@ -1341,11 +1344,36 @@ def test_head_is_like_get_without_a_body(env):
     assert r.status == 200 and r.raw == b"" and int(r.header("Content-Length")) > 0
 
 
+def _site_args(**kw):
+    base = dict(secret=SECRET)
+    base.update(kw)
+    return make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100),
+                     MemoryKeyStore(), **base)
+
+
 def test_a_short_secret_is_refused():
-    with pytest.raises(ValueError):
-        make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100), MemoryKeyStore(), secret=b"short")
-    with pytest.raises(ValueError):
-        make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100), MemoryKeyStore(), secret="text" * 10)
+    with pytest.raises(ValueError, match="secret"):
+        _site_args(secret=b"short", secure_cookies=False)
+    with pytest.raises(ValueError, match="secret"):
+        _site_args(secret="text" * 10, secure_cookies=False)
+
+
+def test_a_live_site_needs_its_own_address():
+    with pytest.raises(ValueError, match="public_origin"):
+        _site_args(secure_cookies=True, allowed_users=[EMAIL])
+    with pytest.raises(ValueError, match="public_origin"):
+        _site_args(secure_cookies=True, allowed_users=[EMAIL], public_origin="")
+
+
+def test_a_live_site_needs_the_account_lock():
+    with pytest.raises(ValueError, match="allowed_users"):
+        _site_args(secure_cookies=True, public_origin="https://equanta.example")
+    # an empty list is a lock too (nobody gets in); only "not given" is refused
+    _site_args(secure_cookies=True, public_origin="https://equanta.example", allowed_users=[])
+
+
+def test_the_preview_needs_neither():
+    _site_args(secure_cookies=False)
 
 
 def test_nothing_is_printed(env, me, capsys):
