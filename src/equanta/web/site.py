@@ -63,6 +63,12 @@ UNAVAILABLE = "The portfolio can't be reached right now. Try again in a moment."
 SIGNIN_DOWN = "Sign-in is unavailable right now. Try again in a moment."
 SECONDS_PER_MINUTE = 60
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
+SAVED = "Saved."
+# notices shown after a redirect; the page picks one by a fixed word, never from query text
+SETTINGS_DONE = {
+    "revoked": "Key revoked. Anything using it stops working.",
+    "deleted": f"Your online portfolio is now empty. {MAC_COPY}",
+}
 
 
 class _Out:
@@ -541,7 +547,9 @@ class _Site:
         return self.not_found(req)
 
     def listing_page(self, req: _Req, listing_id: str) -> _Out:
-        return self._listing_out(req, int(listing_id))
+        # only a fixed flag from our own redirect is read; the query text is never shown
+        notice = SAVED if req.query().get("saved") == "1" else ""
+        return self._listing_out(req, int(listing_id), notice)
 
     def _settings_out(self, req: _Req, new_key_text: str | None = None, notice: str = "", status: int = 200,
                       extra_key: tuple[str, str, str] | None = None) -> _Out:
@@ -560,7 +568,7 @@ class _Site:
         return self._notes
 
     def settings_page(self, req: _Req) -> _Out:
-        return self._settings_out(req)
+        return self._settings_out(req, notice=SETTINGS_DONE.get(req.query().get("done", ""), ""))
 
     # --- form actions ---
 
@@ -574,7 +582,7 @@ class _Site:
             self._actions(req).set_status(lid, form.get("status", ""), form["note"] if "note" in form else None)
         except ActionError as e:
             return self._listing_out(req, lid, str(e), self._action_status(e))
-        return self._listing_out(req, lid, "Saved.")
+        return self.redirect(f"/listing/{lid}?saved=1")
 
     def remove(self, req: _Req, listing_id: str) -> _Out:
         lid = int(listing_id)
@@ -610,7 +618,7 @@ class _Site:
     def revoke_key(self, req: _Req, key_id: str) -> _Out:
         if not is_key_id(key_id) or not self.keys.revoke_id(req.user[0], key_id):  # own keys only
             return self._settings_out(req, notice="That key was not found.", status=404)
-        return self._settings_out(req, notice="Key revoked. Anything using it stops working.")
+        return self.redirect("/settings?done=revoked")
 
     def delete_all(self, req: _Req) -> _Out:
         if req.form().get("confirm", "") != "delete":
@@ -624,7 +632,7 @@ class _Site:
                     data["next_id"] = next_id
         except ConflictError as e:
             return self._settings_out(req, notice=str(e), status=409)
-        return self._settings_out(req, notice=f"Your online portfolio is now empty. {MAC_COPY}")
+        return self.redirect("/settings?done=deleted")
 
     def export(self, req: _Req) -> _Out:
         try:

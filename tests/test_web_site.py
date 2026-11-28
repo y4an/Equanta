@@ -184,6 +184,11 @@ class Browser:
     def get(self, path, **kw):
         return self.request("GET", path, **kw)
 
+    def follow(self, resp):
+        """GET the page a redirect points to, query string and all."""
+        path, _, query = resp.location.partition("?")
+        return self.get(path, query=query)
+
     def post(self, path, form=None, csrf="auto", **kw):
         form = dict(form or {})
         if csrf == "auto":
@@ -429,7 +434,7 @@ def test_cross_origin_post_is_refused(env, me, origin):
 
 
 def test_origin_check_ignores_case(env, me):
-    assert me.post("/listing/1/status", {"status": "contacted"}, headers={"Origin": "HTTP://LOCALHOST"}).status == 200
+    assert me.post("/listing/1/status", {"status": "contacted"}, headers={"Origin": "HTTP://LOCALHOST"}).status == 303
 
 
 def test_no_origin_and_no_referer_on_a_session_post_is_refused(env, me):
@@ -441,7 +446,7 @@ def test_no_origin_and_no_referer_on_a_session_post_is_refused(env, me):
 def test_referer_stands_in_for_a_missing_origin(env, me):
     ok = me.post("/listing/1/status", {"status": "contacted"},
                  headers={"Origin": None, "Referer": "http://localhost/listing/1"})
-    assert ok.status == 200
+    assert ok.status == 303
     bad = me.post("/listing/1/remove", headers={"Origin": None, "Referer": "http://evil.test/x"})
     assert bad.status == 403
 
@@ -503,10 +508,29 @@ def test_listing_page(env, me):
 
 def test_status_and_note_saved(env, me):
     r = me.post("/listing/1/status", {"status": "contacted", "note": "called+the+broker"})
+    assert (r.status, r.location) == (303, "/listing/1?saved=1")  # post, redirect, get
+    assert "no-store" == r.header("Cache-Control")
+    r = me.follow(r)
     assert r.status == 200 and "Saved." in r.body
     assert "status=contacted" in r.body and "note=called the broker" in r.body
     entry = env.store_for("alice").read()["listings"][0]
     assert entry["status"] == "contacted" and entry["note"] == "called the broker"
+
+
+def test_saved_notice_is_fixed_text_from_the_query_and_never_echoes_it(env, me):
+    assert "Saved." in me.get("/listing/1", query="saved=1").body
+    assert "Saved." not in me.get("/listing/1").body
+    for q in ("saved=2", "saved=", "saved=yes", "saved=<script>alert(1)</script>", "notice=Saved."):
+        r = me.get("/listing/1", query=q)
+        assert r.status == 200 and "Saved." not in r.body and "script>alert" not in r.body, q
+
+
+def test_a_reload_after_saving_does_not_resubmit(env, me):
+    r = me.post("/listing/1/status", {"status": "nda"})
+    me.follow(r)
+    before = env.store_for("alice").read()
+    me.follow(r)  # a reload is a GET
+    assert env.store_for("alice").read() == before
 
 
 def test_status_alone_keeps_the_note(env, me):
@@ -644,7 +668,8 @@ def test_revoke_key(env, me):
     me.post("/settings/keys", {"label": "a"})
     raw_id = env.keys.list("alice")[0][0]
     r = me.post(f"/settings/keys/{raw_id}/revoke")
-    assert r.status == 200 and "revoked" in r.body
+    assert (r.status, r.location) == (303, "/settings?done=revoked")
+    assert "Key revoked." in me.follow(r).body
     assert env.keys.list("alice") == []
 
 
@@ -685,17 +710,37 @@ def test_delete_all_needs_the_word_delete(env, me):
 def test_delete_all_empties_the_portfolio_and_mentions_the_mac(env, me):
     me.post("/listing/3/remove")
     r = me.post("/settings/delete-all", {"confirm": "delete"})
-    assert r.status == 200 and "Mac" in r.body and "empty" in r.body
+    assert (r.status, r.location) == (303, "/settings?done=deleted")
+    page = me.follow(r).body
+    assert "Mac" in page and "empty" in page
     data = env.store_for("alice").read()
     assert data["listings"] == [] and data.get("archived", []) == []
     assert "removed=" in me.get("/portfolio").body and "ranked=" in me.get("/portfolio").body
+
+
+def test_settings_done_notice_is_fixed_text_and_never_echoes_the_query(env, me):
+    for q in ("done=other", "done=", "done=<script>alert(1)</script>", "notice=Key+revoked."):
+        r = me.get("/settings", query=q)
+        assert r.status == 200 and "revoked" not in r.body and "empty" not in r.body and "script>alert" not in r.body, q
+
+
+def test_a_failed_action_still_renders_its_message_at_the_post(env, me):
+    r = me.post("/listing/1/status", {"status": "bogus"})
+    assert r.status == 400 and r.location is None
+    r = me.post("/settings/delete-all", {"confirm": "nope"})
+    assert r.status == 400 and "Type" in r.body
+
+
+def test_the_new_key_page_is_never_cached(env, me):
+    r = me.post("/settings/keys", {"label": "k"})
+    assert r.status == 200 and r.header("Cache-Control") == "no-store" and r.location is None
 
 
 def test_delete_all_never_reuses_an_id(env, me):
     from equanta.actions import Actions
     old = [e["id"] for e in env.store_for("alice").read()["listings"]]
     me.post("/listing/3/remove")  # a removed listing's id is not reused either
-    assert me.post("/settings/delete-all", {"confirm": "delete"}).status == 200
+    assert me.post("/settings/delete-all", {"confirm": "delete"}).status == 303
     saved = Actions(env.store_for("alice"), DEFAULT, today=lambda: "2026-11-27").add_listing(
         {"name": "Fresh Co"}, {}, source_url="https://example.test/fresh")
     assert saved.listing_id > max(old)
@@ -851,7 +896,7 @@ def test_form_field_limit_comes_from_config():
     b = e.signed_in()
     csrf = b.token()
     ok = b.post("/listing/1/status", {"status": "contacted", "note": "x"}, csrf=csrf)
-    assert ok.status == 200
+    assert ok.status == 303
     many = b.post("/listing/1/status", {"status": "contacted", "note": "x", "a": "1", "b": "2"}, csrf=csrf)
     assert many.status == 400
     assert b.get("/listing/1", query="a=1&b=2&c=3&d=4").status == 200  # a long query string is just ignored
@@ -911,7 +956,7 @@ def test_a_page_that_hides_the_referrer_would_break_every_form():
 def test_origin_null_is_refused_and_the_real_origin_passes(env, me):
     me.get("/settings")
     assert me.post("/listing/1/status", {"status": "contacted"}, headers={"Origin": "null"}).status == 403
-    assert me.post("/listing/1/status", {"status": "contacted"}, headers={"Origin": me.origin}).status == 200
+    assert me.post("/listing/1/status", {"status": "contacted"}, headers={"Origin": me.origin}).status == 303
 
 
 # --- secrets never leak ---
