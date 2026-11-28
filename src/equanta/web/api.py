@@ -10,7 +10,7 @@ import json
 import re
 from collections.abc import Callable
 
-from ..actions import ActionError, Actions
+from ..actions import MAYBE_SAVED, ActionError, Actions
 from ..config import Config
 from ..memo import render_memo
 from ..portfolio import PortfolioError, checked_link
@@ -225,7 +225,18 @@ class _App:
     # handlers
 
     def _shown(self, actions: Actions, listing_id: int) -> dict:
-        for rank, r in enumerate(actions.results(), 1):
+        # only called after a save, so an outage here means the save may not have landed
+        try:
+            results = actions.results()
+        except ActionError as e:
+            if e.unavailable:
+                raise ActionError(f"{e}.{MAYBE_SAVED}", unavailable=True) from None
+            raise
+        except PortfolioError as e:
+            if getattr(e, "unavailable", False):
+                raise ActionError(f"{e}.{MAYBE_SAVED}", unavailable=True) from None
+            raise
+        for rank, r in enumerate(results, 1):
             if r.listing.row == listing_id:
                 return listing_json(r, rank, self.cfg)
         raise ActionError(f"No listing with ID {listing_id}.")

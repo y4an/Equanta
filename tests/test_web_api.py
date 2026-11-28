@@ -9,7 +9,7 @@ from wsgiref.util import setup_testing_defaults
 import pytest
 
 from conftest import DEFAULT
-from equanta.actions import CHANGED, Actions
+from equanta.actions import CHANGED, ActionError, Actions
 from equanta.models import FIELDS
 from equanta.report import DISCLAIMER
 from equanta.store import MemoryStore
@@ -250,6 +250,53 @@ def test_database_outage_on_read_is_502():
     w = World(store_cls=Down)
     status, body, _ = w.get("/api/listings")
     assert status == 502 and "Can't reach the online portfolio right now" in body["error"]
+
+
+def test_read_failing_after_a_save_says_it_may_not_have_been_saved():
+    from equanta.actions import MAYBE_SAVED
+    from equanta.web.supabase import RestError
+
+    class DownAfterSave(MemoryStore):
+        # the change works and the first re-read (inside add_listing) works;
+        # the second re-read (the one that builds the reply) fails
+        reads_after_save = 0
+
+        def read(self):
+            if self.version:
+                self.reads_after_save += 1
+                if self.reads_after_save > 1:
+                    raise RestError(503)
+            return super().read()
+
+    w = World(store_cls=DownAfterSave)
+    status, body, _ = w.add()
+    assert status == 502
+    assert body["error"].startswith("Can't reach the online portfolio right now (status 503).")
+    assert MAYBE_SAVED in body["error"]
+
+
+def test_action_error_unavailable_in_the_re_read_gets_the_same_wording():
+    from equanta.actions import MAYBE_SAVED
+
+    w = World()
+    actions = Actions(MemoryStore(), w.cfg)
+
+    def down():
+        raise ActionError("Can't reach the online portfolio right now.", unavailable=True)
+
+    actions.results = down
+    with pytest.raises(ActionError) as e:
+        w.app._shown(actions, 1)
+    assert e.value.unavailable and str(e.value).endswith(MAYBE_SAVED)
+    assert str(e.value).startswith("Can't reach the online portfolio right now.")
+
+
+def test_re_read_not_unavailable_keeps_its_own_error():
+    w = World()
+    actions = Actions(MemoryStore(), w.cfg)
+    with pytest.raises(ActionError) as e:
+        w.app._shown(actions, 99)
+    assert not e.value.unavailable and "may not have been saved" not in str(e.value)
 
 
 # --- request shape ---

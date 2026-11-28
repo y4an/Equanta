@@ -13,7 +13,6 @@ from equanta import portfolio
 from equanta.portfolio import PortfolioError
 from equanta.store import ConflictError
 from equanta.web.keys import hash_key, new_key
-from equanta.portfolio import PortfolioError
 from equanta.web.supabase import KeyExistsError, Rest, RestError, SupabaseKeys, SupabaseStore, SupabaseUsage
 
 SERVICE_KEY = "service-key-SECRET-123"
