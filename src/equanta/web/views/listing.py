@@ -1,0 +1,486 @@
+"""Listing: one saved business, from verdict to the Remove button.
+
+Pure function, data in and HTML out. Everything shown is read from the
+scored result: no sample numbers, no invented research. A section with no
+data says so, or is left out (the price line needs two saved prices).
+"""
+
+import datetime
+from urllib.parse import urlsplit
+
+from ...changes import nice_date, pieces
+from ...config import Config
+from ...glance import glance
+from ...ingest import to_number
+from ...models import FIELDS, Issue, ScoreResult
+from ...page import FIELD_NAMES
+from ...portfolio import STATUSES, safe_url
+from ...ratings import NOT_RATED, footnote
+from ...report import dscr_text, money
+from ...research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
+from ...stress import stress_cell, stress_sentence
+from ...verdict import verdict, verdict_sources
+from .common import (badge_chip, e, exact, icon, notice as notice_html, plural, recent_badges, score_text,
+                     status_label, verdict_key)
+from .layout import page
+
+# The chart is drawn in these units and scaled by CSS.
+CHART_W, CHART_H, CHART_PAD = 320, 120, 10
+# A gauge label this far (%) from the left edge is written rightwards, so it stays inside the card.
+GAUGE_FLIP = 50
+
+NO_FLAGS = "No red flags found by screening. That does not mean there are none."
+NO_RESEARCH = "No research yet. Ask Claude to research this listing."
+
+
+def _link(url: str, text: str, css: str = "link link--tap") -> str:
+    return f'<a class="{css}" href="{e(url)}" rel="noopener noreferrer" target="_blank">{e(text)}</a>'
+
+
+def _shown_url(url: str) -> str:
+    # the link without its scheme, as text
+    parts = urlsplit(url)
+    return (parts.netloc + parts.path + (f"?{parts.query}" if parts.query else "")) or url
+
+
+def _refs(urls, numbers: dict[str, int]) -> str:
+    # numbered source links; one number per link across the page
+    marks = []
+    for u in urls:
+        if not safe_url(u):
+            continue
+        n = footnote(numbers, u)
+        marks.append(f'<a href="{e(u)}" title="{e(u)}" aria-label="Source {n}" rel="noopener noreferrer" target="_blank">{n}</a>')
+    return f' <sup class="src">{" ".join(marks)}</sup>' if marks else ""
+
+
+# --- header: where it ranks, verdict, scores -------------------------------------
+
+def _label_line(rank: int, total: int, r: ScoreResult) -> str:
+    l = r.listing
+    bits = [f"Ranked {rank} of {total}"]
+    if l.industry:
+        bits.append(e(l.industry))
+    if l.added:
+        bits.append(f"First saved {e(nice_date(l.added))}")
+    return " · ".join(bits)
+
+
+def _gone_bar(r: ScoreResult) -> str:
+    if not r.listing.gone:
+        return ""
+    since = nice_date(r.listing.gone)
+    return (f'<p class="gonebar fade" role="status">{icon("alert")}<span><b>No longer listed</b> since {e(since)}. '
+            "The numbers below are the last ones saved.</span></p>")
+
+
+def _verdict_sources(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
+    marks = []
+    for name, u in verdict_sources(r, cfg):
+        n = footnote(numbers, u)
+        text = f"{n} {e(name)}" if name else str(n)
+        marks.append(f'<a href="{e(u)}" rel="noopener noreferrer" target="_blank">{text}</a>')
+    if not marks:
+        return ' <span class="vsrc">No sources yet.</span>' if r.factors else ""
+    return f' <span class="vsrc">Sources: {" ".join(marks)}</span>'
+
+
+def _verdict(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
+    v = verdict(r, cfg)
+    why = v.meaning if v.reason == v.meaning else f"{v.meaning}. {v.reason}"
+    why = why if why.endswith((".", "!", "?")) else why + "."
+    return (f'<p class="verdict verdict--{verdict_key(v.label)} fade">{e(v.label)}</p>'
+            f'<p class="verdict__why small muted fade">{e(why)}{_verdict_sources(r, cfg, numbers)}</p>')
+
+
+def _big(label: str, total: float, capped: bool, raw: float | None) -> str:
+    was = f'<small class="was">{raw:.1f} before the cap</small>' if capped and raw is not None else ""
+    return f'<div><b>{score_text(total, capped)}</b><span>{label}</span>{was}</div>'
+
+
+def _scores(r: ScoreResult) -> str:
+    two = r.full_total is not None
+    boxes = ""
+    if two:
+        boxes += _big("Full picture", r.full_total, r.full_capped, r.full_raw_total)
+    boxes += _big("On paper", r.total, r.capped, r.raw_total)
+    note = ""
+    if r.capped or r.full_capped:
+        note = (f'<p class="capnote small muted fade">* {e(r.cap_reason)}. '
+                "The cap is Equanta's guard against an inflated SDE.</p>")
+    label = (f"Full picture {r.full_total:.1f} and On paper {r.total:.1f}" if two else f"On paper {r.total:.1f}") \
+        + " on a scale of 0 to 100"
+    pts = ""
+    bars = ""
+    if two:
+        pts += (f'<span class="pt pt--full {exact(r.full_total)}">Full picture <b>{r.full_total:.1f}</b></span>')
+        bars += f'<i class="bar__full {exact(r.full_total)}"></i>'
+    pts += f'<span class="pt pt--paper {exact(r.total)}">On paper <b>{r.total:.1f}</b></span>'
+    bars = f'<i class="bar__paper {exact(r.total)}"></i>' + bars
+    line = (f'<div class="line100 fade" role="img" aria-label="{e(label)}">{pts}'
+            f'<div class="bar">{bars}</div>'
+            '<span class="tk tk--0">0</span><span class="tk tk--50">50</span><span class="tk tk--100">100</span></div>')
+    return f'<div class="bigscores fade">{boxes}</div>{note}{line}'
+
+
+def _controls(r: ScoreResult, cfg: Config, csrf: str) -> str:
+    l = r.listing
+    pid = l.row
+    current = l.status if l.status in STATUSES else "new"
+    opts = "".join(f'<option value="{e(k)}"{" selected" if k == current else ""}>{e(v)}</option>'
+                   for k, v in STATUSES.items())
+    original = ""
+    if l.source_url and safe_url(l.source_url):
+        original = (f'<a class="btn btn--secondary" href="{e(l.source_url)}" rel="noopener noreferrer" '
+                    f'target="_blank">Open original listing{icon("go", "go")}</a>')
+    return f"""<form class="controls fade" method="post" action="/listing/{int(pid)}/status">
+      <input type="hidden" name="csrf" value="{e(csrf)}">
+      <div class="field"><label for="st">Your status</label><select class="sel" id="st" name="status">{opts}</select></div>
+      <div class="field"><label for="nt">Your note</label><textarea class="txt" id="nt" name="note" rows="2" maxlength="{cfg.note_max_chars}">{e(l.note)}</textarea></div>
+      <div class="btn-row"><button class="btn" type="submit">Save status and note</button>{original}</div>
+      <p class="savednote">Status and note are yours. They never change a score.</p>
+    </form>"""
+
+
+# --- at a glance, red flags -----------------------------------------------------------
+
+def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
+    favour, checking = glance(r, cfg)
+
+    def items(points, mark: str, empty: str) -> str:
+        if not points:
+            return f'<p class="gbox__empty">{e(empty)}</p>'
+        lis = "".join(
+            f'<li><span class="ic">{icon(mark)}</span><span>{e(p.text)}{_refs(p.urls, numbers)}</span></li>'
+            for p in points)
+        return f"<ul>{lis}</ul>"
+
+    return f"""<div class="glance">
+        <section class="gbox gbox--good" aria-labelledby="g1"><h2 id="g1">Working in its favour</h2>{items(favour, "check", "Nothing stands out yet.")}</section>
+        <section class="gbox gbox--check on-dark" aria-labelledby="g2"><h2 id="g2">Worth checking</h2>{items(checking, "alert", "Nothing found by screening. That does not mean there is nothing.")}</section>
+      </div>"""
+
+
+def _flags(r: ScoreResult) -> str:
+    flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
+    if not flags:
+        return f'<section class="flagbox flagbox--none" aria-labelledby="rf"><h2 id="rf">Red flags</h2><p class="muted">{NO_FLAGS}</p></section>'
+    lis = "".join(f'<li>{icon("alert")}<span>{e(f)}</span></li>' for f in flags)
+    return (f'<section class="flagbox" aria-labelledby="rf"><h2 id="rf">Red flags <span class="tag">{plural(len(flags), "flag")}</span></h2>'
+            f'<p class="small">Check each one with the seller before going further.</p><ul>{lis}</ul></section>')
+
+
+# --- accordions -------------------------------------------------------------------------
+
+def _acc(title: str, tag: str, body: str) -> str:
+    return (f'<details class="acc" data-auto open><summary>{e(title)}<span class="tag">{e(tag)}</span>'
+            f'<span class="chev">{icon("chev")}</span></summary><div class="acc__body">{body}</div></details>')
+
+
+def _field_value(r: ScoreResult, field: str) -> str:
+    l = r.listing
+    v = {"name": l.name, "asking_price": money(l.asking_price) if l.asking_price is not None else None,
+         "revenue": money(l.revenue) if l.revenue is not None else None,
+         "sde": money(l.sde) if l.sde is not None else None, "industry": l.industry,
+         "years_in_business": f"{l.years_in_business:g}" if l.years_in_business is not None else None,
+         "reason_for_sale": l.reason_for_sale,
+         "seller_financing_pct": f"{l.seller_financing_pct:.0%}" if l.seller_financing_pct is not None else None}[field]
+    return v or ""
+
+
+def _quote_rows(r: ScoreResult) -> tuple[str, int]:
+    l = r.listing
+    issues: dict[str, Issue] = {i.field: i for i in l.issues}
+    rows, flagged = [], 0
+    for field in FIELDS:
+        label = e(FIELD_NAMES[field])
+        quote = l.quotes.get(field, "")
+        num = ' class="num"' if field in ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct") else ""
+        issue = issues.get(field)
+        if issue:
+            flagged += 1
+            what = "Missing" if issue.message == "missing" else "Unreadable"
+            shown = f' <span class="muted">"{e(issue.raw)}"</span>' if issue.raw.strip() else ""
+            value = f'<span class="chip chip--flag">{what}</span>{shown}'
+            note = f'<span class="muted">{e(issue.message.capitalize())}. Counts against data completeness.</span>'
+            quote_cell = f'<q>{e(quote)}</q> {note}' if quote else note
+        elif field == "seller_financing_pct" and l.seller_financing_pct is None:
+            value = "Not stated"
+            quote_cell = f'<q>{e(quote)}</q>' if quote else '<span class="muted">Left blank on the listing; counts as valid.</span>'
+        else:
+            value = e(_field_value(r, field))
+            quote_cell = f"<q>{e(quote)}</q>" if quote else '<span class="muted">No quote saved.</span>'
+        rows.append(f"<tr><td>{label}</td><td{num}>{value}</td><td>{quote_cell}</td></tr>")
+    return "".join(rows), flagged
+
+
+def _numbers(r: ScoreResult) -> str:
+    rows, flagged = _quote_rows(r)
+    tag = f"{len(FIELDS)} fields" + (f", {flagged} flagged" if flagged else "")
+    table = ('<table class="quotes"><thead><tr><th>Field</th><th>Value</th><th>Quote from the listing</th></tr></thead>'
+             f"<tbody>{rows}</tbody></table>")
+    return _acc("Numbers and quotes", tag, table)
+
+
+def _stack(parts, total: float, label: str) -> str:
+    # each segment's width is the running total rounded to a tenth, less the last one,
+    # so the pieces add up to the bar's end and match the table to the nearest tenth
+    segs, done = [], 0.0
+    running = 0.0
+    for p in parts:
+        running += p.points
+        width = round(running * 10) / 10 - done
+        done += width
+        segs.append(f'<i class="{exact(max(width, 0))}" title="{e(p.name)}: {p.points:.1f}"></i>')
+    return (f'<div class="stack" role="img" aria-label="{e(label)} {total:.1f} out of 100, in {len(parts)} parts">'
+            f'{"".join(segs)}</div>')
+
+
+def _part_rows(parts, numbers: dict[str, int], sources: bool) -> str:
+    rows = []
+    for p in parts:
+        if sources and p.urls:
+            why = f'{e(p.raw)}{_refs(p.urls, numbers)}'
+        elif sources and p.raw == p.note:  # not rated yet
+            why = f"Unrated, counted as {p.score:g}"
+        else:
+            why = e(p.raw) + (f" ({e(p.note)})" if p.note and p.note != p.raw else "")
+        rows.append(f'<tr><th scope="row"><span class="key"></span>{e(p.name)}<span class="why">{why}</span></th>'
+                    f'<td class="num">{p.weight:.0%}</td><td class="num">{p.score:.1f}</td>'
+                    f'<td class="num">{p.points:.1f}</td></tr>')
+    return "".join(rows)
+
+
+def _score_table(parts, head: tuple[str, str], total_label: str, total: float, raw_total: float, capped: bool,
+                 reason: str, numbers: dict[str, int], sources: bool) -> str:
+    body = _part_rows(parts, numbers, sources)
+    if capped:
+        body += f'<tr class="sum"><th scope="row">Sum of parts</th><td></td><td></td><td class="num">{raw_total:.1f}</td></tr>'
+        body += (f'<tr class="tot"><th scope="row">{total_label}, capped<span class="why">{e(reason)}</span></th>'
+                 f'<td></td><td></td><td class="num">{total:.1f}</td></tr>')
+    else:
+        body += f'<tr class="tot"><th scope="row">{total_label}</th><td></td><td></td><td class="num">{total:.1f}</td></tr>'
+    return (f'<table class="sc"><thead><tr><th>{head[0]}</th><th>Weight</th><th>{head[1]}</th><th>Points</th></tr></thead>'
+            f"<tbody>{body}</tbody></table>")
+
+
+def _why(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
+    out = ['<p class="subh mt-0">On paper: the listing\'s own numbers</p>',
+           _stack(r.parts, r.raw_total, "On paper before the cap" if r.capped else "On paper"),
+           _score_table(r.parts, ("Part", "Part score"), "On paper", r.total, r.raw_total, r.capped,
+                        r.cap_reason, numbers, False)]
+    tag = f"{r.total:.1f}"
+    if r.factors:
+        out += ['<p class="subh">Full picture: On paper plus how the business fits a hands-off, low-risk buyer</p>',
+                _stack(r.factors, r.full_raw_total, "Full picture before the cap" if r.full_capped else "Full picture"),
+                _score_table(r.factors, ("Part", "Rating"), "Full picture", r.full_total, r.full_raw_total,
+                             r.full_capped, r.cap_reason, numbers, True),
+                f'<p class="small muted mt-12">Ratings come from Claude and each cites its evidence. '
+                f'An unrated factor counts as {cfg.factors.unrated_score:g}.</p>']
+        tag = f"{r.full_total:.1f} and {r.total:.1f}"
+    return _acc("Why this score", tag, "".join(out))
+
+
+def _research(r: ScoreResult, numbers: dict[str, int]) -> str:
+    shown = shown_run(r.listing.research or {})
+    if not shown:
+        return _acc("Research", "none yet", f'<p class="muted">{NO_RESEARCH}</p>')
+    depth, run = shown
+    finds = []
+    for f in sorted(run["findings"], key=lambda f: TOPICS.index(f["topic"])):
+        signal = {"good": '<span class="chip chip--data">In its favour</span>',
+                  "concern": '<span class="chip chip--data">Worth checking</span>'}.get(f.get("signal", "info"), "")
+        links = "".join(
+            _link(s["url"], s["title"]) for s in f["sources"] if safe_url(s["url"]))
+        finds.append(f'<div class="find"><div class="find__head"><span class="chip chip--src">{e(f["topic"].capitalize())}</span>{signal}</div>'
+                     f'<p>{e(f["text"])}</p><div class="find__links">{links}</div></div>')
+    meta = f'<p class="small muted">{e(run_label(depth, run))}, {e(nice_date(run["date"]))}</p>'
+    brand = f'<p class="small muted mt-12">{e(BRAND_NOTE)}</p>' if needs_brand_note(run) else ""
+    body = f'{meta}{"".join(finds)}{brand}<p class="small muted mt-12">{e(BACKGROUND)}</p>'
+    return _acc("Research", plural(len(run["findings"]), "finding"), body)
+
+
+# --- changes and the price line ------------------------------------------------------
+
+def _price_points(r: ScoreResult) -> list[tuple[str, float]]:
+    """(date, price) from the saved history: the first asking price, then each
+    change. Only prices that parse; never filled in."""
+    l = r.listing
+    pts: list[tuple[str, float]] = []
+    for h in l.history:
+        old_new = h["changes"].get("asking_price")
+        if not old_new:
+            continue
+        old, new = to_number(old_new[0] or ""), to_number(old_new[1] or "")
+        if new is None or new <= 0:
+            continue
+        if not pts:
+            if old is None or old <= 0:
+                continue
+            pts.append((l.added or h["date"], old))
+        pts.append((h["date"], new))
+    return pts if len(pts) >= 2 else []
+
+
+def _x(dates: list[str], i: int) -> float:
+    n = len(dates)
+    try:
+        days = [datetime.date.fromisoformat(d).toordinal() for d in dates]
+        if all(a < b for a, b in zip(days, days[1:])):
+            return (days[i] - days[0]) / (days[-1] - days[0])
+    except ValueError:
+        pass
+    return i / (n - 1)  # dates unusable or on one day: evenly spaced
+
+
+def _price_chart(r: ScoreResult) -> str:
+    pts = _price_points(r)
+    if not pts:
+        return ""
+    dates = [d for d, _ in pts]
+    prices = [p for _, p in pts]
+    lo, hi = min(prices), max(prices)
+    inner_w, inner_h = CHART_W - 2 * CHART_PAD, CHART_H - 2 * CHART_PAD
+    xy = []
+    for i, p in enumerate(prices):
+        x = CHART_PAD + inner_w * _x(dates, i)
+        y = CHART_PAD + inner_h * (0.5 if hi == lo else 1 - (p - lo) / (hi - lo))
+        xy.append((x, y))
+    path = "M" + " L".join(f"{x:.1f} {y:.1f}" for x, y in xy)
+    dots = "".join(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.5"/>' for x, y in xy)
+    steps = "".join(f"<li><span>{e(nice_date(d))}</span><b class=\"num\">{money(p)}</b></li>" for d, p in pts)
+    label = "Asking price: " + ", then ".join(f"{money(p)} on {nice_date(d)}" for d, p in pts)
+    return (f'<figure class="pricechart"><svg class="chart" viewBox="0 0 {CHART_W} {CHART_H}" role="img" '
+            f'aria-label="{e(label)}"><path d="{path}"/>{dots}</svg>'
+            f'<figcaption class="small muted">Asking price from the saved checks.</figcaption>'
+            f'<ol class="pricelist">{steps}</ol></figure>')
+
+
+def _changes(r: ScoreResult) -> str:
+    l = r.listing
+    rows = []
+    if l.added:
+        rows.append(f"<dt>{e(nice_date(l.added))}</dt><dd>First saved.</dd>")
+    for h in l.history:
+        rows.append(f"<dt>{e(nice_date(h['date']))}</dt><dd>{e('; '.join(pieces(h['changes'])))}</dd>")
+    if l.gone:
+        rows.append(f"<dt>{e(nice_date(l.gone))}</dt><dd>No longer listed.</dd>")
+    n = len(rows)
+    body = (f'<dl class="hist">{"".join(rows)}</dl>' if rows
+            else '<p class="muted">No changes recorded yet.</p>')
+    return _acc("Changes", plural(n, "entry", "entries"), _price_chart(r) + body)
+
+
+# --- remove ----------------------------------------------------------------------------------
+
+def _remove(r: ScoreResult, cfg: Config, csrf: str) -> str:
+    l = r.listing
+    return f"""<div class="actions">
+        <button class="btn btn--danger" type="button" data-confirm="rm">{icon("trash")}Remove</button>
+      </div>
+      <form class="confirm" id="rm" data-confirm-seconds="{cfg.app.confirm_seconds}" method="post" action="/listing/{int(l.row)}/remove">
+        <input type="hidden" name="csrf" value="{e(csrf)}">
+        <p><strong>Remove {e(l.label)}?</strong> It leaves the ranking. You can undo it from the Removed list on Portfolio.</p>
+        <div class="btn-row"><button class="btn btn--danger" type="submit" data-yes>Yes, remove</button><button class="btn btn--secondary" type="button" data-no>Keep it</button></div>
+      </form>"""
+
+
+# --- the side column -----------------------------------------------------------------------------
+
+def _flip(pos: float) -> str:
+    return " mk--l" if pos < GAUGE_FLIP else ""
+
+
+def _gauge(r: ScoreResult) -> str:
+    m, sde = r.metrics, r.listing.sde
+    if m.sde_cushion is None or m.breakeven_sde is None or not sde or sde <= 0:
+        return ""
+    top = max(sde, m.breakeven_sde)
+    short = m.sde_cushion < 0
+    return (f'<div class="gauge{" gauge--short" if short else ""}" role="img" aria-label="Cash flow is {money(sde)}. '
+            f'Break-even is {money(m.breakeven_sde)}, a cushion of {m.sde_cushion:.0%}.">'
+            f'<span class="mk{_flip(m.breakeven_sde / top * 100)} {exact(m.breakeven_sde / top * 100)}">Break-even {money(m.breakeven_sde)}</span>'
+            f'<div class="rail"></div>'
+            f'<i class="cush__listed {exact(sde / top * 100)}"></i><i class="cush__break {exact(m.breakeven_sde / top * 100)}"></i>'
+            '<span class="ax">$0</span>'
+            f'<span class="mk mk--b{_flip(sde / top * 100)} {exact(sde / top * 100)}">Listed {money(sde)}</span></div>')
+
+
+def _cushion(r: ScoreResult, cfg: Config) -> str:
+    m = r.metrics
+    s = stress_sentence(m, cfg)
+    if not s:
+        cell = stress_cell(m)
+        s = "No debt, so there is no loan payment to cover." if cell == "no debt" else \
+            f"Not worked out: {m.notes.get('sde_cushion', 'an input is missing')}."
+    gauge = _gauge(r)
+    facts = ""
+    if gauge and m.total_debt_service is not None and m.manager_salary is not None:
+        facts = (f'<p class="small muted mt-8">Loan payments are {money(m.total_debt_service)} a year; '
+                 f'a replacement manager costs {money(m.manager_salary)}. DSCR {e(dscr_text(r))}.</p>')
+    return (f'<section class="card" aria-labelledby="sx"><h2 id="sx">Earnings cushion</h2>'
+            f'<p class="measure">{e(s)} Display only; it never changes a score.</p>{gauge}{facts}</section>')
+
+
+def _evidence(r: ScoreResult, cfg: Config) -> str:
+    if not r.factors:
+        return ""
+    rated = [p for p in r.factors if p.urls]
+    unrated = [p for p in r.factors if not p.urls and p.note == NOT_RATED]
+    lis = []
+    for p in rated:
+        links = "".join(_link(u, _shown_url(u)) for u in p.urls if safe_url(u))
+        lis.append(f'<li class="find"><span><b>{e(p.name)}: {p.score:g}.</b> {e(p.raw)}</span>{links}</li>')
+    body = f'<ul class="small">{"".join(lis)}</ul>' if lis else '<p class="small muted">No factor has been rated yet.</p>'
+    if unrated:
+        names = ", ".join(p.name for p in unrated)
+        body += (f'<p class="small muted mt-12">Not rated yet: {e(names)}. '
+                 f'Each counts as {cfg.factors.unrated_score:g} until rated.</p>')
+    return f'<section class="card" aria-labelledby="sz"><h2 id="sz">Evidence for the ratings</h2>{body}</section>'
+
+
+# --- the page -------------------------------------------------------------------------------------------
+
+def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, *, notice: str = "",
+           nonce: str, csrf: str, account: str, tag: str = "") -> str:
+    """One listing. `rank` of `total` is its place in the ranked list."""
+    r, l = result, result.listing
+    numbers: dict[str, int] = {}  # source links, numbered in the order they first appear
+    status = status_label(r)
+    row = ([f'<span class="chip chip--src">{e(status)}</span>'] if status and l.status != "new" else [])
+    row += [badge_chip(b) for b in recent_badges(r, today, cfg)]
+    chips_row = f'<div class="chips-row fade">{"".join(row)}</div>' if row else ""
+    verdict_html = _verdict(r, cfg, numbers)
+    glance_html = _glance(r, cfg, numbers)
+    body = f"""<section class="phead" data-enter aria-labelledby="l-h">
+  <div class="wrap">
+    {notice_html(notice)}
+    <a class="back fade" href="/portfolio">{icon("chev")}Portfolio</a>
+    {_gone_bar(r)}
+    <p class="label fade mb-8">{_label_line(rank, total, r)}</p>
+    {chips_row}
+    <h1 class="h1-page" id="l-h" data-split>{e(l.label)}</h1>
+    {verdict_html}
+    {_scores(r)}
+    {_controls(r, cfg, csrf)}
+  </div>
+</section>
+
+<section class="section pt-0">
+  <div class="wrap cols">
+    <div>
+      {glance_html}
+      {_flags(r)}
+      {_numbers(r)}
+      {_why(r, cfg, numbers)}
+      {_research(r, numbers)}
+      {_changes(r)}
+      {_remove(r, cfg, csrf)}
+    </div>
+    <aside class="side" aria-label="Earnings cushion and evidence">
+      {_cushion(r, cfg)}
+      {_evidence(r, cfg)}
+    </aside>
+  </div>
+</section>"""
+    return page(l.label, "", body, nonce=nonce, csrf=csrf, account=account, tag=tag)
