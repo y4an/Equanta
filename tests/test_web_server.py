@@ -43,7 +43,7 @@ def test_the_whole_app():
     keys = MemoryKeyStore()
     keys.add("alice", hash_key("eq_mine"), "laptop")
     app = make_server_app(
-        DEFAULT, lambda uid: stores.setdefault(uid, MemoryStore()), MemoryAuth("a@b.test", "pw-123456"),
+        DEFAULT, lambda uid: stores.setdefault(uid, MemoryStore()), MemoryAuth("a@b.test", "pw-123456", ttl_seconds=100),
         keys, MemoryUsage(), None, secret=b"s" * 32, secure_cookies=False)
     status, headers, body = call(app, "GET", "/api/listings")
     assert status == 401 and json.loads(body)["error"]

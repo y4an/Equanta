@@ -32,7 +32,6 @@ from .views.layout import MARK, STATEMENT, bare
 _NONCE_BYTES = 16  # a fresh page nonce: 128 random bits
 _CSRF_BYTES = 16  # the random half of a CSRF pair: 128 random bits
 _MIN_SECRET_BYTES = 16  # a signing secret shorter than this is refused
-_MAX_FORM_FIELDS = 20  # a form here has at most a handful of fields
 _TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{1,4096}")  # what a cookie token may hold
 _CSRF_VALUE = re.compile(rf"[0-9a-f]{{{_CSRF_BYTES * 2}}}")
 _CODE = re.compile(r"[A-Za-z0-9._~-]{1,2048}")  # a Google sign-in code
@@ -125,7 +124,7 @@ class _Req:
     def query(self) -> dict[str, str]:
         raw = self.environ.get("QUERY_STRING", "")
         try:
-            pairs = urllib.parse.parse_qs(raw, keep_blank_values=True, max_num_fields=_MAX_FORM_FIELDS)
+            pairs = urllib.parse.parse_qs(raw, keep_blank_values=True, max_num_fields=self.site.cfg.site.form_max_fields)
         except ValueError:
             return {}
         return {k: v[0] for k, v in pairs.items()}
@@ -176,7 +175,7 @@ class _Req:
         raw = self.environ["wsgi.input"].read(length) if length else b""
         try:
             pairs = urllib.parse.parse_qs(raw.decode("utf-8"), keep_blank_values=True,
-                                          max_num_fields=_MAX_FORM_FIELDS)
+                                          max_num_fields=site.cfg.site.form_max_fields)
         except (ValueError, UnicodeDecodeError):
             raise _Stop(site.message(self, 400, "That form was not understood", FORM_BAD)) from None
         self._form = {k: v[0] for k, v in pairs.items()}

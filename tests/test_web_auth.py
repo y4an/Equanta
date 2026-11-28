@@ -10,7 +10,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import SPEC
+from conftest import DEFAULT, SPEC
 from equanta.portfolio import PortfolioError
 from equanta.web.auth import Auth, AuthError, MemoryAuth, Session, SupabaseAuth
 
@@ -34,6 +34,7 @@ class Clock:
 
 def mem(**kw):
     clock = kw.pop("clock", Clock())
+    kw.setdefault("ttl_seconds", 3600)
     return MemoryAuth(EMAIL, PASSWORD, clock=clock, **kw), clock
 
 
@@ -98,9 +99,11 @@ def test_memory_access_token_expires():
     assert a.user(s.access_token) is None
 
 
-def test_memory_default_ttl_is_an_hour():
-    a, _ = mem()
-    assert a.password(EMAIL, PASSWORD).expires_at == NOW + 3600
+def test_memory_ttl_must_be_given():
+    with pytest.raises(TypeError):
+        MemoryAuth(EMAIL, PASSWORD)
+    a, _ = mem(ttl_seconds=DEFAULT.site.preview_session_seconds)
+    assert a.password(EMAIL, PASSWORD).expires_at == NOW + DEFAULT.site.preview_session_seconds
 
 
 def test_memory_refresh_rotates():
@@ -484,7 +487,7 @@ def test_sb_sign_out_request():
     assert a.sign_out("AT-1") is None
     req = op.req
     assert req.get_method() == "POST"
-    assert req.full_url == f"{URL}/auth/v1/logout"
+    assert req.full_url == f"{URL}/auth/v1/logout?scope=local"  # only this browser
     h = {k.lower(): v for k, v in req.header_items()}
     assert h["authorization"] == "Bearer AT-1" and h["apikey"] == ANON
     assert op.calls[0][1] == ONLINE.auth_timeout_seconds

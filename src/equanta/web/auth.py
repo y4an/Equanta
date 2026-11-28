@@ -34,8 +34,6 @@ _VERIFIER_MAX_CHARS = 128
 _TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]+")
 # GoTrue error codes look like "invalid_credentials"
 _CODE = re.compile(r"[A-Za-z0-9_]{1,40}")
-# ASSUMPTION: an hour, the Supabase default for a login's access token
-_DEFAULT_TTL_SECONDS = 3600
 
 
 @dataclass(frozen=True)
@@ -115,7 +113,7 @@ class MemoryAuth:
 
     def __init__(
         self, email: str, password: str, user_id: str = "local", google_enabled: bool = False,
-        clock: Callable[[], float] = time.time, ttl_seconds: int = _DEFAULT_TTL_SECONDS,
+        clock: Callable[[], float] = time.time, *, ttl_seconds: int,
     ):
         self._email = _email_key(email) or ""
         self._email_shown = email
@@ -342,7 +340,7 @@ class SupabaseAuth:
         if not isinstance(access_token, str) or not _TOKEN.fullmatch(access_token):
             return
         try:
-            self._call("POST", "/auth/v1/logout", bearer=access_token)
+            self._call("POST", "/auth/v1/logout?scope=local", bearer=access_token)
         except Exception:  # best effort: the site forgets the login either way
             pass
 

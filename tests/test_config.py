@@ -204,7 +204,8 @@ def test_online_reader_model_validated(bad):
 # --- [site]: the hosted pages ---
 
 SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cache_seconds",
-                "preview_port", "form_max_bytes", "key_label_max_chars", "keys_max"]
+                "preview_port", "form_max_bytes", "key_label_max_chars", "keys_max", "form_max_fields",
+                "signin_max_failures", "signin_lockout_seconds", "preview_session_seconds"]
 
 
 def test_site_section_required():
@@ -221,6 +222,8 @@ def test_site_settings_loaded():
         assert (s.cookie_max_age_seconds, s.google_verifier_seconds) == (2592000, 600)
         assert (s.static_cache_seconds, s.preview_port) == (300, 8765)
         assert (s.form_max_bytes, s.key_label_max_chars, s.keys_max) == (65536, 60, 20)
+        assert (s.form_max_fields, s.signin_max_failures, s.signin_lockout_seconds) == (20, 5, 900)
+        assert (s.trust_forwarded_for, s.preview_session_seconds) == (False, 3600)
         assert s.google_origin == "https://accounts.google.com"
 
 
@@ -230,6 +233,14 @@ def test_site_numbers_validated(key, bad):
     data = base_data()
     data["site"][key] = bad
     with pytest.raises(ConfigError, match=f"site.{key}"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("bad", [0, 1, "true", None])
+def test_site_trust_forwarded_for_must_be_true_or_false(bad):
+    data = base_data()
+    data["site"]["trust_forwarded_for"] = bad
+    with pytest.raises(ConfigError, match="site.trust_forwarded_for"):
         parse_config(data)
 
 

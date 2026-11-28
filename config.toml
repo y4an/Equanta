@@ -260,6 +260,16 @@ key_label_max_chars = 60  # longest label on a personal key. ASSUMPTION: a devic
                           # name such as "Work laptop" is short
 keys_max = 20             # most personal keys one user can hold. ASSUMPTION: a few
                           # devices; the cap stops runaway key creation
+form_max_fields = 20      # most fields in one form or query string. ASSUMPTION: a form
+                          # here has a handful of fields; this stops a flood of them
+signin_max_failures = 5   # wrong password tries per email, and per address, before a
+                          # lockout. ASSUMPTION: enough for a mistyped password, too few to guess
+signin_lockout_seconds = 900  # how long that lockout lasts (15 minutes). ASSUMPTION:
+                          # slows guessing to a crawl without locking you out for long
+trust_forwarded_for = false  # read the client address from X-Forwarded-For. ASSUMPTION: off;
+                          # turn on only behind a proxy that sets it, or anyone could fake it
+preview_session_seconds = 3600  # how long a local preview sign-in lasts (an hour).
+                          # ASSUMPTION: matches the usual hosted sign-in length
 google_origin = "https://accounts.google.com"  # where Supabase sends the browser for
                           # Google sign-in. Chrome checks every redirect of a form post
                           # against the page's form-action, so it is allowed there

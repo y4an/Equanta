@@ -222,7 +222,8 @@ class Env:
         self.keys = MemoryKeyStore(today=lambda: "2026-11-27")
         self.views = kw.pop("views", None) or fake_views()
         secure = kw.pop("secure_cookies", False)
-        self.app = make_site(DEFAULT, self.store_for, self.auth, self.keys, secret=SECRET,
+        self.cfg = kw.pop("cfg", DEFAULT)
+        self.app = make_site(self.cfg, self.store_for, self.auth, self.keys, secret=SECRET,
                              secure_cookies=secure, views=self.views, today=lambda: "2026-11-27", **kw)
         self.secure = secure
         seed(self.store_for("alice"))
@@ -783,7 +784,7 @@ def test_error_pages_have_a_matching_nonce_too(env, me):
 
 
 def test_form_action_allows_the_google_redirect_chain():
-    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True)
+    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True, ttl_seconds=100)
     auth.origin = "https://proj.supabase.example"
     e = Env(auth=auth)
     csp = e.browser().get("/signin").csp
@@ -823,6 +824,20 @@ def test_real_pages_forms_post_where_the_site_listens():
     actions = set(re.findall(r'<form[^>]*action="([^"]+)"', page))
     assert "/listing/1/restore" in actions
     assert actions <= {"/listing/1/restore", "/signout", "/signin"}, actions
+
+
+# --- form size limits come from config ---
+
+def test_form_field_limit_comes_from_config():
+    from dataclasses import replace
+    e = Env(cfg=replace(DEFAULT, site=replace(DEFAULT.site, form_max_fields=3)))
+    b = e.signed_in()
+    csrf = b.token()
+    ok = b.post("/listing/1/status", {"status": "contacted", "note": "x"}, csrf=csrf)
+    assert ok.status == 200
+    many = b.post("/listing/1/status", {"status": "contacted", "note": "x", "a": "1", "b": "2"}, csrf=csrf)
+    assert many.status == 400
+    assert b.get("/listing/1", query="a=1&b=2&c=3&d=4").status == 200  # a long query string is just ignored
 
 
 # --- the browser's Origin header on real forms ---
@@ -943,7 +958,7 @@ NOT_ALLOWED_TEXT = "not set up"
 
 class DownAuth(MemoryAuth):
     def __init__(self, **kw):
-        super().__init__(EMAIL, PASSWORD, user_id="alice")
+        super().__init__(EMAIL, PASSWORD, user_id="alice", ttl_seconds=100)
         self.down = set(kw.get("down", ("password", "user", "refresh", "google_finish")))
 
     def _maybe(self, what):
@@ -980,7 +995,7 @@ def test_auth_down_is_a_plain_502_page():
 
 @pytest.fixture
 def goog():
-    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True)
+    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True, ttl_seconds=100)
     return Env(auth=auth)
 
 
@@ -1060,7 +1075,7 @@ def test_google_start_needs_csrf(goog):
 
 
 def test_google_return_uses_the_public_origin():
-    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True)
+    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True, ttl_seconds=100)
     e = Env(auth=auth, public_origin="https://equanta.example/")
     b = e.browser()
     b.get("/signin")
@@ -1069,7 +1084,7 @@ def test_google_return_uses_the_public_origin():
 
 
 def test_google_user_not_allowed_is_signed_out():
-    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True)
+    auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True, ttl_seconds=100)
     e = Env(auth=auth, allowed_users={"nobody@mail.test"})
     b = e.browser()
     b.get("/signin")
@@ -1139,9 +1154,9 @@ def test_head_is_like_get_without_a_body(env):
 
 def test_a_short_secret_is_refused():
     with pytest.raises(ValueError):
-        make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD), MemoryKeyStore(), secret=b"short")
+        make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100), MemoryKeyStore(), secret=b"short")
     with pytest.raises(ValueError):
-        make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD), MemoryKeyStore(), secret="text" * 10)
+        make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100), MemoryKeyStore(), secret="text" * 10)
 
 
 def test_nothing_is_printed(env, me, capsys):

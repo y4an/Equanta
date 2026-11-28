@@ -188,6 +188,11 @@ class SiteSettings:
     form_max_bytes: int  # biggest form post accepted
     key_label_max_chars: int  # longest label on a personal key
     keys_max: int  # most personal keys one user can hold
+    form_max_fields: int  # most fields a form or query string may carry
+    signin_max_failures: int  # wrong password tries allowed before a lockout
+    signin_lockout_seconds: int  # how long a lockout lasts
+    trust_forwarded_for: bool  # take the client address from X-Forwarded-For (only behind a proxy)
+    preview_session_seconds: int  # how long a local preview sign-in lasts
     google_origin: str  # where Supabase sends the browser for Google sign-in
 
 
@@ -381,6 +386,9 @@ def _site(data: dict) -> SiteSettings:
             if not (parts and parts.scheme == "https" and parts.hostname and parts.netloc == parts.hostname
                     and not parts.path and not parts.query and not parts.fragment and v == f"https://{parts.hostname}"):
                 raise ConfigError("site.google_origin must be a web origin like https://accounts.google.com")
+        elif key == "trust_forwarded_for":
+            if not isinstance(v, bool):
+                raise ConfigError("site.trust_forwarded_for must be true or false")
         elif not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
             raise ConfigError(f"site.{key} must be a whole number above 0")
         elif key == "preview_port" and v > 65535:
