@@ -386,10 +386,34 @@ def test_to_do_names_a_missing_field_in_plain_words():
 
 
 def test_friendly_only_renames_whole_field_names():
-    assert home.friendly("loan: seller_financing_pct is invalid") == "loan: seller financing is invalid"
-    assert home.friendly("multiple: missing asking_price, sde") == "multiple: missing asking price, SDE"
+    assert home.friendly("loan: seller_financing_pct is invalid") == "Bank loan: seller financing is invalid"
+    assert home.friendly("multiple: missing asking_price, sde") == "Multiple: missing asking price, SDE"
     assert home.friendly("Data: reason_for_sale missing") == "Data: reason for sale missing"
     assert home.friendly("an unrelated sentence about sdes and revenues") == "an unrelated sentence about sdes and revenues"
+
+
+def test_friendly_names_metrics_in_plain_words():
+    assert home.friendly("price_to_revenue: revenue is 0 or negative") == "Price to revenue: revenue is 0 or negative"
+    assert home.friendly("dscr: needs cash flow and debt service, see above") == \
+        "DSCR: needs cash flow and debt service, see above"
+    assert home.friendly("cash_flow_for_debt: missing SDE") == "Cash flow for debt: missing SDE"
+    assert home.friendly("cash_return: no money put in") == "Cash return: no money put in"
+    # only a leading metric name is renamed; other text is left alone
+    assert home.friendly("Check: price_to_revenue is high") == "Check: price_to_revenue is high"
+
+
+@pytest.mark.parametrize("change,plain", [
+    (dict(revenue=""), "Biz 0: Price to revenue: missing revenue."),
+    (dict(revenue="0"), "Biz 0: Price to revenue: revenue is 0 or negative."),
+    (dict(asking_price=""), "Biz 0: Multiple: missing asking price."),
+    (dict(sde=""), "Biz 0: Multiple: missing SDE."),
+])
+def test_home_to_do_shows_no_raw_metric_names(change, plain):
+    res = build([(dict(numbered(1)[0][0], **change), {})])
+    t = text(section(home.render(res, DEFAULT, TODAY, **KW), 'id="todo-h"'))
+    assert plain in t
+    for raw in ("price_to_revenue", "cash_flow_for_debt", "cash_return", "dscr:", "loan:", "multiple:"):
+        assert raw not in t, raw
 
 
 def test_to_do_lists_checks_and_nda_without_deep_dive(results):

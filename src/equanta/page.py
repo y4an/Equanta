@@ -272,6 +272,12 @@ FIELD_NAMES = {
     "reason_for_sale": "Reason for sale", "seller_financing_pct": "Seller financing",
 }
 
+# the calculated numbers' names as the memo shows them (flags start with the raw name)
+METRIC_NAMES = {
+    "multiple": "Multiple", "price_to_revenue": "Price to revenue", "cash_flow_for_debt": "Cash flow for debt",
+    "loan": "Bank loan", "dscr": "DSCR", "cash_return": "Cash return",
+}
+
 
 def _quotes(r: ScoreResult) -> str:
     q = r.listing.quotes

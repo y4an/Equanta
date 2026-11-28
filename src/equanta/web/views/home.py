@@ -11,7 +11,7 @@ from ...changes import nice_date
 from ...config import Config
 from ...glance import glance
 from ...models import FIELDS, ScoreResult
-from ...page import FIELD_NAMES, short_name
+from ...page import FIELD_NAMES, METRIC_NAMES, short_name
 from ...report import assumptions_line, dscr_text, money, ratio
 from ...verdict import CALL, MOVE, verdict
 from .common import (NEXT_STEP, badge_chip, count_words, e, fill, flag_count, headline, is_active, listing_id,
@@ -130,11 +130,16 @@ def _rank_card(n: int, r: ScoreResult, cfg: Config) -> str:
 _FIELD_WORD = re.compile(r"\b(" + "|".join(FIELDS) + r")\b")
 
 
+_METRIC_LEAD = re.compile(r"^(" + "|".join(METRIC_NAMES) + r"):")
+
+
 def friendly(text: str) -> str:
-    """A flag's text with raw field names (years_in_business) as plain words (years in business)."""
+    """A flag's text in plain words: field names (years_in_business -> years in business)
+    and a leading metric name (price_to_revenue: -> Price to revenue:)."""
     def plain(m: re.Match) -> str:
         label = FIELD_NAMES[m.group(1)]
         return label if label.isupper() else label.lower()  # SDE stays in capitals
+    text = _METRIC_LEAD.sub(lambda m: METRIC_NAMES[m.group(1)] + ":", text)
     return _FIELD_WORD.sub(plain, text)
 
 
