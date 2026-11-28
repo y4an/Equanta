@@ -21,6 +21,7 @@ from ...research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_la
 from ...stress import stress_cell, stress_sentence
 from ...verdict import verdict, verdict_sources
 from .common import (badge_chip, e, exact, icon, notice as notice_html, plural, recent_badges, score_text,
+                     sentence_case,
                      status_label, verdict_key)
 from .layout import page
 
@@ -89,6 +90,7 @@ def _verdict(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
     v = verdict(r, cfg)
     why = v.meaning if v.reason == v.meaning else f"{v.meaning}. {v.reason}"
     why = why if why.endswith((".", "!", "?")) else why + "."
+    why = sentence_case(why)  # the meaning is written to follow the label, so it starts in lower case
     return (f'<p class="verdict verdict--{verdict_key(v.label)} fade">{e(v.label)}</p>'
             f'<p class="verdict__why small muted fade">{e(why)}{_verdict_sources(r, cfg, numbers)}</p>')
 

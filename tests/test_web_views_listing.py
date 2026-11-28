@@ -150,7 +150,17 @@ def test_verdict_at_display_size_with_reason(results):
     v = verdict(r, DEFAULT)
     m = re.search(r'<p class="verdict verdict--(\w+) fade">([^<]*)</p>', out)
     assert m and htmllib.unescape(m.group(2)) == v.label
-    assert v.meaning in text(out)
+    assert v.meaning[:1].upper() + v.meaning[1:] in text(out)
+
+
+def test_verdict_line_starts_with_a_capital_on_every_listing(results):
+    seen_lowercase_meaning = False
+    for letter in "ABCDEFGHIJ":
+        out, _, r = page(results, letter)
+        why = text(re.search(r'<p class="verdict__why[^>]*>(.*?)</p>', out, re.S).group(1))
+        assert why[0].isupper(), (letter, why)
+        seen_lowercase_meaning |= verdict(r, DEFAULT).meaning[0].islower()  # verdict.py itself is unchanged
+    assert seen_lowercase_meaning
 
 
 def test_verdict_sources_are_links(results):
