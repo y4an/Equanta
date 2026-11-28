@@ -259,7 +259,7 @@
     const label = yes.textContent;
     const secs = parseInt(panel.dataset.confirmSeconds || btn.dataset.confirmSeconds || '', 10);
     let timer, waited = false;
-    const typed = () => !word || word.value.trim() === word.dataset.word;
+    const typed = () => !word || word.value === word.dataset.word;
     const sync = () => { yes.disabled = !(waited && typed()); };
     const close = () => {
       clearInterval(timer); waited = false;

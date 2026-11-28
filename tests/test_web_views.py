@@ -622,6 +622,12 @@ def test_signin_error_is_an_alert():
     assert 'role="alert"' not in signin.render(csrf=CSRF, nonce=NONCE)
 
 
+def test_the_typed_delete_word_is_compared_exactly_like_the_server():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "word.value.trim()" not in js  # " delete " must not enable a button the server would refuse
+    assert "word.value === word.dataset.word" in js
+
+
 def test_static_files_ship():
     for f in ("style.css", "app.js", "favicon.svg"):
         assert (STATIC / f).is_file()
