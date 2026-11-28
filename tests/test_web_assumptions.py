@@ -1,5 +1,6 @@
 """notes_from_toml: reads config.toml's own comments into tags and notes."""
 
+import tomllib
 from pathlib import Path
 
 from equanta.web.views.assumptions import ASSUMPTION, CHOICE, SOURCED, SPEC, notes_from_toml
@@ -67,12 +68,41 @@ def test_quoted_section_names_and_industries():
 def test_spec_marker_gives_the_from_the_spec_tag():
     for key in ("scoring.multiple_best", "scoring.multiple_worst", "scoring.dscr_best", "scoring.dscr_worst",
                 "scoring.risk_flag_penalty", "scoring.min_years", "scoring.sde_revenue_max",
-                "seller_note.include_in_dscr", "manager_salary.fixed"):
+                "loan_rate.fixed_rate", "manager_salary.fixed"):
         assert REAL[key][0] == SPEC == "From the spec", key
-    tag, text = REAL["seller_note.include_in_dscr"]
-    assert "DSCR counts the note" in text
+    tag, text = REAL["manager_salary.fixed"]
     # the tag says where it came from, so the marker words are not repeated in the note
     assert "FROM THE SPEC" not in text and "original v0.1" not in text
+
+
+def test_include_in_dscr_is_the_owners_v02_choice_not_the_spec():
+    tag, text = REAL["seller_note.include_in_dscr"]
+    assert tag == CHOICE and "DSCR counts the note" in text and "v0.1 spec left the note out" in text
+
+
+def _walk(prefix, value):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from _walk(f"{prefix}.{k}" if prefix else k, v)
+    elif not isinstance(value, list):
+        yield prefix, value
+
+
+def test_every_from_the_spec_key_matches_the_frozen_spec():
+    real = dict(_walk("", tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))))
+    spec = dict(_walk("", tomllib.loads((ROOT / "tests" / "spec_config.toml").read_text(encoding="utf-8"))))
+    tagged = [k for k, (tag, _) in REAL.items() if tag == SPEC and k in real]
+    assert len(tagged) >= 9
+    for key in tagged:
+        assert key in spec and real[key] == spec[key], key
+
+
+def test_every_number_outside_industries_has_a_marker():
+    # industries are covered by their own block of sources and "your view"
+    real = dict(_walk("", tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))))
+    bare = [k for k, v in real.items() if isinstance(v, (int, float)) and not isinstance(v, bool)
+            and not k.startswith("industries.") and not REAL.get(k, ("", ""))[0]]
+    assert bare == []
 
 
 def test_spec_marker_in_small_input():

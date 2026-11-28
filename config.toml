@@ -16,7 +16,8 @@ dscr_threshold = 1.25     # red flag below this. SBA minimum is 1.15
 [loan_rate]
 mode = "prime_plus"       # "prime_plus" (tiered by loan size) or "fixed". The default
                           # follows the SBA 7(a) variable-rate caps listed below
-fixed_rate = 0.10         # used when mode = "fixed"
+fixed_rate = 0.10         # FROM THE SPEC: the original v0.1 screening spec.
+                          # Used when mode = "fixed"
 prime_rate = 0.07         # WSJ prime, 7.00% since 2026-09-17. Verify often.
 prime_checked = 2026-11-26  # when prime_rate was last verified; shown in
                             # every memo so a stale rate is easy to spot
@@ -44,9 +45,9 @@ annual_rate = 0.07        # OWNER'S CHOICE (2026-11-26). Seller notes are
 term_years = 7            # OWNER'S CHOICE (2026-11-26)
 standby_years = 2         # lenders typically require 24-36 months of no
                           # payments on non-equity seller notes
-include_in_dscr = true    # FROM THE SPEC: the original v0.1 screening spec.
-                          # true: DSCR counts the note's payments (after
-                          # standby). Memo also shows bank-only DSCR.
+include_in_dscr = true    # OWNER'S CHOICE (2026-11-26): the v0.1 spec left the note out
+                          # (false); v0.2 counts it. true: DSCR counts the note's
+                          # payments (after standby). Memo also shows bank-only DSCR.
 
 [manager_salary]
 mode = "scaled"           # "scaled" or "fixed". OWNER'S CHOICE (2026-11-26): scale the
@@ -81,7 +82,8 @@ dscr_best = 2.0           # FROM THE SPEC: the original v0.1 screening spec.
                           # dscr at or above this scores 100
 dscr_worst = 1.0          # FROM THE SPEC: the original v0.1 screening spec.
                           # dscr at or below this scores 0
-cash_return_best = 0.40   # cash return a year at or above this scores 100
+cash_return_best = 0.40   # ASSUMPTION: a cash return a year at or above this
+                          # scores 100
 cash_return_worst = 0.10  # at or below this scores 0. ASSUMPTION: 10% is
                           # what a buyer could get with far less risk
 risk_flag_penalty = 33.34 # FROM THE SPEC: the original v0.1 screening spec.
