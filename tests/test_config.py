@@ -198,3 +198,51 @@ def test_online_reader_model_validated(bad):
     data["online"]["reader_model"] = bad
     with pytest.raises(ConfigError, match="online.reader_model"):
         parse_config(data)
+
+
+# --- [site]: the hosted pages ---
+
+SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cache_seconds",
+                "preview_port", "form_max_bytes", "key_label_max_chars", "keys_max"]
+
+
+def test_site_section_required():
+    data = base_data()
+    del data["site"]
+    with pytest.raises(ConfigError, match=r"missing \[site\] section"):
+        parse_config(data)
+
+
+def test_site_settings_loaded():
+    from conftest import SPEC
+    for cfg in (load_config(ROOT / "config.toml"), SPEC):
+        s = cfg.site
+        assert (s.cookie_max_age_seconds, s.google_verifier_seconds) == (2592000, 600)
+        assert (s.static_cache_seconds, s.preview_port) == (300, 8765)
+        assert (s.form_max_bytes, s.key_label_max_chars, s.keys_max) == (65536, 60, 20)
+        assert s.google_origin == "https://accounts.google.com"
+
+
+@pytest.mark.parametrize("key", SITE_NUMBERS)
+@pytest.mark.parametrize("bad", [0, -1, "3", True, 1.5])
+def test_site_numbers_validated(key, bad):
+    data = base_data()
+    data["site"][key] = bad
+    with pytest.raises(ConfigError, match=f"site.{key}"):
+        parse_config(data)
+
+
+def test_site_port_is_a_port():
+    data = base_data()
+    data["site"]["preview_port"] = 70000
+    with pytest.raises(ConfigError, match="site.preview_port"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("bad", ["", "accounts.google.com", "http://accounts.google.com", "https://a.com/path",
+                                 "https://a.com?x=1", "https://u@a.com", 5])
+def test_site_google_origin_validated(bad):
+    data = base_data()
+    data["site"]["google_origin"] = bad
+    with pytest.raises(ConfigError, match="site.google_origin"):
+        parse_config(data)

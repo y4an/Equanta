@@ -3,6 +3,7 @@
 import datetime
 import math
 import tomllib
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -173,6 +174,21 @@ class Config:
     recent_days: int  # how long a New or changed badge stays on a listing
     stress: StressSettings
     online: "OnlineSettings"
+    site: "SiteSettings"
+
+
+@dataclass(frozen=True)
+class SiteSettings:
+    """The hosted pages: cookies, form size, key limits, the preview port."""
+
+    cookie_max_age_seconds: int  # how long a sign-in cookie lasts
+    google_verifier_seconds: int  # how long the Google sign-in proof cookie lives
+    static_cache_seconds: int  # how long a browser may keep the stylesheet and script
+    preview_port: int  # port for the local preview
+    form_max_bytes: int  # biggest form post accepted
+    key_label_max_chars: int  # longest label on a personal key
+    keys_max: int  # most personal keys one user can hold
+    google_origin: str  # where Supabase sends the browser for Google sign-in
 
 
 @dataclass(frozen=True)
@@ -339,7 +355,7 @@ def parse_config(data: dict) -> Config:
     return Config(
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
-        _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data),
+        _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data),
     )
 
 
@@ -352,6 +368,24 @@ def _online(data: dict) -> OnlineSettings:
         if key != "reader_model" and not (isinstance(v, int) and v > 0):
             raise ConfigError(f"online.{key} must be a whole number above 0")
     return o
+
+
+def _site(data: dict) -> SiteSettings:
+    t = _table(data, "site")
+    vals = {}
+    for key in SiteSettings.__dataclass_fields__:
+        v = t.get(key)
+        if key == "google_origin":
+            parts = urllib.parse.urlsplit(v) if isinstance(v, str) else None
+            if not (parts and parts.scheme == "https" and parts.hostname and parts.netloc == parts.hostname
+                    and not parts.path and not parts.query and not parts.fragment and v == f"https://{parts.hostname}"):
+                raise ConfigError("site.google_origin must be a web origin like https://accounts.google.com")
+        elif not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"site.{key} must be a whole number above 0")
+        elif key == "preview_port" and v > 65535:
+            raise ConfigError("site.preview_port must be a port number (1 to 65535)")
+        vals[key] = v
+    return SiteSettings(**vals)
 
 
 def _app(data: dict) -> AppSettings:
