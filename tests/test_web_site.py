@@ -574,6 +574,35 @@ def test_create_key_shows_it_once_and_stores_only_the_hash(env, me):
     assert f"{hash_key(raw)[:16]}:Work laptop:2026-11-27" in me.get("/settings").body
 
 
+def test_new_key_row_is_in_the_list_the_page_gets(env, me):
+    me.post("/settings/keys", {"label": "first"})
+    r = me.post("/settings/keys", {"label": "second"})
+    ids = [k for k, label, made in env.keys.list("alice")]
+    assert len(ids) == 2 and all(f"{i}:" in r.body for i in ids)
+
+
+def test_a_page_that_fails_to_draw_does_not_leave_a_key_nobody_saw(env):
+    def boom(cfg, keys, new_key, **k):
+        if new_key:
+            raise RuntimeError("view broke")
+        return _settings(cfg, keys, new_key, **k)
+    e = Env(views=fake_views(settings=boom))
+    b = e.signed_in()
+    assert b.post("/settings/keys", {"label": "lost"}).status == 500
+    assert e.keys.list("alice") == []
+
+
+def test_a_key_that_fails_to_save_is_never_shown(env):
+    class Down(MemoryKeyStore):
+        def add(self, *a):
+            raise RestError(503, "PGRST000")
+    e = Env()
+    e.keys.add = Down().add
+    b = e.signed_in()
+    r = b.post("/settings/keys", {"label": "x"})
+    assert r.status == 502 and "newkey=eq_" not in r.body and "eq_" not in r.body.replace("eq_csrf", "")
+
+
 def test_key_label_is_cleaned_and_capped(env, me):
     me.post("/settings/keys", {"label": "%0A%0Dx%00%09" + "y" * 200})
     (_, label, _), = env.keys.list("alice")

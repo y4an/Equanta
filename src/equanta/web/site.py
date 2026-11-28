@@ -26,7 +26,7 @@ from ..report import DISCLAIMER
 from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
-from .keys import KeyStore, hash_key, is_key_id, new_key
+from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
 from .views.layout import MARK, STATEMENT, bare
 
 _NONCE_BYTES = 16  # a fresh page nonce: 128 random bits
@@ -464,9 +464,11 @@ class _Site:
     def listing_page(self, req: _Req, listing_id: str) -> _Out:
         return self._listing_out(req, int(listing_id))
 
-    def _settings_out(self, req: _Req, new_key_text: str | None = None, notice: str = "", status: int = 200) -> _Out:
+    def _settings_out(self, req: _Req, new_key_text: str | None = None, notice: str = "", status: int = 200,
+                      extra_key: tuple[str, str, str] | None = None) -> _Out:
         notes = self._settings_notes()
-        page = self.views.settings.render(self.cfg, self.keys.list(req.user[0]), new_key_text,
+        keys = self.keys.list(req.user[0]) + ([extra_key] if extra_key else [])
+        page = self.views.settings.render(self.cfg, keys, new_key_text,
                                           notes=notes, notice=notice, **self.shown(req))
         return self.html(page, status)
 
@@ -518,9 +520,13 @@ class _Site:
                                                   "Revoke one you no longer use.", status=409)
         label = _clean_label(req.form().get("label", ""), self.cfg.site.key_label_max_chars) or "Key"
         raw = new_key()
+        row = (key_id(hash_key(raw)), label, self.today())
+        # draw the page first: a key is only stored once its page is ready to show it, and
+        # a key that fails to store is never shown
+        out = self._settings_out(req, new_key_text=raw, extra_key=row,
+                                 notice="Your new key is shown once. Copy it now; it can't be shown again.")
         self.keys.add(uid, hash_key(raw), label)  # only the hash is kept
-        return self._settings_out(req, new_key_text=raw,
-                                  notice="Your new key is shown once. Copy it now; it can't be shown again.")
+        return out
 
     def revoke_key(self, req: _Req, key_id: str) -> _Out:
         if not is_key_id(key_id) or not self.keys.revoke_id(req.user[0], key_id):  # own keys only
