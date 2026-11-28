@@ -178,7 +178,7 @@ def test_online_settings_loaded():
         o = cfg.online
         assert o.reader_model == "claude-haiku-5-5"
         assert (o.reader_max_tokens, o.page_text_max_chars) == (2000, 200000)
-        assert (o.max_body_bytes, o.monthly_screens_max) == (300000, 2000)
+        assert (o.max_body_bytes, o.monthly_screens_max) == (1000000, 2000)
 
 
 @pytest.mark.parametrize("key", ["reader_max_tokens", "page_text_max_chars", "max_body_bytes", "monthly_screens_max"])

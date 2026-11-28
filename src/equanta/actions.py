@@ -23,7 +23,7 @@ from .ratings import set_ratings
 from .report import DISCLAIMER, ranked_table, score_summary
 from .research import run_summary, set_research
 from .scoring import ScoreResult, score_all
-from .store import Store
+from .store import ConflictError, Store
 from .verdict import verdict
 
 CHANGED = "The listing changed while saving. Check show_portfolio to see where it stands."
@@ -31,6 +31,10 @@ CHANGED = "The listing changed while saving. Check show_portfolio to see where i
 
 class ActionError(Exception):
     """A refusal or a failure, with a message fit to show the user."""
+
+    def __init__(self, message: str, conflict: bool = False):
+        super().__init__(message)
+        self.conflict = conflict  # True when someone else saved in between
 
 
 @dataclass(frozen=True)
@@ -60,7 +64,9 @@ class Actions:
         try:
             with self.store.change() as data:
                 yield data
-        except PortfolioError as e:  # includes ConflictError
+        except ConflictError as e:
+            raise ActionError(f"{prefix}{e}", conflict=True) from None
+        except PortfolioError as e:
             raise ActionError(f"{prefix}{e}") from None
         except OSError as e:
             raise ActionError(f"{prefix}can't write the portfolio ({e.strerror})") from None

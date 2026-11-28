@@ -228,7 +228,8 @@ reader_max_tokens = 2000  # most tokens the reader writes back. ASSUMPTION: 8
                           # short fields plus their quotes
 page_text_max_chars = 200000  # longest page text accepted. Source: online
                           # design section 5.3 ("about 200 KB")
-max_body_bytes = 300000   # biggest request body accepted. ASSUMPTION: page
-                          # text plus JSON overhead; Vercel allows 4.5 MB
+max_body_bytes = 1000000  # biggest request body accepted. ASSUMPTION: 200k chars
+                          # of page text, JSON-escaped, can pass 300 KB; Vercel's
+                          # limit is 4.5 MB
 monthly_screens_max = 2000  # screens per user per month. Source: online design
                           # section 9 (a $10/month cap is about 2,000 listings)

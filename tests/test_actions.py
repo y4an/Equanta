@@ -134,6 +134,13 @@ def test_conflict_becomes_action_error():
         make(store).add_listing(FIELDS, QUOTES, source_url=URL)
     assert str(e.value).startswith("Not saved: ")
     assert store.doc["listings"] == []
+    assert e.value.conflict is True
+
+
+def test_other_refusals_are_not_conflicts():
+    with pytest.raises(ActionError) as e:
+        make().set_status(9, "passed")
+    assert e.value.conflict is False
 
 
 def test_unwritable_store_is_an_action_error():
