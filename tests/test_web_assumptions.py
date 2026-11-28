@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from equanta.web.views.assumptions import ASSUMPTION, CHOICE, SOURCED, notes_from_toml
+from equanta.web.views.assumptions import ASSUMPTION, CHOICE, SOURCED, SPEC, notes_from_toml
 
 ROOT = Path(__file__).resolve().parents[1]
 REAL = notes_from_toml((ROOT / "config.toml").read_text(encoding="utf-8"))
@@ -64,9 +64,27 @@ def test_quoted_section_names_and_industries():
     assert REAL["industries.hvac.fit"] == (CHOICE, "")
 
 
-def test_plain_description_has_no_tag():
+def test_spec_marker_gives_the_from_the_spec_tag():
+    for key in ("scoring.multiple_best", "scoring.multiple_worst", "scoring.dscr_best", "scoring.dscr_worst",
+                "scoring.risk_flag_penalty", "scoring.min_years", "scoring.sde_revenue_max",
+                "seller_note.include_in_dscr", "manager_salary.fixed"):
+        assert REAL[key][0] == SPEC == "From the spec", key
     tag, text = REAL["seller_note.include_in_dscr"]
-    assert tag == "" and "DSCR counts the note" in text
+    assert "DSCR counts the note" in text
+    # the tag says where it came from, so the marker words are not repeated in the note
+    assert "FROM THE SPEC" not in text and "original v0.1" not in text
+
+
+def test_spec_marker_in_small_input():
+    n = notes_from_toml("[a]\nx = 1  # FROM THE SPEC: the original v0.1 screening spec. Fewer is a flag\n"
+                        "y = 2  # FROM THE SPEC: the original v0.1 screening spec\n")
+    assert n["a.x"] == (SPEC, "Fewer is a flag")
+    assert n["a.y"] == (SPEC, "")
+
+
+def test_assumption_wins_over_the_spec_marker():
+    n = notes_from_toml("[a]\nx = 1  # FROM THE SPEC: the original v0.1 screening spec. ASSUMPTION: also guessed\n")
+    assert n["a.x"][0] == ASSUMPTION
 
 
 def test_small_inputs():

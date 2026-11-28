@@ -8,7 +8,7 @@ a table's own note is under its name ("weights").
 
 import re
 
-SOURCED, CHOICE, ASSUMPTION = "Sourced", "Your choice", "Assumption"
+SOURCED, CHOICE, ASSUMPTION, SPEC = "Sourced", "Your choice", "Assumption", "From the spec"
 
 # Words that mark a comment as naming a source. Only a comment that has none
 # of the markers below and one of these is "Sourced"; a plain description has no tag.
@@ -16,6 +16,8 @@ SOURCE_HINTS = re.compile(
     r"\b(SBA|WSJ|BLS|NerdWallet|Lendio|BizBuySell|hyperresearch|calk-usa|bigideasdb|lenders typically)\b",
     re.IGNORECASE,
 )
+# the marker for a value taken from the original v0.1 screening spec
+_SPEC = re.compile(r"FROM THE SPEC:?(\s*the original v0\.1 screening spec\.?)?", re.IGNORECASE)
 _CHOICE = re.compile(r"OWNER'S CHOICE|YOUR VIEW|\byour\b[^.;]{0,40}\bchoice\b", re.IGNORECASE)
 _CHOSEN_ON = re.compile(r"OWNER'S CHOICE\s*\((\d{4}-\d{2}-\d{2})\)[.:]?\s*(\w?)")
 _HEADER = re.compile(r"^\[\[?\s*([^\]]+?)\s*\]\]?$")
@@ -44,6 +46,8 @@ def _section_name(raw: str) -> str:
 def _tag(text: str, choice: bool = True) -> str:
     if "ASSUMPTION" in text:
         return ASSUMPTION
+    if _SPEC.search(text):
+        return SPEC
     if choice and _CHOICE.search(text):
         return CHOICE
     if SOURCE_HINTS.search(text):
@@ -57,13 +61,14 @@ def _clean(text: str) -> str:
         return f"Chosen {m.group(1)}. {m.group(2).upper()}"
 
     text = _CHOSEN_ON.sub(chosen, text)
+    text = _SPEC.sub("", text)
     text = re.sub(r"OWNER'S CHOICE:?|YOUR VIEW|ASSUMPTION:?", "", text)
     return " ".join(text.split()).strip(" ;")
 
 
 def notes_from_toml(text: str) -> dict[str, tuple[str, str]]:
     """Dotted config key -> (tag, note). The tag is "Sourced", "Your choice",
-    "Assumption" or "" (a plain description). A table whose own note is an
+    "From the spec", "Assumption" or "" (a plain description). A table whose own note is an
     assumption gives that tag to every key in it that has none."""
     notes: dict[str, tuple[str, str]] = {}
     keys: dict[str, list[str]] = {}  # table -> its keys, in order

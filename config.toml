@@ -1,7 +1,8 @@
 # Equanta settings. Every number the tool uses lives here; nothing is
 # hardcoded. Sources are noted next to researched values. "OWNER'S CHOICE"
 # marks values with no outside source that the owner has reviewed and
-# confirmed; "ASSUMPTION" marks anything not yet confirmed.
+# confirmed; "ASSUMPTION" marks anything not yet confirmed; "FROM THE SPEC"
+# marks values taken from the original v0.1 screening spec.
 # Last researched: 2026-11-26.
 
 [assumptions]
@@ -13,7 +14,8 @@ dscr_threshold = 1.25     # red flag below this. SBA minimum is 1.15
                           # (1.10 for small loans); lenders often want 1.25+
 
 [loan_rate]
-mode = "prime_plus"       # "prime_plus" (tiered by loan size) or "fixed"
+mode = "prime_plus"       # "prime_plus" (tiered by loan size) or "fixed". The default
+                          # follows the SBA 7(a) variable-rate caps listed below
 fixed_rate = 0.10         # used when mode = "fixed"
 prime_rate = 0.07         # WSJ prime, 7.00% since 2026-09-17. Verify often.
 prime_checked = 2026-11-26  # when prime_rate was last verified; shown in
@@ -42,12 +44,15 @@ annual_rate = 0.07        # OWNER'S CHOICE (2026-11-26). Seller notes are
 term_years = 7            # OWNER'S CHOICE (2026-11-26)
 standby_years = 2         # lenders typically require 24-36 months of no
                           # payments on non-equity seller notes
-include_in_dscr = true    # true: DSCR counts the note's payments (after
+include_in_dscr = true    # FROM THE SPEC: the original v0.1 screening spec.
+                          # true: DSCR counts the note's payments (after
                           # standby). Memo also shows bank-only DSCR.
 
 [manager_salary]
-mode = "scaled"           # "scaled" or "fixed"
-fixed = 80000             # used when mode = "fixed", or revenue is missing
+mode = "scaled"           # "scaled" or "fixed". OWNER'S CHOICE (2026-11-26): scale the
+                          # manager's pay with revenue (see the two values below)
+fixed = 80000             # FROM THE SPEC: the original v0.1 screening spec.
+                          # Used when mode = "fixed", or revenue is missing
 pct_of_revenue = 0.08     # OWNER'S CHOICE (2026-11-26): replacement manager
                           # cost as a share of revenue
 min = 50000               # OWNER'S CHOICE (2026-11-26): floor for small businesses
@@ -66,22 +71,29 @@ risk = 0.15
 completeness = 0.10
 
 [scoring]
-multiple_best = 2.0       # default when the industry has no benchmark:
-multiple_worst = 6.0      # <= best scores 100, >= worst scores 0
-benchmark_best_ratio = 0.75   # with a benchmark median: best = median x this
-benchmark_worst_ratio = 1.75  # and worst = median x this
-dscr_best = 2.0           # dscr at or above this scores 100
-dscr_worst = 1.0          # dscr at or below this scores 0
+multiple_best = 2.0       # FROM THE SPEC: the original v0.1 screening spec.
+                          # Default when the industry has no benchmark:
+multiple_worst = 6.0      # FROM THE SPEC: the original v0.1 screening spec.
+                          # <= best scores 100, >= worst scores 0
+benchmark_best_ratio = 0.75   # ASSUMPTION: with a benchmark median, best = median x this
+benchmark_worst_ratio = 1.75  # ASSUMPTION: and worst = median x this
+dscr_best = 2.0           # FROM THE SPEC: the original v0.1 screening spec.
+                          # dscr at or above this scores 100
+dscr_worst = 1.0          # FROM THE SPEC: the original v0.1 screening spec.
+                          # dscr at or below this scores 0
 cash_return_best = 0.40   # cash return a year at or above this scores 100
 cash_return_worst = 0.10  # at or below this scores 0. ASSUMPTION: 10% is
                           # what a buyer could get with far less risk
-risk_flag_penalty = 33.34 # points off per risk flag (3 flags -> 0)
-sde_revenue_max = 0.50    # default SDE margin flag, when no benchmark
-margin_flag_ratio = 1.75  # with a benchmark: flag above typical x this
-min_years = 3             # fewer years in business is a risk flag
-industry_default = 50     # fit score for industries not listed below
-suspect_sde_cap = 50      # max total when SDE margin is flagged (inflated
-                          # SDE makes multiple and dscr look too good);
+risk_flag_penalty = 33.34 # FROM THE SPEC: the original v0.1 screening spec.
+                          # Points off per risk flag (3 flags -> 0)
+sde_revenue_max = 0.50    # FROM THE SPEC: the original v0.1 screening spec.
+                          # Default SDE margin flag, when no benchmark
+margin_flag_ratio = 1.75  # ASSUMPTION: with a benchmark, flag above typical x this
+min_years = 3             # FROM THE SPEC: the original v0.1 screening spec.
+                          # Fewer years in business is a risk flag
+industry_default = 50     # fit score for industries not listed below. ASSUMPTION
+suspect_sde_cap = 50      # OWNER'S CHOICE: max total when SDE margin is flagged
+                          # (inflated SDE makes multiple and dscr look too good);
                           # set to 100 to turn off
 
 [portfolio]
@@ -149,7 +161,7 @@ max_sources_per_finding = 4
 source_title_max_chars = 120
 max_researchers = 4       # researchers in one deep dive (charter cap)
 
-[sanity]                  # red flags for numbers that look wrong
+[sanity]                  # red flags for numbers that look wrong. ASSUMPTION
 min_multiple = 0.5        # price under 0.5x SDE is suspicious
 max_multiple = 10.0       # over 10x is far outside small-business norms
 max_price_to_revenue = 3.0

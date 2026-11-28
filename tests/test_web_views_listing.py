@@ -774,6 +774,16 @@ def test_settings_tags_and_notes_come_from_the_notes_dict():
     assert "7.00%" in bare
 
 
+def test_every_setting_row_says_where_it_comes_from():
+    # the page promises a source, your choice, the spec or an assumption beside each number
+    out = settings_page()
+    rows = re.findall(r'<div><dt>(.*?)</dt><dd class="v">(.*?)</dd><dd class="n">(.*?)</dd></div>', out, re.S)
+    assert len(rows) >= 25
+    untagged = [name for name, _, note in rows if not re.search(r'chip chip--src">(Sourced|Your choice|From the spec|Assumption)<', note)]
+    assert not untagged, untagged
+    assert "Each number shows where it comes from: a source, your choice, the original spec, or an assumption." in text(out)
+
+
 def test_settings_notes_are_escaped():
     out = settings_page(notes={"loan_rate.prime_rate": ("Sourced", EVIL)})
     assert "<script>alert" not in out and "&lt;script&gt;" in out
