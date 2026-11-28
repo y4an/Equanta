@@ -27,14 +27,16 @@ from .store import ConflictError, Store
 from .verdict import verdict
 
 CHANGED = "The listing changed while saving. Check show_portfolio to see where it stands."
+MAYBE_SAVED = " It may not have been saved; check the portfolio before trying again."
 
 
 class ActionError(Exception):
     """A refusal or a failure, with a message fit to show the user."""
 
-    def __init__(self, message: str, conflict: bool = False):
+    def __init__(self, message: str, conflict: bool = False, unavailable: bool = False):
         super().__init__(message)
         self.conflict = conflict  # True when someone else saved in between
+        self.unavailable = unavailable  # True when the online store could not be reached
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,9 @@ class Actions:
         except ConflictError as e:
             raise ActionError(f"{prefix}{e}", conflict=True) from None
         except PortfolioError as e:
+            if getattr(e, "unavailable", False):
+                # the call may have gone through, so never say "Not saved"
+                raise ActionError(f"{e}.{MAYBE_SAVED}", unavailable=True) from None
             raise ActionError(f"{prefix}{e}") from None
         except OSError as e:
             raise ActionError(f"{prefix}can't write the portfolio ({e.strerror})") from None
@@ -76,14 +81,19 @@ class Actions:
         try:
             data = self.store.read()
         except PortfolioError as e:
-            raise ActionError(str(e)) from None
+            raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
         except OSError as e:
             raise ActionError(f"can't read the portfolio: {e.strerror}") from None
         return score_all(to_listings(data), self.cfg)
 
     def _find(self, listing_id: int):
         """The listing's rank and result, or ActionError if it was removed meanwhile."""
-        results = self.results()
+        try:
+            results = self.results()
+        except ActionError as e:
+            if e.unavailable:  # we only get here after a save
+                raise ActionError(f"{e}.{MAYBE_SAVED}", unavailable=True) from None
+            raise
         found = next(((i, r) for i, r in enumerate(results, 1) if r.listing.row == listing_id), None)
         if found is None:  # another run removed it after our change was saved
             raise ActionError(CHANGED)
@@ -100,6 +110,9 @@ class Actions:
         ]
 
     def add_listing(self, fields: dict[str, str], quotes: dict[str, str], source_url: str = "") -> Saved:
+        unknown_fields = sorted(set(fields) - set(FIELDS))
+        if unknown_fields:
+            raise ActionError(f"fields has unknown fields: {short(', '.join(unknown_fields), 200)}. Use: {', '.join(FIELDS)}")
         fields = {k: v.strip() for k, v in fields.items() if v and v.strip()}
         quotes = {k: v.strip() for k, v in (quotes or {}).items() if v and v.strip()}
         unknown = sorted(set(quotes) - set(FIELDS))

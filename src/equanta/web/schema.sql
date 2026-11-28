@@ -32,10 +32,12 @@ alter table usage enable row level security;
 -- Supabase grants new public tables to anon and authenticated by default.
 -- Take that away, so row level security is not the only lock.
 revoke all on table portfolios, api_keys, usage from anon, authenticated;
+-- Tables made later start locked too.
+alter default privileges in schema public revoke all on tables from anon, authenticated;
 
 -- Add one screen and return the new count, in a single atomic statement.
 create or replace function bump_usage(p_user text, p_month text) returns int
-language sql as $$
+language sql set search_path = public as $$
     insert into usage (user_id, month, screens) values (p_user, p_month, 1)
     on conflict (user_id, month) do update set screens = usage.screens + 1
     returning screens;

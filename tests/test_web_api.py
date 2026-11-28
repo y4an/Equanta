@@ -30,6 +30,9 @@ QUOTES = {
     "years_in_business": "Serving the area for 14 years",
     "seller_financing_pct": "Seller will finance 10%",
 }
+# what the reader quotes: the text fields need a quote on the page too
+READER_QUOTES = {**QUOTES, "name": "Harbor Pest Control", "industry": "Pest Control",
+                 "reason_for_sale": "Reason for sale: Retiring"}
 PAGE = "Harbor Pest Control\n" + "\n".join(QUOTES.values()) + "\nReason for sale: Retiring\n"
 FINDING = {"topic": "market", "text": "Pest control demand is steady year round.",
            "sources": [{"title": "Industry report", "url": "https://example.com/report"}]}
@@ -38,6 +41,8 @@ RATING = {"score": 85, "reason": "Owner works about 5 hours a week; a manager ru
 LIMIT_MSG = "Monthly limit reached. Screen from the Mac with /equanta."
 AUTH_MSG = "Sign in again: the key is missing or not valid."
 MONTH = "2026-11"
+SERVER_MSG = ("Something went wrong on our side. It may not have been saved; "
+              "check the portfolio before trying again.")
 
 
 class FakeClient:
@@ -47,7 +52,7 @@ class FakeClient:
         self.calls = 0
         self.error = error
         self.fields = LISTING_FIELDS if fields is None else fields
-        self.quotes = QUOTES if quotes is None else quotes
+        self.quotes = READER_QUOTES if quotes is None else quotes
         self.messages = SimpleNamespace(create=self._create)
 
     def _create(self, **kw):
@@ -135,11 +140,50 @@ def test_planted_instruction_still_quote_checked():
     assert w.stores["alice"].doc["listings"] == []
 
 
-def test_number_with_blank_quote_is_refused():
-    client = FakeClient(quotes={k: v for k, v in QUOTES.items() if k != "sde"})
+def test_number_with_blank_quote_is_dropped_and_reported():
+    client = FakeClient(quotes={k: v for k, v in READER_QUOTES.items() if k != "sde"})
     w = World(client)
     status, body, _ = w.post("/api/screen", {"page_text": PAGE, "source_url": URL})
-    assert status == 400 and body["error"].startswith("Not saved.") and "sde: no quote" in body["error"]
+    assert status == 200 and body["not_read"] == ["sde"]
+    assert "Not read from the page (quote not found): sde. A saved value, if any, was kept; check these on the listing." in body["message"]
+    assert w.stores["alice"].doc["listings"][0]["fields"]["sde"] == ""
+
+
+def test_screen_reports_empty_not_read_and_no_extra_line():
+    w = World()
+    status, body, _ = w.post("/api/screen", {"page_text": PAGE, "source_url": URL})
+    assert body["not_read"] == [] and "Not read from the page" not in body["message"]
+
+
+def test_rescreen_with_a_price_quote_not_on_the_page_says_so():
+    w = World()
+    assert w.add()[0] == 200
+    cut = {**LISTING_FIELDS, "asking_price": "$1.0M"}
+    client = FakeClient(fields=cut, quotes={**READER_QUOTES, "asking_price": "Asking Price: $1,000,000"})
+    w.client = client
+    w.app.client = client
+    status, body, _ = w.post("/api/screen", {"page_text": PAGE, "source_url": URL})
+    assert status == 200 and "asking_price" in body["not_read"]
+    assert "No changes since" in body["message"]
+    assert "Not read from the page (quote not found): asking_price." in body["message"]
+    assert "A saved value, if any, was kept; check these on the listing." in body["message"]
+    assert w.stores["alice"].doc["listings"][0]["fields"]["asking_price"] == "$1.1M"
+
+
+def test_not_read_names_follow_field_order():
+    client = FakeClient(quotes={**READER_QUOTES, "sde": "nope", "asking_price": "nope"})
+    w = World(client)
+    status, body, _ = w.post("/api/screen", {"page_text": PAGE, "source_url": URL})
+    assert status == 200
+    assert body["not_read"] == ["asking_price", "sde"]
+
+
+def test_bad_link_refused_before_claude_and_usage():
+    w = World()
+    for bad in ("javascript:alert(1)", "https://x.test/a b", "ftp://x"):
+        status, body, _ = w.post("/api/screen", {"page_text": PAGE, "source_url": bad})
+        assert status == 400 and "source link" in body["error"], bad
+    assert w.client.calls == 0 and w.usage.count("alice", MONTH) == 0
     assert w.stores["alice"].doc["listings"] == []
 
 
@@ -176,8 +220,36 @@ def test_unexpected_error_is_a_plain_500():
     w = World(FakeClient(error=RuntimeError("secret detail PRIVATE-PAGE-TEXT")))
     status, body, _ = w.post("/api/screen", {"page_text": PAGE, "source_url": URL})
     assert status == 500
-    assert body["error"] == "Something went wrong on our side. Nothing was saved."
+    assert body["error"] == SERVER_MSG
     assert "secret" not in json.dumps(body) and "PRIVATE" not in json.dumps(body)
+
+
+def test_database_outage_is_not_claimed_as_unsaved():
+    from equanta.web.supabase import RestError
+
+    class Down(MemoryStore):
+        @contextlib.contextmanager
+        def change(self):
+            raise RestError(500)
+            yield
+
+    w = World(store_cls=Down)
+    status, body, _ = w.add()
+    assert status == 502
+    assert body["error"].startswith("Can't reach the online portfolio right now (status 500).")
+    assert "may not have been saved" in body["error"] and "Not saved" not in body["error"]
+
+
+def test_database_outage_on_read_is_502():
+    from equanta.web.supabase import RestError
+
+    class Down(MemoryStore):
+        def read(self):
+            raise RestError(None, reason="URLError")
+
+    w = World(store_cls=Down)
+    status, body, _ = w.get("/api/listings")
+    assert status == 502 and "Can't reach the online portfolio right now" in body["error"]
 
 
 # --- request shape ---
@@ -291,6 +363,15 @@ def test_add_without_quotes_is_checked_and_uses_no_claude():
     status, body, _ = w.add()
     assert status == 200 and body["id"] == 1 and body["listing"]["name"] == "Harbor Pest Control"
     assert w.client.calls == 0 and w.usage.count("alice", MONTH) == 0
+
+
+def test_add_refuses_unknown_fields():
+    w = World()
+    status, body, _ = w.post("/api/listings", {"fields": {**LISTING_FIELDS, "owner_phone": "555", "zzz": ""},
+                                               "quotes": QUOTES, "source_url": URL})
+    assert status == 400
+    assert body["error"] == f"fields has unknown fields: owner_phone, zzz. Use: {', '.join(FIELDS)}"
+    assert w.stores["alice"].doc["listings"] == []
 
 
 @pytest.mark.parametrize("body", [

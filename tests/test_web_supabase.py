@@ -13,7 +13,8 @@ from equanta import portfolio
 from equanta.portfolio import PortfolioError
 from equanta.store import ConflictError
 from equanta.web.keys import hash_key, new_key
-from equanta.web.supabase import Rest, RestError, SupabaseKeys, SupabaseStore, SupabaseUsage
+from equanta.portfolio import PortfolioError
+from equanta.web.supabase import KeyExistsError, Rest, RestError, SupabaseKeys, SupabaseStore, SupabaseUsage
 
 SERVICE_KEY = "service-key-SECRET-123"
 SCHEMA = Path(__file__).resolve().parent.parent / "src" / "equanta" / "web" / "schema.sql"
@@ -182,7 +183,7 @@ def test_keys_and_usage_round_trip():
     assert keys.user_for(hash_key(key)) == "alice"
     assert keys.user_for(hash_key("eq_other")) is None
     assert key not in json.dumps(rest.tables)
-    with pytest.raises(ConflictError):
+    with pytest.raises(KeyExistsError):
         keys.add("mallory", hash_key(key), "stolen")
     assert keys.user_for(hash_key(key)) == "alice"
     assert keys.revoke("alice", hash_key(key)) is True
@@ -292,6 +293,23 @@ def test_rest_409_is_conflict(server):
     srv = server(status=409, body=b'{"code": "23505", "message": "duplicate key"}')
     with pytest.raises(ConflictError):
         Rest(srv.url, SERVICE_KEY, 5).request("POST", "portfolios", {}, body={"a": 1})
+
+
+def test_rest_error_is_a_portfolio_error_with_a_plain_message():
+    err = RestError(503)
+    assert isinstance(err, PortfolioError) and not isinstance(err, ConflictError)
+    assert str(err) == "Can't reach the online portfolio right now (status 503)"
+    assert str(RestError(None, reason="URLError")) == "Can't reach the online portfolio right now (URLError)"
+
+
+def test_adding_a_repeated_key_is_a_key_error(server):
+    srv = server(status=409, body=b'{"code": "23505"}')
+    keys = SupabaseKeys(Rest(srv.url, SERVICE_KEY, 5))
+    with pytest.raises(KeyExistsError, match="That key already exists.") as e:
+        keys.add("alice", "h1", "laptop")
+    assert isinstance(e.value, PortfolioError) and not isinstance(e.value, ConflictError)
+    assert str(e.value) == "That key already exists."
+    assert e.value.__suppress_context__
 
 
 def test_rest_error_has_status_and_code_only(server):
@@ -407,7 +425,7 @@ def test_rest_odd_error_codes_are_dropped(server, code):
     srv = server(status=400, body=json.dumps({"code": code}).encode())
     with pytest.raises(RestError) as e:
         Rest(srv.url, SERVICE_KEY, 5).request("GET", "usage", {})
-    assert e.value.code is None and str(e.value) == "Database call failed (status 400)"
+    assert e.value.code is None and str(e.value) == "Can't reach the online portfolio right now (status 400)"
 
 
 @pytest.mark.parametrize("code", ["23505", "PGRST116", "P0001"])
@@ -461,6 +479,8 @@ def test_schema_locks_tables():
     revoked = re.search(r"revoke all on table ([^;]*?) from [^;]*anon[^;]*authenticated", sql)
     assert revoked
     assert {t.strip() for t in revoked.group(1).split(",")} == set(tables)
+    assert re.search(
+        r"alter default privileges in schema public revoke all on tables from [^;]*anon[^;]*authenticated", sql)
     assert re.search(r"revoke all on function (?:public\.)?bump_usage\(text, text\) from [^;]*anon[^;]*authenticated", sql)
 
 
@@ -472,5 +492,6 @@ def test_schema_columns_and_atomic_bump():
     assert "revoked_at timestamptz" in sql
     fn = sql[sql.index("create or replace function"):]
     assert "p_user text, p_month text" in fn and "returns int" in fn
+    assert "set search_path = public" in fn
     assert "insert into" in fn and "on conflict (user_id, month) do update" in fn
     assert "screens = usage.screens + 1" in fn and "returning screens" in fn

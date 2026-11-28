@@ -45,7 +45,8 @@ def test_reads_fields_and_quotes():
         )
     )
     page = "Coffee Cart for sale\nAsking Price: $600,000\n"
-    fields, quotes = read_fields(page, "https://x.test/a", client, CFG)
+    fields, quotes, not_read = read_fields(page, "https://x.test/a", client, CFG)
+    assert not_read == []
     assert fields == {"name": "Coffee Cart", "asking_price": "$600,000"}
     assert quotes == {
         "name": "Coffee Cart for sale",
@@ -55,7 +56,7 @@ def test_reads_fields_and_quotes():
 
 def test_whitespace_only_values_dropped():
     client, _ = _client(_reply({"name": {"value": "  ", "quote": "page"}}))
-    assert read_fields("page", "u", client, CFG) == ({}, {})
+    assert read_fields("page", "u", client, CFG) == ({}, {}, [])
 
 
 def test_request_shape():
@@ -117,32 +118,81 @@ def test_quote_not_on_page_drops_the_field():
             }
         )
     )
-    fields, quotes = read_fields("Cash Flow: $200,000", "u", client, CFG)
+    fields, quotes, not_read = read_fields("Cash Flow: $200,000", "u", client, CFG)
     assert fields == {"sde": "$200,000"}
     assert quotes == {"sde": "Cash Flow: $200,000"}
+    assert not_read == ["asking_price"]
 
 
 def test_quote_differing_in_whitespace_or_case_is_kept():
     client, _ = _client(
         _reply({"sde": {"value": "$200,000", "quote": "cash   flow:\n $200,000"}})
     )
-    fields, quotes = read_fields("Total CASH FLOW: $200,000 per year", "u", client, CFG)
+    fields, quotes, _ = read_fields("Total CASH FLOW: $200,000 per year", "u", client, CFG)
     assert fields == {"sde": "$200,000"}
     assert quotes == {"sde": "cash   flow:\n $200,000"}
 
 
-def test_value_with_blank_quote_is_kept():
+def test_value_with_blank_quote_is_dropped_and_reported():
     client, _ = _client(_reply({"name": {"value": "Coffee Cart", "quote": ""}}))
-    assert read_fields("page", "u", client, CFG) == (
-        {"name": "Coffee Cart"},
-        {"name": ""},
-    )
+    assert read_fields("page", "u", client, CFG) == ({}, {}, ["name"])
+
+
+def test_made_up_text_fields_need_a_quote_on_the_page():
+    client, _ = _client(_reply({
+        "reason_for_sale": {"value": "Retiring", "quote": "  "},
+        "industry": {"value": "hvac", "quote": "HVAC contractor"},
+        "name": {"value": "Cart", "quote": "Cart for sale"},
+    }))
+    fields, quotes, not_read = read_fields("Cart for sale. Pest control.", "u", client, CFG)
+    assert fields == {"name": "Cart"} and quotes == {"name": "Cart for sale"}
+    assert not_read == [f for f in FIELDS if f in ("industry", "reason_for_sale")]
+
+
+def test_not_read_follows_fields_order():
+    client, _ = _client(_reply({
+        "sde": {"value": "$1", "quote": "nope"},
+        "name": {"value": "A", "quote": "nope"},
+        "asking_price": {"value": "$1", "quote": "nope"},
+    }))
+    assert read_fields("page", "u", client, CFG)[2] == [f for f in FIELDS if f in ("name", "asking_price", "sde")]
+
+
+def _one(quote, page, name="asking_price"):
+    client, _ = _client(_reply({name: {"value": "v", "quote": quote}}))
+    return read_fields(page, "u", client, CFG)
+
+
+def test_number_fragment_inside_a_bigger_number_is_dropped():
+    assert _one("100,000", "Price $1,100,000")[2] == ["asking_price"]
+    assert _one("$1", "Price $1.1M")[2] == ["asking_price"]
+    assert _one("1,100", "Price $1,100,000")[2] == ["asking_price"]
+    assert _one("$1", "Price $12")[2] == ["asking_price"]
+    assert _one("$1.1", "Price $1.1M")[2] == ["asking_price"]
+    assert _one("$1.1", "Price $1.1.5")[2] == ["asking_price"]
+
+
+def test_number_with_clean_edges_is_kept():
+    fields, _, not_read = _one("$1,100,000", "Asking Price: $1,100,000.")
+    assert fields == {"asking_price": "v"} and not_read == []
+    assert _one("$1.1", "Price $1.1 million")[2] == []
+    assert _one("$1", "Price: $1")[2] == []
+    assert _one("Asking Price: $1,100", "Asking Price: $1,100\nnext")[2] == []
+
+
+def test_one_clean_occurrence_is_enough():
+    assert _one("$1", "a $1.1M and then $1 only")[2] == []
+
+
+def test_quote_ending_in_a_word_is_unaffected():
+    client, _ = _client(_reply({"reason_for_sale": {"value": "Retiring", "quote": "Retiring"}}))
+    assert read_fields("Reason: Retiring owner", "u", client, CFG)[2] == []
 
 
 def test_quote_past_the_cut_is_not_on_the_page():
     text = "a" * CFG.page_text_max_chars + " Asking Price: $5"
     client, _ = _client(_reply({"asking_price": {"value": "$5", "quote": "Asking Price: $5"}}))
-    assert read_fields(text, "u", client, CFG) == ({}, {})
+    assert read_fields(text, "u", client, CFG) == ({}, {}, ["asking_price"])
 
 
 @pytest.mark.parametrize(

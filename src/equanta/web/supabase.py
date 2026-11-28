@@ -17,11 +17,17 @@ import urllib.request
 from collections.abc import Iterator
 
 from .. import portfolio
+from ..portfolio import PortfolioError
 from ..store import ConflictError, _dump
 
 
-class RestError(Exception):
-    """A database call failed. Holds the HTTP status (None if no reply) and the PostgREST code."""
+class RestError(PortfolioError):
+    """A database call failed. Holds the HTTP status (None if no reply) and the PostgREST code.
+
+    The call may or may not have gone through, so callers must not say "not saved".
+    """
+
+    unavailable = True
 
     def __init__(self, status: int | None, code: str | None = None, reason: str = ""):
         self.status = status
@@ -33,7 +39,7 @@ class RestError(Exception):
             details.append(f"code {code}")
         if reason:
             details.append(reason)
-        super().__init__("Database call failed" + (f" ({', '.join(details)})" if details else ""))
+        super().__init__("Can't reach the online portfolio right now" + (f" ({', '.join(details)})" if details else ""))
 
 
 # PostgREST and Postgres codes look like "23505" or "PGRST116"
@@ -159,6 +165,10 @@ class SupabaseStore:
             raise ConflictError()
 
 
+class KeyExistsError(PortfolioError):
+    """That key hash is already stored."""
+
+
 class SupabaseKeys:
     """Personal key hashes in `api_keys`. Revoking sets revoked_at."""
 
@@ -173,12 +183,15 @@ class SupabaseKeys:
         return rows[0]["user_id"] if rows else None
 
     def add(self, user_id: str, key_hash: str, label: str) -> None:
-        # the primary key refuses a repeated hash: that surfaces as ConflictError
-        self._rest.request(
-            "POST", "api_keys", {},
-            body={"key_hash": key_hash, "user_id": user_id, "label": label},
-            prefer="return=minimal",
-        )
+        # the primary key refuses a repeated hash (a 409 from the database)
+        try:
+            self._rest.request(
+                "POST", "api_keys", {},
+                body={"key_hash": key_hash, "user_id": user_id, "label": label},
+                prefer="return=minimal",
+            )
+        except ConflictError:
+            raise KeyExistsError("That key already exists.") from None
 
     def revoke(self, user_id: str, key_hash: str) -> bool:
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()

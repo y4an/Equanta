@@ -13,6 +13,7 @@ from collections.abc import Callable
 from ..actions import ActionError, Actions
 from ..config import Config
 from ..memo import render_memo
+from ..portfolio import PortfolioError, checked_link
 from ..report import DISCLAIMER
 from ..store import ConflictError, Store
 from ..verdict import verdict
@@ -24,7 +25,14 @@ AUTH_ERROR = "Sign in again: the key is missing or not valid."
 LIMIT_ERROR = "Monthly limit reached. Screen from the Mac with /equanta."
 TOO_LARGE = "That request is too large."
 NOT_JSON = "The request body must be JSON."
-SERVER_ERROR = "Something went wrong on our side. Nothing was saved."
+SERVER_ERROR = (
+    "Something went wrong on our side. It may not have been saved; "
+    "check the portfolio before trying again."
+)
+NOT_READ = (
+    "Not read from the page (quote not found): {names}. "
+    "A saved value, if any, was kept; check these on the listing."
+)
 
 _STATUS_TEXT = {
     200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed",
@@ -188,6 +196,8 @@ class _App:
         except ConflictError as e:
             return 409, {"error": str(e)}, extra
         except ActionError as e:
+            if e.unavailable:
+                return 502, {"error": str(e)}, extra
             return (409 if e.conflict else 400), {"error": str(e)}, extra
         except ReaderError as e:
             return 502, {"error": str(e)}, extra
@@ -223,12 +233,20 @@ class _App:
     def screen(self, actions, user, body):
         page_text = _text(body, "page_text", required=True)
         source_url = _text(body, "source_url")
+        try:
+            checked_link(source_url)  # a bad link is refused before any Claude call
+        except PortfolioError as e:
+            raise _bad(str(e)) from None
         # count first, so a failed Claude call still counts and nobody can race past the cap
         if self.usage.bump(user, self.month()) > self.cfg.online.monthly_screens_max:
             raise _Refuse(429, LIMIT_ERROR)
-        fields, quotes = read_fields(page_text, source_url, self.client, self.cfg.online)
+        fields, quotes, not_read = read_fields(page_text, source_url, self.client, self.cfg.online)
         saved = actions.add_listing(fields, quotes, source_url)
-        return {"id": saved.listing_id, "message": saved.text, "listing": self._shown(actions, saved.listing_id)}
+        message = saved.text
+        if not_read:
+            message += "\n" + NOT_READ.format(names=", ".join(not_read))
+        return {"id": saved.listing_id, "message": message, "not_read": not_read,
+                "listing": self._shown(actions, saved.listing_id)}
 
     def add(self, actions, user, body):
         fields, quotes, source_url = _fields_and_quotes(body)

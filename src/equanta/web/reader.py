@@ -75,6 +75,43 @@ def _norm(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _clean_start(before: str, quote: str) -> bool:
+    # a number quote must not begin in the middle of a bigger number
+    if quote[0].isdigit() or quote[0] in "$.":
+        if before and (before.isdigit() or before in ",."):
+            return False
+        if quote[0].isdigit() and before == "$":
+            return False
+    return True
+
+
+def _clean_end(after: str, after2: str, quote: str) -> bool:
+    # a number quote must not stop in the middle of a bigger number
+    if not quote[-1].isdigit() or not after:
+        return True
+    if after.isdigit() or after == ",":
+        return False
+    if after == "." and after2.isdigit():
+        return False
+    if after in "kmb" and not after2.isalpha():  # 1.1M, 380k
+        return False
+    return True
+
+
+def _on_page(quote: str, seen: str) -> bool:
+    """True if some occurrence of the (normalised) quote has clean edges."""
+    start = seen.find(quote)
+    while start != -1:
+        end = start + len(quote)
+        before = seen[start - 1] if start else ""
+        if _clean_start(before, quote) and _clean_end(
+            seen[end : end + 1], seen[end + 1 : end + 2], quote
+        ):
+            return True
+        start = seen.find(quote, start + 1)
+    return False
+
+
 def _frame(text: str) -> str:
     # the page must not be able to close its own frame
     return _CLOSE_TAG.sub("</ page>", text)
@@ -103,8 +140,13 @@ def _parse(text: str) -> dict:
 
 def read_fields(
     page_text: str, source_url: str, client, cfg: OnlineSettings
-) -> tuple[dict[str, str], dict[str, str]]:
-    """Return (fields, quotes). Blank values are dropped."""
+) -> tuple[dict[str, str], dict[str, str], list[str]]:
+    """Return (fields, quotes, not_read).
+
+    Blank values are dropped. A filled value needs a non-blank quote that is
+    on the page; otherwise it is dropped and its name goes in not_read
+    (in FIELDS order).
+    """
     page = page_text[: cfg.page_text_max_chars]
     url = _frame(" ".join(source_url.splitlines()))
     content = f"<page>\nListing URL: {url}\n\n{_frame(page)}\n</page>"
@@ -129,6 +171,7 @@ def read_fields(
     seen = _norm(page)
     fields: dict[str, str] = {}
     quotes: dict[str, str] = {}
+    not_read: list[str] = []
     for name in FIELDS:
         pair = raw.get(name)
         if not isinstance(pair, dict):
@@ -138,9 +181,10 @@ def read_fields(
             raise ReaderError(_BAD_REPLY)
         if not value.strip():
             continue
-        # a quote that is not on the page is made up (or planted): drop the field
-        if quote.strip() and _norm(quote) not in seen:
+        # no quote, or one that is not on the page, is made up (or planted)
+        if not quote.strip() or not _on_page(_norm(quote), seen):
+            not_read.append(name)
             continue
         fields[name] = value.strip()
         quotes[name] = quote.strip()
-    return fields, quotes
+    return fields, quotes, not_read
