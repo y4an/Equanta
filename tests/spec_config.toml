@@ -138,3 +138,5 @@ max_body_bytes = 1000000  # biggest request body accepted. ASSUMPTION: 200k char
                           # limit is 4.5 MB
 monthly_screens_max = 2000  # screens per user per month. Source: online design
                           # section 9 (a $10/month cap is about 2,000 listings)
+db_timeout_seconds = 10   # wait for one database call. ASSUMPTION: a PostgREST
+                          # call takes well under a second

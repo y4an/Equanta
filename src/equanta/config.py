@@ -184,6 +184,7 @@ class OnlineSettings:
     page_text_max_chars: int  # longest page text accepted
     max_body_bytes: int  # biggest request body the web API accepts
     monthly_screens_max: int  # screens one user can run per month
+    db_timeout_seconds: int  # wait for one database call
 
 
 @dataclass(frozen=True)
