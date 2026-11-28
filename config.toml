@@ -236,3 +236,7 @@ monthly_screens_max = 2000  # screens per user per month. ASSUMPTION: a
                           # safe monthly cap on paid page reads
 db_timeout_seconds = 10   # wait for one database call. ASSUMPTION: a PostgREST
                           # call takes well under a second
+auth_timeout_seconds = 10  # wait for one sign-in call. ASSUMPTION: Supabase Auth
+                          # answers in under a second; a password check is a bit slower
+auth_max_response_bytes = 100000  # biggest sign-in reply read. ASSUMPTION: a
+                          # session reply is about 2 KB, so 100 KB is far more than enough
