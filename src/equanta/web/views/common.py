@@ -24,6 +24,20 @@ def e(text: object) -> str:
     return escape(str(text), quote=True)
 
 
+def icon(name: str, css: str = "") -> str:
+    """A line icon from the sprite in layout.SPRITE."""
+    return f'<svg class="i{" " + css if css else ""}" aria-hidden="true"><use href="#i-{name}"/></svg>'
+
+
+def notice(text: str) -> str:
+    """A one-line message at the top of a page. The x only dismisses it (app.js);
+    without JavaScript the message just stays."""
+    if not text:
+        return ""
+    return (f'<div class="notice" role="status"><span>{e(text)}</span>'
+            f'<button class="notice__x" type="button" data-dismiss aria-label="Dismiss">{icon("x")}</button></div>')
+
+
 def plural(n: int, word: str, many: str = "") -> str:
     return f"{n} {word if n == 1 else (many or word + 's')}"
 
@@ -74,6 +88,13 @@ def score_text(x: float | None, capped: bool = False) -> str:
 def fill(x: float) -> str:
     """The class that fills a meter to x out of 100 (v0 to v100)."""
     return f"v{max(0, min(100, round(x)))}"
+
+
+def exact(x: float) -> str:
+    """Classes that place something at x out of 100 to a tenth: the whole part
+    (v0 to v100) and the tenth (f0 to f9). The stylesheet adds them up."""
+    tenths = max(0, min(1000, round(x * 10)))
+    return f"v{tenths // 10} f{tenths % 10}"
 
 
 def verdict_chip(label: str) -> str:

@@ -10,7 +10,7 @@ from ...models import ScoreResult
 from ...portfolio import STATUSES
 from ...report import dscr_text, ratio
 from ...verdict import CALL, MOVE, PASS, WATCH, verdict
-from .common import (NEXT_STEP, badge_chip, e, fill, flag_count, listing_id, plural, score_text,
+from .common import (NEXT_STEP, badge_chip, e, fill, flag_count, icon, listing_id, plural, score_text,
                      status_label, verdict_chip, verdict_key)
 from .layout import page
 
@@ -159,9 +159,21 @@ def _removed(removed: list[tuple[int, str, str]], csrf: str) -> str:
 </section>"""
 
 
+def _toast(undo: tuple[int, str] | None, csrf: str) -> str:
+    # shown right after a listing is removed; without JavaScript it simply shows
+    if not undo:
+        return ""
+    pid, name = undo
+    return (f'<div class="toast" id="toast" role="status"><span class="toast__msg">{e(name)} removed.</span>'
+            f'<form method="post" action="/listing/{int(pid)}/restore"><input type="hidden" name="csrf" value="{e(csrf)}">'
+            f'<button class="btn btn--secondary" type="submit">{icon("check")}Undo</button></form>'
+            f'<button class="toast__x" type="button" data-dismiss aria-label="Dismiss">{icon("x")}</button></div>')
+
+
 def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg: Config, today: str, *,
-           nonce: str, csrf: str, account: str, tag: str = "") -> str:
-    """Portfolio. `results` are in rank order; `removed` is (id, name, date) of archived listings."""
+           nonce: str, csrf: str, account: str, tag: str = "", undo: tuple[int, str] | None = None) -> str:
+    """Portfolio. `results` are in rank order; `removed` is (id, name, date) of archived listings.
+    `undo` is (id, name) of a listing just removed: the Undo toast shows for it."""
     two = _two(results)
     if results:
         n = len(results)
@@ -204,6 +216,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
 </section>
 
 {listing}
-{_removed(removed, csrf)}"""
+{_removed(removed, csrf)}
+{_toast(undo, csrf)}"""
     return page("your businesses ranked on a 0 to 100 scale", "portfolio", body,
                 nonce=nonce, csrf=csrf, account=account, tag=tag)
