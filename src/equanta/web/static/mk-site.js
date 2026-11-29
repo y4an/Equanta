@@ -1,0 +1,113 @@
+// Equanta, the signed-out page: the menu, the hero's entrance, the pause discs on the two loops,
+// and the early-access form's checks. Everything here only adds to a page that already works
+// without it: the forms post normally and every section shows its finished state.
+
+const html = document.documentElement;
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---- the menu (under 1024px): one button opens the full sheet, any tap on a link closes it
+const toggle = document.querySelector('.nav__toggle');
+const menu = document.getElementById('menu');
+if (toggle && menu) {
+  const set = (open) => {
+    toggle.setAttribute('aria-expanded', String(open));
+    menu.classList.toggle('is-open', open);
+  };
+  toggle.addEventListener('click', () => set(toggle.getAttribute('aria-expanded') !== 'true'));
+  menu.addEventListener('click', (ev) => { if (ev.target.closest('a')) set(false); });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && menu.classList.contains('is-open')) { set(false); toggle.focus(); } });
+  matchMedia('(min-width: 1024px)').addEventListener('change', () => set(false));
+}
+
+// ---- the nav's button: on the close's screen it focuses the close form, else the hero's
+for (const a of document.querySelectorAll('[data-access-link]')) {
+  a.addEventListener('click', (ev) => {
+    const close = document.getElementById('email-close');
+    const hero = document.getElementById('email-hero');
+    const foot = document.querySelector('footer.closing');
+    const target = close && foot && foot.getBoundingClientRect().top < innerHeight * 0.5 ? close : hero;
+    if (!target) return;
+    ev.preventDefault();
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center', behavior: 'auto' });
+  });
+}
+
+// ---- the hero's entrance: the h1 rises line by line out of word masks, then the rest fades up
+function enter() {
+  const hero = document.querySelector('.hero[data-enter]');
+  if (!hero) return;
+  const h1 = hero.querySelector('h1');
+  const done = () => hero.classList.add('is-entered');
+  if (!html.classList.contains('m-enter') || reduced() || !h1) return done();
+  if (html.classList.contains('m-enter-done')) return done();   // too late: CSS has already shown it
+  const original = h1.innerHTML;
+  const text = h1.textContent;
+  const words = text.trim().split(/\s+/);
+  h1.setAttribute('aria-label', text.trim());
+  h1.textContent = '';
+  const spans = words.map((w, i) => {
+    const outer = document.createElement('span');
+    outer.className = 'm-w';
+    outer.setAttribute('aria-hidden', 'true');
+    const inner = document.createElement('span');
+    inner.className = 'm-w__in';
+    inner.textContent = w;
+    outer.append(inner);
+    h1.append(outer);
+    if (i < words.length - 1) h1.append(' ');
+    return outer;
+  });
+  // one line index per word, from where the browser broke the lines
+  let line = -1, top = null;
+  for (const s of spans) {
+    if (top === null || Math.abs(s.offsetTop - top) > 2) { line += 1; top = s.offsetTop; }
+    s.firstChild.style.setProperty('--l', String(line));
+  }
+  [...hero.querySelectorAll('.hero__c > :not(h1)')].forEach((el, k) => el.style.setProperty('--k', String(k)));
+  hero.classList.add('is-entering');
+  setTimeout(() => {
+    hero.classList.remove('is-entering');
+    h1.innerHTML = original;    // give the h1 its own markup back
+    h1.removeAttribute('aria-label');
+    done();
+  }, 1300);
+}
+try { enter(); } catch (err) { document.querySelector('.hero[data-enter]')?.classList.add('is-entered'); }
+
+// ---- the two loops (the gauge, the diagram): a pause disc on each, from 640px with motion on
+function pausable(host) {
+  if (host.querySelector(':scope > .loop-pause')) return;
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'loop-pause';
+  b.setAttribute('aria-label', 'Pause the animation');
+  b.addEventListener('click', () => {
+    const paused = host.classList.toggle('is-paused');
+    b.setAttribute('aria-label', paused ? 'Play the animation' : 'Pause the animation');
+  });
+  host.append(b);
+}
+for (const loop of document.querySelectorAll('[data-m-loop]')) {
+  const host = loop.closest('.lit') || loop.parentElement;
+  if (host) pausable(host);
+}
+
+// ---- the early-access forms: checked on submit, the reason under the field
+const EMPTY = 'Type your email address to request early access.';
+const NOT_EMAIL = 'That email address is missing an @ or the part after it.';
+const looksLikeEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+for (const form of document.querySelectorAll('form[data-access]')) {
+  const input = form.querySelector('input[name="email"]');
+  const out = form.querySelector('[data-field-error]');
+  if (!input || !out) continue;
+  form.addEventListener('submit', (ev) => {
+    const v = input.value.trim();
+    const why = !v ? EMPTY : !looksLikeEmail(v) ? NOT_EMAIL : '';
+    if (!why) { input.removeAttribute('aria-invalid'); out.textContent = ''; return; }
+    ev.preventDefault();
+    input.setAttribute('aria-invalid', 'true');
+    out.textContent = why;
+    input.focus();
+  });
+}
