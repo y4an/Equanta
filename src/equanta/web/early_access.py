@@ -40,6 +40,28 @@ def unsubscribe_key(secret: bytes, email: str) -> str:
     return hmac.new(secret, b"unsubscribe\0" + email.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
 
 
+# The tag in a link is the first 16 bytes (128 bits) of an HMAC-SHA256, in lower-case hex. Forging one
+# online needs about 2**128 guesses, far beyond any rate a server can take, and the link stays short.
+# Not a tunable: changing it breaks every link already mailed.
+UNSUB_TAG_BYTES = 16
+UNSUB_TAG = re.compile(rf"[0-9a-f]{{{UNSUB_TAG_BYTES * 2}}}")
+
+
+def unsubscribe_tag(secret: bytes, key: str) -> str:
+    """The self-check in an unsubscribe link, made from the key. Its own prefix keeps it apart from
+    the key itself and from every other value made with the site secret. The server can tell a forged
+    link from a real one without asking a store."""
+    mac = hmac.new(secret, b"unsubscribe-tag\0" + key.encode("ascii", "replace"), hashlib.sha256)
+    return mac.digest()[:UNSUB_TAG_BYTES].hex()
+
+
+def tag_ok(secret: bytes, key: str, tag: str) -> bool:
+    """Does this tag belong to this key? Constant-time, and False for anything but a well-formed tag."""
+    if not (is_unsub_key(key) and isinstance(tag, str) and UNSUB_TAG.fullmatch(tag)):
+        return False
+    return hmac.compare_digest(unsubscribe_tag(secret, key).encode("ascii"), tag.encode("ascii"))
+
+
 def is_unsub_key(text) -> bool:
     return isinstance(text, str) and UNSUB_KEY.fullmatch(text) is not None
 
@@ -59,6 +81,9 @@ class EarlyAccess(Protocol):
 
     def has_key(self, key: str) -> bool:
         """Is there a row that holds this key?"""
+
+    def full(self) -> bool:
+        """Is the list at its size cap, so that a new email would be refused?"""
 
     def all(self) -> list[tuple[str, str]]:
         """Every (email, requested_at), oldest first."""
@@ -124,6 +149,10 @@ class MemoryEarlyAccess:
     def has_key(self, key: str) -> bool:
         with self._lock:
             return bool(key) and any(stored == key for _, stored in self._rows.values())
+
+    def full(self) -> bool:
+        with self._lock:
+            return len(self._rows) >= self._max
 
     def all(self) -> list[tuple[str, str]]:
         with self._lock:
@@ -191,6 +220,9 @@ class FileEarlyAccess:
 
     def has_key(self, key: str) -> bool:
         return bool(key) and any(len(r) == 3 and r[2] == key for r in self._read())
+
+    def full(self) -> bool:
+        return len(self._read()) >= self._max
 
     def _write(self, rows: list[list[str]]) -> None:
         _write_json(self.folder, self.path, rows, ".early-access-")
