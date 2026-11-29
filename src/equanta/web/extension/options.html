@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Equanta options</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body class="options">
+  <header class="top">
+    <span class="brand">Equanta</span>
+  </header>
+  <main>
+    <h1 class="title">Connect this extension</h1>
+    <p class="help">Open your Equanta site, go to Settings, choose Create key, and paste the key here. The key stays in this browser only.</p>
+    <form id="form" autocomplete="off">
+      <label class="field" for="site">Site address</label>
+      <input id="site" name="site" type="text" inputmode="url" spellcheck="false" placeholder="https://equanta.co">
+      <label class="field" for="key">Personal key</label>
+      <input id="key" name="key" type="password" spellcheck="false" placeholder="eq_...">
+      <div class="actions">
+        <button id="save" class="btn" type="submit">Save</button>
+        <button id="forget" class="textbtn" type="button">Remove saved key</button>
+      </div>
+    </form>
+    <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+  </main>
+  <footer>
+    <p class="disclaimer">Screening only. Verify tax returns, bank statements, and quality of earnings with a lawyer and accountant before any purchase.</p>
+  </footer>
+</body>
+</html>

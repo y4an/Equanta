@@ -18,6 +18,11 @@ jobs:
         with:
           enable-cache: true
 
+      # Node runs the Chrome extension's unit tests (node --test); the product itself needs no Node
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - run: uv sync --locked
 
       - run: uv run pytest -q

@@ -1,0 +1,84 @@
+/* Equanta extension, Signal bold. Tokens copied from the site's stylesheet.
+   White, black, one strong blue, one red (red flags only). System fonts, nothing loaded. */
+
+:root {
+  --white: #ffffff;
+  --ink: #0a0a0a;
+  --blue: #1237ff;
+  --blue-d: #0a24c9;
+  --blue-l: #e9edff;
+  --g100: #ececec;
+  --g200: #dcdcdc;
+  --g600: #5c5c5c;
+  --red: #c8201a;
+  --red-l: #fdecea;
+
+  --sans: "Geist", "SF Pro Display", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
+  --r-btn: 4px;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--white); color: var(--ink);
+  font: 400 .9375rem/1.5 var(--sans); -webkit-font-smoothing: antialiased;
+}
+body.popup { width: 340px; }
+body.options { max-width: 520px; margin: 0 auto; }
+h1, p, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+.top {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: var(--s3) var(--s4); background: var(--ink); color: var(--white);
+}
+.brand { font-size: 1.125rem; font-weight: 500; letter-spacing: -.035em; }
+main { padding: var(--s4); }
+footer { padding: 0 var(--s4) var(--s4); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 0 var(--s5); border: 1px solid transparent; border-radius: var(--r-btn);
+  background: var(--blue); color: var(--white); font-weight: 500; font-size: 1rem; line-height: 1;
+  cursor: pointer; white-space: nowrap;
+}
+.btn:hover { background: var(--blue-d); }
+.btn:disabled { background: var(--g200); color: var(--g600); cursor: default; }
+.popup .btn { width: 100%; }
+.textbtn {
+  border: 0; background: transparent; color: inherit; font: inherit; font-size: .875rem;
+  text-decoration: underline; cursor: pointer; padding: var(--s1) 0;
+}
+.top .textbtn { color: var(--white); }
+
+.status { margin-top: var(--s3); font-size: .875rem; color: var(--g600); }
+.status--error { color: var(--red); background: var(--red-l); padding: var(--s2) var(--s3); border-radius: var(--r-btn); }
+
+#result { margin-top: var(--s4); }
+.title { font-size: 1.25rem; font-weight: 500; letter-spacing: -.03em; line-height: 1.2; overflow-wrap: anywhere; }
+.lines { margin-top: var(--s2); }
+.line { padding: var(--s1) 0; overflow-wrap: anywhere; }
+.line--scores { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 1.0625rem; letter-spacing: -.03em; }
+.line--verdict { font-weight: 500; color: var(--blue); }
+.line--flag { color: var(--red); padding-left: var(--s4); position: relative; }
+.line--flag::before { content: "!"; position: absolute; left: 0; font-weight: 700; }
+.line--note { color: var(--g600); font-size: .875rem; }
+.open {
+  display: inline-block; margin-top: var(--s3); color: var(--blue); font-weight: 500;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+
+.disclaimer { font-size: .75rem; line-height: 1.4; color: var(--g600); border-top: 1px solid var(--g200); padding-top: var(--s3); }
+
+/* options page */
+.help { margin: var(--s2) 0 var(--s4); color: var(--g600); }
+.field { display: block; margin-top: var(--s3); font-size: .8125rem; font-weight: 500; color: var(--g600); }
+input[type="text"], input[type="password"] {
+  width: 100%; min-height: 44px; margin-top: var(--s1); padding: 0 var(--s3);
+  border: 1px solid var(--ink); border-radius: var(--r-btn); background: var(--white); font-family: var(--mono); font-size: .875rem;
+}
+.actions { display: flex; align-items: center; gap: var(--s4); margin-top: var(--s4); }
