@@ -33,11 +33,13 @@ def render(*, nonce: str, contact: str) -> str:
       <p class="doc__meta">Last updated 29 November 2026. This page covers the early-access form on the Equanta home page.</p>
       <h2>What this form collects</h2>
       <p>Your email address and the time you asked. Nothing else from this form.</p>
-      <p>We also use your connection's IP address briefly to limit abuse; we don't store it.</p>
+      <p>To limit abuse, the server uses your connection's IP address for about an hour. It keeps only a hashed (scrambled) form, in memory, and never writes it to our database. Restarting the server clears it. Our hosting provider may keep its own request logs, which can include IP addresses.</p>
+      <h2>Cookies</h2>
+      <p>The Equanta home page sets one cookie, called __Host-eq_csrf. It checks that the early-access form was sent from this site. It holds a random value and no personal data, and it lasts 30 days. This page sets no cookies. There are no advertising or tracking cookies. Signing in to the private site sets two more cookies to keep you signed in; using this form does not.</p>
       <h2>Why we keep your email</h2>
-      <p>We'll only email you about Equanta's early access and launch. Every email from us says how to stop them.</p>
+      <p>We'll only email you about Equanta's early access and launch. We haven't sent any emails yet. Each one we send will include a simple way to stop them.</p>
       <h2>Where your email is stored</h2>
-      <p>With our hosting and email providers. We never sell or share your email.</p>
+      <p>With our hosting and database providers. We never sell or share your email.</p>
       {removal_block}
       <h2>Screening only</h2>
       <p>Equanta screens business listings from the numbers they state. It is not financial advice.</p>
