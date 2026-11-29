@@ -101,23 +101,30 @@ def test_unsafe_listing_link_refused(url):
 def test_blank_listing_link_allowed():
     d = doc()
     d["listings"][0]["source_url"] = ""
+    d["listings"][0]["ratings"]["hands_off"]["evidence"] = ["https://example.com/report"]  # no own link to cite
     assert check_import(validate(d), DEFAULT)
 
 
-def test_id_with_more_than_18_digits_refused():
+def test_ids_and_next_id_stay_below_the_last_18_digit_number():
+    top = 10**(importcheck.MAX_ID_DIGITS - 1)  # adds can then never reach a 19-digit ID
     d = doc()
     d["listings"][0]["id"] = 10**18  # 19 digits
     d["next_id"] = 10**18 + 1
     assert refused(d) == importcheck.ID_TOO_BIG
     d = doc()
-    d["next_id"] = 10**18
+    d["next_id"] = top + 1
+    assert refused(d) == importcheck.ID_TOO_BIG
+    d = doc()
+    d["listings"][0]["id"] = top  # next_id would have to be above it, so too big
+    d["next_id"] = top + 1
     assert refused(d) == importcheck.ID_TOO_BIG
 
 
-def test_id_with_18_digits_is_fine():
+def test_next_id_at_the_limit_is_fine():
+    top = 10**(importcheck.MAX_ID_DIGITS - 1)
     d = doc()
-    d["listings"][0]["id"] = 10**18 - 2
-    d["next_id"] = 10**18 - 1
+    d["listings"][0]["id"] = top - 1
+    d["next_id"] = top
     assert check_import(validate(d), DEFAULT)
 
 
@@ -140,6 +147,7 @@ def test_same_link_twice_among_live_listings_refused():
 def test_same_link_in_the_archive_is_fine():
     d = doc()
     d["archived"][0]["source_url"] = d["listings"][0]["source_url"]
+    d["archived"][0]["ratings"]["hands_off"]["evidence"] = [d["listings"][0]["source_url"]]
     assert check_import(validate(d), DEFAULT)
 
 
@@ -174,3 +182,105 @@ def test_refusals_never_echo_the_document():
     d = doc()
     d["listings"][0]["SECRET-KEY"] = 1
     assert "SECRET" not in refused(d)
+
+
+# --- bad text anywhere ---
+
+BAD_TEXTS = {"nul": "ab\x00cd", "lone surrogate": "ab\ud800cd"}
+
+
+@pytest.mark.parametrize("bad", BAD_TEXTS.values(), ids=BAD_TEXTS)
+def test_nul_and_lone_surrogate_refused_in_values(bad):
+    places = [
+        lambda d: d["listings"][0]["fields"].update(name=bad),
+        lambda d: d["listings"][0]["quotes"].update(sde=bad),
+        lambda d: d["listings"][0].update(note=bad),
+        lambda d: d["archived"][0].update(note=bad),
+        lambda d: d["listings"][0]["history"][0]["changes"].update(sde=["a", bad]),
+        lambda d: d["listings"][0]["research"]["deep"]["findings"][0].update(text=bad),
+        lambda d: d["listings"][0]["ratings"]["hands_off"].update(reason=bad),
+    ]
+    for edit in places:
+        d = doc()
+        edit(d)
+        assert refused(d) == importcheck.BAD_TEXT
+
+
+@pytest.mark.parametrize("bad", BAD_TEXTS.values(), ids=BAD_TEXTS)
+def test_nul_and_lone_surrogate_refused_in_keys(bad):
+    # on its own, whatever the other checks do
+    with pytest.raises(PortfolioError) as e:
+        importcheck._check_text({"listings": [{"extra": {bad: 1}}]})
+    assert str(e.value) == importcheck.BAD_TEXT
+
+
+def test_ordinary_text_with_accents_and_emoji_is_fine():
+    d = doc()
+    d["listings"][0]["note"] = "Café owner, très bien \U0001f600 \u2014 call back"
+    assert check_import(validate(d), DEFAULT)
+
+
+# --- the limits research and ratings are saved under ---
+
+def test_too_many_findings_refused():
+    d = doc()
+    run = d["listings"][0]["research"]["deep"]
+    run["findings"] = [run["findings"][0]] * (DEFAULT.research.max_findings + 1)
+    assert "findings" in refused(d)
+
+
+def test_too_many_sources_in_a_finding_refused():
+    d = doc()
+    f = d["listings"][0]["research"]["deep"]["findings"][0]
+    f["sources"] = [{"title": "t", "url": f"https://example.com/s{i}"}
+                    for i in range(DEFAULT.research.max_sources_per_finding + 1)]
+    assert "sources" in refused(d)
+
+
+def test_findings_and_sources_at_the_limit_are_fine():
+    d = doc()
+    f = d["listings"][0]["research"]["deep"]["findings"][0]
+    f["sources"] = [{"title": "t", "url": f"https://example.com/s{i}"}
+                    for i in range(DEFAULT.research.max_sources_per_finding)]
+    d["listings"][0]["research"]["deep"]["findings"] = [f] * DEFAULT.research.max_findings
+    assert check_import(validate(d), DEFAULT)
+
+
+@pytest.mark.parametrize("n", [0, -1, DEFAULT.research.max_researchers + 1])
+def test_researchers_outside_the_range_refused(n):
+    d = doc()
+    d["listings"][0]["research"]["deep"]["researchers"] = n
+    assert "researchers" in refused(d)
+
+
+@pytest.mark.parametrize("n", [1, DEFAULT.research.max_researchers])
+def test_researchers_in_range_fine(n):
+    d = doc()
+    d["listings"][0]["research"]["deep"]["researchers"] = n
+    assert check_import(validate(d), DEFAULT)
+
+
+def test_rating_evidence_must_be_the_listings_own_link_or_its_research_source():
+    d = doc()
+    r = d["listings"][0]["ratings"]["hands_off"]
+    r["evidence"] = ["https://example.com/report"]  # a saved research source of this listing
+    assert check_import(validate(d), DEFAULT)
+    r["evidence"] = [d["listings"][0]["source_url"] + "?utm_source=x"]  # same page, tracking added
+    assert check_import(validate(d), DEFAULT)
+    r["evidence"] = ["https://example.com/elsewhere"]
+    assert "evidence" in refused(d)
+    r["evidence"] = [d["listings"][1]["source_url"]]  # another listing's link is not this one's
+    assert "evidence" in refused(d)
+
+
+def test_too_many_evidence_links_refused():
+    d = doc()
+    d["listings"][0]["ratings"]["hands_off"]["evidence"] = (
+        [d["listings"][0]["source_url"]] * (DEFAULT.research.max_sources_per_finding + 1))
+    assert "evidence" in refused(d)
+
+
+def test_archived_listings_are_held_to_the_same_limits():
+    d = doc()
+    d["archived"][0]["ratings"]["hands_off"]["evidence"] = ["https://example.com/elsewhere"]
+    assert "evidence" in refused(d)
