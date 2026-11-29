@@ -20,7 +20,7 @@ def _removal(contact: str) -> str:
         return ""
     # quote() keeps the address one mailto target (no extra headers or recipients); e() escapes both.
     href = "mailto:" + quote(contact, safe="@.+-_")
-    return f'<p>Email <a class="link" href="{e(href)}">{e(contact)}</a> and we\'ll remove your address.</p>'
+    return f'<p>Email <a class="link" href="{e(href)}">{e(contact)}</a> and we\'ll remove your address. We keep only a scrambled code, as when you unsubscribe, so you won\'t be added back.</p>'
 
 
 OPT_OUT_SCRIPT = "/static/mk-analytics-optout.js"  # sets or clears localStorage "va-disable", which the analytics stub honours

@@ -4,10 +4,12 @@ A forged one-click POST is never rate-limited (a real opt-out must never fail), 
 server drop it without asking a store. A forged link gets the same page as a real one.
 """
 
+import logging
 import re
 
 import pytest
 
+from conftest import DEFAULT
 from equanta.web.early_access import (FileDoNotEmail, FileEarlyAccess, MemoryDoNotEmail, MemoryEarlyAccess,
                                       unsubscribe_tag)
 from test_web_early_access import ROWS, STORED, WHO, make, send
@@ -28,6 +30,10 @@ class CountedEarly(MemoryEarlyAccess):
     def remove_key(self, key):
         CALLS.append("early.remove_key")
         return super().remove_key(key)
+
+    def full(self):
+        CALLS.append("early.full")
+        return super().full()
 
     def all(self):
         CALLS.append("early.all")
@@ -70,42 +76,53 @@ FORGED = {
 
 # --- a forged tag costs no store call and looks like a real link ---
 
+def _invalid_page(r):
+    assert r.status == 400
+    text = plain(r)
+    assert "This link isn't valid." in text
+    assert f"Email {DEFAULT.site.contact_email} and we'll remove you." in text
+    assert "unsubscribed" not in text.lower() and "Yes, unsubscribe" not in text
+    assert r.header("Cache-Control") == "no-store" and r.header("Referrer-Policy") == "no-referrer"
+    assert r.set_cookies == []
+
+
 @pytest.mark.parametrize("how", FORGED)
 @pytest.mark.parametrize("post", ["one_click", "form"])
-def test_a_forged_tag_post_makes_no_store_call_and_shows_the_real_page(how, post):
+def test_a_wrong_tag_post_says_the_link_is_not_valid_and_makes_no_store_call(how, post, caplog):
+    caplog.set_level(logging.DEBUG)
     env, store = counted()
     bad = f"/unsubscribe/{KEY}/{FORGED[how]}"
     send_post = (lambda b, p: one_click(b, path=p)) if post == "one_click" else (
         lambda b, p: b.request("POST", p, raw=b""))
-    forged = send_post(env.browser(), bad)
+    r = send_post(env.browser(), bad)
+    _invalid_page(r)
     assert CALLS == []  # nothing was looked up, written or deleted
-    assert forged.status == 200 and "You're unsubscribed." in plain(forged)
     assert [e for e, _ in store.all()] == [STORED]  # the real row is untouched
-    CALLS.clear()
-    real = send_post(env.browser(), PATH)
-    assert real.status == 200 and CALLS  # a valid tag does reach the store
-    assert shape(forged, tag=FORGED[how]) == shape(real)
-    assert (forged.header("Cache-Control"), forged.header("Referrer-Policy"), forged.set_cookies) == (
-        real.header("Cache-Control"), real.header("Referrer-Policy"), real.set_cookies)
+    # one warning, with no key, tag or address in it
+    lines = [x.getMessage() for x in caplog.records if x.levelno >= logging.WARNING]
+    assert lines == ["unsubscribe tag mismatch"]
+    for text in (caplog.text, r.body):
+        assert KEY not in text and FORGED[how] not in text and STORED not in text and "example.com" not in text.replace(
+            DEFAULT.site.contact_email, "")
 
 
-def test_many_forged_posts_from_one_address_all_get_the_page_and_touch_nothing():
+def test_many_forged_posts_from_one_address_all_get_the_400_page_and_touch_nothing():
     env, store = counted()
     b = env.browser()
     for i in range(LIMIT * 3):
-        r = one_click(b, path=f"/unsubscribe/{i:064x}/{i:032x}")
-        assert r.status == 200 and "You're unsubscribed." in plain(r)
+        _invalid_page(one_click(b, path=f"/unsubscribe/{i:064x}/{i:032x}"))
     assert CALLS == [] and [e for e, _ in store.all()] == [STORED]
 
 
 @pytest.mark.parametrize("how", FORGED)
-def test_a_forged_tag_get_shows_the_same_page_as_a_real_one_and_reads_nothing(how):
+def test_a_wrong_tag_get_shows_the_same_honest_400_page_and_reads_nothing(how):
     env, _ = counted()
-    forged = env.browser().get(f"/unsubscribe/{KEY}/{FORGED[how]}")
-    real = env.browser().get(PATH)
+    r = env.browser().get(f"/unsubscribe/{KEY}/{FORGED[how]}")
+    _invalid_page(r)
     assert CALLS == []
-    assert forged.status == 200 and "<h1>Are you sure?</h1>" in forged.body
-    assert shape(forged, tag=FORGED[how]) == shape(real)
+    # the same page whatever the key or tag
+    other = env.browser().get(f"/unsubscribe/{'2' * 64}/{'3' * 32}")
+    assert (r.status, norm(r.body)) == (other.status, norm(other.body))
 
 
 def test_a_link_with_no_tag_is_a_404_and_touches_nothing():
@@ -133,16 +150,29 @@ def test_the_form_on_the_page_posts_to_the_same_link_with_its_tag():
     assert env.browser().request("POST", action, raw=b"").status == 200 and store.all() == []
 
 
-def test_links_made_with_an_old_secret_remove_nothing():
-    # documented limit: after a secret change every mailed link stops working (see the README)
+def test_links_made_with_an_old_secret_are_refused_honestly_and_remove_nothing():
+    # documented limit: after a secret change every mailed link stops working (see the README), and the
+    # page says so instead of claiming the person was removed
     from equanta.web.site import make_site
     from test_web_site import Browser
     env, store = listed()
     other = make_site(env.cfg, env.store_for, env.auth, env.keys, secret=b"another-secret-of-32-bytes-long!!",
                       secure_cookies=False, views=env.views, today=lambda: "2026-11-27", clock=env.clock,
                       early_access=store, do_not_email=env.dne)
-    one_click(Browser(other), path=PATH)
+    r = one_click(Browser(other), path=PATH)
+    _invalid_page(r)
     assert [e for e, _ in store.all()] == [STORED]
+    _invalid_page(Browser(other).get(PATH))
+
+
+def test_a_valid_tag_lists_the_key_even_when_no_row_holds_it():
+    env, store = counted()
+    store.remove_key(KEY)  # the row was removed by hand
+    CALLS.clear()
+    r = one_click(env.browser())
+    assert r.status == 200 and "You're unsubscribed." in plain(r)
+    assert env.dne.has(KEY) is True  # the tag proves we made the key
+    assert CALLS.index("dne.add") < CALLS.index("early.remove_key")  # listed first, then the row is deleted
 
 
 # --- sign-up: a listed address gets comparable store work ---
@@ -161,6 +191,7 @@ def test_a_listed_address_still_does_store_round_trips_like_any_other_sign_up():
     fresh_calls = _sign_up_calls(env, "someone.new@example.com")
     assert "dne.add" in listed_calls and "early.has_key" in listed_calls
     assert len(listed_calls) >= len(fresh_calls) > 1
+    assert "early.full" in listed_calls
     assert [e for e, _ in store.all()] == ["someone.new@example.com"]  # the listed address was still not kept
 
 
@@ -176,7 +207,7 @@ def test_with_supabase_a_listed_and_an_unlisted_sign_up_make_the_same_kinds_of_c
     rest.calls.clear()
     send(env.browser(), {"email": "someone.new@example.com"})
     fresh_kinds = sorted(c[0] for c in rest.calls)
-    assert listed_kinds == fresh_kinds and listed_kinds.count("POST") >= 1
+    assert listed_kinds == fresh_kinds == ["GET", "GET", "GET", "POST"]  # four round trips each
 
 
 # --- sign-up: the race with an unsubscribe ---
@@ -244,3 +275,93 @@ def test_the_sign_up_without_a_race_does_not_remove_its_own_row():
     send(env.browser(), {"email": WHO})
     assert "early.remove" not in EVENTS and [e for e, _ in store.all()] == [STORED]
 
+
+
+# --- a store failure or the size cap on the listed path ---
+
+def _refunded(env):
+    """The sign-up allowance is unused: the same address can try as often as the limit allows, over again."""
+    from test_web_early_access import send as _send
+    limit = DEFAULT.site.early_access_max_per_window
+    return [_send(env.browser(), {"email": WHO}).status for _ in range(limit + 2)]
+
+
+@pytest.mark.parametrize("broken", ["has_key", "add", "remove_key", "full"])
+def test_a_store_failure_in_the_listed_path_is_a_502_and_is_refunded(broken, caplog):
+    caplog.set_level(logging.DEBUG)
+
+    class Flaky(CountedEarly):
+        down = False
+
+        def _maybe(self, name):
+            if self.down and name == broken:
+                raise RuntimeError(f"SECRET-DB-DETAIL {STORED}")
+
+        def has_key(self, key):
+            self._maybe("has_key")
+            return super().has_key(key)
+
+        def remove_key(self, key):
+            self._maybe("remove_key")
+            return super().remove_key(key)
+
+        def full(self):
+            self._maybe("full")
+            return super().full()
+
+    class FlakyDne(CountedDne):
+        down = False
+
+        def add(self, key, when):
+            if self.down and broken == "add":
+                raise RuntimeError(f"SECRET-DB-DETAIL {STORED}")
+            super().add(key, when)
+
+    early, dne = Flaky(ROWS), FlakyDne()
+    env, _ = listed(early_access=early, do_not_email=dne)
+    one_click(env.browser())
+    early.add(STORED, "t", KEY)  # a stray row, so the removal runs too
+    early.down = dne.down = True
+    # more tries than one address is allowed: a failed try never uses up the allowance
+    for _ in range(DEFAULT.site.early_access_max_per_window + 2):
+        r = send(env.browser(), {"email": WHO})
+        assert r.status == 502 and "try again" in r.body.lower()
+    assert "SECRET-DB-DETAIL" not in r.body + caplog.text and STORED not in caplog.text
+
+
+def test_a_listed_address_at_the_size_cap_gets_the_same_503_as_a_new_one_and_is_refunded():
+    small = 2
+    early, dne = MemoryEarlyAccess(small), MemoryDoNotEmail()
+    env, _ = make(early_access=early, do_not_email=dne)
+    dne.add(unsubscribe_key_for(STORED), "t")
+    early.add("a@example.com", "t", "1" * 64)
+    early.add("b@example.com", "t", "2" * 64)
+    assert early.full()
+    listed_try = send(env.browser(), {"email": WHO})
+    new_try = send(env.browser(), {"email": "someone.new@example.com"})
+    assert (listed_try.status, listed_try.header("Cache-Control")) == (new_try.status, new_try.header("Cache-Control")) == (
+        503, new_try.header("Cache-Control"))
+    assert [e for e, _ in early.all()] == ["a@example.com", "b@example.com"]
+    # refunded: trying again is not rate-limited
+    for _ in range(DEFAULT.site.early_access_max_per_window + 2):
+        assert send(env.browser(), {"email": WHO}).status == 503
+
+
+def unsubscribe_key_for(email):
+    from equanta.web.early_access import unsubscribe_key
+    return unsubscribe_key(SECRET, email)
+
+
+@pytest.mark.parametrize("kind", ["memory", "file", "supabase"])
+def test_every_store_says_when_it_is_full(kind, tmp_path):
+    from equanta.web.early_access import FileEarlyAccess as _F
+    from equanta.web.supabase import SupabaseEarlyAccess
+    from test_web_supabase import FakeRest
+    stores = {"memory": lambda: MemoryEarlyAccess(2), "file": lambda: _F(tmp_path, 2),
+              "supabase": lambda: SupabaseEarlyAccess(FakeRest(), 10, 2)}
+    store = stores[kind]()
+    assert store.full() is False
+    store.add("a@example.com", "t", "1" * 64)
+    assert store.full() is False
+    store.add("b@example.com", "t", "2" * 64)
+    assert store.full() is True

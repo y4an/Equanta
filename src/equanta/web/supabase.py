@@ -264,14 +264,14 @@ class SupabaseEarlyAccess:
         self._page = page_rows  # rows asked for per call; the database may send fewer
         self._max = max_rows  # the list never grows past this
 
-    def _full(self) -> bool:
+    def full(self) -> bool:
         # is there a row at position max_rows? (one small read, no row counting)
         rows = self._rest.request(
             "GET", "early_access", {"select": "email", "limit": "1", "offset": str(self._max - 1)})
         return bool(rows)
 
     def add(self, email: str, when: str, key: str) -> bool:
-        if self._full():
+        if self.full():
             # a stored email is not a new row: it is never refused, and a row with no key still gets one
             rows = self._rest.request("GET", "early_access",
                                       {"select": "unsub_key", "email": f"eq.{email}", "limit": "1"})

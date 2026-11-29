@@ -71,11 +71,14 @@ alter table do_not_email enable row level security;
 -- ignored (on conflict do nothing), so the first date stays. Only a well-formed key is copied.
 -- Note: a row deleted just to erase a test sign-up leaves its scrambled key behind too, so that address
 -- cannot sign up again. Take its key off do_not_email by hand if that was not wanted.
+-- The function is deliberately not security definer: it runs with the caller's own rights (the server's
+-- service role or the owner in the table editor), both of which can write do_not_email, and an empty
+-- search_path with the schema written out stops anything else from taking its place.
 create or replace function early_access_remember_unsub() returns trigger
-language plpgsql set search_path = public as $$
+language plpgsql set search_path = '' as $$
 begin
     if old.unsub_key ~ '^[0-9a-f]{64}$' then
-        insert into do_not_email (unsub_key) values (old.unsub_key) on conflict do nothing;
+        insert into public.do_not_email (unsub_key) values (old.unsub_key) on conflict do nothing;
     end if;
     return old;
 end;
@@ -84,6 +87,19 @@ revoke all on function early_access_remember_unsub() from public, anon, authenti
 drop trigger if exists early_access_remember_unsub on early_access;
 create trigger early_access_remember_unsub after delete on early_access
     for each row execute function early_access_remember_unsub();
+
+-- A truncate skips row triggers, so it would delete every row and lose every key unlisted. Refuse it.
+-- To empty the table on purpose, drop this trigger first (and copy the keys to do_not_email).
+create or replace function early_access_no_truncate() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+    raise exception 'truncate on early_access is refused: it would drop unsubscribe keys unlisted';
+end;
+$$;
+revoke all on function early_access_no_truncate() from public, anon, authenticated;
+drop trigger if exists early_access_no_truncate on early_access;
+create trigger early_access_no_truncate before truncate on early_access
+    for each statement execute function early_access_no_truncate();
 
 -- Supabase grants new public tables to anon and authenticated by default.
 -- Take that away, so row level security is not the only lock.

@@ -448,7 +448,7 @@ def test_the_list_is_written_before_the_row_is_deleted():
     env, store = listed(early_access=LoggedEarly(ROWS), do_not_email=LoggedDne())
     EVENTS.clear()
     one_click(env.browser())
-    assert EVENTS == ["early.has_key", "dne.add", "early.remove"]
+    assert EVENTS == ["dne.add", "early.remove"]  # the tag proves the key, so no lookup first
 
 
 def test_if_the_list_cannot_be_written_nothing_is_deleted_and_nobody_is_told_they_are_unsubscribed():
@@ -459,17 +459,6 @@ def test_if_the_list_cannot_be_written_nothing_is_deleted_and_nobody_is_told_the
         assert "unsubscribed" not in r.body.lower()
         assert "SECRET-DB-DETAIL" not in r.body and STORED not in r.body
         assert [e for e, _ in store.all()] == [STORED]  # still there: a retry can finish the job
-
-
-def test_if_the_check_for_the_row_fails_nothing_changes():
-    class HasDown(MemoryEarlyAccess):
-        def has_key(self, key):
-            raise RuntimeError("SECRET-DB-DETAIL")
-
-    env, _ = listed(early_access=HasDown(ROWS))
-    r = one_click(env.browser())
-    assert r.status == 502 and "unsubscribed" not in r.body.lower()
-    assert env.dne.has(KEY) is False
 
 
 def test_if_the_delete_fails_after_the_list_was_written_it_says_try_again_and_the_retry_finishes():
@@ -491,14 +480,12 @@ def test_a_second_click_after_the_row_is_gone_is_still_done():
     assert env.dne.has(KEY) is True
 
 
-def test_a_key_that_matches_no_row_is_not_stored_so_forged_keys_cannot_fill_the_list():
+def test_forged_keys_cannot_fill_the_list_because_they_have_no_valid_tag():
     env, store = listed()
-    r = one_click(env.browser(), path=link("0" * 64))
-    assert r.status == 200 and "You're unsubscribed." in plain(r)  # the same page for any well-formed key
     for i in range(50):
-        one_click(env.browser(), path=link(f"{i + 1:064x}"))
+        r = one_click(env.browser(), path=f"/unsubscribe/{i:064x}/{'0' * 32}")
+        assert r.status == 400
     assert env.dne._keys == {}  # nothing was added
-    assert [e for e, _ in store.all()] == [STORED]
 
 
 def test_the_page_view_never_touches_either_list():

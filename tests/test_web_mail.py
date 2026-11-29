@@ -25,7 +25,8 @@ REASON = "You're getting this because you asked for Equanta early access."
 
 def compose(**over):
     args = dict(email=EMAIL, key=KEY, subject="Equanta is open", text="Hello.\n",
-                origin=ORIGIN, postal_address=POSTAL, contact=CONTACT, secret=SECRET)
+                origin=ORIGIN, postal_address=POSTAL, contact=CONTACT, secret=SECRET,
+                secret_min_bytes=DEFAULT.site.secret_min_bytes)
     args.update(over)
     return compose_early_access(args.pop("email"), args.pop("key"), args.pop("subject"), args.pop("text"), **args)
 
@@ -82,11 +83,11 @@ def test_the_sender_has_no_way_to_allow_http():
     store.add(EMAIL, "t", KEY)
     with pytest.raises(TypeError):
         send_early_access(store, MemoryMailer(), "s", "t", origin="http://localhost", postal_address=POSTAL,
-                          contact=CONTACT, secret=SECRET, do_not_email=MemoryDoNotEmail(),
+                          contact=CONTACT, secret=SECRET, secret_min_bytes=32, do_not_email=MemoryDoNotEmail(),
                           allow_insecure_for_tests=True)
     with pytest.raises(MailError, match="origin"):
         send_early_access(store, MemoryMailer(), "s", "t", origin="http://localhost", postal_address=POSTAL,
-                          contact=CONTACT, secret=SECRET, do_not_email=MemoryDoNotEmail())
+                          contact=CONTACT, secret=SECRET, secret_min_bytes=32, do_not_email=MemoryDoNotEmail())
 
 
 # --- what it refuses ---
@@ -143,7 +144,7 @@ def stored(*rows):
 
 def send(store, mailer, **over):
     args = dict(subject="Equanta is open", text="Hello.\n", origin=ORIGIN, postal_address=POSTAL, contact=CONTACT,
-                secret=SECRET, do_not_email=MemoryDoNotEmail())
+                secret=SECRET, secret_min_bytes=DEFAULT.site.secret_min_bytes, do_not_email=MemoryDoNotEmail())
     args.update(over)
     return send_early_access(store, mailer, **args)
 
@@ -249,7 +250,7 @@ def test_send_skips_anyone_on_the_do_not_email_list_and_counts_them_as_skipped()
 def test_send_cannot_be_called_without_the_do_not_email_list():
     with pytest.raises(TypeError):
         send_early_access(stored((EMAIL, KEY)), MemoryMailer(), "s", "t", origin=ORIGIN, postal_address=POSTAL,
-                          contact=CONTACT, secret=SECRET)
+                          contact=CONTACT, secret=SECRET, secret_min_bytes=32)
 
 
 def test_an_unreadable_do_not_email_list_stops_the_send_before_that_message():
@@ -290,7 +291,7 @@ def test_every_message_from_a_send_has_its_own_valid_tag():
         assert key_ == key and tag_ok(SECRET, key, tag)
 
 
-@pytest.mark.parametrize("secret", [None, b"", "text"])
+@pytest.mark.parametrize("secret", [None, b"", "text", b"s" * 31])
 def test_a_message_cannot_be_built_without_the_secret(secret):
     with pytest.raises(MailError, match="secret"):
         compose(secret=secret)
@@ -298,3 +299,10 @@ def test_a_message_cannot_be_built_without_the_secret(secret):
 
 def test_a_different_secret_makes_a_different_tag():
     assert compose(secret=b"t" * 32)["List-Unsubscribe"] != compose()["List-Unsubscribe"]
+
+
+def test_a_secret_shorter_than_the_sites_minimum_is_refused_and_one_at_the_minimum_is_not():
+    minimum = DEFAULT.site.secret_min_bytes
+    with pytest.raises(MailError, match="secret"):
+        compose(secret=b"s" * (minimum - 1))
+    compose(secret=b"s" * minimum)

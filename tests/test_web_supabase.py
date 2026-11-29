@@ -848,12 +848,22 @@ def test_schema_has_the_do_not_email_table_locked():
     assert "do_not_email" in revoke and "early_access" in revoke
 
 
-def test_schema_remembers_a_key_when_a_row_is_deleted_by_hand():
+def test_schema_text_has_the_delete_trigger_the_truncate_guard_and_a_locked_search_path():
     sql = re.sub(r"\s+", " ", _schema().lower())
     assert "create or replace function early_access_remember_unsub() returns trigger" in sql
     assert re.search(r"create trigger early_access_remember_unsub after delete on early_access for each row "
                      r"execute function early_access_remember_unsub\(\)", sql)
-    assert "insert into do_not_email (unsub_key) values (old.unsub_key) on conflict do nothing" in sql
+    assert "insert into public.do_not_email (unsub_key) values (old.unsub_key) on conflict do nothing" in sql
     assert "revoke all on function early_access_remember_unsub() from public, anon, authenticated" in sql
     # safe to run again
     assert "drop trigger if exists early_access_remember_unsub on early_access" in sql
+    # the function names the schema, has an empty search_path and is deliberately not security definer
+    assert "set search_path = '' as" in sql and "insert into public.do_not_email" in sql
+    assert "security definer" not in sql  # comments are stripped by _schema: this is the code only
+    assert "deliberately not security definer" in re.sub(r"\s+", " ", re.sub(r"\n--", "", SCHEMA.read_text().lower()))
+    # truncate skips row triggers, so it is refused before it runs; safe to run again
+    assert "create or replace function early_access_no_truncate() returns trigger" in sql
+    assert "raise exception" in sql
+    assert re.search(r"create trigger early_access_no_truncate before truncate on early_access for each statement "
+                     r"execute function early_access_no_truncate\(\)", sql)
+    assert "drop trigger if exists early_access_no_truncate on early_access" in sql

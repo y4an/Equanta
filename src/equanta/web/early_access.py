@@ -82,6 +82,9 @@ class EarlyAccess(Protocol):
     def has_key(self, key: str) -> bool:
         """Is there a row that holds this key?"""
 
+    def full(self) -> bool:
+        """Is the list at its size cap, so that a new email would be refused?"""
+
     def all(self) -> list[tuple[str, str]]:
         """Every (email, requested_at), oldest first."""
 
@@ -146,6 +149,10 @@ class MemoryEarlyAccess:
     def has_key(self, key: str) -> bool:
         with self._lock:
             return bool(key) and any(stored == key for _, stored in self._rows.values())
+
+    def full(self) -> bool:
+        with self._lock:
+            return len(self._rows) >= self._max
 
     def all(self) -> list[tuple[str, str]]:
         with self._lock:
@@ -213,6 +220,9 @@ class FileEarlyAccess:
 
     def has_key(self, key: str) -> bool:
         return bool(key) and any(len(r) == 3 and r[2] == key for r in self._read())
+
+    def full(self) -> bool:
+        return len(self._read()) >= self._max
 
     def _write(self, rows: list[list[str]]) -> None:
         _write_json(self.folder, self.path, rows, ".early-access-")

@@ -85,7 +85,7 @@ def _check_sender(origin, postal_address, contact, allow_insecure_for_tests: boo
 
 def compose_early_access(email: str, key: str, subject: str, text: str, *,
                          origin: str, postal_address: str, contact: str, secret: bytes,
-                         allow_insecure_for_tests: bool = False) -> EmailMessage:
+                         secret_min_bytes: int, allow_insecure_for_tests: bool = False) -> EmailMessage:
     """One message for one person, with both unsubscribe headers and the footer.
     allow_insecure_for_tests lets a localhost http origin through; nothing in the product sets it."""
     _check_sender(origin, postal_address, contact, allow_insecure_for_tests)
@@ -96,8 +96,9 @@ def compose_early_access(email: str, key: str, subject: str, text: str, *,
     # printable only: no line breaks (\n \r \x0b \x0c \x1c-\x1e \x85 U+2028 U+2029) and no control characters
     if not isinstance(subject, str) or not subject.isprintable():
         raise MailError("The subject must be one line of printable characters.")
-    if not isinstance(secret, bytes) or not secret:
-        raise MailError("The site secret is required: the unsubscribe link carries a tag made with it.")
+    if not isinstance(secret, bytes) or len(secret) < secret_min_bytes:
+        raise MailError(f"The site secret is required, at least {secret_min_bytes} bytes: "
+                        "the unsubscribe link carries a tag made with it.")
     link = f"{origin}/unsubscribe/{key}/{unsubscribe_tag(secret, key)}"
     msg = EmailMessage()
     msg["To"] = email
@@ -111,7 +112,7 @@ def compose_early_access(email: str, key: str, subject: str, text: str, *,
 
 def send_early_access(store: EarlyAccess, mailer: Mailer, subject: str, text: str, *,
                       origin: str, postal_address: str, contact: str, secret: bytes,
-                      do_not_email: DoNotEmail) -> SendCounts:
+                      secret_min_bytes: int, do_not_email: DoNotEmail) -> SendCounts:
     """Send to every stored row that has a key; rows without one are skipped, never mailed.
     A row whose key is on do_not_email is skipped too (a second lock: an unsubscribe deletes the row,
     so this only matters if a row is somehow still there). Both kinds count as skipped. The list is
@@ -129,6 +130,7 @@ def send_early_access(store: EarlyAccess, mailer: Mailer, subject: str, text: st
             skipped += 1
             continue
         mailer.send(compose_early_access(email, key, subject, text, origin=origin,
-                                         postal_address=postal_address, contact=contact, secret=secret))
+                                         postal_address=postal_address, contact=contact, secret=secret,
+                                         secret_min_bytes=secret_min_bytes))
         sent += 1
     return SendCounts(sent, skipped)

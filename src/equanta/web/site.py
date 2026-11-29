@@ -891,10 +891,10 @@ class _Site:
     def _keep_sign_up(self, email: str, key: str) -> None:
         """Store the sign-up unless this key is on do_not_email. The visitor sees the same page either way.
 
-        Both paths do the same kind of store work (about three reads and a write), so how long the reply
-        takes does not say whether an address unsubscribed. A listed address keeps nothing; the extra
-        calls are real work, not padding: look for a stray row to remove, and write the key again (a
-        repeat is ignored, the first date stays).
+        A listed address keeps nothing, but it does real store work of the same kinds as a new one (on
+        Supabase, three reads and a write each), so the reply time does not say who unsubscribed: look
+        for a stray row and remove it, write the key again (a repeat is ignored, the first date stays),
+        and check the size cap, because at the cap a new address is refused and a listed one must be too.
 
         A sign-up can race an unsubscribe: it finds the key not listed, the unsubscribe lists the key and
         deletes the row, and then the sign-up adds the row again. So after adding, the list is read again
@@ -903,9 +903,10 @@ class _Site:
         if self.do_not_email.has(key):
             stray = self.early_access.has_key(key)
             self.do_not_email.add(key, when)
-            self.do_not_email.has(key)
             if stray:
                 self.early_access.remove_key(key)
+            if self.early_access.full():
+                raise EarlyAccessFull()
             return
         self.early_access.add(email, when, key)  # a repeat is quietly a success
         if self.do_not_email.has(key):
@@ -946,13 +947,22 @@ class _Site:
         out.headers.append(("Retry-After", str(wait)))
         return out
 
+    def _bad_link(self, req: _Req) -> _Out:
+        """The page for a link whose tag does not belong to its key. Whether a tag is real depends only on
+        the secret, so saying so leaks nothing about who is listed. No store is read, and the log line holds
+        no key, tag or address."""
+        _LOG.warning("unsubscribe tag mismatch")
+        return self._unsub_out(req, 400, "This link isn't valid",
+                               f"This link isn't valid. Email {self.cfg.site.contact_email} and we'll remove you.")
+
     def unsubscribe_page(self, req: _Req, key: str, tag: str) -> _Out:
         """The link in an email: asks once, removes nothing (mail scanners and previews fetch GET links).
-        The page never reads a store, so it is the same for any well-formed key and tag: showing it
-        for a forged tag tells nobody whether a tag is real. The POST does the checking."""
+        The page never reads a store. A link with a wrong tag was not made by us and gets the plain 400 page."""
         busy = self._unsub_busy(req)
         if busy:
             return busy
+        if not tag_ok(self.secret, key, tag):
+            return self._bad_link(req)
         buttons = (f'<div class="btn-row"><form method="post" action="/unsubscribe/{key}/{tag}">'
                    f'<button class="btn" type="submit">Yes, unsubscribe</button></form>'
                    f'<a class="btn" href="/">Keep me on the list</a></div>')
@@ -962,19 +972,19 @@ class _Site:
         """Removes the row at once. Same page whether the key was on the list, used already, or never there.
         Never rate-limited (see _unsub_busy).
 
-        A link whose tag does not belong to its key was not made by us: it gets the same page, with no
-        store call, so forged POSTs (which are never limited) cost no lookups. The check is constant-time.
+        A link whose tag does not belong to its key was not made by us: it gets a plain 400 page and no store
+        call, so forged POSTs (which are never limited) cost no lookups. The check is constant-time.
 
-        Order matters. If a row holds this key, the key goes on do_not_email first and the row is deleted
-        second: a failure in between leaves the person on both lists, so they are never mailed, and we say
-        "try again" (a retry is safe). Deleting first could lose the key and let anyone add them back. A key
-        that matches no row is not stored, so forged keys cannot fill the list; the page is the same."""
+        Order matters. The key goes on do_not_email first and the row is deleted second: a failure in
+        between leaves the person on both lists, so they are never mailed, and we say "try again" (a retry
+        is safe). Deleting first could lose the key and let anyone add them back. A valid tag proves we made
+        this key, so it is listed even when no row holds it now (a row removed by hand, say). Forged keys
+        cannot fill the list: without the secret nobody can make a valid tag."""
         if not tag_ok(self.secret, key, tag):
-            return self._unsub_out(req, 200, "You're unsubscribed.", UNSUB_DONE)
+            return self._bad_link(req)
         try:
-            if self.early_access.has_key(key):
-                self.do_not_email.add(key, _stamp(self.clock()))
-                self.early_access.remove_key(key)
+            self.do_not_email.add(key, _stamp(self.clock()))
+            self.early_access.remove_key(key)
         except Exception as exc:  # the log line has the type, status and code only: never the key or an address
             _LOG.warning("early access removal failed: %s", _failure(exc))
             return self._unsub_out(req, 502, "Please try again", UNSUB_DOWN)
