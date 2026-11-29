@@ -66,6 +66,7 @@ UNCHANGED = ("Your previous connection is unchanged. If the site issued a new Ma
 TIMED_OUT = ("Timed out waiting for approval. Run `equanta login` again; if the browser showed a warning "
              "about sending to this computer, allow it.")
 BACK_ON_FILE = "This Mac is back on the local portfolio file."
+KEY_STAYS_VALID = "The key stays valid until you revoke it in Settings on the site."
 KEY_LEFT_BEHIND = ("The key could not be removed from the macOS Keychain. "
                    "Revoke it in Settings on the site, or delete the 'equanta' item in Keychain Access.")
 
@@ -465,6 +466,7 @@ def _logout(folder: Path, services: Services) -> int:
         print("This Mac was not connected. It uses the local portfolio file.")
         return OK
     print(BACK_ON_FILE)
+    print(KEY_STAYS_VALID)
     if not readable:
         print("equanta: the connection file could not be read, so this Mac's key may still be in "
               "the Keychain. Revoke it in Settings on the site.", file=sys.stderr)

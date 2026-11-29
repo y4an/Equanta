@@ -98,7 +98,7 @@ def test_js_modules_are_marked_as_modules_for_node():
 
 def test_options_page_checks_site_and_key_before_saving():
     js = (EXT / "options.js").read_text(encoding="utf-8")
-    assert "checkSite" in js and "checkKey" in js
+    assert "planSave" in js and "checkKey" in js  # planSave checks the site, the key and a changed site
     assert "permissions.request" in js
 
 

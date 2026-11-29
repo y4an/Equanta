@@ -681,6 +681,14 @@ def test_logout_back_to_file_mode(tmp_path, world, capsys):
     assert world.opener.calls == []
 
 
+def test_logout_says_the_key_stays_valid_until_revoked(tmp_path, capsys):
+    world, keychain, services, _ = connected(tmp_path)
+    assert run(tmp_path, "logout", services=services) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == BACK_ON_FILE
+    assert lines[1] == "The key stays valid until you revoke it in Settings on the site."
+
+
 def test_logout_works_when_the_connection_file_is_damaged(tmp_path, capsys):
     world, keychain, services, _ = connected(tmp_path)
     (tmp_path / "mac" / CONNECTION_FILE).write_text("not json {", encoding="utf-8")

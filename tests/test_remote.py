@@ -262,6 +262,46 @@ def test_a_bad_portfolio_reply_is_refused_and_keeps_the_old_backup(world):
     assert path.read_text() == before
 
 
+def test_the_previous_backup_is_kept_when_it_is_replaced(world):
+    world.add()
+    world.remote.show_portfolio()
+    first = load(world.backup / "online-backup.json")
+    assert not (world.backup / "online-backup.prev.json").exists()  # nothing to keep yet
+    world.remote.set_status(1, "contacted")
+    world.remote.show_portfolio()
+    prev = world.backup / "online-backup.prev.json"
+    assert load(prev) == first
+    assert load(world.backup / "online-backup.json")["listings"][0]["status"] == "contacted"
+    assert stat.S_IMODE(os.stat(prev).st_mode) == 0o600
+    # a read that changes nothing does not push the older copy out
+    world.remote.show_portfolio()
+    assert load(prev) == first
+
+
+def test_an_empty_online_copy_does_not_replace_a_backup_that_had_listings(world, capsys):
+    world.add()
+    world.remote.show_portfolio()
+    path = world.backup / "online-backup.json"
+    before = path.read_text()
+    world.store.doc["listings"] = []  # the site now answers with nothing
+    capsys.readouterr()
+    world.remote.show_portfolio()
+    world.remote.results()  # a second read says nothing more
+    assert path.read_text() == before
+    assert not (world.backup / "online-backup.prev.json").exists()
+    err = capsys.readouterr().err
+    assert err.count("online-backup.json") == 1 and "no listings" in err
+    # the read itself still answers from what the site sent
+    assert "empty" in world.remote.show_portfolio().lower()
+
+
+def test_an_empty_online_copy_is_saved_when_the_backup_had_none(world):
+    world.remote.show_portfolio()
+    path = world.backup / "online-backup.json"
+    assert load(path)["listings"] == []
+    assert not (world.backup / "online-backup.prev.json").exists()
+
+
 # --- sign in again, offline, unavailable ---
 
 def test_401_says_sign_in_again(world):
