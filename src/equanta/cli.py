@@ -60,6 +60,9 @@ COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "cle
 ONLINE_NOT_HERE = ("This Mac uses your online portfolio. Add listings with the Chrome extension "
                    "or /equanta, and see the report on the website.")
 NOT_CONNECTED = "This Mac is not connected to an online portfolio. Run `equanta login --site <address>` first."
+# said after any login that did not finish: the Mac keeps whatever it had before
+UNCHANGED = ("Your previous connection is unchanged. If the site issued a new Mac key, "
+             "you can revoke it in Settings on the site.")
 TIMED_OUT = ("Timed out waiting for approval. Run `equanta login` again; if the browser showed a warning "
              "about sending to this computer, allow it.")
 BACK_ON_FILE = "This Mac is back on the local portfolio file."
@@ -375,27 +378,43 @@ def _login(args, cfg: Config, folder: Path, services: Services) -> int:
         try:
             key = listener.wait(cfg.online.login_wait_seconds, services.clock)
         except KeyboardInterrupt:
-            return _fail("cancelled. Nothing was stored.")
+            return _fail("cancelled. " + UNCHANGED)
     finally:
         listener.close()
     if key is None:
-        return _fail(TIMED_OUT)
+        return _fail(f"{TIMED_OUT} {UNCHANGED}")
 
+    # Check the key against the site while it is only in memory. A key that
+    # fails never touches the Keychain or the connection file.
     try:
-        services.keychain.put(site, key)
-        save_connection(folder, site)
         ApiClient(site, key, cfg.online.client_timeout_seconds, services.opener).get("/api/listings")
-    except (ActionError, PortfolioError, OSError) as e:
-        # the key was not stored, or does not work: leave this Mac as it was
+    except ActionError as e:
+        return _fail(f"{e} {UNCHANGED}")
+    # It works: now store it. If that fails, put back what was there before.
+    old_key = _old_key(services, site, folder)
+    try:
+        services.keychain.put(site, folder, key)
+        save_connection(folder, site)
+    except (PortfolioError, OSError) as e:
         problems = [f"can't save the connection ({e.strerror})." if isinstance(e, OSError) else str(e)]
         try:
-            services.keychain.delete(site)
+            if old_key:
+                services.keychain.put(site, folder, old_key)
+            else:
+                services.keychain.delete(site, folder)
         except ConnectionError_ as k:
             problems.append(str(k))
-        delete_connection(folder)
-        return _fail(" ".join(problems) + " Nothing was kept.")
+        return _fail(" ".join(problems) + " " + UNCHANGED)
     print(f"Connected to {site}. This Mac now uses your online portfolio.")
     return OK
+
+
+def _old_key(services: Services, site: str, folder: Path) -> str | None:
+    # the key stored before this login, if it can be read
+    try:
+        return services.keychain.get(site, folder)
+    except ConnectionError_:
+        return None
 
 
 def _logout(folder: Path, services: Services) -> int:
@@ -409,7 +428,7 @@ def _logout(folder: Path, services: Services) -> int:
     stuck = False
     if site is not None:
         try:
-            services.keychain.delete(site)
+            services.keychain.delete(site, folder)
         except ConnectionError_:
             stuck = True
     had = delete_connection(folder)
@@ -454,7 +473,7 @@ def _online_main(args, cfg: Config, folder: Path, site: str, services: Services)
         except ValueError:
             return _fail(f'listing ID must be a number like 3, got "{args.id}"')
 
-    key = services.keychain.get(site)
+    key = services.keychain.get(site, folder)
     if not key:
         return _fail(SIGN_IN_AGAIN)  # never falls back to the local file
     client = ApiClient(site, key, cfg.online.client_timeout_seconds, services.opener)

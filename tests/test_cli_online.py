@@ -22,7 +22,13 @@ from equanta.cli import (
     TIMED_OUT,
     main,
 )
-from equanta.connection import CONNECTION_FILE, ConnectionError_, load_connection, save_connection
+from equanta.connection import (
+    CONNECTION_FILE,
+    ConnectionError_,
+    keychain_account,
+    load_connection,
+    save_connection,
+)
 from equanta.login import DONE_PATH, MAX_BODY_BYTES, Listener, Services
 from equanta.portfolio import load
 from equanta.remote import OFFLINE, SIGN_IN_AGAIN
@@ -34,20 +40,28 @@ FORM = "application/x-www-form-urlencoded"
 
 
 class FakeKeychain:
+    """Entries are named like the real Keychain names them: site plus resolved folder."""
+
     def __init__(self, error=None):
-        self.keys, self.error, self.deleted = {}, error, []
+        self.keys, self.error, self.deleted, self.puts = {}, error, [], []
 
-    def get(self, site):
-        return self.keys.get(site)
+    def get(self, site, folder):
+        return self.keys.get(keychain_account(site, folder))
 
-    def put(self, site, key):
+    def put(self, site, folder, key):
         if self.error:
             raise self.error
-        self.keys[site] = key
+        self.puts.append(keychain_account(site, folder))
+        self.keys[keychain_account(site, folder)] = key
 
-    def delete(self, site):
-        self.deleted.append(site)
-        return self.keys.pop(site, None) is not None
+    def delete(self, site, folder):
+        self.deleted.append(keychain_account(site, folder))
+        return self.keys.pop(keychain_account(site, folder), None) is not None
+
+
+def mine(tmp_path, key=None, site=SITE):
+    """The Keychain contents for the Mac folder: its one entry, or nothing if no key."""
+    return {} if key is None else {keychain_account(site, tmp_path / "mac"): key}
 
 
 class Clock:
@@ -136,7 +150,7 @@ def connected(tmp_path):
     """A Mac that is logged in to a fake site with a real API app behind it."""
     world = World(tmp_path / "world", DEFAULT)
     keychain = FakeKeychain()
-    keychain.keys[SITE] = world.key
+    keychain.keys.update(mine(tmp_path, world.key))
     save_connection(tmp_path / "mac", SITE)
     browser = Browser(world)
     services = Services(keychain=keychain, opener=world.opener, open_browser=browser)
@@ -154,7 +168,7 @@ def test_login_stores_key_and_connection(tmp_path, world, capsys):
     code, keychain, browser = login(tmp_path, world, good(world))
     out = capsys.readouterr()
     assert code == 0
-    assert keychain.keys == {SITE: world.key}
+    assert keychain.keys == mine(tmp_path, world.key)
     assert load_connection(tmp_path / "mac") == SITE
     assert f"Connected to {SITE}. This Mac now uses your online portfolio." in out.out
     # the key was checked against the site
@@ -172,7 +186,7 @@ def test_login_ignores_wrong_state_then_accepts_right_one(tmp_path, world):
     code, keychain, browser = login(tmp_path, world, wrong, good(world))
     assert code == 0
     assert browser.statuses == [400, 303]
-    assert keychain.keys == {SITE: world.key}
+    assert keychain.keys == mine(tmp_path, world.key)
 
 
 def test_login_refuses_non_eq_key(tmp_path, world, capsys):
@@ -199,7 +213,7 @@ def test_login_refuses_a_page_on_another_site_then_accepts_the_real_one(tmp_path
 
     code, keychain, browser = login(tmp_path, world, other_site, real_site)
     assert (code, browser.statuses) == (0, [400, 303])
-    assert keychain.keys == {SITE: world.key}
+    assert keychain.keys == mine(tmp_path, world.key)
 
 
 def test_login_second_callback_is_not_accepted(tmp_path, world):
@@ -213,7 +227,7 @@ def test_login_second_callback_is_not_accepted(tmp_path, world):
     assert code == 0
     with pytest.raises(OSError):  # the listener is closed once the key arrived
         post(seen["port"], form(new_key(), "y" * 43))
-    assert keychain.keys == {SITE: world.key}
+    assert keychain.keys == mine(tmp_path, world.key)
 
 
 def test_login_times_out_cleanly(tmp_path, world, capsys):
@@ -239,10 +253,178 @@ def test_login_with_a_key_the_site_does_not_know_keeps_nothing(tmp_path, world, 
     code, keychain, browser = login(
         tmp_path, world, lambda port, state: post(port, form(stranger, state))[0], keychain=keychain)
     err = capsys.readouterr().err
-    assert code == 2 and SIGN_IN_AGAIN in err and "Nothing was kept" in err
-    assert keychain.keys == {} and keychain.deleted == [SITE]
+    assert code == 2 and SIGN_IN_AGAIN in err and UNCHANGED in err
+    # the key was only ever held in memory: the Keychain was never written or deleted
+    assert keychain.keys == {} and keychain.puts == [] and keychain.deleted == []
     assert not (tmp_path / "mac" / CONNECTION_FILE).exists()
     assert stranger not in err
+
+
+UNCHANGED = "previous connection is unchanged"
+
+
+def stranger_step(key=None):
+    key = key or new_key()
+    return lambda port, state: post(port, form(key, state))[0]
+
+
+def file_bytes(tmp_path):
+    return (tmp_path / "mac" / CONNECTION_FILE).read_bytes()
+
+
+def test_relogin_with_a_key_the_site_rejects_keeps_the_old_key_and_connection(tmp_path, capsys):
+    world, keychain, _, _ = connected(tmp_path)
+    before = file_bytes(tmp_path)
+    stranger = new_key()
+    code, keychain, browser = login(tmp_path, world, stranger_step(stranger), keychain=keychain)
+    err = capsys.readouterr().err
+    assert code == 2 and UNCHANGED in err and "Settings" in err
+    assert keychain.keys == mine(tmp_path, world.key)  # the old key is still there
+    assert keychain.puts == [] and keychain.deleted == []
+    assert file_bytes(tmp_path) == before and load_connection(tmp_path / "mac") == SITE
+    assert stranger not in err
+    # the Mac still works online with the old key
+    assert run(tmp_path, "list", services=Services(keychain=keychain, opener=world.opener)) == 0
+
+
+def test_relogin_when_the_site_is_unreachable_keeps_the_old_key_and_connection(tmp_path, capsys):
+    world, keychain, _, _ = connected(tmp_path)
+    before = file_bytes(tmp_path)
+
+    class Down:
+        def open(self, req, timeout=None):
+            raise OSError("boom")
+
+    world.opener = Down()
+    code, keychain, browser = login(tmp_path, world, good(world), keychain=keychain)
+    err = capsys.readouterr().err
+    assert code == 2 and OFFLINE in err and UNCHANGED in err
+    assert keychain.keys == mine(tmp_path, world.key) and keychain.puts == []
+    assert file_bytes(tmp_path) == before
+
+
+def test_relogin_that_times_out_keeps_the_old_key_and_connection(tmp_path, capsys):
+    world, keychain, _, _ = connected(tmp_path)
+    before = file_bytes(tmp_path)
+    code, keychain, browser = login(tmp_path, world, keychain=keychain, run_out=True)
+    err = capsys.readouterr().err
+    assert code == 2 and TIMED_OUT in err and UNCHANGED in err
+    assert keychain.keys == mine(tmp_path, world.key) and keychain.puts == [] and keychain.deleted == []
+    assert file_bytes(tmp_path) == before
+    assert world.opener.calls == []
+
+
+def test_relogin_cancelled_keeps_the_old_key_and_connection(tmp_path, capsys):
+    world, keychain, _, _ = connected(tmp_path)
+    before = file_bytes(tmp_path)
+
+    def cancelled():
+        raise KeyboardInterrupt
+
+    services = Services(keychain=keychain, opener=world.opener, open_browser=lambda url: True, clock=cancelled)
+    code = run(tmp_path, "login", "--site", SITE, services=services)
+    err = capsys.readouterr().err
+    assert code == 2 and "cancelled" in err and UNCHANGED in err
+    assert keychain.keys == mine(tmp_path, world.key) and keychain.puts == [] and keychain.deleted == []
+    assert file_bytes(tmp_path) == before
+
+
+def test_relogin_that_works_replaces_the_key_and_connection(tmp_path, capsys):
+    world, keychain, _, _ = connected(tmp_path)
+    keychain.keys.update(mine(tmp_path, "eq_oldkeyfromlastweek"))  # an older key is stored
+    code, keychain, browser = login(tmp_path, world, good(world), keychain=keychain)
+    assert code == 0
+    assert keychain.keys == mine(tmp_path, world.key)
+    assert load_connection(tmp_path / "mac") == SITE
+    assert "Connected to" in capsys.readouterr().out
+
+
+def test_the_key_is_checked_before_anything_is_written(tmp_path, world):
+    keychain = FakeKeychain()
+    seen = []
+
+    class Spy:
+        def open(self, req, timeout=None):
+            seen.append((len(keychain.puts), (tmp_path / "mac" / CONNECTION_FILE).exists()))
+            return world.opener.open(req, timeout=timeout)
+
+    browser = Browser(world, good(world))
+    services = Services(keychain=keychain, opener=Spy(), open_browser=browser)
+    assert run(tmp_path, "login", "--site", SITE, services=services) == 0
+    browser.join()
+    assert seen == [(0, False)]  # at the check: no key stored, no connection file yet
+
+
+def test_relogin_put_that_fails_halfway_restores_the_old_key(tmp_path, capsys):
+    world, keychain, _, _ = connected(tmp_path)
+    before = file_bytes(tmp_path)
+
+    class HalfWay(FakeKeychain):
+        def put(self, site, folder, key):
+            super().put(site, folder, key)  # stored, then the read-back fails
+            raise ConnectionError_("The macOS Keychain did not save your key correctly.")
+
+    half = HalfWay()
+    half.keys.update(keychain.keys)
+    code, half, browser = login(tmp_path, world, good(world), keychain=half)
+    err = capsys.readouterr().err
+    assert code == 2 and "did not save" in err and UNCHANGED in err
+    assert half.keys == mine(tmp_path, world.key) and file_bytes(tmp_path) == before
+
+
+def test_login_that_cannot_save_the_connection_file_puts_the_old_key_back(tmp_path, world, monkeypatch, capsys):
+    keychain = FakeKeychain()
+    keychain.keys.update(mine(tmp_path, "eq_oldkeyfromlastweek"))
+
+    def broken(folder, site):
+        raise OSError(13, "Permission denied")
+
+    monkeypatch.setattr("equanta.cli.save_connection", broken)
+    code, keychain, browser = login(tmp_path, world, good(world), keychain=keychain)
+    assert code == 2 and "can't save the connection" in capsys.readouterr().err
+    assert keychain.keys == mine(tmp_path, "eq_oldkeyfromlastweek")
+
+
+def test_login_that_cannot_save_the_connection_file_removes_a_new_key(tmp_path, world, monkeypatch):
+    def broken(folder, site):
+        raise OSError(13, "Permission denied")
+
+    monkeypatch.setattr("equanta.cli.save_connection", broken)
+    code, keychain, browser = login(tmp_path, world, good(world))
+    assert code == 2 and keychain.keys == {}
+
+
+# --- two folders on one site never share a key ---
+
+def login_in(folder, world, keychain):
+    browser = Browser(world, good(world))
+    services = Services(keychain=keychain, opener=world.opener, open_browser=browser)
+    code = main(["login", "--site", SITE, "--config", CONFIG, "--dir", str(folder)], services)
+    browser.join()
+    return code
+
+
+def test_login_and_logout_in_another_folder_never_touch_this_macs_key(tmp_path, world):
+    keychain = FakeKeychain()
+    scratch = tmp_path / "scratch"
+    assert login_in(tmp_path / "mac", world, keychain) == 0
+    assert login_in(scratch, world, keychain) == 0
+    assert set(keychain.keys) == {keychain_account(SITE, tmp_path / "mac"), keychain_account(SITE, scratch)}
+    services = Services(keychain=keychain)
+    assert main(["logout", "--config", CONFIG, "--dir", str(scratch)], services) == 0
+    assert keychain.keys == mine(tmp_path, world.key)  # this Mac's entry is still there
+    assert load_connection(tmp_path / "mac") == SITE and load_connection(scratch) is None
+
+
+def test_a_failed_login_in_another_folder_leaves_this_macs_key(tmp_path, world):
+    keychain = FakeKeychain()
+    assert login_in(tmp_path / "mac", world, keychain) == 0
+    browser = Browser(world, stranger_step())
+    services = Services(keychain=keychain, opener=world.opener, open_browser=browser)
+    scratch = tmp_path / "scratch"
+    assert main(["login", "--site", SITE, "--config", CONFIG, "--dir", str(scratch)], services) == 2
+    browser.join()
+    assert keychain.keys == mine(tmp_path, world.key) and load_connection(scratch) is None
 
 
 def test_login_keychain_failure_keeps_nothing(tmp_path, world, capsys):
@@ -371,7 +553,7 @@ def test_logout_back_to_file_mode(tmp_path, world, capsys):
     code = run(tmp_path, "logout", services=services)
     assert code == 0
     assert BACK_ON_FILE in capsys.readouterr().out
-    assert keychain.keys == {} and keychain.deleted == [SITE]
+    assert keychain.keys == {} and keychain.deleted == [keychain_account(SITE, tmp_path / 'mac')]
     assert load_connection(tmp_path / "mac") is None
     # a command now reads the local file again
     assert run(tmp_path, "list", services=services) == 0
@@ -399,7 +581,7 @@ def test_logout_when_not_connected_says_so(tmp_path, capsys):
 def test_logout_still_ends_online_mode_if_the_keychain_fails(tmp_path, capsys):
     world, keychain, services, _ = connected(tmp_path)
 
-    def broken(site):
+    def broken(site, folder):
         raise ConnectionError_("Could not remove your key from the macOS Keychain.")
 
     keychain.delete = broken
