@@ -356,7 +356,16 @@ def test_glance_dscr_sentence():
     r = result([ScorePart("Debt safety", "1.22", 22.0, 0.25)], metrics=Metrics(dscr=1.2234))
     favour, checking = glance(r, DEFAULT)
     assert favour == []
-    assert texts(checking) == ["Earns $1.22 for every $1 of loan payment; lenders look for $1.25."]
+    assert texts(checking) == ["Earns $1.22 for every $1 of loan payment; Equanta flags DSCR under 1.25× by default."]
+
+
+def test_glance_dscr_sentence_takes_its_number_from_config():
+    from dataclasses import replace
+    cfg = replace(DEFAULT, assumptions=replace(DEFAULT.assumptions, dscr_threshold=1.4))
+    r = result([ScorePart("Debt safety", "1.22", 22.0, 0.25)], metrics=Metrics(dscr=1.2234))
+    _, checking = glance(r, cfg)
+    assert texts(checking) == ["Earns $1.22 for every $1 of loan payment; Equanta flags DSCR under 1.4× by default."]
+    assert "lenders" not in texts(checking)[0]
 
 
 def test_glance_sides_follow_thresholds():
@@ -405,7 +414,7 @@ def test_red_flags_lead_checking_and_dscr_flag_not_repeated():
     )
     _, checking = glance(r, DEFAULT)
     assert texts(checking) == [
-        "Earns $1.10 for every $1 of loan payment; lenders look for $1.25.",  # in the flag's place
+        "Earns $1.10 for every $1 of loan payment; Equanta flags DSCR under 1.25× by default.",  # in the flag's place
         "No reason for sale given",
         "A cash return of 5% a year on the money put in.",
     ]
