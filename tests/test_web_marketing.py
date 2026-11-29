@@ -225,7 +225,7 @@ def test_privacy_has_a_cookies_section(priv):
     assert "<h2>Cookies</h2>" in priv
     t = text(priv)
     assert "__Host-eq_csrf" in t  # the cookie site.py sets (cookie_name("csrf") on a live site)
-    assert "home page and the sign-in page" in t and "error pages" in t  # every page that sets it
+    assert "Pages on this site that have a form, and its short error pages" in t  # every page that sets it
     assert "This page sets no cookies" in t  # /privacy itself (pinned in test_web_early_access)
     assert "random value" in t and "no personal data" in t
     assert "no advertising or tracking cookies" in t

@@ -35,7 +35,7 @@ def render(*, nonce: str, contact: str) -> str:
       <p>Your email address and the time you asked. Nothing else from this form.</p>
       <p>To limit abuse, the server uses your connection's IP address for about an hour. It keeps only a hashed (scrambled) form, in memory, and never writes it to our database. Restarting the server clears it. Our hosting provider may keep its own request logs, which can include IP addresses.</p>
       <h2>Cookies</h2>
-      <p>Pages with a form (the home page and the sign-in page), and the site's short error pages, set one cookie, called __Host-eq_csrf. It checks that a form was sent from this site. It holds a random value and no personal data, and it lasts 30 days. This page sets no cookies. There are no advertising or tracking cookies. Signing in to the private site sets two more cookies to keep you signed in; using this form does not.</p>
+      <p>Pages on this site that have a form, and its short error pages, set one cookie, called __Host-eq_csrf. It checks that a form was sent from this site. It holds a random value and no personal data, and it lasts 30 days. This page sets no cookies. There are no advertising or tracking cookies. Signing in to the private site sets two more cookies to keep you signed in; using the early-access form does not.</p>
       <h2>Why we keep your email</h2>
       <p>We'll only email you about Equanta's early access and launch. We haven't sent any emails yet. Each one we send will include a simple way to stop them.</p>
       <h2>Where your email is stored</h2>
