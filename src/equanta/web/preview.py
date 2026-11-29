@@ -65,6 +65,7 @@ def build_preview(folder: Path, cfg: Config, config_text: str) -> Preview:
     app = make_server_app(
         cfg, lambda user_id: store, auth, keys, MemoryUsage(), _NoReader(),
         secret=secrets.token_bytes(_SECRET_BYTES), secure_cookies=False, tag=TAG, config_text=config_text,
+        owners=[EMAIL],  # the one preview account owns the preview
         early_access=FileEarlyAccess(folder, cfg.site.early_access_max_rows),  # the preview's own list, in the preview folder
     )
     return Preview(app, EMAIL, password, keys)

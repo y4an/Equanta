@@ -1,4 +1,4 @@
-"""Supabase versions of the portfolio store, key store, usage counter and early-access list.
+"""Supabase versions of the portfolio store, key store, usage counter, early-access list and used-once list.
 
 They talk to PostgREST over plain urllib with the server's service key.
 Errors carry the status and PostgREST's error code only: never the key, the
@@ -11,10 +11,11 @@ import datetime
 import http.client
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from .. import portfolio
 from ..portfolio import PortfolioError
@@ -65,7 +66,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+def make_opener() -> urllib.request.OpenerDirector:
+    """No redirects, and no proxy settings from the environment (HTTPS_PROXY and the like)."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+
+
+_OPENER = make_opener()
 
 
 class Rest:
@@ -291,3 +297,27 @@ class SupabaseEarlyAccess:
             if all(r["email"] in seen for r in rows):  # the offset was ignored: stop rather than loop for ever
                 raise RestError(None, reason="list did not advance")
             out += [(r["email"], r.get("requested_at") or "") for r in rows]
+
+
+class SupabaseUsedOnce:
+    """Claimed pairs in `connect_used`. The primary key lets only the first claim of a pair in."""
+
+    def __init__(self, rest: Rest, clock: Callable[[], float] = time.time):
+        self._rest = rest
+        self._clock = clock
+
+    @staticmethod
+    def _stamp(epoch: float) -> str:
+        return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).isoformat(timespec="seconds")
+
+    def claim(self, pair: str, until_epoch: float) -> bool:
+        # expired pairs go first, so the table stays small and an old pair can be claimed again
+        self._rest.request("DELETE", "connect_used", {"expires_at": f"lt.{self._stamp(self._clock())}"},
+                           prefer="return=minimal")
+        # ignore-duplicates answers with no row when the pair was already there
+        rows = self._rest.request(
+            "POST", "connect_used", {"on_conflict": "pair"},
+            body={"pair": pair, "expires_at": self._stamp(until_epoch)},
+            prefer="resolution=ignore-duplicates,return=representation",
+        )
+        return bool(rows)

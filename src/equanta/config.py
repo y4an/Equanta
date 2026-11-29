@@ -197,6 +197,8 @@ class SiteSettings:
     signin_email_max_chars: int  # longest email accepted at sign-in
     trusted_proxy_hops: int  # proxies adding to X-Forwarded-For; 0 uses the connection address
     preview_session_seconds: int  # how long a local preview sign-in lasts
+    live_retry_seconds: int  # wait before the live site tries again after a failed build
+    secret_min_bytes: int  # shortest signing secret the live site accepts, after decoding
     google_origin: str  # where Supabase sends the browser for Google sign-in
     early_access_max_per_window: int  # early-access requests per address, and per email, in one window
     early_access_max_per_window_total: int  # early-access requests from everyone together in one window
@@ -215,6 +217,8 @@ class OnlineSettings:
 
     reader_model: str  # model that reads listing text into fields
     reader_max_tokens: int  # most tokens the reader may write back
+    reader_timeout_seconds: int  # wait for one field-reader call
+    reader_max_retries: int  # times a failed field-reader call is retried
     page_text_max_chars: int  # longest page text accepted
     max_body_bytes: int  # biggest request body the web API accepts
     import_max_bytes: int  # biggest request body /api/import accepts
@@ -388,7 +392,10 @@ def _online(data: dict) -> OnlineSettings:
         raise ConfigError("online.reader_model must be a model name")
     for key in OnlineSettings.__dataclass_fields__:
         v = getattr(o, key)
-        if key != "reader_model" and not (isinstance(v, int) and v > 0):
+        if key == "reader_max_retries":
+            if not (isinstance(v, int) and v >= 0):
+                raise ConfigError("online.reader_max_retries must be a whole number, 0 or more")
+        elif key != "reader_model" and not (isinstance(v, int) and v > 0):
             raise ConfigError(f"online.{key} must be a whole number above 0")
     return o
 
