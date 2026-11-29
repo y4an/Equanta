@@ -60,9 +60,29 @@ def test_the_link_never_holds_the_address():
     assert EMAIL not in msg["List-Unsubscribe"] and "example.com" not in msg["List-Unsubscribe"]
 
 
-def test_a_local_http_origin_is_allowed_for_tests():
+def test_a_local_http_origin_is_allowed_only_behind_the_test_only_argument():
     for origin in ("http://127.0.0.1:8765", "http://localhost", "http://localhost:3000"):
-        assert compose(origin=origin)["List-Unsubscribe"] == f"<{origin}/unsubscribe/{KEY}>"
+        with pytest.raises(MailError, match="origin"):
+            compose(origin=origin)  # production paths always need https
+        msg = compose(origin=origin, allow_insecure_for_tests=True)
+        assert msg["List-Unsubscribe"] == f"<{origin}/unsubscribe/{KEY}>"
+
+
+def test_the_test_only_argument_never_allows_a_non_local_http_origin():
+    for origin in ("http://equanta.example", "http://192.0.2.1", "http://localhost.evil.example"):
+        with pytest.raises(MailError, match="origin"):
+            compose(origin=origin, allow_insecure_for_tests=True)
+
+
+def test_the_sender_has_no_way_to_allow_http():
+    store = MemoryEarlyAccess(10)
+    store.add(EMAIL, "t", KEY)
+    with pytest.raises(TypeError):
+        send_early_access(store, MemoryMailer(), "s", "t", origin="http://localhost", postal_address=POSTAL,
+                          contact=CONTACT, allow_insecure_for_tests=True)
+    with pytest.raises(MailError, match="origin"):
+        send_early_access(store, MemoryMailer(), "s", "t", origin="http://localhost", postal_address=POSTAL,
+                          contact=CONTACT)
 
 
 # --- what it refuses ---
@@ -189,3 +209,20 @@ def test_memory_mailer_is_a_mailer():
 def test_the_module_notes_what_a_future_cancel_page_must_say():
     assert ("Any future cancel, refund or renewal page must say access continues until the end of the "
             "paid term and show the end date.") in " ".join(mail.__doc__.split())
+
+
+@pytest.mark.parametrize("subject", [
+    "Hi\nthere", "Hi\rthere", "Hi\x0bthere", "Hi\x0cthere", "Hi\x1cthere", "Hi\x1dthere", "Hi\x1ethere",
+    "Hi\x85there", "Hi\u2028there", "Hi\u2029there", "Hi\x00there", "Hi\ttab", "Hi\x7fthere"])
+def test_refuses_a_subject_with_any_non_printable_character(subject):
+    with pytest.raises(MailError, match="subject"):
+        compose(subject=subject)
+
+
+def test_a_plain_or_accented_subject_is_fine():
+    assert compose(subject="Equanta is open: caf\u00e9 edition")["Subject"] == "Equanta is open: caf\u00e9 edition"
+
+
+def test_a_non_text_subject_is_refused():
+    with pytest.raises(MailError, match="subject"):
+        compose(subject=None)

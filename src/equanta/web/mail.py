@@ -53,9 +53,11 @@ class SendCounts(NamedTuple):
     skipped: int  # rows with no unsubscribe key
 
 
-def _origin_ok(origin) -> bool:
+def _origin_ok(origin, allow_insecure_for_tests: bool = False) -> bool:
     if is_https_origin(origin):
         return True
+    if not allow_insecure_for_tests:  # production paths always need https
+        return False
     if not isinstance(origin, str):
         return False
     try:
@@ -67,9 +69,9 @@ def _origin_ok(origin) -> bool:
             and origin == f"http://{host}" + (f":{port}" if port is not None else ""))
 
 
-def _check_sender(origin, postal_address, contact) -> None:
+def _check_sender(origin, postal_address, contact, allow_insecure_for_tests: bool = False) -> None:
     # what every message needs, whoever it goes to
-    if not _origin_ok(origin):
+    if not _origin_ok(origin, allow_insecure_for_tests):
         raise MailError("The site origin must be https, like https://equanta.example (http only for localhost).")
     if not isinstance(postal_address, str) or not postal_address.strip():
         raise MailError("A postal address is required in every email (CAN-SPAM); site.postal_address is blank.")
@@ -78,15 +80,18 @@ def _check_sender(origin, postal_address, contact) -> None:
 
 
 def compose_early_access(email: str, key: str, subject: str, text: str, *,
-                         origin: str, postal_address: str, contact: str) -> EmailMessage:
-    """One message for one person, with both unsubscribe headers and the footer."""
-    _check_sender(origin, postal_address, contact)
+                         origin: str, postal_address: str, contact: str,
+                         allow_insecure_for_tests: bool = False) -> EmailMessage:
+    """One message for one person, with both unsubscribe headers and the footer.
+    allow_insecure_for_tests lets a localhost http origin through; nothing in the product sets it."""
+    _check_sender(origin, postal_address, contact, allow_insecure_for_tests)
     if not is_unsub_key(key):
         raise MailError("An unsubscribe key is required: no email goes out without one.")
     if not isinstance(email, str) or not _ADDRESS.fullmatch(email):
         raise MailError("The recipient is not a plain email address.")
-    if not isinstance(subject, str) or "\n" in subject or "\r" in subject:
-        raise MailError("The subject must be one line.")
+    # printable only: no line breaks (\n \r \x0b \x0c \x1c-\x1e \x85 U+2028 U+2029) and no control characters
+    if not isinstance(subject, str) or not subject.isprintable():
+        raise MailError("The subject must be one line of printable characters.")
     link = f"{origin}/unsubscribe/{key}"
     msg = EmailMessage()
     msg["To"] = email
