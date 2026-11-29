@@ -241,10 +241,18 @@ def test_privacy_cookie_and_ip_times_match_the_settings(priv):
 def test_privacy_makes_no_promise_that_is_not_built(priv):
     t = text(priv)
     assert "Every email from us says how to stop them" not in t
-    assert "We haven't sent any emails yet" in t and "simple way to stop them" in t
+    assert "We haven't sent any emails yet" in t and "simple way to stop them" not in t
     assert "email provider" not in t
     assert "hosting and database providers" in t
     assert "We never sell or share your email" in t
+
+
+def test_privacy_says_exactly_how_unsubscribing_works(priv):
+    t = text(priv)
+    assert ("Every email we send will have an unsubscribe link and a one-click unsubscribe header. "
+            "The link asks you to confirm once; the one-click header removes your address at once. "
+            "Either way your address is deleted from the list, with no sign-in needed.") in t
+    assert "Copies the owner already downloaded as a CSV export aren't touched by the link." in t
 
 
 def test_privacy_keeps_the_removal_and_screening_sections(priv):
