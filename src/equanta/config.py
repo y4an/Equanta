@@ -145,10 +145,10 @@ class StressSettings:
 class VerdictSettings:
     """Score cut-offs for the action verdict."""
 
-    move_at: float  # Move quickly needs at least this score
+    move_at: float  # Strong on paper needs at least this score
     call_at: float  # Worth a call
     watch_at: float  # Keep watching; below this is Likely a pass
-    min_rated_to_rush: int  # factors a saved listing needs rated for Move quickly
+    min_rated_to_rush: int  # factors a saved listing needs rated for Strong on paper
     max_sources: int  # source links shown next to the verdict label
 
 
@@ -212,6 +212,8 @@ class SiteSettings:
     postal_address: str  # physical address in every email footer; blank means nothing can be sent
     unsubscribe_max_per_window: int  # unsubscribe page views (not opt-out POSTs) per address in one window
     unsubscribe_window_seconds: int  # that window
+    analytics_enabled: bool  # Vercel Web Analytics on the public pages
+    analytics_script_path: str  # the same-origin path of its script; needed when enabled
 
 
 @dataclass(frozen=True)
@@ -419,6 +421,13 @@ def is_https_origin(v) -> bool:
 
 
 IPV6_BITS = 128  # an IPv6 address is 128 bits long (RFC 4291)
+# a same-origin path of plain segments: one leading slash, no "//", quotes, spaces, "?" or "#"
+_ANALYTICS_PATH = re.compile(r"/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*")
+def analytics_path_ok(value) -> bool:
+    """True for a plain same-origin script path. Used when settings load, and again by the site."""
+    return isinstance(value, str) and bool(_ANALYTICS_PATH.fullmatch(value)) and ".." not in value.split("/")
+
+
 _CONTACT = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+")  # one plain address, nothing to break out of HTML
 
 
@@ -437,6 +446,14 @@ def _site(data: dict) -> SiteSettings:
             if not isinstance(v, str):
                 raise ConfigError("site.postal_address must be text (blank until the owner supplies one)")
             v = v.strip()
+        elif key == "analytics_enabled":
+            if not isinstance(v, bool):
+                raise ConfigError("site.analytics_enabled must be true or false")
+        elif key == "analytics_script_path":
+            blank_ok = t.get("analytics_enabled") is False and v == ""
+            if not blank_ok and not analytics_path_ok(v):
+                raise ConfigError("site.analytics_script_path must be a path on this site such as /abc123/script.js "
+                                  "(one leading slash, no quotes or spaces); it is needed when analytics_enabled is true")
         elif key == "trusted_proxy_hops":
             if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
                 raise ConfigError("site.trusted_proxy_hops must be a whole number, 0 or more")

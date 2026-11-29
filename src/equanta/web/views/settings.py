@@ -122,7 +122,7 @@ def _bank_loan(cfg: Config, notes: Notes | None) -> str:
                         f'<td class="num">{lr.prime_rate + t.spread:.2%}</td></tr>')
             prev = t.up_to
         tiers = ('<div class="tblwrap"><table class="tbl mt-16"><thead><tr><th>Bank loan size</th>'
-                 '<th class="r">Spread over prime</th><th class="r">Rate today</th></tr></thead>'
+                 '<th class="r">Spread over prime</th><th class="r">Rate used</th></tr></thead>'
                  f'<tbody>{"".join(body)}</tbody></table></div>' + _section_note(notes, "loan_rate.tiers"))
     if lr.mode == "fixed":
         tag = f"{_pct(a.down_payment)} down · {a.term_years:g} years · {lr.fixed_rate:.2%}"
@@ -211,11 +211,11 @@ def _scoring(cfg: Config, notes: Notes | None) -> str:
 def _verdicts(cfg: Config, notes: Notes | None) -> str:
     v, g, st, sa = cfg.verdict, cfg.glance, cfg.stress, cfg.sanity
     rows = [
-        _row("Move quickly", f"{v.move_at:g} and up", "Score at or above this, and clean.", notes, "verdict.move_at"),
+        _row("Strong on paper", f"{v.move_at:g} and up", "Score at or above this, and clean.", notes, "verdict.move_at"),
         _row("Worth a call", f"{v.call_at:g} and up", "", notes, "verdict.call_at"),
         _row("Keep watching", f"{v.watch_at:g} and up", f"Below {v.watch_at:g} is Likely a pass.", notes, "verdict.watch_at"),
-        _row("Ratings needed to rush", f"{v.min_rated_to_rush} of {len(RATED_FACTORS)}",
-             "A saved listing needs this many rated factors for Move quickly.", notes, "verdict.min_rated_to_rush"),
+        _row("Ratings needed for Strong on paper", f"{v.min_rated_to_rush} of {len(RATED_FACTORS)}",
+             "A saved listing needs this many rated factors for Strong on paper.", notes, "verdict.min_rated_to_rush"),
         _row("At a glance: a plus", f"{g.good_at:g} and up",
              "A part scoring this high is listed under Working in its favour.", notes, "glance.good_at"),
         _row("At a glance: worth checking", f"{g.concern_at:g} and under",

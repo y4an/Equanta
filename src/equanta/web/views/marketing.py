@@ -246,7 +246,7 @@ def _break_even() -> str:
 
 def _verdicts() -> str:
     labels = (
-        ("Move quickly.", "Scores 75 or more on the stated numbers.", ""),
+        ("Strong on paper.", "Scores 75 or more on the stated numbers.", ""),
         ("Worth a call.", "Promising, a few things to check first.", " vlabel--call"),
         ("Keep watching.", "Mixed; wait for more data or a price drop.", ""),
         ("Likely a pass.", "Weak numbers or serious red flags.", ""),
@@ -554,8 +554,23 @@ def _scripts(nonce: str) -> str:
             f'<script type="module" src="/static/mk-moments.js" nonce="{n}"></script>')
 
 
+# Vercel Web Analytics (https://vercel.com/docs/analytics/quickstart): a queue stub, then the script.
+# The stub also drops a visit when the browser has the va-disable opt-out
+# (https://vercel.com/docs/analytics/redacting-sensitive-data).
+ANALYTICS_STUB = ("window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); }; "
+                  "window.va('beforeSend', function (e) { try { if (localStorage.getItem('va-disable')) return null; } "
+                  "catch (_) {} return e; });")
+
+
+def analytics_html(nonce: str, path: str) -> str:
+    """The nonced stub and the same-origin script; empty when there is no path."""
+    if not path:
+        return ""
+    return f'<script nonce="{e(nonce)}">{ANALYTICS_STUB}</script>\n<script defer src="{e(path)}"></script>'
+
+
 def document(*, nonce: str, title: str, description: str, og_title: str, og_description: str,
-             page: str, main: str, foot: str) -> str:
+             page: str, main: str, foot: str, analytics: str = "") -> str:
     """A full marketing document: head, black nav, main, the blue footer."""
     head = _head(nonce=nonce, title=title, description=description, og_title=og_title,
                  og_description=og_description)
@@ -567,13 +582,13 @@ def document(*, nonce: str, title: str, description: str, og_title: str, og_desc
 {_nav(page=page)}
 {main}
 {foot}
-{_scripts(nonce)}
+{_scripts(nonce)}{(chr(10) + analytics_html(nonce, analytics)) if analytics else ""}
 </body>
 </html>
 """
 
 
-def render(*, csrf: str, nonce: str, state: str = "", error: str = "") -> str:
+def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics: str = "") -> str:
     """The signed-out home page. state "done" shows the thank-you in place of both
     forms; error is shown under each email field (escaped)."""
     state = "done" if state == "done" else ""
@@ -590,4 +605,4 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "") -> str:
 </main>"""
     return document(nonce=nonce, title=TITLE, description=DESCRIPTION, og_title=OG_TITLE,
                     og_description=OG_DESCRIPTION, page="home", main=main,
-                    foot=footer(close=_close(csrf=csrf, state=state, error=error)))
+                    foot=footer(close=_close(csrf=csrf, state=state, error=error)), analytics=analytics)

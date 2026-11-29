@@ -29,7 +29,7 @@ from html import escape
 
 from .. import portfolio
 from ..actions import ActionError, Actions
-from ..config import Config, is_https_origin
+from ..config import Config, analytics_path_ok, is_https_origin
 from ..portfolio import PortfolioError, to_listings
 from ..report import DISCLAIMER
 from ..scoring import score_all
@@ -419,6 +419,13 @@ class _Site:
         return (f"default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; img-src 'self'; "
                 f"connect-src 'self'; form-action {form_action}; base-uri 'none'; frame-ancestors 'none'")
 
+    def _analytics(self) -> dict:
+        # given to the public pages only when analytics is on, so they are unchanged when it is off
+        s = self.cfg.site
+        # checked again here: a Config built in code skips the loader's check
+        ok = s.analytics_enabled and analytics_path_ok(s.analytics_script_path)
+        return {"analytics": s.analytics_script_path} if ok else {}
+
     def own_origin(self, req: _Req) -> str:
         if self.public_origin:
             return self.public_origin
@@ -628,11 +635,13 @@ class _Site:
 
     def _marketing(self, req: _Req, state: str = "", error: str = "", status: int = 200) -> _Out:
         # only fixed words reach the page; nothing the visitor typed does
-        page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error)
+        page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error,
+                                           **self._analytics())
         return self.html(page, status)
 
     def privacy_page(self, req: _Req) -> _Out:
-        return self.html(self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email))
+        return self.html(self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email,
+                                                  **self._analytics()))
 
     def home(self, req: _Req) -> _Out:
         results, _ = self._snapshot(req)
@@ -784,8 +793,12 @@ class _Site:
         self.keys.add(uid, hash_key(raw), self._mac_label())  # only the hash is kept
         # two approvals at the same moment can both pass the check above, so look again now that this key is stored;
         # if the limit was passed, undo this key (its page is never shown). Both may undo theirs: safe, and a re-run fixes it
-        if len(self.keys.list(uid)) > self.cfg.site.keys_max:
-            self.keys.revoke(uid, hash_key(raw))
+        try:
+            if len(self.keys.list(uid)) > self.cfg.site.keys_max:
+                self.keys.revoke(uid, hash_key(raw))
+                return self._too_many_keys(req)
+        except Exception as exc:  # the key is never shown: the page says too many, and the log line has the type, status and code only
+            _LOG.warning("connect approval recount failed: %s", _failure(exc))
             return self._too_many_keys(req)
         return _Out(200, page.encode("utf-8"), form_to=f"{_LOOPBACK}:{port}")
 

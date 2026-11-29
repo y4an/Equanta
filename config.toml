@@ -146,7 +146,7 @@ concern_below = 0.15      # a cushion under 15% is worth checking: a small
 good_at = 0.30            # a cushion of 30% or more is a plus
 
 [verdict]                 # the action label on each listing. All ASSUMPTION
-move_at = 75              # Move quickly: score at or above this (and clean)
+move_at = 75              # Strong on paper: score at or above this (and clean)
 call_at = 60              # Worth a call
 watch_at = 45             # Keep watching; below this is Likely a pass
 min_rated_to_rush = 3     # of the 4 rated factors, a saved listing needs this many
@@ -357,6 +357,11 @@ unsubscribe_max_per_window = 120  # most unsubscribe PAGE VIEWS (GET) from one a
                           # every opt-out must be honoured. ASSUMPTION: the number only slows a
                           # script fetching the page; the key is 256 bits, so guessing one is hopeless
 unsubscribe_window_seconds = 3600  # that window (an hour). ASSUMPTION: same as the sign-up window
+analytics_enabled = false  # Vercel Web Analytics on the public pages (home and privacy). ASSUMPTION:
+                          # off until Analytics is turned on in the Vercel project and the privacy page is reviewed
+analytics_script_path = ""  # the "/<unique-path>/script.js" Vercel gives once Analytics is on
+                          # (https://vercel.com/docs/analytics/quickstart). ASSUMPTION: blank until then;
+                          # must be set when analytics_enabled is true
 google_origin = "https://accounts.google.com"  # where Supabase sends the browser for
                           # Google sign-in. Chrome checks every redirect of a form post
                           # against the page's form-action, so it is allowed there
