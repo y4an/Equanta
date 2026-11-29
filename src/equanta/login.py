@@ -97,9 +97,10 @@ class _Handler(BaseHTTPRequestHandler):
             return None
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != FORM_TYPE:
             return None
-        # a page on any other site is refused; the site's own page may send its origin
+        # A page on another site is refused. The site's own page may send its origin,
+        # or "null" (its referrer policy hides it). The state is the real guard.
         origin = self.headers.get("Origin")
-        if origin is not None and origin != self.server.site:
+        if origin is not None and origin not in ("null", self.server.site):
             return None
         length = self.headers.get("Content-Length", "")
         if not length.isascii() or not length.isdigit() or not 0 < int(length) <= MAX_BODY_BYTES:

@@ -194,14 +194,11 @@ def test_login_refuses_a_page_on_another_site_then_accepts_the_real_one(tmp_path
     def other_site(port, state):
         return post(port, form(world.key, state), {"Origin": "https://evil.example"})[0]
 
-    def null_origin(port, state):  # not exactly the site's origin
+    def real_site(port, state):  # the site's page: Chrome sends "null" under its referrer policy
         return post(port, form(world.key, state), {"Origin": "null"})[0]
 
-    def real_site(port, state):
-        return post(port, form(world.key, state), {"Origin": SITE})[0]
-
-    code, keychain, browser = login(tmp_path, world, other_site, null_origin, real_site)
-    assert (code, browser.statuses) == (0, [400, 400, 303])
+    code, keychain, browser = login(tmp_path, world, other_site, real_site)
+    assert (code, browser.statuses) == (0, [400, 303])
     assert keychain.keys == {SITE: world.key}
 
 
@@ -299,6 +296,18 @@ def test_listener_good_post_is_a_303_back_to_the_site_with_no_body():
     assert got["key"] == key
 
 
+@pytest.mark.parametrize("origin", [None, SITE, "null"])
+def test_listener_accepts_an_absent_site_or_null_origin(origin):
+    listener, got, thread, state = listening()
+    key = new_key()
+    try:
+        status, _ = post(listener.port, form(key, state), {"Origin": origin} if origin else None)
+    finally:
+        thread.join(10)
+        listener.close()
+    assert status == 303 and got["key"] == key
+
+
 def test_listener_refuses_everything_that_is_not_the_exact_callback():
     listener, got, thread, state = listening()
     key = new_key()
@@ -306,7 +315,8 @@ def test_listener_refuses_everything_that_is_not_the_exact_callback():
     refused = [
         post(port, form(key, state), path="/other"),
         post(port, form(key, state), {"Origin": "https://evil.example"}),
-        post(port, form(key, state), {"Origin": "null"}),
+        post(port, form(key, state), {"Origin": SITE + ".evil.com"}),
+        post(port, form(key, state), {"Origin": "NULL"}),
         post(port, form(key, state), path="/callback?x=1"),
         post(port, form(key, state), {"Content-Type": "text/plain"}),
         post(port, form(key, state, extra="1")),  # exactly two fields
