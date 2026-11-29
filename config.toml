@@ -347,6 +347,11 @@ live_retry_seconds = 30   # after the live site fails to build (a missing settin
                           # that a broken site is not rebuilt on every request
 contact_email = "hello@equanta.example"  # shown on the privacy page as where to write.
                           # ASSUMPTION: a placeholder until the domain is bought
+analytics_enabled = false  # Vercel Web Analytics on the public pages (home and privacy). ASSUMPTION:
+                          # off until Analytics is turned on in the Vercel project and the privacy page is reviewed
+analytics_script_path = ""  # the "/<unique-path>/script.js" Vercel gives once Analytics is on
+                          # (https://vercel.com/docs/analytics/quickstart). ASSUMPTION: blank until then;
+                          # must be set when analytics_enabled is true
 google_origin = "https://accounts.google.com"  # where Supabase sends the browser for
                           # Google sign-in. Chrome checks every redirect of a form post
                           # against the page's form-action, so it is allowed there

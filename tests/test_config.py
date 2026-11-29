@@ -314,6 +314,44 @@ def test_site_contact_email_validated(bad):
         parse_config(data)
 
 
+def test_site_analytics_is_off_by_default():
+    from conftest import SPEC
+    for cfg in (load_config(ROOT / "config.toml"), SPEC):
+        assert cfg.site.analytics_enabled is False and cfg.site.analytics_script_path == ""
+
+
+@pytest.mark.parametrize("path", ["/_vercel/insights/script.js", "/a1b2c3/script.js", "/va.js"])
+def test_site_analytics_accepts_a_same_origin_path(path):
+    data = base_data()
+    data["site"]["analytics_enabled"], data["site"]["analytics_script_path"] = True, path
+    assert parse_config(data).site.analytics_script_path == path
+
+
+@pytest.mark.parametrize("path", ["", "script.js", "//cdn.test/script.js", "https://cdn.test/script.js",
+                                  "/a//script.js", "/a b/script.js", '/a"b.js', "/a'b.js", "/a\\b.js", "/a/../b.js",
+                                  "/a?x=1", "/a#x", "/a<b>.js", "/", 5, None])
+def test_site_analytics_enabled_needs_a_strict_path(path):
+    data = base_data()
+    data["site"]["analytics_enabled"], data["site"]["analytics_script_path"] = True, path
+    with pytest.raises(ConfigError, match="site.analytics_script_path"):
+        parse_config(data)
+
+
+def test_site_analytics_disabled_still_checks_a_set_path():
+    data = base_data()
+    data["site"]["analytics_script_path"] = "//cdn.test/x.js"  # off, but a bad value is not left lying around
+    with pytest.raises(ConfigError, match="site.analytics_script_path"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("bad", ["yes", 1, None])
+def test_site_analytics_enabled_must_be_true_or_false(bad):
+    data = base_data()
+    data["site"]["analytics_enabled"] = bad
+    with pytest.raises(ConfigError, match="site.analytics_enabled"):
+        parse_config(data)
+
+
 @pytest.mark.parametrize("bad", ["", "accounts.google.com", "http://accounts.google.com", "https://a.com/path",
                                  "https://a.com?x=1", "https://u@a.com", 5])
 def test_site_google_origin_validated(bad):

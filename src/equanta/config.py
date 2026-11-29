@@ -209,6 +209,8 @@ class SiteSettings:
     early_access_email_max_chars: int  # longest email accepted on the early-access form
     early_access_page_rows: int  # rows asked for per call when the early-access list is downloaded
     contact_email: str  # where the privacy page says to write
+    analytics_enabled: bool  # Vercel Web Analytics on the public pages
+    analytics_script_path: str  # the same-origin path of its script; needed when enabled
 
 
 @dataclass(frozen=True)
@@ -416,6 +418,8 @@ def is_https_origin(v) -> bool:
 
 
 IPV6_BITS = 128  # an IPv6 address is 128 bits long (RFC 4291)
+# a same-origin path of plain segments: one leading slash, no "//", quotes, spaces, "?" or "#"
+_ANALYTICS_PATH = re.compile(r"/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*")
 _CONTACT = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+")  # one plain address, nothing to break out of HTML
 
 
@@ -430,6 +434,15 @@ def _site(data: dict) -> SiteSettings:
         elif key == "contact_email":
             if not (isinstance(v, str) and _CONTACT.fullmatch(v)):
                 raise ConfigError("site.contact_email must be an email address like hello@example.com")
+        elif key == "analytics_enabled":
+            if not isinstance(v, bool):
+                raise ConfigError("site.analytics_enabled must be true or false")
+        elif key == "analytics_script_path":
+            blank_ok = t.get("analytics_enabled") is False and v == ""
+            if not blank_ok and not (isinstance(v, str) and _ANALYTICS_PATH.fullmatch(v)
+                                     and ".." not in v.split("/")):
+                raise ConfigError("site.analytics_script_path must be a path on this site such as /abc123/script.js "
+                                  "(one leading slash, no quotes or spaces); it is needed when analytics_enabled is true")
         elif key == "trusted_proxy_hops":
             if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
                 raise ConfigError("site.trusted_proxy_hops must be a whole number, 0 or more")
