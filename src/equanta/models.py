@@ -110,6 +110,7 @@ class ScoreResult:
     red_flags: list[str]
     cap: float | None = None  # max total, if a cap rule applies
     cap_reason: str = ""
+    margin_flag: str = ""  # the SDE-margin red flag, which the cap reason restates
     factors: list[ScorePart] = field(default_factory=list)  # Full picture; empty for CSV
 
     @property
@@ -141,6 +142,15 @@ class ScoreResult:
     def full_capped(self) -> bool:
         raw = self.full_raw_total
         return raw is not None and self.cap is not None and raw > self.cap
+
+    @property
+    def flags(self) -> list[str]:
+        # Red flags as shown. When the cap applies, its reason stands in for the
+        # SDE-margin flag, so that one problem is listed and counted once.
+        if not (self.capped or self.full_capped):
+            return list(self.red_flags)
+        rest = [f for f in self.red_flags if f != self.margin_flag]
+        return [self.cap_reason] + rest
 
     @property
     def has_data_issues(self) -> bool:

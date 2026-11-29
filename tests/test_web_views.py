@@ -563,7 +563,7 @@ def test_row_flag_counts_and_cap_marks(results):
         assert "*" in text(row)
         assert f'data-capfull="{"yes" if r.full_capped else "no"}"' in row
         assert f'data-cappaper="{"yes" if r.capped else "no"}"' in row
-        n = len(r.red_flags) + 1
+        n = len(r.red_flags)  # the cap reason stands in for the margin flag
         assert f"{n} flags" in text(row)
     assert "Capped at" in text(out)
 

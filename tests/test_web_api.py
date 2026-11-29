@@ -457,7 +457,7 @@ def test_listing_json_cap_reason_first():
     r = Actions(w.stores["alice"], w.cfg).results()[0]
     j = listing_json(r, 1, w.cfg)
     assert j["capped"] is True and r.cap_reason and j["flags"][0] == r.cap_reason
-    assert j["flags"][1:] == r.red_flags
+    assert j["flags"] == r.flags and len(j["flags"]) == len(r.red_flags)  # the margin flag is not listed twice
 
 
 def test_get_listing_has_memo():

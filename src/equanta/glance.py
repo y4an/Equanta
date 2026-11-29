@@ -39,7 +39,7 @@ def _cash(r: ScoreResult, cfg: Config) -> str:
 
 def _debt(r: ScoreResult, cfg: Config) -> str:
     return (f"Earns ${r.metrics.dscr:.2f} for every $1 of loan payment; "
-            f"lenders look for ${cfg.assumptions.dscr_threshold:.2f}.")
+            f"Equanta flags DSCR under {cfg.assumptions.dscr_threshold:g}× by default.")
 
 
 def _sentence(p: ScorePart, r: ScoreResult, cfg: Config, good: bool) -> str | None:

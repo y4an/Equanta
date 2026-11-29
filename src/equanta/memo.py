@@ -281,11 +281,9 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         "## Red flags to verify",
         "",
     ]
-    show_cap = result.capped or result.full_capped
-    if result.red_flags or show_cap:
-        if show_cap:
-            lines.append(f"- {result.cap_reason}")
-        lines += [f"- {md(f)}" for f in result.red_flags]
+    shown = result.flags
+    if shown:
+        lines += [f"- {md(f)}" for f in shown]
     else:
         lines.append("- None found by screening. That does not mean there are none.")
     lines += _changes_lines(l)

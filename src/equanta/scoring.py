@@ -234,6 +234,7 @@ def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
     if margin:
         cap = cfg.scoring.suspect_sde_cap
         result.cap = cap
+        result.margin_flag = f"{margin}; check add-backs"
         result.cap_reason = f"{margin}, so multiple and DSCR may be inflated; scores capped at {cap:g}"
     # Full picture starts from the capped On paper, so inflated SDE can't lift it
     if listing.origin:  # saved listings only; a CSV has no ratings

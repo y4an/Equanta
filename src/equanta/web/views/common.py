@@ -66,8 +66,8 @@ def verdict_key(label: str) -> str:
 
 
 def flag_count(r: ScoreResult) -> int:
-    # the cap counts as a flag, as it does on the local page
-    return len(r.red_flags) + (1 if r.capped or r.full_capped else 0)
+    # the cap reason replaces the margin flag, so the count is the same either way
+    return len(r.flags)
 
 
 def is_active(r: ScoreResult) -> bool:

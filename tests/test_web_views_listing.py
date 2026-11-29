@@ -281,9 +281,9 @@ def test_red_flags_are_listed_in_full_and_in_red(results):
     out, _, r = page(results, "G")
     box = section(out, 'id="rf"')
     assert 'class="flagbox"' in box
-    for f in [r.cap_reason] + r.red_flags:
+    for f in r.flags:
         assert htmllib.escape(f, quote=True) in box
-    assert f"{len(r.red_flags) + 1} flags" in text(box)
+    assert f"{len(r.red_flags)} flags" in text(box)
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     assert re.search(r"\.flagbox \{[^}]*var\(--red\)", css)
 
