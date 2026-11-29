@@ -1,4 +1,4 @@
-"""Supabase versions of the portfolio store, key store and usage counter.
+"""Supabase versions of the portfolio store, key store, usage counter and early-access list.
 
 They talk to PostgREST over plain urllib with the server's service key.
 Errors carry the status and PostgREST's error code only: never the key, the
@@ -247,3 +247,32 @@ class SupabaseUsage:
         if not isinstance(n, int) or isinstance(n, bool):
             raise RestError(None, reason="bump_usage gave no count")
         return n
+
+
+class SupabaseEarlyAccess:
+    """Early-access emails in `early_access`. An email is stored once; a repeat is ignored."""
+
+    def __init__(self, rest: Rest, page_rows: int):
+        self._rest = rest
+        self._page = page_rows  # rows per call, at or under the database's reply cap
+
+    def add(self, email: str, when: str) -> bool:
+        # ignore-duplicates answers with no row when the email was already there
+        rows = self._rest.request(
+            "POST", "early_access", {"on_conflict": "email"},
+            body={"email": email, "requested_at": when},
+            prefer="resolution=ignore-duplicates,return=representation",
+        )
+        return bool(rows)
+
+    def all(self) -> list[tuple[str, str]]:
+        out: list[tuple[str, str]] = []
+        while True:
+            rows = self._rest.request(
+                "GET", "early_access",
+                {"select": "email,requested_at", "order": "requested_at.asc,email.asc",
+                 "limit": str(self._page), "offset": str(len(out))},
+            )
+            out += [(r["email"], r.get("requested_at") or "") for r in rows]
+            if len(rows) < self._page:
+                return out

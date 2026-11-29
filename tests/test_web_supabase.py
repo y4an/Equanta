@@ -13,7 +13,8 @@ from equanta import portfolio
 from equanta.portfolio import PortfolioError
 from equanta.store import ConflictError
 from equanta.web.keys import hash_key, new_key
-from equanta.web.supabase import KeyExistsError, Rest, RestError, SupabaseKeys, SupabaseStore, SupabaseUsage
+from equanta.web.supabase import (KeyExistsError, Rest, RestError, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore,
+                                  SupabaseUsage)
 
 SERVICE_KEY = "service-key-SECRET-123"
 SCHEMA = Path(__file__).resolve().parent.parent / "src" / "equanta" / "web" / "schema.sql"
@@ -22,7 +23,8 @@ SCHEMA = Path(__file__).resolve().parent.parent / "src" / "equanta" / "web" / "s
 class FakeRest:
     """In-memory stand-in for the PostgREST calls the three classes make."""
 
-    PRIMARY = {"portfolios": ("user_id",), "api_keys": ("key_hash",), "usage": ("user_id", "month")}
+    PRIMARY = {"portfolios": ("user_id",), "api_keys": ("key_hash",), "usage": ("user_id", "month"),
+               "early_access": ("email",)}
 
     def __init__(self):
         self.tables = {name: [] for name in self.PRIMARY}
@@ -31,7 +33,7 @@ class FakeRest:
     @staticmethod
     def _match(row, query):
         for col, cond in query.items():
-            if col in ("select", "limit", "order"):
+            if col in ("select", "limit", "order", "offset", "on_conflict"):
                 continue
             op, _, val = cond.partition(".")
             if op == "eq" and str(row.get(col)) != val:
@@ -55,13 +57,20 @@ class FakeRest:
             return [1]
         rows = self.tables[table]
         if method == "GET":
-            return [copy.deepcopy(r) for r in rows if self._match(r, query)]
+            hit = [copy.deepcopy(r) for r in rows if self._match(r, query)]
+            if "order" in query:  # "col.asc,col.asc"
+                for col in reversed([o.split(".")[0] for o in query["order"].split(",")]):
+                    hit.sort(key=lambda r: r.get(col) or "")
+            start = int(query.get("offset", 0))
+            return hit[start:start + int(query["limit"])] if "limit" in query else hit[start:]
         if method == "POST":
             pk = self.PRIMARY[table]
             if any(all(r[c] == body[c] for c in pk) for r in rows):
+                if prefer and "ignore-duplicates" in prefer:  # on conflict do nothing: no row comes back
+                    return []
                 raise ConflictError("duplicate")
             rows.append(copy.deepcopy(body))
-            return [copy.deepcopy(body)] if prefer == "return=representation" else []
+            return [copy.deepcopy(body)] if "return=representation" in (prefer or "") else []
         if method == "PATCH":
             hit = [r for r in rows if self._match(r, query)]
             for r in hit:
@@ -472,7 +481,7 @@ def _schema():
 def test_schema_locks_tables():
     sql = _schema().lower()
     tables = re.findall(r"create table (?:if not exists )?(?:public\.)?(\w+)", sql)
-    assert sorted(tables) == ["api_keys", "portfolios", "usage"]
+    assert sorted(tables) == ["api_keys", "early_access", "portfolios", "usage"]
     for t in tables:
         assert re.search(rf"alter table (?:public\.)?{t} enable row level security", sql), t
     assert "create policy" not in sql
@@ -534,3 +543,78 @@ def test_keys_list_copes_with_a_missing_label_and_date():
 def test_schema_keeps_created_at_on_keys():
     sql = SCHEMA.read_text()
     assert "created_at timestamptz default now()" in sql
+
+
+# --- early access ---
+
+
+def test_early_access_add_is_insert_on_conflict_do_nothing():
+    rest = FakeRest()
+    ea = SupabaseEarlyAccess(rest, 100)
+    assert ea.add("a@x.com", "2026-11-29T10:00:00+00:00") is True
+    assert ea.add("a@x.com", "2026-11-29T11:00:00+00:00") is False  # already there: not an error
+    assert rest.tables["early_access"] == [{"email": "a@x.com", "requested_at": "2026-11-29T10:00:00+00:00"}]
+    method, table, query, body, prefer = rest.calls[0]
+    assert (method, table, query) == ("POST", "early_access", {"on_conflict": "email"})
+    assert body == {"email": "a@x.com", "requested_at": "2026-11-29T10:00:00+00:00"}
+    assert prefer == "resolution=ignore-duplicates,return=representation"
+
+
+def test_early_access_all_is_oldest_first_and_reads_every_page():
+    rest = FakeRest()
+    ea = SupabaseEarlyAccess(rest, 2)
+    rows = [("e@x.com", "2026-11-29T05:00:00+00:00"), ("b@x.com", "2026-11-29T02:00:00+00:00"),
+            ("a@x.com", "2026-11-29T01:00:00+00:00"), ("d@x.com", "2026-11-29T04:00:00+00:00"),
+            ("c@x.com", "2026-11-29T03:00:00+00:00")]
+    for email, when in rows:
+        ea.add(email, when)
+    rest.calls.clear()
+    assert [e for e, _ in ea.all()] == ["a@x.com", "b@x.com", "c@x.com", "d@x.com", "e@x.com"]
+    gets = [c[2] for c in rest.calls]
+    assert [(g["limit"], g["offset"]) for g in gets] == [("2", "0"), ("2", "2"), ("2", "4")]
+    assert all(g["select"] == "email,requested_at" for g in gets)
+
+
+def test_early_access_all_after_a_full_last_page_asks_once_more():
+    rest = FakeRest()
+    ea = SupabaseEarlyAccess(rest, 2)
+    ea.add("a@x.com", "1")
+    ea.add("b@x.com", "2")
+    rest.calls.clear()
+    assert len(ea.all()) == 2 and len(rest.calls) == 2  # a full page may have a next one
+
+
+def test_early_access_empty_and_missing_time():
+    rest = FakeRest()
+    ea = SupabaseEarlyAccess(rest, 10)
+    assert ea.all() == []
+    rest.tables["early_access"].append({"email": "a@x.com", "requested_at": None})
+    assert ea.all() == [("a@x.com", "")]
+
+
+def test_early_access_errors_carry_no_email(server):
+    srv = server(status=500, body=b'{"code": "XX000", "message": "a@x.com broke"}')
+    ea = SupabaseEarlyAccess(Rest(srv.url, SERVICE_KEY, 5), 10)
+    with pytest.raises(RestError) as e:
+        ea.add("a@x.com", "t")
+    assert "a@x.com" not in str(e.value) and SERVICE_KEY not in str(e.value)
+
+
+def test_early_access_over_the_real_client(server):
+    srv = server(body=b'[{"email": "a@x.com", "requested_at": "t"}]')
+    ea = SupabaseEarlyAccess(Rest(srv.url, SERVICE_KEY, 5), 10)
+    assert ea.add("a@x.com", "t") is True
+    method, path, headers, body = srv.seen[0]
+    assert (method, path) == ("POST", "/rest/v1/early_access?on_conflict=email")
+    assert headers["prefer"] == "resolution=ignore-duplicates,return=representation"
+    assert headers["authorization"] == f"Bearer {SERVICE_KEY}"
+    assert json.loads(body) == {"email": "a@x.com", "requested_at": "t"}
+    srv.body = b"[]"
+    assert ea.add("a@x.com", "t") is False
+
+
+def test_schema_has_the_early_access_table_locked():
+    sql = re.sub(r"[ \t]+", " ", _schema().lower())
+    assert re.search(
+        r"create table if not exists early_access \(\s*email text primary key,\s*requested_at timestamptz\s*\)", sql)
+    assert "alter table early_access enable row level security" in sql

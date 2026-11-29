@@ -2,6 +2,7 @@
 
 import datetime
 import math
+import re
 import tomllib
 import urllib.parse
 from dataclasses import dataclass
@@ -197,6 +198,11 @@ class SiteSettings:
     trusted_proxy_hops: int  # proxies adding to X-Forwarded-For; 0 uses the connection address
     preview_session_seconds: int  # how long a local preview sign-in lasts
     google_origin: str  # where Supabase sends the browser for Google sign-in
+    early_access_max_per_window: int  # early-access requests per address, and per email, in one window
+    early_access_window_seconds: int  # that window
+    early_access_email_max_chars: int  # longest email accepted on the early-access form
+    early_access_page_rows: int  # rows asked for per call when the early-access list is downloaded
+    contact_email: str  # where the privacy page says to write
 
 
 @dataclass(frozen=True)
@@ -398,6 +404,9 @@ def is_https_origin(v) -> bool:
     return v == f"https://{shown}" + (f":{port}" if port is not None else "")
 
 
+_CONTACT = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+")  # one plain address, nothing to break out of HTML
+
+
 def _site(data: dict) -> SiteSettings:
     t = _table(data, "site")
     vals = {}
@@ -406,6 +415,9 @@ def _site(data: dict) -> SiteSettings:
         if key == "google_origin":
             if not is_https_origin(v):
                 raise ConfigError("site.google_origin must be a web origin like https://accounts.google.com")
+        elif key == "contact_email":
+            if not (isinstance(v, str) and _CONTACT.fullmatch(v)):
+                raise ConfigError("site.contact_email must be an email address like hello@example.com")
         elif key == "trusted_proxy_hops":
             if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
                 raise ConfigError("site.trusted_proxy_hops must be a whole number, 0 or more")

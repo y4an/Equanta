@@ -12,6 +12,8 @@ import hmac
 import http
 import importlib
 import importlib.resources
+import csv
+import io
 import json
 import re
 import math
@@ -31,6 +33,7 @@ from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
 from .views.common import plural
+from .early_access import EarlyAccess, MemoryEarlyAccess
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
 from .views.layout import MARK, STATEMENT, bare
 
@@ -49,11 +52,26 @@ _LOOPBACK = "http://127.0.0.1"  # where the Mac's login listener runs
 _FORM_TYPE = "application/x-www-form-urlencoded"
 _HTML = "text/html; charset=utf-8"
 
-_STATIC = {  # the only files served from web/static/
+_STATIC = {  # the app's own files in web/static/
     "style.css": "text/css; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "favicon.svg": "image/svg+xml",
 }
+_MK_TYPES = {  # the public page's files: mk-<letters, digits, dashes>.<one of these>
+    "css": "text/css; charset=utf-8",
+    "js": "text/javascript; charset=utf-8",
+    "svg": "image/svg+xml",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "webp": "image/webp",
+    "woff2": "font/woff2",
+}
+_MK_FILE = re.compile(rf"mk-[a-z0-9-]+\.({'|'.join(_MK_TYPES)})")
+# a plain address: no quotes or comments, and no leading symbol (a spreadsheet reads =, +, - or @ as a formula)
+_LOCAL = r"[a-z0-9][a-z0-9.!#$%&'*+/=?^_`{|}~-]*"
+_LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+_EMAIL = re.compile(rf"{_LOCAL}@(?:{_LABEL}\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?")
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
 BAD_SIGNIN = "That email and password do not match."
 EMAIL_TOO_LONG = "That email address is too long."
@@ -65,6 +83,9 @@ CSRF_FAILED = "That request could not be checked. Reload the page and try again.
 SERVER_ERROR = "Something went wrong on our side. Nothing was shown or changed that you did not ask for."
 UNAVAILABLE = "The portfolio can't be reached right now. Try again in a moment."
 SIGNIN_DOWN = "Sign-in is unavailable right now. Try again in a moment."
+BAD_EMAIL = "That doesn't look like an email address. Check it and try again."
+EMAIL_BUSY = "Too many requests. Please try again later."
+EARLY_DOWN = "We couldn't save that just now. Please try again in a moment."
 SECONDS_PER_MINUTE = 60
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
@@ -174,6 +195,12 @@ class _RealViews:
         return importlib.import_module(f"equanta.web.views.{name}")
 
 
+def _stamp(seconds: float) -> str:
+    # when a request came in: UTC, to the second
+    moment = datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
+    return moment.isoformat(timespec="seconds")
+
+
 def _clean_label(text: str, limit: int) -> str:
     # one line of plain text, capped
     text = "".join(c if c.isprintable() else " " for c in text)
@@ -273,7 +300,8 @@ class _Req:
 class _Site:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
-                 today: Callable[[], str], views, public_origin: str, clock: Callable[[], float]):
+                 today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
+                 early_access: EarlyAccess):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -291,6 +319,8 @@ class _Site:
         self._notes = None
         self.limiter = _Limiter(cfg.site.signin_lockout_seconds, cfg.site.signin_max_tracked, clock)
         self.clock = clock
+        self.early_access = early_access
+        self.early_limiter = _Limiter(cfg.site.early_access_window_seconds, cfg.site.signin_max_tracked, clock)
         self._used: dict[bytes, float] = {}  # approved (user, state) pair -> when it may be forgotten, oldest first
         self._used_lock = threading.Lock()
         # Chrome checks form-action on every redirect of the Google sign-in post
@@ -301,7 +331,9 @@ class _Site:
         ints = r"([0-9]{1,18})"
         # (path, {method: handler}, needs a session)
         self.routes = [
-            (re.compile(r"/"), {"GET": self.home}, True),
+            (re.compile(r"/"), {"GET": self.root}, False),
+            (re.compile(r"/early-access"), {"POST": self.request_access}, False),
+            (re.compile(r"/privacy"), {"GET": self.privacy_page}, False),
             (re.compile(r"/portfolio"), {"GET": self.portfolio_page}, True),
             (re.compile(rf"/listing/{ints}"), {"GET": self.listing_page}, True),
             (re.compile(rf"/listing/{ints}/status"), {"POST": self.status}, True),
@@ -313,6 +345,7 @@ class _Site:
             (re.compile(r"/settings/delete-all"), {"POST": self.delete_all}, True),
             (re.compile(r"/connect/mac"), {"GET": self.connect_page, "POST": self.connect_approve}, True),
             (re.compile(r"/export"), {"GET": self.export}, True),
+            (re.compile(r"/settings/early-access\.csv"), {"GET": self.early_access_csv}, True),
             (re.compile(r"/signin"), {"GET": self.signin_page, "POST": self.signin}, False),
             (re.compile(r"/signin/google"), {"POST": self.google_start}, False),
             (re.compile(r"/auth/callback"), {"GET": self.google_callback}, False),
@@ -532,6 +565,25 @@ class _Site:
 
     # --- pages ---
 
+    def root(self, req: _Req) -> _Out:
+        """Home when signed in, else the public page. The reply depends on the cookies."""
+        try:
+            user = self.session(req) if (req.cookie("at") or req.cookie("rt")) else None
+        except AuthError:  # the public page must not depend on sign-in being up
+            user = None
+        out = self.home(req) if user is not None else self._marketing(
+            req, state="done" if req.query().get("requested") == "1" else "")
+        out.headers.append(("Vary", "Cookie"))
+        return out
+
+    def _marketing(self, req: _Req, state: str = "", error: str = "", status: int = 200) -> _Out:
+        # only fixed words reach the page; nothing the visitor typed does
+        page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error)
+        return self.html(page, status)
+
+    def privacy_page(self, req: _Req) -> _Out:
+        return self.html(self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email))
+
     def home(self, req: _Req) -> _Out:
         results, _ = self._snapshot(req)
         return self.html(self.views.home.render(results, self.cfg, self.today(), **self.shown(req)))
@@ -721,6 +773,48 @@ class _Site:
         return _Out(200, body, "application/json; charset=utf-8",
                     headers=[("Content-Disposition", f'attachment; filename="{name}"')])
 
+    # --- early access ---
+
+    def _valid_email(self, text: str) -> str:
+        """The email, trimmed and lower-cased, or "" when it is not a plain address."""
+        email = text.strip().lower()
+        if (not email or len(email) > self.cfg.site.early_access_email_max_chars
+                or not all(c.isprintable() and c.isascii() and not c.isspace() for c in email)
+                or ".." in email or not _EMAIL.fullmatch(email) or email.partition("@")[0].endswith(".")):
+            return ""
+        return email
+
+    def request_access(self, req: _Req) -> _Out:
+        form = req.form()
+        if form.get("company", "").strip():  # only a script fills the hidden field: look like success, keep nothing
+            return self.redirect("/?requested=1")
+        email = self._valid_email(form.get("email", ""))
+        if not email:
+            return self._marketing(req, error=BAD_EMAIL, status=400)
+        limit = self.cfg.site.early_access_max_per_window
+        keys = [_digest("early-address", self._client_address(req)), _digest("early-email", email)]
+        wait, stamp = self.early_limiter.attempt([(k, limit) for k in keys])
+        if wait:
+            out = self._marketing(req, error=EMAIL_BUSY, status=429)
+            out.headers.append(("Retry-After", str(wait)))
+            return out
+        try:
+            self.early_access.add(email, _stamp(self.clock()))  # a repeat is quietly a success
+        except Exception:  # the store's error text is not shown, and nothing is logged
+            self.early_limiter.refund(keys, stamp)
+            return self._marketing(req, error=EARLY_DOWN, status=502)
+        return self.redirect("/?requested=1")
+
+    def early_access_csv(self, req: _Req) -> _Out:
+        out = io.StringIO()
+        writer = csv.writer(out, lineterminator="\n")
+        writer.writerow(["email", "requested_at"])
+        for row in self.early_access.all():
+            writer.writerow(["'" + c if c.startswith(_FORMULA_START) else c for c in row])
+        name = f"equanta-early-access-{self.today()}.csv"
+        return _Out(200, out.getvalue().encode("utf-8"), "text/csv; charset=utf-8",
+                    headers=[("Content-Disposition", f'attachment; filename="{name}"')])
+
     # --- sign-in ---
 
     def _signin_out(self, req: _Req, error: str = "", status: int = 200) -> _Out:
@@ -817,23 +911,36 @@ class _Site:
     def static(self, req: _Req, name: str) -> _Out:
         ctype = _STATIC.get(name)
         if ctype is None:
+            found = _MK_FILE.fullmatch(name)
+            ctype = _MK_TYPES[found.group(1)] if found else None
+        if ctype is None:
             return self.not_found(req)
-        data = (importlib.resources.files("equanta.web") / "static" / name).read_bytes()
+        try:
+            data = _static_bytes(name)
+        except OSError:  # no such file (or not a file)
+            return self.not_found(req)
         return _Out(200, data, ctype, cache=f"public, max-age={self.cfg.site.static_cache_seconds}")
+
+
+def _static_bytes(name: str) -> bytes:
+    return (importlib.resources.files("equanta.web") / "static" / name).read_bytes()
 
 
 def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
               secret: bytes, secure_cookies: bool = True, allowed_users=None, tag: str = "",
               config_text: str = "", today: Callable[[], str] = _today, views=None,
-              public_origin: str = "", clock: Callable[[], float] = time.time):
+              public_origin: str = "", clock: Callable[[], float] = time.time,
+              early_access: EarlyAccess | None = None):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
-    `views` has home, portfolio, listing, settings, signin and connect, each with a
-    render function (the real modules by default). `public_origin`, when set
+    `views` has home, portfolio, listing, settings, signin, connect, marketing and
+    privacy, each with a render function (the real modules by default). `public_origin`, when set
     (for example "https://equanta.example"), is the site's own address for the
     Google return link and the Origin check; otherwise the Host header is used.
-    `clock` gives the time in seconds, for the sign-in lockout.
+    `clock` gives the time in seconds, for the sign-in lockout and the early-access
+    limit. `early_access` keeps the emails from the public page (in memory by default).
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
-                 views=views, public_origin=public_origin, clock=clock)
+                 views=views, public_origin=public_origin, clock=clock,
+                 early_access=early_access if early_access is not None else MemoryEarlyAccess())

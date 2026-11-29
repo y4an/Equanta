@@ -207,7 +207,9 @@ def test_online_reader_model_validated(bad):
 SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cache_seconds",
                 "preview_port", "form_max_bytes", "key_label_max_chars", "keys_max", "form_max_fields",
                 "signin_max_failures", "signin_max_failures_per_email", "signin_lockout_seconds",
-                "signin_max_tracked", "signin_email_max_chars", "preview_session_seconds"]
+                "signin_max_tracked", "signin_email_max_chars", "preview_session_seconds",
+                "early_access_max_per_window", "early_access_window_seconds", "early_access_email_max_chars",
+                "early_access_page_rows"]
 
 
 def test_site_section_required():
@@ -228,6 +230,9 @@ def test_site_settings_loaded():
         assert (s.signin_max_failures_per_email, s.signin_max_tracked, s.signin_email_max_chars) == (50, 10000, 320)
         assert (s.trusted_proxy_hops, s.preview_session_seconds) == (0, 3600)
         assert s.google_origin == "https://accounts.google.com"
+        assert (s.early_access_max_per_window, s.early_access_window_seconds) == (3, 3600)
+        assert (s.early_access_email_max_chars, s.early_access_page_rows) == (254, 1000)
+        assert s.contact_email == "hello@equanta.example"
 
 
 @pytest.mark.parametrize("key", SITE_NUMBERS)
@@ -264,6 +269,14 @@ def test_site_port_is_a_port():
     data = base_data()
     data["site"]["preview_port"] = 70000
     with pytest.raises(ConfigError, match="site.preview_port"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("bad", ["", "nobody", "a@b", "a b@c.test", "a@b.test<x>", 'a"@b.test', "a@@b.test", 5, None])
+def test_site_contact_email_validated(bad):
+    data = base_data()
+    data["site"]["contact_email"] = bad
+    with pytest.raises(ConfigError, match="site.contact_email"):
         parse_config(data)
 
 

@@ -20,6 +20,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 from ..config import Config, ConfigError, load_config
 from ..store import FileStore
 from .auth import MemoryAuth
+from .early_access import FileEarlyAccess
 from .keys import MemoryKeyStore
 from .reader import ReaderError
 from .server import make_server_app
@@ -64,6 +65,7 @@ def build_preview(folder: Path, cfg: Config, config_text: str) -> Preview:
     app = make_server_app(
         cfg, lambda user_id: store, auth, keys, MemoryUsage(), _NoReader(),
         secret=secrets.token_bytes(_SECRET_BYTES), secure_cookies=False, tag=TAG, config_text=config_text,
+        early_access=FileEarlyAccess(folder),  # the preview's own list, in the preview folder
     )
     return Preview(app, EMAIL, password, keys)
 
