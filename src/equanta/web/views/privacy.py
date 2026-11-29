@@ -33,7 +33,8 @@ def _statistics(nonce: str) -> str:
     n = e(nonce)
     return f"""<h2>Visitor statistics</h2>
       <p>We count visits to the public pages of this site (the home page and this one) with Vercel Web Analytics, to see which pages are read and roughly where visitors come from. Vercel says it does this without using any third-party cookies. It says a visit is a hash made from the incoming request, discarded after 24 hours, and that the data is not tied to an IP address.</p>
-      <p>Vercel's documentation does not say what goes into that hash, whether it keeps anything in your browser, or where the data is stored, so we make no claim about those. Vercel may keep the counted data for longer than its reporting window.</p>
+      <p>Vercel's documentation does not say what goes into that hash, whether it keeps anything in your browser, or where the data is stored, so we make no claim about those. Vercel uses the connection's IP address at least to work out the country, and does not say how long it holds it. Vercel may keep the counted data for longer than its reporting window.</p>
+      <p>The button saves a small flag (va-disable) in this browser's storage; clearing this site's data undoes it.</p>
       <p id="optout-state" role="status">The opt-out needs JavaScript.</p>
       <p><button type="button" class="btn" id="optout-button" hidden>Don't count my visits</button></p>
       <script type="module" src="{OPT_OUT_SCRIPT}" nonce="{n}"></script>
@@ -46,12 +47,14 @@ def render(*, nonce: str, contact: str, analytics: str = "") -> str:
     cookie_claim = ("This page sets no cookies of its own. We set no advertising cookies." if analytics
                     else "This page sets no cookies. There are no advertising or tracking cookies.")
     statistics = _statistics(nonce) if analytics else ""
+    covers = ("the early-access form and the visitor statistics on the home page and this page" if analytics
+              else "the early-access form on the Equanta home page")
     removal_block = (f'<h2>Removing your email</h2>\n      {removal}' if removal else "")
     main = f"""<main id="top" class="doc">
   <section class="doc__page" aria-labelledby="privacy-h">
     <div class="wrap doc__wrap">
       <h1 id="privacy-h">Privacy for the early-access list</h1>
-      <p class="doc__meta">Last updated 29 November 2026. This page covers the early-access form on the Equanta home page.</p>
+      <p class="doc__meta">Last updated 29 November 2026. This page covers {covers}.</p>
       <h2>What this form collects</h2>
       <p>Your email address and the time you asked. Nothing else from this form.</p>
       <p>To limit abuse, the server uses your connection's IP address for about an hour. It keeps only a hashed (scrambled) form, in memory, and never writes it to our database. Restarting the server clears it. Our hosting provider may keep its own request logs, which can include IP addresses.</p>

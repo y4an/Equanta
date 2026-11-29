@@ -74,6 +74,39 @@ def test_disabled_pages_have_no_trace_of_analytics():
     assert "This page sets no cookies. There are no advertising or tracking cookies." in text(priv())
 
 
+def test_intro_names_the_statistics_only_when_they_are_on():
+    on, off = text(priv(analytics=PATH)), text(priv())
+    assert ("This page covers the early-access form and the visitor statistics on the home page and this page."
+            in on)
+    assert "This page covers the early-access form on the Equanta home page." in off
+    assert "visitor statistics on" not in off
+
+
+def test_statistics_section_says_what_the_button_stores_and_what_vercel_does_with_the_ip():
+    t = text(priv(analytics=PATH))
+    assert ("The button saves a small flag (va-disable) in this browser's storage; "
+            "clearing this site's data undoes it.") in t
+    assert ("Vercel uses the connection's IP address at least to work out the country, "
+            "and does not say how long it holds it.") in t
+
+
+def test_settings_row_names_the_verdict():
+    from equanta.web.views import settings
+    from test_web_views_listing import KW
+    out = settings.render(DEFAULT, [], None, **KW)
+    assert "Ratings needed for Strong on paper" in out and "Ratings needed to rush" not in out
+
+
+@pytest.mark.parametrize("bad", ["//cdn.test/x.js", 'x"y', "/a b.js", "https://cdn.test/x.js", "/a/../b.js", "", "/a'b.js"])
+def test_site_ignores_a_hand_built_config_with_a_bad_path(bad):
+    # a Config built in code skips the loader's check; the site checks the path again and sends nothing
+    cfg = replace(DEFAULT, site=replace(DEFAULT.site, analytics_enabled=True, analytics_script_path=bad))
+    env = Env(views=site_mod._RealViews(), cfg=cfg)
+    for path in ("/", "/privacy"):
+        r = env.browser().get(path)
+        assert r.status == 200 and "window.va" not in r.body and "Visitor statistics" not in r.body, (bad, path)
+
+
 # --- the opt-out script ---
 
 def test_optout_script_is_same_origin_and_uses_the_va_disable_key():

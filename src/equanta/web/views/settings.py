@@ -214,7 +214,7 @@ def _verdicts(cfg: Config, notes: Notes | None) -> str:
         _row("Strong on paper", f"{v.move_at:g} and up", "Score at or above this, and clean.", notes, "verdict.move_at"),
         _row("Worth a call", f"{v.call_at:g} and up", "", notes, "verdict.call_at"),
         _row("Keep watching", f"{v.watch_at:g} and up", f"Below {v.watch_at:g} is Likely a pass.", notes, "verdict.watch_at"),
-        _row("Ratings needed to rush", f"{v.min_rated_to_rush} of {len(RATED_FACTORS)}",
+        _row("Ratings needed for Strong on paper", f"{v.min_rated_to_rush} of {len(RATED_FACTORS)}",
              "A saved listing needs this many rated factors for Strong on paper.", notes, "verdict.min_rated_to_rush"),
         _row("At a glance: a plus", f"{g.good_at:g} and up",
              "A part scoring this high is listed under Working in its favour.", notes, "glance.good_at"),

@@ -420,6 +420,11 @@ def is_https_origin(v) -> bool:
 IPV6_BITS = 128  # an IPv6 address is 128 bits long (RFC 4291)
 # a same-origin path of plain segments: one leading slash, no "//", quotes, spaces, "?" or "#"
 _ANALYTICS_PATH = re.compile(r"/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*")
+def analytics_path_ok(value) -> bool:
+    """True for a plain same-origin script path. Used when settings load, and again by the site."""
+    return isinstance(value, str) and bool(_ANALYTICS_PATH.fullmatch(value)) and ".." not in value.split("/")
+
+
 _CONTACT = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+")  # one plain address, nothing to break out of HTML
 
 
@@ -439,8 +444,7 @@ def _site(data: dict) -> SiteSettings:
                 raise ConfigError("site.analytics_enabled must be true or false")
         elif key == "analytics_script_path":
             blank_ok = t.get("analytics_enabled") is False and v == ""
-            if not blank_ok and not (isinstance(v, str) and _ANALYTICS_PATH.fullmatch(v)
-                                     and ".." not in v.split("/")):
+            if not blank_ok and not analytics_path_ok(v):
                 raise ConfigError("site.analytics_script_path must be a path on this site such as /abc123/script.js "
                                   "(one leading slash, no quotes or spaces); it is needed when analytics_enabled is true")
         elif key == "trusted_proxy_hops":

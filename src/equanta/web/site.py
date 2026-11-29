@@ -29,7 +29,7 @@ from html import escape
 
 from .. import portfolio
 from ..actions import ActionError, Actions
-from ..config import Config, is_https_origin
+from ..config import Config, analytics_path_ok, is_https_origin
 from ..portfolio import PortfolioError, to_listings
 from ..report import DISCLAIMER
 from ..scoring import score_all
@@ -408,7 +408,9 @@ class _Site:
     def _analytics(self) -> dict:
         # given to the public pages only when analytics is on, so they are unchanged when it is off
         s = self.cfg.site
-        return {"analytics": s.analytics_script_path} if s.analytics_enabled and s.analytics_script_path else {}
+        # checked again here: a Config built in code skips the loader's check
+        ok = s.analytics_enabled and analytics_path_ok(s.analytics_script_path)
+        return {"analytics": s.analytics_script_path} if ok else {}
 
     def own_origin(self, req: _Req) -> str:
         if self.public_origin:
