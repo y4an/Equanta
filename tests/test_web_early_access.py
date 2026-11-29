@@ -563,8 +563,9 @@ def test_a_live_site_needs_an_early_access_store():
     with pytest.raises(ValueError, match="early_access"):
         make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args)
     from equanta.web.used_once import MemoryUsedOnce
+    from equanta.web.early_access import MemoryDoNotEmail
     make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, early_access=MemoryEarlyAccess(ROWS),
-              used_once=MemoryUsedOnce(10))
+              used_once=MemoryUsedOnce(10), do_not_email=MemoryDoNotEmail())
     make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), secret=SECRET, secure_cookies=False)  # local is fine
 
 
@@ -979,9 +980,34 @@ def test_a_live_site_must_name_its_owners():
     from equanta.web.site import make_site
     from equanta.web.used_once import MemoryUsedOnce
     from test_web_site import SECRET
+    from equanta.web.early_access import MemoryDoNotEmail
     args = dict(secret=SECRET, secure_cookies=True, public_origin="https://site.test", allowed_users=[EMAIL],
-                early_access=MemoryEarlyAccess(ROWS), used_once=MemoryUsedOnce(10))
+                early_access=MemoryEarlyAccess(ROWS), used_once=MemoryUsedOnce(10), do_not_email=MemoryDoNotEmail())
     auth = MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100)
     with pytest.raises(ValueError, match="owners"):
         make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args)
     make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, owners=[EMAIL])
+
+
+def test_the_preview_keeps_opt_outs_in_their_own_private_file(tmp_path):
+    import json
+    from equanta.web import preview
+    from equanta.web.early_access import DO_NOT_EMAIL_FILE
+    from test_web_site import Browser
+    folder = tmp_path / "copy"
+    folder.mkdir()
+    p = preview.build_preview(folder, DEFAULT, "")
+    b = Browser(p.app, host="127.0.0.1:8765")
+
+    def sign_up():
+        token = b.get("/signin").csrf()
+        return b.request("POST", "/early-access", raw=urllib.parse.urlencode({"email": WHO, "csrf": token}).encode())
+
+    assert sign_up().status == 303
+    key = FileEarlyAccess(folder, ROWS).recipients()[0][1]
+    assert b.request("POST", f"/unsubscribe/{key}", raw=b"", headers={"origin": None}).status == 200
+    assert FileEarlyAccess(folder, ROWS).all() == []
+    rows = json.loads((folder / DO_NOT_EMAIL_FILE).read_text())
+    assert [r[0] for r in rows] == [key] and STORED not in (folder / DO_NOT_EMAIL_FILE).read_text()
+    assert stat.S_IMODE((folder / DO_NOT_EMAIL_FILE).stat().st_mode) == 0o600
+    assert sign_up().status == 303 and FileEarlyAccess(folder, ROWS).all() == []  # not kept again

@@ -434,3 +434,19 @@ def test_an_unexpected_build_error_is_logged_by_type_only(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert status.startswith("500") and body == FIXED_REPLY
     assert "RuntimeError" in err and "SECRET-INSIDE" not in err and GOOD["EQUANTA_SECRET"] not in err
+
+
+def test_the_live_site_keeps_opt_outs_in_the_database_and_documents_the_secret(monkeypatch):
+    from equanta.web.supabase import SupabaseDoNotEmail
+    seen = {}
+    real = live.make_server_app
+
+    def spy(*a, **k):
+        seen.update(k)
+        return real(*a, **k)
+
+    monkeypatch.setattr(live, "make_server_app", spy)
+    build_live_app(GOOD, DEFAULT, "")
+    assert isinstance(seen["do_not_email"], SupabaseDoNotEmail)
+    # rotating the secret changes every unsubscribe key, so the list stops matching: the settings say so
+    assert "NEVER ROTATE" in live.__doc__ and "do_not_email" in live.__doc__

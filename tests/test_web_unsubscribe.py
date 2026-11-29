@@ -11,9 +11,9 @@ import re
 import pytest
 
 from conftest import DEFAULT
-from equanta.web.early_access import MemoryEarlyAccess, unsubscribe_key
+from equanta.web.early_access import MemoryDoNotEmail, MemoryEarlyAccess, unsubscribe_key
 from test_web_early_access import ROWS, STORED, WHO, make, send
-from test_web_site import SECRET
+from test_web_site import EMAIL, SECRET
 
 KEY = unsubscribe_key(SECRET, STORED)
 PATH = f"/unsubscribe/{KEY}"
@@ -24,8 +24,11 @@ FORM = "application/x-www-form-urlencoded"
 
 
 def listed(**kw):
-    """A site whose early-access list already holds STORED, with the key the site derives."""
+    """A site whose early-access list already holds STORED, with the key the site derives.
+    env.dne is its do-not-email list."""
+    dne = kw.setdefault("do_not_email", MemoryDoNotEmail())
     env, store = make(**kw)
+    env.dne = dne
     send(env.browser(), {"email": WHO})
     assert store.recipients() == [(STORED, KEY)]
     return env, store
@@ -126,6 +129,7 @@ def test_post_from_the_page_removes_the_row_and_says_so():
     assert "You're unsubscribed." in plain(r)
     assert "We've deleted your email address from the early-access list." in plain(r)
     assert "copy the owner already downloaded" in plain(r)
+    assert "scrambled code" in plain(r)  # what is kept is said plainly
     assert store.all() == [] and store.recipients() == []
 
 
@@ -155,13 +159,6 @@ def test_post_from_another_site_origin_still_removes_because_the_key_is_the_auth
     env, store = listed()
     r = env.browser().request("POST", PATH, raw=b"", headers={"origin": "https://elsewhere.test"})
     assert r.status == 200 and store.all() == []
-
-
-def test_removed_people_can_sign_up_again():
-    env, store = listed()
-    one_click(env.browser())
-    send(env.browser(), {"email": WHO})
-    assert store.recipients() == [(STORED, KEY)]
 
 
 def test_only_this_row_goes():
@@ -262,6 +259,9 @@ def test_the_exemption_is_narrow_other_posts_still_need_csrf_and_origin():
 # --- failures ---
 
 class BrokenRemove(MemoryEarlyAccess):
+    def has_key(self, key):
+        return True  # a row is there; deleting it fails
+
     def remove_key(self, key):
         raise RuntimeError(f"SECRET-DB-DETAIL {STORED} {key}")
 
@@ -381,3 +381,197 @@ def test_a_failed_key_save_on_a_repeat_sign_up_says_try_again_and_a_retry_fixes_
     rest.down = False
     assert send(env.browser(), {"email": WHO}).status == 303
     assert rest.tables["early_access"][0]["unsub_key"] == KEY
+
+
+# --- remembering opt-outs: only the key goes on do_not_email ---
+
+EVENTS: list[str] = []
+
+
+class LoggedEarly(MemoryEarlyAccess):
+    def has_key(self, key):
+        EVENTS.append("early.has_key")
+        return super().has_key(key)
+
+    def remove_key(self, key):
+        EVENTS.append("early.remove")
+        return super().remove_key(key)
+
+
+class LoggedDne(MemoryDoNotEmail):
+    def add(self, key, when):
+        EVENTS.append("dne.add")
+        super().add(key, when)
+
+
+class DneDown(MemoryDoNotEmail):
+    def add(self, key, when):
+        raise RuntimeError(f"SECRET-DB-DETAIL {STORED} {key}")
+
+    def has(self, key):
+        raise RuntimeError(f"SECRET-DB-DETAIL {STORED} {key}")
+
+
+class AddDown(MemoryDoNotEmail):
+    def add(self, key, when):
+        raise RuntimeError(f"SECRET-DB-DETAIL {STORED} {key}")
+
+
+class RemoveDown(MemoryEarlyAccess):
+    down = True
+
+    def remove_key(self, key):
+        if self.down:
+            raise RuntimeError(f"SECRET-DB-DETAIL {STORED} {key}")
+        return super().remove_key(key)
+
+
+@pytest.mark.parametrize("post", [lambda b: one_click(b), lambda b: b.request("POST", PATH, raw=b"")])
+def test_unsubscribing_puts_the_key_on_the_list_and_deletes_the_row(post):
+    env, store = listed()
+    r = post(env.browser())
+    assert r.status == 200 and "You're unsubscribed." in plain(r)
+    assert env.dne.has(KEY) is True and store.all() == []
+
+
+def test_the_list_is_written_before_the_row_is_deleted():
+    EVENTS.clear()
+    env, store = listed(early_access=LoggedEarly(ROWS), do_not_email=LoggedDne())
+    EVENTS.clear()
+    one_click(env.browser())
+    assert EVENTS == ["early.has_key", "dne.add", "early.remove"]
+
+
+def test_if_the_list_cannot_be_written_nothing_is_deleted_and_nobody_is_told_they_are_unsubscribed():
+    env, store = listed(do_not_email=AddDown())
+    for post in (lambda b: one_click(b), lambda b: b.request("POST", PATH, raw=b"")):
+        r = post(env.browser())
+        assert r.status == 502 and "try again" in r.body.lower()
+        assert "unsubscribed" not in r.body.lower()
+        assert "SECRET-DB-DETAIL" not in r.body and STORED not in r.body
+        assert [e for e, _ in store.all()] == [STORED]  # still there: a retry can finish the job
+
+
+def test_if_the_check_for_the_row_fails_nothing_changes():
+    class HasDown(MemoryEarlyAccess):
+        def has_key(self, key):
+            raise RuntimeError("SECRET-DB-DETAIL")
+
+    env, _ = listed(early_access=HasDown(ROWS))
+    r = one_click(env.browser())
+    assert r.status == 502 and "unsubscribed" not in r.body.lower()
+    assert env.dne.has(KEY) is False
+
+
+def test_if_the_delete_fails_after_the_list_was_written_it_says_try_again_and_the_retry_finishes():
+    store = RemoveDown(ROWS)
+    env, _ = listed(early_access=store)
+    r = one_click(env.browser())
+    assert r.status == 502 and "unsubscribed" not in r.body.lower()
+    assert env.dne.has(KEY) is True and [e for e, _ in store.all()] == [STORED]  # never mailed, row still to delete
+    store.down = False
+    r = one_click(env.browser())
+    assert r.status == 200 and "You're unsubscribed." in plain(r) and store.all() == []
+
+
+def test_a_second_click_after_the_row_is_gone_is_still_done():
+    env, store = listed()
+    one_click(env.browser())
+    r = one_click(env.browser())
+    assert r.status == 200 and "You're unsubscribed." in plain(r)
+    assert env.dne.has(KEY) is True
+
+
+def test_a_key_that_matches_no_row_is_not_stored_so_forged_keys_cannot_fill_the_list():
+    env, store = listed()
+    r = one_click(env.browser(), path=f"/unsubscribe/{'0' * 64}")
+    assert r.status == 200 and "You're unsubscribed." in plain(r)  # the same page for any well-formed key
+    for i in range(50):
+        one_click(env.browser(), path=f"/unsubscribe/{i + 1:064x}")
+    assert env.dne._keys == {}  # nothing was added
+    assert [e for e, _ in store.all()] == [STORED]
+
+
+def test_the_page_view_never_touches_either_list():
+    EVENTS.clear()
+    env, _ = listed(early_access=LoggedEarly(ROWS), do_not_email=LoggedDne())
+    EVENTS.clear()
+    env.browser().get(PATH)
+    assert EVENTS == []
+
+
+# --- a later sign-up with the same address ---
+
+def test_signing_up_again_after_unsubscribing_stores_nothing_and_looks_like_any_sign_up():
+    env, store = listed()
+    one_click(env.browser())
+    assert store.all() == []
+    again = send(env.browser(), {"email": WHO})
+    fresh = send(env.browser(), {"email": "someone.new@example.com"})
+    assert (again.status, again.location) == (fresh.status, fresh.location) == (303, "/?requested=1")
+    assert [e for e, _ in store.all()] == ["someone.new@example.com"]  # the unsubscribed address was not kept
+    page = env.browser().get("/", query="requested=1")
+    assert page.status == 200  # the same thank-you page
+
+
+def test_the_sign_up_form_does_not_reveal_who_unsubscribed():
+    env, store = listed()
+    one_click(env.browser())
+    a, b = env.browser(), env.browser()
+    again = send(a, {"email": WHO})
+    fresh = send(b, {"email": "someone.new@example.com"})
+    assert again.status == fresh.status and again.location == fresh.location
+    same = ("Location", "Cache-Control", "Referrer-Policy", "Content-Length", "Content-Type")
+    assert [again.header(n) for n in same] == [fresh.header(n) for n in same]
+
+
+def test_sign_up_with_other_letter_case_still_matches_the_unsubscribed_key():
+    env, store = listed()
+    one_click(env.browser())
+    send(env.browser(), {"email": WHO.upper()})
+    assert store.all() == []
+
+
+def test_if_the_list_cannot_be_read_a_sign_up_is_not_stored_and_says_try_again(caplog):
+    caplog.set_level(logging.DEBUG)
+    env, store = make(do_not_email=DneDown())
+    for _ in range(LIMIT + 2):  # a failed try never uses up the allowance
+        r = send(env.browser(), {"email": WHO})
+        assert r.status == 502 and "try again" in r.body.lower()
+    assert store.all() == []
+    assert "SECRET-DB-DETAIL" not in r.body and STORED not in caplog.text and "example.com" not in caplog.text
+
+
+def test_no_log_line_holds_an_address_through_the_whole_opt_out_and_sign_up_again(caplog, capsys):
+    caplog.set_level(logging.DEBUG)
+    env, store = listed()
+    one_click(env.browser())
+    send(env.browser(), {"email": WHO})
+    seen = capsys.readouterr()
+    for text in (caplog.text, seen.out, seen.err):
+        assert "example.com" not in text and KEY not in text
+
+
+# --- the secret ---
+
+def test_changing_the_secret_changes_every_key_so_the_list_stops_matching():
+    """Documents a limit: never rotate EQUANTA_SECRET without moving do_not_email first."""
+    from equanta.web.site import make_site
+    from test_web_site import Browser
+    env, store = listed()
+    one_click(env.browser())
+    assert env.dne.has(KEY)
+    other = make_site(env.cfg, env.store_for, env.auth, env.keys, secret=b"another-secret-of-32-bytes-long!!",
+                      secure_cookies=False, views=env.views, today=lambda: "2026-11-27", clock=env.clock,
+                      early_access=store, do_not_email=env.dne)
+    send(Browser(other), {"email": WHO})
+    assert [e for e, _ in store.all()] == [STORED]  # kept again: the old key no longer matches the new one
+    assert unsubscribe_key(b"another-secret-of-32-bytes-long!!", STORED) != KEY
+    assert store.recipients()[0][1] != KEY
+
+
+def test_a_live_site_must_say_where_opt_outs_are_kept():
+    from test_web_site import _site_args
+    with pytest.raises(ValueError, match="do_not_email"):
+        _site_args(secure_cookies=True, do_not_email=None, public_origin="https://site.test", allowed_users=[EMAIL],
+               owners=[EMAIL])

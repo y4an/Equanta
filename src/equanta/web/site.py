@@ -36,7 +36,8 @@ from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
 from .views.common import plural
-from .early_access import UNSUB_KEY, EarlyAccess, EarlyAccessFull, MemoryEarlyAccess, unsubscribe_key
+from .early_access import (UNSUB_KEY, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail, MemoryEarlyAccess,
+                           unsubscribe_key)
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
@@ -95,6 +96,7 @@ UNSUB_BUSY = "Too many requests from your connection. Please try again later."
 UNSUB_ASK = ("Your email address and the date you asked will be deleted from the early-access list. "
              "You won't get any more emails from us.")
 UNSUB_DONE = ("We've deleted your email address from the early-access list. "
+              "We keep only a scrambled code made from it, so you won't be emailed again. "
               "A copy the owner already downloaded as a CSV export isn't affected.")
 SECONDS_PER_MINUTE = 60
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
@@ -328,7 +330,7 @@ class _Site:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
-                 early_access: EarlyAccess, used_once: UsedOnce, owners):
+                 early_access: EarlyAccess, used_once: UsedOnce, owners, do_not_email: DoNotEmail):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -361,6 +363,11 @@ class _Site:
                 raise ValueError("A live site (secure_cookies) needs used_once, where approved connect links are kept.")
             used_once = MemoryUsedOnce(cfg.site.signin_max_tracked, clock)
         self.used_once = used_once
+        if do_not_email is None:
+            if secure_cookies:  # a live site must remember opt-outs, or a restart would forget them
+                raise ValueError("A live site (secure_cookies) needs do_not_email, where unsubscribed keys are kept.")
+            do_not_email = MemoryDoNotEmail()
+        self.do_not_email = do_not_email
         # Chrome checks form-action on every redirect of the Google sign-in post
         sources = ["'self'"]
         if auth.google_enabled:
@@ -868,8 +875,11 @@ class _Site:
             out = self._marketing(req, error=EMAIL_BUSY, status=429)
             out.headers.append(("Retry-After", str(wait)))
             return out
+        key = self.unsub_key(email)
         try:
-            self.early_access.add(email, _stamp(self.clock()), self.unsub_key(email))  # a repeat is quietly a success
+            if self.do_not_email.has(key):  # unsubscribed before: keep nothing, and look like any other sign-up
+                return self.redirect("/?requested=1")
+            self.early_access.add(email, _stamp(self.clock()), key)  # a repeat is quietly a success
         except EarlyAccessFull:  # at the size cap: nothing is stored
             _LOG.warning("early access list is full")
             self.early_limiter.refund(keys, stamp)
@@ -927,9 +937,16 @@ class _Site:
 
     def unsubscribe_now(self, req: _Req, key: str) -> _Out:
         """Removes the row at once. Same page whether the key was on the list, used already, or never there.
-        Never rate-limited (see _unsub_busy)."""
+        Never rate-limited (see _unsub_busy).
+
+        Order matters. If a row holds this key, the key goes on do_not_email first and the row is deleted
+        second: a failure in between leaves the person on both lists, so they are never mailed, and we say
+        "try again" (a retry is safe). Deleting first could lose the key and let anyone add them back. A key
+        that matches no row is not stored, so forged keys cannot fill the list; the page is the same."""
         try:
-            self.early_access.remove_key(key)
+            if self.early_access.has_key(key):
+                self.do_not_email.add(key, _stamp(self.clock()))
+                self.early_access.remove_key(key)
         except Exception as exc:  # the log line has the type, status and code only: never the key or an address
             _LOG.warning("early access removal failed: %s", _failure(exc))
             return self._unsub_out(req, 502, "Please try again", UNSUB_DOWN)
@@ -1076,7 +1093,7 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               config_text: str = "", today: Callable[[], str] = _today, views=None,
               public_origin: str = "", clock: Callable[[], float] = time.time,
               early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None,
-              owners=None):
+              owners=None, do_not_email: DoNotEmail | None = None):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings, signin, connect, marketing and
@@ -1088,9 +1105,10 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     default, and a live site (secure_cookies) must pass one. `used_once` remembers
     approved connect links so each makes one key; same rule. `owners` are the
     emails (or user IDs) that may see the early-access list; a live site must pass
-    them, and without any nobody can.
+    them, and without any nobody can. `do_not_email` keeps the keys of people who unsubscribed (never
+    an address); in memory by default, and a live site must pass one.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
-                 early_access=early_access, used_once=used_once, owners=owners)
+                 early_access=early_access, used_once=used_once, owners=owners, do_not_email=do_not_email)

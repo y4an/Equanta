@@ -20,7 +20,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 from ..config import Config, ConfigError, load_config
 from ..store import FileStore
 from .auth import MemoryAuth
-from .early_access import FileEarlyAccess
+from .early_access import FileDoNotEmail, FileEarlyAccess
 from .keys import MemoryKeyStore
 from .reader import ReaderError
 from .server import make_server_app
@@ -67,6 +67,7 @@ def build_preview(folder: Path, cfg: Config, config_text: str) -> Preview:
         secret=secrets.token_bytes(_SECRET_BYTES), secure_cookies=False, tag=TAG, config_text=config_text,
         owners=[EMAIL],  # the one preview account owns the preview
         early_access=FileEarlyAccess(folder, cfg.site.early_access_max_rows),  # the preview's own list, in the preview folder
+        do_not_email=FileDoNotEmail(folder),  # its own file beside it; the preview secret is new each run, so keys do not carry over
     )
     return Preview(app, EMAIL, password, keys)
 
