@@ -167,7 +167,7 @@ def _hero_window() -> str:
         </div>
         <div class="ui-peek">
           <p class="ui-peek__h">Earnings cushion</p>
-          <p>SDE can fall 10% (to a Break-even SDE of $143,361) before loan cover drops below 1.25×. Display only; it never changes a score.</p>
+          <p>SDE can fall 10% (to a Break-even SDE of $143,361) before loan cover drops below 1.25×.</p>
         </div>
       </div>
     </div>
@@ -236,7 +236,7 @@ def _break_even() -> str:
             <span class="gauge__listed">Listed SDE $160,000</span>
             <span class="gauge__zero">$0</span>
           </div>
-          <p class="ui-cushion__foot">Estimated loan payments are $57,089 a year; an assumed replacement manager costs $72,000. Loan cover 1.54.</p>
+          <p class="ui-cushion__foot">Estimated loan payments are $57,089 a year; an assumed replacement manager costs $72,000. Loan cover 1.54×.</p>
         </div>
       </div>
     </div>
@@ -312,7 +312,7 @@ def _math() -> str:
     paper = _sc_rows((
         ("Price vs typical multiple", "25%", "79.7", "19.9", "2.81x (default range: 100 at 2.00x, 0 at 6.00x)"),
         ("Cash return", "25%", "81.2", "20.3", "34% a year (cash after manager and all loan payments ÷ down payment)"),
-        ("Debt safety", "25%", "54.1", "13.5", "loan cover 1.54"),
+        ("Loan cover (DSCR)", "25%", "54.1", "13.5", "loan cover 1.54"),
         ("Risk flags", "15%", "100.0", "15.0", "0 flags"),
         ("Data completeness", "10%", "100.0", "10.0", "8/8 fields"),
     ))

@@ -67,6 +67,14 @@ def test_disclaimer_verbatim(home, priv):
     assert "not affiliated with Equanta" in text(home)
 
 
+def test_mock_labels_tidied():
+    # the mocks no longer say "Display only" and use the score name "Loan cover (DSCR)"
+    doc = marketing.render(csrf="x", nonce="n")
+    assert "Display only" not in doc
+    assert "Debt safety" not in doc
+    assert "Loan cover (DSCR)" in doc
+
+
 # ---------------------------------------------------------------- the form contract (brief section 7)
 
 def test_form_contract(home):
