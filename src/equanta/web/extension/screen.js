@@ -4,6 +4,7 @@
 // with textContent only.
 
 export const SITE_MESSAGE = "The site address must be a plain https address, like https://equanta.co.";
+export const SITE_CHANGED_MESSAGE = "The site changed. Paste a key for it.";
 export const KEY_MESSAGE = "That does not look like an Equanta key. Copy it again from Settings, Create key (it starts with eq_).";
 export const SETUP_MESSAGE = "Open Equanta options and add your site and key.";
 export const CANT_READ = "Equanta can't read this page. Open the listing itself and try again.";
@@ -12,6 +13,7 @@ export const NO_PERMISSION = "Equanta has no permission to reach your site yet. 
 
 const MAX_FLAGS = 3; // the popup is small: first 3 flags only; the rest are on the site
 const PORT_MAX = 65535;
+const HTTPS_PORT = 443; // the default https port, dropped like equanta.connection.checked_site does
 const ONE_PLACE = 10; // scores show one decimal place at most, like the site
 
 // Same rule as equanta.connection.checked_site:
@@ -30,9 +32,27 @@ export function cleanSite(url) {
   if (parts[3] !== undefined) {
     const n = Number(parts[3]);
     if (!(n >= 1 && n <= PORT_MAX)) return null;
-    port = `:${n}`;
+    // https drops its default port, so one site always gives one string (the local preview keeps its port)
+    if (!(parts[1] === "https" && n === HTTPS_PORT)) port = `:${n}`;
   }
   return `${parts[1]}://${parts[2].toLowerCase()}${port}`;
+}
+
+/**
+ * What the options page should do on Save. Returns {error}, or {site, key}
+ * where key is the new key to store, or null to keep the saved one.
+ * A key belongs to one site: if the site changed, a new key is required.
+ */
+export function planSave({ typed, storedSite, newKey, hasKey }) {
+  const site = cleanSite(typed);
+  if (site === null) return { error: SITE_MESSAGE };
+  if (newKey && checkKey(newKey)) return { error: KEY_MESSAGE };
+  if (!newKey) {
+    if (!hasKey) return { error: "Paste your personal key." };
+    // an unreadable saved site counts as changed: its key can't be tied to this one
+    if (cleanSite(storedSite) !== site) return { error: SITE_CHANGED_MESSAGE };
+  }
+  return { site, key: newKey || null };
 }
 
 /** Error text, or null when the site address is fine. */

@@ -10,6 +10,7 @@ header and is never put in a message.
 import http.client
 import json
 import re
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -17,7 +18,7 @@ from pathlib import Path
 from .actions import MAYBE_SAVED, ActionError, Actions, Saved
 from .config import Config
 from .connection import checked_site
-from .portfolio import PortfolioError, save, validate
+from .portfolio import PortfolioError, load, save, validate
 from .scoring import ScoreResult
 from .store import MemoryStore
 
@@ -26,6 +27,9 @@ OFFLINE = "Equanta online is not reachable. Check your connection; nothing was s
 # a write may have reached the site before the network failed
 OFFLINE_WRITE = OFFLINE + MAYBE_SAVED
 BACKUP_FILE = "online-backup.json"
+PREV_BACKUP_FILE = "online-backup.prev.json"  # the copy before the latest one
+EMPTY_KEPT = ("The online portfolio came back with no listings, so the backup copy "
+              f"({BACKUP_FILE}) was not replaced. Check the site; the older copy is still there.")
 UNEXPECTED = "Equanta online sent a reply this version does not understand."
 REDIRECTED = "Equanta online redirected the request, which is not followed. Check the site address."
 UNREADABLE = "Equanta online sent a portfolio this version can't read."
@@ -136,6 +140,7 @@ class RemoteActions:
         self.cfg = cfg
         self.backup_dir = Path(backup_dir)
         self.label = f"online ({client.site})"
+        self._said_empty = False  # the "kept the old backup" notice shows once
 
     # writes: the site does the change and says what happened
 
@@ -185,12 +190,30 @@ class RemoteActions:
         except PortfolioError:
             raise ActionError(UNREADABLE, unavailable=True) from None
         try:
-            save(self.backup_dir / BACKUP_FILE, doc)  # private; only after the reply checked out
+            self._keep_backup(doc)  # private; only after the reply checked out
         except OSError as e:
             raise ActionError(f"Can't write the backup copy of your online portfolio ({e.strerror}).") from None
         store = MemoryStore(doc)
         store.label = self.label
         return Actions(store, self.cfg)
+
+    def _keep_backup(self, doc: dict) -> None:
+        path = self.backup_dir / BACKUP_FILE
+        try:
+            old = load(path)  # a missing file is an empty portfolio
+        except PortfolioError:
+            old = None  # damaged: replace it, and don't keep it as the previous copy
+        if old is not None and old["listings"]:
+            if not doc["listings"] and not doc.get("archived"):
+                # never swap a backup that has listings for an empty one
+                # (removed listings sit in "archived", so removing is not empty)
+                if not self._said_empty:
+                    self._said_empty = True
+                    print(EMPTY_KEPT, file=sys.stderr)
+                return
+            if old != doc:
+                save(self.backup_dir / PREV_BACKUP_FILE, old)
+        save(path, doc)
 
     def show_portfolio(self) -> str:
         return self._local_view().show_portfolio()

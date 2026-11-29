@@ -4,12 +4,17 @@ These use the real pages (not the fake ones in test_web_site), because what the
 page holds is the point: the key may only sit in one hidden input of one page.
 """
 
+import http.client
 import re
+import threading
+import urllib.parse
 from dataclasses import replace
+from html.parser import HTMLParser
 
 import pytest
 
 from conftest import DEFAULT
+from equanta.login import DONE_PATH, Listener
 from equanta.web.auth import MemoryAuth
 from equanta.web.keys import MemoryKeyStore, authenticate, hash_key
 from equanta.web.site import make_site
@@ -278,3 +283,52 @@ def test_settings_points_at_equanta_login(env, me):
     body = me.get("/settings").body
     assert "run <code>equanta login</code> in Terminal" in body
     assert "Connect the Mac" in body
+
+
+# --- the whole handoff: the site's approval page, then a real listener ---
+
+class _HandoffForm(HTMLParser):
+    # reads the form like a browser: its action and its hidden inputs
+    def __init__(self):
+        super().__init__()
+        self.action, self.fields = None, {}
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "form":
+            self.action = a["action"]
+        elif tag == "input" and a.get("type") == "hidden":
+            self.fields[a["name"]] = a["value"]
+
+
+@pytest.mark.parametrize("origin", ["https://equanta.example", "null"])
+def test_handoff_form_from_the_site_is_accepted_by_a_real_listener(env, me, origin):
+    site = "https://equanta.example"
+    state = "s" * 43
+    listener = Listener(site, state)
+    got = {}
+    thread = threading.Thread(target=lambda: got.update(key=listener.wait(5)))
+    thread.start()
+    try:
+        page = approve(me, {"port": str(listener.port), "state": state}).body
+        parsed = _HandoffForm()
+        parsed.feed(page)
+        target = urllib.parse.urlsplit(parsed.action)
+        assert (target.hostname, target.port, target.path) == ("127.0.0.1", listener.port, "/callback")
+        assert set(parsed.fields) == {"key", "state"}
+
+        conn = http.client.HTTPConnection(target.hostname, target.port, timeout=5)
+        try:
+            conn.request("POST", target.path, body=urllib.parse.urlencode(parsed.fields),
+                         headers={"Content-Type": "application/x-www-form-urlencoded", "Origin": origin})
+            r = conn.getresponse()
+            r.read()
+        finally:
+            conn.close()
+    finally:
+        thread.join(10)
+        listener.close()
+    assert r.status == 303
+    assert r.getheader("Location") == f"{site}/settings?done=mac" == site + DONE_PATH
+    assert got["key"] == parsed.fields["key"]
+    assert authenticate(f"Bearer {got['key']}", env.keys) == "alice"

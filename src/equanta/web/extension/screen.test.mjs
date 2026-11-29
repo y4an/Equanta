@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   CANT_READ, KEY_MESSAGE, OFFLINE, SETUP_MESSAGE, SITE_MESSAGE,
   buildRequest, checkKey, checkSite, cleanSite, describe, pageProblem,
-  permissionPattern, readPage, setupProblem,
+  permissionPattern, planSave, readPage, setupProblem, SITE_CHANGED_MESSAGE,
 } from "./screen.js";
 
 const KEY = "eq_" + "A1b2C3d4".repeat(5) + "-_x";
@@ -26,7 +26,10 @@ test("cleanSite returns the origin without a trailing slash", () => {
   assert.equal(cleanSite("https://equanta.co/"), "https://equanta.co");
   assert.equal(cleanSite("https://Equanta.CO:8443/"), "https://equanta.co:8443");
   assert.equal(cleanSite("http://localhost:08765"), "http://localhost:8765");
-  assert.equal(cleanSite("https://equanta.co:443"), "https://equanta.co:443");
+  assert.equal(cleanSite("https://equanta.co:443"), "https://equanta.co"); // like checked_site
+  assert.equal(cleanSite("https://equanta.co:443/"), "https://equanta.co");
+  assert.equal(cleanSite("https://equanta.co:0443"), "https://equanta.co");
+  assert.equal(cleanSite("http://127.0.0.1:80"), "http://127.0.0.1:80"); // the preview keeps its port
   assert.equal(cleanSite("https://evil.example/x"), null);
 });
 
@@ -266,6 +269,45 @@ test("describe: a 200 with a reply that has no listing is an error, not a crash"
 test("describe: status 0 (network failure) says Equanta is not reachable", () => {
   const d = describe(null, 0, SITE);
   assert.equal(d.error, OFFLINE);
+});
+
+// ---- saving options: a new site never inherits the old site's key ----
+
+const OTHER = "https://other.example";
+
+test("planSave: a changed site without a new key is refused", () => {
+  const plan = planSave({ typed: OTHER, storedSite: SITE, newKey: "", hasKey: true });
+  assert.equal(plan.error, SITE_CHANGED_MESSAGE);
+  assert.equal(SITE_CHANGED_MESSAGE, "The site changed. Paste a key for it.");
+});
+
+test("planSave: a changed site with a new key saves both", () => {
+  const plan = planSave({ typed: OTHER + "/", storedSite: SITE, newKey: KEY, hasKey: true });
+  assert.deepEqual(plan, { site: OTHER, key: KEY });
+});
+
+test("planSave: the same site, typed differently, keeps the saved key", () => {
+  for (const typed of [SITE, SITE + "/", "https://EQUANTA.example"]) {
+    const plan = planSave({ typed, storedSite: SITE, newKey: "", hasKey: true });
+    assert.deepEqual(plan, { site: SITE, key: null }, typed);
+  }
+  const plan = planSave({ typed: "https://equanta.co:443", storedSite: "https://equanta.co", newKey: "", hasKey: true });
+  assert.deepEqual(plan, { site: "https://equanta.co", key: null });
+});
+
+test("planSave: a saved key with no readable saved site counts as a changed site", () => {
+  for (const storedSite of [undefined, null, "", "not a site"]) {
+    const plan = planSave({ typed: SITE, storedSite, newKey: "", hasKey: true });
+    assert.equal(plan.error, SITE_CHANGED_MESSAGE, String(storedSite));
+  }
+});
+
+test("planSave: no key at all asks for one; a bad key or bad site is refused first", () => {
+  assert.equal(planSave({ typed: SITE, storedSite: undefined, newKey: "", hasKey: false }).error,
+               "Paste your personal key.");
+  assert.equal(planSave({ typed: SITE, storedSite: SITE, newKey: "nope", hasKey: true }).error, KEY_MESSAGE);
+  assert.equal(planSave({ typed: "http://equanta.example", storedSite: SITE, newKey: KEY, hasKey: true }).error,
+               SITE_MESSAGE);
 });
 
 test("the error messages never contain the key", () => {

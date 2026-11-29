@@ -103,7 +103,7 @@ The check also requires the same sign (a loss stays a loss) and a written percen
 
 ## Online: keep your portfolio on your site
 
-If you have your own Equanta site, your portfolio can live there instead of in `~/Equanta/`. The portfolio lives on your private site, and this Mac keeps a backup copy in its local file. Scores are worked out the same way, from the saved listing text and your current settings.
+If you have your own Equanta site, your portfolio can live there instead of in `~/Equanta/`. The portfolio lives on your private site. Your local `portfolio.json` stays as it was when you uploaded it. Each time this Mac reads the online portfolio it saves the latest copy in `online-backup.json` in the same folder, and keeps the one before it in `online-backup.prev.json`. (If the site ever answers with no listings, the backup is not replaced.) Scores are worked out the same way, from the saved listing text and your current settings.
 
 Connect this Mac once:
 
@@ -129,7 +129,7 @@ Disconnect:
 uv run equanta logout
 ```
 
-This removes this folder's key and connection. The Mac goes back to the local file, and the online portfolio is not changed.
+This removes this folder's key and connection. The Mac goes back to the local file, and the online portfolio is not changed. To switch the key off, revoke it in Settings on the site. Logout leaves `online-backup.json` and `online-backup.prev.json` in the folder; they hold your listing data, so delete them if you don't want them.
 
 **Chrome extension.** In Chrome, open `chrome://extensions`, turn on Developer mode, click Load unpacked and choose `src/equanta/web/extension`. Open the extension's Options, enter your site address and a personal key (create one in the site's Settings), then save. Chrome asks permission to reach that site. On a listing page, click the Equanta icon and press **Screen this page**. It reads only the active tab, and only when you click.
 
