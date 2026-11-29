@@ -18,8 +18,10 @@ from mcp_types import ToolAnnotations
 
 from .actions import Actions, ActionError
 from .config import ConfigError, load_config
+from .connection import ConnectionError_, Keychain, load_connection
 from .memo import memo_filename
 from .page import render_page, write_page
+from .remote import SIGN_IN_AGAIN, ApiClient, RemoteActions
 from .report import DISCLAIMER
 from .store import FileStore
 
@@ -57,7 +59,9 @@ and never changes the score.
 Scores are always recalculated from the saved listing text with the current settings."""
 
 
-def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
+def build_server(config_path: Path, folder: Path | None = None, *, keychain=None, opener=None) -> MCPServer:
+    # keychain and opener are injected in tests; they never touch the real Keychain or network
+    keychain = keychain or Keychain()
     server = MCPServer("equanta", instructions=INSTRUCTIONS)
 
     def setup():
@@ -68,9 +72,29 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
         where = (folder or Path(cfg.portfolio_dir)).expanduser()
         return cfg, where
 
-    def actions() -> Actions:
+    def site_of(where: Path) -> str | None:
+        """The site this Mac is connected to, or None for file mode."""
+        try:
+            return load_connection(where)
+        except ConnectionError_ as e:
+            raise ToolError(str(e)) from None
+
+    def actions() -> Actions | RemoteActions:
         cfg, where = setup()
-        return Actions(FileStore(where), cfg)
+        site = site_of(where)
+        if site is None:
+            return Actions(FileStore(where), cfg)
+        # online: a missing key never falls back to the local file
+        try:
+            key = keychain.get(site)
+            if not key:
+                raise ToolError(SIGN_IN_AGAIN)
+            client = ApiClient(site, key, cfg.online.client_timeout_seconds, opener)
+        except ConnectionError_ as e:
+            raise ToolError(str(e)) from None
+        except ActionError as e:  # a key that is not shaped like ours
+            raise ToolError(str(e)) from None
+        return RemoteActions(client, cfg, where)
 
     @contextlib.contextmanager
     def guard():
@@ -245,6 +269,10 @@ def build_server(config_path: Path, folder: Path | None = None) -> MCPServer:
     def write_portfolio_page() -> str:
         """Write portfolio.html (every listing ranked) and the memos. Returns the file link to open."""
         cfg, where = setup()
+        site = site_of(where)
+        if site is not None:
+            actions()  # same key check as every other tool; nothing is written here
+            return f"Your portfolio is online: {site}/portfolio"
         with guard():
             results = Actions(FileStore(where), cfg).results()
         if not results:
