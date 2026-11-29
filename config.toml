@@ -242,11 +242,15 @@ reader_model = "claude-haiku-5-5"  # model that reads listing text into fields.
 reader_max_tokens = 2000  # most tokens the reader writes back. ASSUMPTION: 8
                           # short fields plus their quotes
 reader_timeout_seconds = 30  # wait for one field-reader call to Claude. ASSUMPTION: a
-                          # short read takes a few seconds, so 30 is a wide margin; check
-                          # it against the host's function time limit at go-live
-reader_max_retries = 2    # times the Anthropic client retries a failed or rate-limited
-                          # call. ASSUMPTION: two quiet retries cover a brief blip; the
-                          # SDK's own default is also 2
+                          # short read takes a few seconds, so 30 is a wide margin. The
+                          # real worst case for one screen is (retries + 1) x this timeout
+                          # plus the SDK's backoff between tries, so with 0 retries it is
+                          # 30 s: check that total against the host's function time limit
+                          # (Vercel's, at go-live) before raising either number
+reader_max_retries = 0    # times the Anthropic client retries a failed or rate-limited
+                          # call. ASSUMPTION: 0 on a serverless request, because a retry
+                          # multiplies the time one request can take and the user can
+                          # just press Screen again. The SDK's own default is 2
 page_text_max_chars = 200000  # longest page text accepted. ASSUMPTION:
                           # about 200 KB covers a long listing page
 max_body_bytes = 1000000  # biggest request body accepted. ASSUMPTION: 200k chars

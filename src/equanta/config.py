@@ -391,7 +391,10 @@ def _online(data: dict) -> OnlineSettings:
         raise ConfigError("online.reader_model must be a model name")
     for key in OnlineSettings.__dataclass_fields__:
         v = getattr(o, key)
-        if key != "reader_model" and not (isinstance(v, int) and v > 0):
+        if key == "reader_max_retries":
+            if not (isinstance(v, int) and v >= 0):
+                raise ConfigError("online.reader_max_retries must be a whole number, 0 or more")
+        elif key != "reader_model" and not (isinstance(v, int) and v > 0):
             raise ConfigError(f"online.{key} must be a whole number above 0")
     return o
 

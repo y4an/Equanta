@@ -183,6 +183,33 @@ def test_the_owner_list_reaches_the_site(monkeypatch):
     assert seen["owners"] == ["owner@example.com"]
 
 
+def _reader_client(cfg):
+    seen = {}
+    real = live.anthropic.Anthropic
+
+    def spy(**kw):
+        seen.update(kw)
+        return real(**kw)
+
+    return seen, spy
+
+
+def test_the_reader_client_gets_its_timeout_and_retries_from_the_config(monkeypatch):
+    from dataclasses import replace
+    cfg = replace(DEFAULT, online=replace(DEFAULT.online, reader_timeout_seconds=17, reader_max_retries=1))
+    seen, spy = _reader_client(cfg)
+    monkeypatch.setattr(live.anthropic, "Anthropic", spy)
+    build_live_app(GOOD, cfg, "")
+    assert seen["timeout"] == 17 and seen["max_retries"] == 1
+
+
+def test_the_reader_does_not_retry_by_default(monkeypatch):
+    seen, spy = _reader_client(DEFAULT)
+    monkeypatch.setattr(live.anthropic, "Anthropic", spy)
+    build_live_app(GOOD, DEFAULT, "")
+    assert seen["max_retries"] == 0 == DEFAULT.online.reader_max_retries
+
+
 @pytest.mark.parametrize("url", ["http://project.supabase.co", "project.supabase.co", "https://p.supabase.co/rest/v1",
                                  "ftp://p.supabase.co", "https://p.supabase.co?x=1"])
 def test_the_database_url_must_be_a_plain_https_origin(url):
