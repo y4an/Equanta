@@ -860,3 +860,15 @@ def test_the_preview_keeps_requests_in_its_own_folder(tmp_path):
     assert r.status == 303
     assert FileEarlyAccess(folder, ROWS).all()[0][0] == STORED
     assert stat.S_IMODE((folder / FILE_NAME).stat().st_mode) == 0o600
+
+
+# --- the link on Settings ---
+
+def test_settings_links_the_csv_only_to_a_signed_in_visitor():
+    from test_site_connect import Env as RealEnv  # the real pages, not the fakes
+    env = RealEnv()
+    assert env.browser().get("/settings").location == "/signin"  # signed out: no page, so no link
+    me = env.me()
+    page = me.get("/settings")
+    assert page.status == 200 and 'href="/settings/early-access.csv"' in page.body
+    assert me.get("/settings/early-access.csv").status == 200  # the link leads somewhere that works
