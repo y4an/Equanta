@@ -258,6 +258,10 @@ shortlist_size = 3        # businesses on Home's shortlist. ASSUMPTION: the
                           # top three are enough to act on this week
 lead_names_max = 3        # most names in a line on Home ("New: A, B, C and 4 more").
                           # ASSUMPTION: three fit on a line; more is a wall of text
+client_timeout_seconds = 20  # wait for one API call from the Mac. ASSUMPTION: a
+                          # screen with a Claude read takes a few seconds
+login_wait_seconds = 300  # how long `equanta login` waits for you to sign in and
+                          # click Approve. ASSUMPTION: five minutes is plenty
 
 [site]                    # the hosted pages (sign-in, cookies, Settings keys)
 cookie_max_age_seconds = 2592000  # how long a sign-in cookie lasts (30 days).
