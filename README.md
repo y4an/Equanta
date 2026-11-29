@@ -111,7 +111,7 @@ Connect this Mac once:
 uv run equanta login --site <address> [--dir <folder>]
 ```
 
-This opens the site's Connect this Mac page. Approve there once. Equanta checks the key with the site, then stores it in the macOS Keychain, one entry per site and folder. It is never written to a file or your shell history. If the login fails or is cancelled, the previous connection stays as it was.
+This opens the site's Connect this Mac page. Approve there once. Equanta checks the key with the site, then stores it in the macOS Keychain, one entry per site and folder. It is never written to a file or your shell history. Like any Keychain item made by the `security` tool, other programs running as you can read it without a prompt. If the login fails or is cancelled, the previous connection stays as it was.
 
 Copy your local portfolio up, one time:
 
@@ -121,7 +121,7 @@ uv run equanta upload
 
 Upload needs a connection and refuses an empty local portfolio. The site takes it into an empty online portfolio. Your local file is left as it is, so keep it as a backup.
 
-While connected, these commands use the site: `list`, `status`, `gone`, `clear`, `remove`, `restore` and `open` (which opens your portfolio on the site). `add`, `import` and `report` are not available. Add listings with the Chrome extension or `/equanta`, and see the report on the site. `list --removed` also points you to the site.
+While connected, these commands use the site: `list`, `status`, `gone`, `clear`, `remove`, `restore` and `open` (which opens your portfolio on the site). `add`, `import` and `report` are not available. Add listings with the Chrome extension or the Claude connector, and see the report on the site. `list --removed` also points you to the site.
 
 Disconnect:
 
