@@ -85,6 +85,8 @@ class FakeRest:
         if method == "DELETE":
             hit = [r for r in rows if self._match(r, query)]
             self.tables[table] = [r for r in rows if r not in hit]
+            if "select" in query:  # like PostgREST, only the columns asked for come back
+                hit = [{c: r[c] for c in query["select"].split(",")} for r in hit]
             return [copy.deepcopy(r) for r in hit] if prefer == "return=representation" else []
         raise AssertionError(method)
 
@@ -732,7 +734,9 @@ def test_early_access_remove_key_deletes_the_row_by_key():
     ea.add("b@x.com", "2", K2)
     rest.calls.clear()
     assert ea.remove_key(K1) is True
-    assert rest.calls == [("DELETE", "early_access", {"unsub_key": f"eq.{K1}"}, None, "return=representation")]
+    # only the key comes back, so the deleted row's email is never read
+    assert rest.calls == [("DELETE", "early_access", {"unsub_key": f"eq.{K1}", "select": "unsub_key"}, None,
+                           "return=representation")]
     assert [r["email"] for r in rest.tables["early_access"]] == ["b@x.com"]
     assert ea.remove_key(K1) is False  # used already: no row comes back
 
@@ -758,11 +762,11 @@ def test_early_access_recipients_are_email_and_key_oldest_first():
 
 
 def test_early_access_remove_over_the_real_client(server):
-    srv = server(body=b'[{"email": "a@x.com", "requested_at": "t", "unsub_key": "k"}]')
+    srv = server(body=b'[{"unsub_key": "k"}]')
     ea = SupabaseEarlyAccess(Rest(srv.url, SERVICE_KEY, 5), 10, 1000)
     assert ea.remove_key(K1) is True
     method, path, headers, _ = srv.seen[0]
-    assert (method, path) == ("DELETE", f"/rest/v1/early_access?unsub_key=eq.{K1}")
+    assert (method, path) == ("DELETE", f"/rest/v1/early_access?unsub_key=eq.{K1}&select=unsub_key")
     assert headers["prefer"] == "return=representation"
     srv.body = b"[]"
     assert ea.remove_key(K1) is False

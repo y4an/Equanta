@@ -298,7 +298,8 @@ class SupabaseEarlyAccess:
     def remove_key(self, key: str) -> bool:
         if not is_unsub_key(key):  # nothing odd goes into the query
             return False
-        rows = self._rest.request("DELETE", "early_access", {"unsub_key": f"eq.{key}"},
+        # only the key comes back, so the deleted row's email is never read
+        rows = self._rest.request("DELETE", "early_access", {"unsub_key": f"eq.{key}", "select": "unsub_key"},
                                   prefer="return=representation")
         return bool(rows)
 
