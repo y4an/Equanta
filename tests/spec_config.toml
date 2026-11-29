@@ -132,6 +132,16 @@ reader_model = "claude-haiku-5-5"  # model that reads listing text into fields.
                           # is enough to copy fields
 reader_max_tokens = 2000  # most tokens the reader writes back. ASSUMPTION: 8
                           # short fields plus their quotes
+reader_timeout_seconds = 30  # wait for one field-reader call to Claude. ASSUMPTION: a
+                          # short read takes a few seconds, so 30 is a wide margin. The
+                          # real worst case for one screen is (retries + 1) x this timeout
+                          # plus the SDK's backoff between tries, so with 0 retries it is
+                          # 30 s: check that total against the host's function time limit
+                          # (Vercel's, at go-live) before raising either number
+reader_max_retries = 0    # times the Anthropic client retries a failed or rate-limited
+                          # call. ASSUMPTION: 0 on a serverless request, because a retry
+                          # multiplies the time one request can take and the user can
+                          # just press Screen again. The SDK's own default is 2
 page_text_max_chars = 200000  # longest page text accepted. ASSUMPTION:
                           # about 200 KB covers a long listing page
 max_body_bytes = 1000000  # biggest request body accepted. ASSUMPTION: 200k chars
@@ -219,6 +229,13 @@ early_access_email_max_chars = 254  # longest email accepted on the early-access
 early_access_page_rows = 1000  # rows asked for per call when the owner downloads the
                           # early-access list. ASSUMPTION: Supabase's default cap on rows
                           # per reply is 1000, so each call stays under it
+secret_min_bytes = 32     # shortest signing secret the live site accepts, after decoding.
+                          # RFC 2104 section 3: an HMAC key should be at least as long as
+                          # the hash output; HMAC-SHA256 gives 32 bytes
+live_retry_seconds = 30   # after the live site fails to build (a missing setting), how long
+                          # it answers "not set up" without trying again. ASSUMPTION: short
+                          # enough that a fixed setting shows within a minute, long enough
+                          # that a broken site is not rebuilt on every request
 contact_email = "hello@equanta.example"  # shown on the privacy page as where to write.
                           # ASSUMPTION: a placeholder until the domain is bought
 postal_address = ""       # the physical postal address printed in every email's footer. The US

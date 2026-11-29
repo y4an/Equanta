@@ -884,6 +884,18 @@ def test_download_everything_is_a_link_to_export():
     assert '<a class="btn" href="/export">' in out and "Download everything" in out
 
 
+def test_everyone_else_gets_no_early_access_link():
+    for out in (settings_page(), settings_page(owner=False)):
+        assert "early-access" not in out and "Early-access list" not in out
+
+
+def test_the_early_access_list_has_a_plain_download_link_for_owners():
+    out = settings_page(owner=True)
+    assert '<a class="btn" href="/settings/early-access.csv">' in out
+    assert "Early-access list" in section(out, 'id="d-h"')  # under Your data, beside the other download
+    assert "<form" not in out.split("/settings/early-access.csv")[0].rsplit('<div class="data-row">', 1)[1]
+
+
 def test_delete_all_has_the_wait_and_the_typed_word():
     out = settings_page()
     m = re.search(r'<form class="confirm confirm--danger" id="del" data-confirm-seconds="(\d+)" method="post" action="/settings/delete-all">(.*?)</form>', out, re.S)

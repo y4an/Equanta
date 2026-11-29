@@ -24,7 +24,7 @@ class FakeRest:
     """In-memory stand-in for the PostgREST calls the three classes make."""
 
     PRIMARY = {"portfolios": ("user_id",), "api_keys": ("key_hash",), "usage": ("user_id", "month"),
-               "early_access": ("email",)}
+               "early_access": ("email",), "connect_used": ("pair",)}
 
     def __init__(self):
         self.tables = {name: [] for name in self.PRIMARY}
@@ -40,6 +40,8 @@ class FakeRest:
             if op == "eq" and str(row.get(col)) != val:
                 return False
             if op == "is" and val == "null" and row.get(col) is not None:
+                return False
+            if op == "lt" and not str(row.get(col)) < val:
                 return False
             if op == "like" and not str(row.get(col)).startswith(val.rstrip("*")):
                 return False
@@ -82,8 +84,7 @@ class FakeRest:
             return [copy.deepcopy(r) for r in hit] if prefer == "return=representation" else []
         if method == "DELETE":
             hit = [r for r in rows if self._match(r, query)]
-            for r in hit:
-                rows.remove(r)
+            self.tables[table] = [r for r in rows if r not in hit]
             return [copy.deepcopy(r) for r in hit] if prefer == "return=representation" else []
         raise AssertionError(method)
 
@@ -491,7 +492,7 @@ def _schema():
 def test_schema_locks_tables():
     sql = _schema().lower()
     tables = re.findall(r"create table (?:if not exists )?(?:public\.)?(\w+)", sql)
-    assert sorted(tables) == ["api_keys", "early_access", "portfolios", "usage"]
+    assert sorted(tables) == ["api_keys", "connect_used", "early_access", "portfolios", "usage"]
     for t in tables:
         assert re.search(rf"alter table (?:public\.)?{t} enable row level security", sql), t
     assert "create policy" not in sql

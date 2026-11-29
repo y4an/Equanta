@@ -181,17 +181,33 @@ def test_online_settings_loaded():
         assert (o.max_body_bytes, o.monthly_screens_max) == (1000000, 2000)
         assert o.import_max_bytes == 4000000
         assert o.db_timeout_seconds == 10
+        assert (o.reader_timeout_seconds, o.reader_max_retries) == (30, 0)
         assert (o.auth_timeout_seconds, o.auth_max_response_bytes) == (10, 100000)
         assert (o.shortlist_size, o.lead_names_max) == (3, 3)
 
 
-@pytest.mark.parametrize("key", ["reader_max_tokens", "page_text_max_chars", "max_body_bytes", "import_max_bytes", "monthly_screens_max", "db_timeout_seconds", "auth_timeout_seconds", "auth_max_response_bytes", "shortlist_size", "lead_names_max", "client_timeout_seconds", "login_wait_seconds"])
+@pytest.mark.parametrize("key", ["reader_max_tokens", "reader_timeout_seconds", "page_text_max_chars", "max_body_bytes", "import_max_bytes", "monthly_screens_max", "db_timeout_seconds", "auth_timeout_seconds", "auth_max_response_bytes", "shortlist_size", "lead_names_max", "client_timeout_seconds", "login_wait_seconds"])
 @pytest.mark.parametrize("bad", [0, -1, "3", True, 1.5])
 def test_online_numbers_validated(key, bad):
     data = base_data()
     data["online"][key] = bad
     with pytest.raises(ConfigError, match="online"):
         parse_config(data)
+
+
+@pytest.mark.parametrize("bad", [-1, "0", True, 1.5])
+def test_reader_retries_must_be_a_whole_number_from_zero(bad):
+    data = base_data()
+    data["online"]["reader_max_retries"] = bad
+    with pytest.raises(ConfigError, match="reader_max_retries"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("good", [0, 1, 2])
+def test_reader_retries_accept_zero(good):
+    data = base_data()
+    data["online"]["reader_max_retries"] = good
+    assert parse_config(data).online.reader_max_retries == good
 
 
 @pytest.mark.parametrize("bad", ["", "  ", 5])
@@ -209,7 +225,7 @@ SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cac
                 "signin_max_failures", "signin_max_failures_per_email", "signin_lockout_seconds",
                 "signin_max_tracked", "signin_email_max_chars", "preview_session_seconds",
                 "early_access_max_per_window", "early_access_window_seconds", "early_access_email_max_chars",
-                "early_access_page_rows", "early_access_max_per_window_total", "early_access_max_rows",
+                "early_access_page_rows", "secret_min_bytes", "live_retry_seconds", "early_access_max_per_window_total", "early_access_max_rows",
                 "early_access_local_max_chars", "ipv6_prefix_bits",
                 "unsubscribe_max_per_window", "unsubscribe_window_seconds"]
 

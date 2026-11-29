@@ -20,6 +20,7 @@ from equanta.store import MemoryStore
 from equanta.web.auth import AuthError, MemoryAuth
 from equanta.web.early_access import MemoryEarlyAccess
 from equanta.web.keys import MemoryKeyStore, authenticate, hash_key
+from equanta.web.used_once import MemoryUsedOnce
 from equanta.web.site import make_site
 from equanta.web.supabase import RestError
 
@@ -60,11 +61,12 @@ def _listing(rank, total, result, cfg, today, *, notice="", nonce, csrf, account
                  f"note={result.listing.note}</p><p class='notice'>{notice}</p>")
 
 
-def _settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account, tag=""):
-    CALLS.append(("settings", {"notes": notes}))
+def _settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account, tag="", owner=False):
+    CALLS.append(("settings", {"notes": notes, "owner": owner}))
     rows = ";".join(f"{k}:{label}:{made}" for k, label, made in keys)
     return _page("settings", nonce, csrf, account,
-                 f"<p>keys={rows}</p><p>newkey={new_key or ''}</p><p class='notice'>{notice}</p>")
+                 f"<p>keys={rows}</p><p>newkey={new_key or ''}</p><p class='notice'>{notice}</p>"
+                 + ('<a href="/settings/early-access.csv">list</a>' if owner else ""))
 
 
 def _signin(*, error="", google=True, csrf, nonce):
@@ -239,10 +241,12 @@ class Env:
         self.keys = MemoryKeyStore(today=lambda: "2026-11-27")
         self.views = kw.pop("views", None) or fake_views()
         secure = kw.pop("secure_cookies", False)
+        kw.setdefault("owners", [EMAIL])  # the test account owns the site
         if secure:  # a live site needs both
             kw.setdefault("public_origin", "https://site.test")
             kw.setdefault("allowed_users", [EMAIL])
             kw.setdefault("early_access", MemoryEarlyAccess(DEFAULT.site.early_access_max_rows))
+            kw.setdefault("used_once", MemoryUsedOnce(DEFAULT.site.signin_max_tracked))
         self.cfg = kw.pop("cfg", DEFAULT)
         self.app = make_site(self.cfg, self.store_for, self.auth, self.keys, secret=SECRET,
                              secure_cookies=secure, views=self.views, today=lambda: "2026-11-27",
@@ -701,13 +705,13 @@ def test_revoke_with_an_odd_id_is_not_found(env, me):
 
 def test_settings_gets_notes_only_when_the_assumptions_page_exists(env, me):
     me.get("/settings")
-    assert CALLS[-1] == ("settings", {"notes": None})
+    assert CALLS[-1] == ("settings", {"notes": None, "owner": True})
     asm = SimpleNamespace(notes_from_toml=lambda text: ["note from " + text])
     views = fake_views()
     views.assumptions = asm
     e = Env(views=views, config_text="TOML TEXT")
     e.signed_in().get("/settings")
-    assert CALLS[-1] == ("settings", {"notes": ["note from TOML TEXT"]})
+    assert CALLS[-1] == ("settings", {"notes": ["note from TOML TEXT"], "owner": True})
 
 
 def test_delete_all_needs_the_word_delete(env, me):
@@ -1606,6 +1610,8 @@ def _site_args(**kw):
     base = dict(secret=SECRET)
     if kw.get("secure_cookies"):  # a live site must say where early-access emails are kept
         base["early_access"] = MemoryEarlyAccess(DEFAULT.site.early_access_max_rows)
+        base["used_once"] = MemoryUsedOnce(DEFAULT.site.signin_max_tracked)
+        base["owners"] = [EMAIL]
     base.update(kw)
     return make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100),
                      MemoryKeyStore(), **base)

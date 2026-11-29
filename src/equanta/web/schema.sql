@@ -45,9 +45,17 @@ alter table early_access alter column requested_at set not null;
 alter table early_access drop constraint if exists early_access_email_length;
 alter table early_access add constraint early_access_email_length check (length(email) <= 254);
 
+-- Connect-this-Mac approvals already used, so one approval makes one key.
+-- Only the server touches this. Expired rows are deleted on the next approval.
+create table if not exists connect_used (
+    pair       text primary key,       -- a sha256 digest in hex; no email or state is stored
+    expires_at timestamptz not null
+);
+alter table connect_used enable row level security;
+
 -- Supabase grants new public tables to anon and authenticated by default.
 -- Take that away, so row level security is not the only lock.
-revoke all on table portfolios, api_keys, usage, early_access from anon, authenticated;
+revoke all on table portfolios, api_keys, usage, early_access, connect_used from anon, authenticated;
 -- Tables made later start locked too.
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 

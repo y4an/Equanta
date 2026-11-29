@@ -38,6 +38,7 @@ from .auth import Auth, AuthError, Session
 from .views.common import plural
 from .early_access import UNSUB_KEY, EarlyAccess, EarlyAccessFull, MemoryEarlyAccess, unsubscribe_key
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
+from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
 
 _NONCE_BYTES = 16  # a fresh page nonce: 128 random bits
@@ -100,6 +101,7 @@ MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
 BAD_CONNECT = "This connect link is not valid. Run `equanta login` again."
 ALREADY_APPROVED = "Already approved. Run `equanta login` again."
+CONNECT_DOWN = "Connecting is unavailable right now. Nothing was approved. Try again in a moment, then run `equanta login` again."
 # notices shown after a redirect; the page picks one by a fixed word, never from query text
 SETTINGS_DONE = {
     "revoked": "Key revoked. Anything using it stops working.",
@@ -322,7 +324,7 @@ class _Site:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
-                 early_access: EarlyAccess):
+                 early_access: EarlyAccess, used_once: UsedOnce, owners):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -331,12 +333,15 @@ class _Site:
             raise ValueError("public_origin must be an https origin like https://equanta.example (no path or trailing slash).")
         if secure_cookies and allowed_users is None:  # a live site must say who may sign in
             raise ValueError("A live site (secure_cookies) needs allowed_users, the accounts that may sign in.")
+        if secure_cookies and owners is None:  # a live site must say who owns it (who may see the early-access list)
+            raise ValueError("A live site (secure_cookies) needs owners, the accounts that may see the early-access list.")
         self.cfg, self.stores, self.auth, self.keys = cfg, stores, auth, keys
         self.secret, self.secure, self.tag = secret, secure_cookies, tag
         self.config_text, self.today = config_text, today
         self.views = views if views is not None else _RealViews()
         self.public_origin = public_origin.rstrip("/")
         self.allowed = None if allowed_users is None else {str(u).strip().casefold() for u in allowed_users}
+        self.owners = {str(u).strip().casefold() for u in owners or ()}  # none given: nobody owns it
         self._notes = None
         self.limiter = _Limiter(cfg.site.signin_lockout_seconds, cfg.site.signin_max_tracked, clock)
         self.clock = clock
@@ -347,8 +352,11 @@ class _Site:
         self.early_access = early_access
         self.early_limiter = _Limiter(cfg.site.early_access_window_seconds, cfg.site.signin_max_tracked, clock)
         self.unsub_limiter = _Limiter(cfg.site.unsubscribe_window_seconds, cfg.site.signin_max_tracked, clock)
-        self._used: dict[bytes, float] = {}  # approved (user, state) pair -> when it may be forgotten, oldest first
-        self._used_lock = threading.Lock()
+        if used_once is None:
+            if secure_cookies:  # a live site must keep approvals where every server instance sees them
+                raise ValueError("A live site (secure_cookies) needs used_once, where approved connect links are kept.")
+            used_once = MemoryUsedOnce(cfg.site.signin_max_tracked, clock)
+        self.used_once = used_once
         # Chrome checks form-action on every redirect of the Google sign-in post
         sources = ["'self'"]
         if auth.google_enabled:
@@ -418,6 +426,10 @@ class _Site:
 
     def is_allowed(self, user_id: str, email: str) -> bool:
         return self.allowed is None or user_id.casefold() in self.allowed or email.casefold() in self.allowed
+
+    def is_owner(self, user_id: str, email: str) -> bool:
+        """An owner who may also sign in. Owners see the early-access list, which holds other people's emails."""
+        return self.is_allowed(user_id, email) and (user_id.casefold() in self.owners or email.casefold() in self.owners)
 
     def html(self, page: str, status: int = 200) -> _Out:
         return _Out(status, page.encode("utf-8"))
@@ -655,7 +667,7 @@ class _Site:
         notes = self._settings_notes()
         keys = self.keys.list(req.user[0]) + ([extra_key] if extra_key else [])
         page = self.views.settings.render(self.cfg, keys, new_key_text,
-                                          notes=notes, notice=notice, **self.shown(req))
+                                          notes=notes, notice=notice, owner=self.is_owner(*req.user), **self.shown(req))
         return self.html(page, status)
 
     def _settings_notes(self):
@@ -731,21 +743,9 @@ class _Site:
         return f"Mac ({self.today()})"
 
     def _first_use(self, uid: str, state: str) -> bool:
-        """True the first time this (user, state) pair is approved within the login wait.
-
-        Kept in memory only (a restart forgets, and the listener is gone by then too).
-        The table holds at most signin_max_tracked pairs; the oldest go first.
-        """
-        pair, now = _digest("connect", uid, state), self.clock()
-        with self._used_lock:
-            for old in [k for k, until in self._used.items() if until <= now]:
-                del self._used[old]
-            if pair in self._used:
-                return False
-            while len(self._used) >= self.cfg.site.signin_max_tracked:
-                del self._used[next(iter(self._used))]
-            self._used[pair] = now + self.cfg.online.login_wait_seconds
-            return True
+        """True the first time this (user, state) pair is approved within the login wait."""
+        pair = _digest("connect", uid, state).hex()
+        return self.used_once.claim(pair, self.clock() + self.cfg.online.login_wait_seconds)
 
     def connect_page(self, req: _Req) -> _Out:
         args = self._connect_args(req.query())
@@ -763,18 +763,31 @@ class _Site:
         port, state = args
         uid = req.user[0]
         if len(self.keys.list(uid)) >= self.cfg.site.keys_max:
-            return self.message(req, 409, "Too many keys",
-                                f"You have the most keys allowed ({self.cfg.site.keys_max}). "
-                                "Revoke one you no longer use, then run `equanta login` again.",
-                                ("/settings", "Settings"))
-        if not self._first_use(uid, state):  # one approval per login: a repeat makes no key
+            return self._too_many_keys(req)
+        try:
+            first = self._first_use(uid, state)
+        except Exception as exc:  # no key is made when the list can't be checked; the log line has the type, status and code only
+            _LOG.warning("connect approval store failed: %s", _failure(exc))
+            return self.message(req, 502, "Connecting is unavailable", CONNECT_DOWN, ("/settings", "Settings"))
+        if not first:  # one approval per login: a repeat makes no key
             return self.message(req, 409, "Already approved", ALREADY_APPROVED)
         raw = new_key()
         # as in create_key: the key is stored only once its page is ready, and a key that fails to store is never shown
         page = self.views.connect.handoff(port=port, state=state, key=raw, label=self._mac_label(),
                                           csrf=req.csrf, nonce=req.nonce)
         self.keys.add(uid, hash_key(raw), self._mac_label())  # only the hash is kept
+        # two approvals at the same moment can both pass the check above, so look again now that this key is stored;
+        # if the limit was passed, undo this key (its page is never shown). Both may undo theirs: safe, and a re-run fixes it
+        if len(self.keys.list(uid)) > self.cfg.site.keys_max:
+            self.keys.revoke(uid, hash_key(raw))
+            return self._too_many_keys(req)
         return _Out(200, page.encode("utf-8"), form_to=f"{_LOOPBACK}:{port}")
+
+    def _too_many_keys(self, req: _Req) -> _Out:
+        return self.message(req, 409, "Too many keys",
+                            f"You have the most keys allowed ({self.cfg.site.keys_max}). "
+                            "Revoke one you no longer use, then run `equanta login` again.",
+                            ("/settings", "Settings"))
 
     def revoke_key(self, req: _Req, key_id: str) -> _Out:
         if not is_key_id(key_id) or not self.keys.revoke_id(req.user[0], key_id):  # own keys only
@@ -905,6 +918,8 @@ class _Site:
         return self._unsub_out(req, 200, "You're unsubscribed.", UNSUB_DONE)
 
     def early_access_csv(self, req: _Req) -> _Out:
+        if not self.is_owner(*req.user):  # the same page as an address that does not exist
+            return self.not_found(req)
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(["email", "requested_at"])
@@ -1042,7 +1057,8 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               secret: bytes, secure_cookies: bool = True, allowed_users=None, tag: str = "",
               config_text: str = "", today: Callable[[], str] = _today, views=None,
               public_origin: str = "", clock: Callable[[], float] = time.time,
-              early_access: EarlyAccess | None = None):
+              early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None,
+              owners=None):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings, signin, connect, marketing and
@@ -1051,9 +1067,12 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     Google return link and the Origin check; otherwise the Host header is used.
     `clock` gives the time in seconds, for the sign-in lockout and the early-access
     limit. `early_access` keeps the emails from the public page; it is in memory by
-    default, and a live site (secure_cookies) must pass one.
+    default, and a live site (secure_cookies) must pass one. `used_once` remembers
+    approved connect links so each makes one key; same rule. `owners` are the
+    emails (or user IDs) that may see the early-access list; a live site must pass
+    them, and without any nobody can.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
-                 early_access=early_access)
+                 early_access=early_access, used_once=used_once, owners=owners)

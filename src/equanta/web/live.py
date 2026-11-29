@@ -1,0 +1,221 @@
+"""The real site, put together from environment settings (the live twin of preview.py).
+
+Settings, all read from the environment and never from a file:
+  SUPABASE_URL               the project address, https://<ref>.supabase.co (no path)
+  SUPABASE_ANON_KEY          the public (anon) key, used for sign-in
+  SUPABASE_SERVICE_ROLE_KEY  the service key the server uses for the database
+  ANTHROPIC_API_KEY          the key for the field reader
+  EQUANTA_SECRET             the signing secret, written as hex (for example from
+                             `python -c "import secrets; print(secrets.token_hex(32))"`);
+                             at least [site].secret_min_bytes bytes once decoded
+  EQUANTA_PUBLIC_ORIGIN      the site's own address: https://host[:port], ASCII only (punycode for
+                             other letters), no path or query, and no :443
+  EQUANTA_ALLOWED_USERS      emails that may sign in, comma separated
+  EQUANTA_OWNER_EMAILS       emails that may download the early-access list (other people's
+                             emails), comma separated; each must also be in EQUANTA_ALLOWED_USERS
+  EQUANTA_CONFIG             optional: another config.toml than the repo's own
+
+`app` is the module-level WSGI entry a host imports. It builds on the first
+request. Standard library plus the existing anthropic package only.
+"""
+
+import http.client
+import os
+import re
+import sys
+import threading
+import time
+import urllib.parse
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+import anthropic
+
+from ..config import Config, ConfigError, is_https_origin, load_config
+from ..store import Store
+from .auth import _TOKEN, SupabaseAuth
+from .keys import KeyStore
+from .server import make_server_app
+from .supabase import (Rest, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore, SupabaseUsage,
+                       SupabaseUsedOnce)
+
+REPO_CONFIG = Path(__file__).resolve().parents[3] / "config.toml"
+FIXED_REPLY = "The site is not set up yet."  # the only thing a visitor sees when the build fails
+_EMAIL = re.compile(r"[^@\s,]+@[^@\s,]+")
+
+
+class LiveConfigError(ValueError):
+    """Settings are missing or bad. Holds the variable names only, never a value."""
+
+    def __init__(self, names: list[str]):
+        self.names = list(names)
+        super().__init__("Missing or invalid settings: " + ", ".join(self.names) + ".")
+
+
+def _text(env: Mapping[str, str], name: str) -> str:
+    value = env.get(name, "")
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _secret(text: str, min_bytes: int) -> bytes | None:
+    # hex only, so there is one way to write it down
+    if not re.fullmatch(r"[0-9A-Fa-f]+", text) or len(text) % 2:
+        return None
+    raw = bytes.fromhex(text)
+    return raw if len(raw) >= min_bytes else None
+
+
+def _origin(text: str) -> str | None:
+    """https://host[:port], ASCII only, and no explicit default port (browsers leave it out of the Origin header)."""
+    if not text.isascii() or not is_https_origin(text):
+        return None
+    return None if urllib.parse.urlsplit(text).port == http.client.HTTPS_PORT else text
+
+
+def _users(text: str) -> list[str] | None:
+    names = [u.strip() for u in text.split(",") if u.strip()]
+    return names if names and all(_EMAIL.fullmatch(u) for u in names) else None
+
+
+def _settings(env: Mapping[str, str], cfg: Config) -> dict:
+    """The checked settings, or a LiveConfigError naming every bad variable."""
+    bad: list[str] = []
+    got: dict = {}
+
+    def need(name: str, check=lambda v: v):
+        value = _text(env, name)
+        checked = check(value) if value else None
+        if checked is None or checked == "":
+            bad.append(name)
+        else:
+            got[name] = checked
+
+    base = lambda v: v.rstrip("/") if is_https_origin(v.rstrip("/")) else None  # a pasted trailing slash is fine
+    token = lambda v: v if _TOKEN.fullmatch(v) else None  # the characters a header may carry
+    need("SUPABASE_URL", base)
+    need("SUPABASE_ANON_KEY", token)
+    need("SUPABASE_SERVICE_ROLE_KEY", token)
+    need("ANTHROPIC_API_KEY", token)
+    need("EQUANTA_SECRET", lambda v: _secret(v, cfg.site.secret_min_bytes))
+    need("EQUANTA_PUBLIC_ORIGIN", _origin)
+    need("EQUANTA_ALLOWED_USERS", _users)
+    need("EQUANTA_OWNER_EMAILS", _users)
+    allowed = {u.casefold() for u in got.get("EQUANTA_ALLOWED_USERS", [])}
+    if "EQUANTA_OWNER_EMAILS" in got:
+        got["EQUANTA_OWNER_EMAILS"] = [u.casefold() for u in got["EQUANTA_OWNER_EMAILS"]]
+        if "EQUANTA_ALLOWED_USERS" in got and not set(got["EQUANTA_OWNER_EMAILS"]) <= allowed:
+            bad.append("EQUANTA_OWNER_EMAILS")  # an owner who cannot sign in is a mistake
+    if bad:
+        raise LiveConfigError(sorted(bad))
+    return got
+
+
+def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
+    """The WSGI app for the real site. Nothing here calls the network."""
+    s = _settings(env, cfg)
+    try:
+        rest = Rest(s["SUPABASE_URL"], s["SUPABASE_SERVICE_ROLE_KEY"], cfg.online.db_timeout_seconds)
+        auth = SupabaseAuth(s["SUPABASE_URL"], s["SUPABASE_ANON_KEY"], timeout=cfg.online.auth_timeout_seconds,
+                            max_response_bytes=cfg.online.auth_max_response_bytes)
+    except ValueError:  # the messages never hold a value; the checks above make this unlikely
+        raise LiveConfigError(["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) from None
+    reader = anthropic.Anthropic(api_key=s["ANTHROPIC_API_KEY"], timeout=cfg.online.reader_timeout_seconds,
+                                 max_retries=cfg.online.reader_max_retries,
+                                 # like the other clients: no proxy settings from the environment
+                                 http_client=anthropic.DefaultHttpxClient(trust_env=False))
+
+    def stores(user_id: str) -> Store:
+        return SupabaseStore(rest, user_id)
+
+    keys: KeyStore = SupabaseKeys(rest)
+    return make_server_app(
+        cfg, stores, auth, keys, SupabaseUsage(rest), reader,
+        secret=s["EQUANTA_SECRET"], secure_cookies=True, public_origin=s["EQUANTA_PUBLIC_ORIGIN"],
+        allowed_users=s["EQUANTA_ALLOWED_USERS"], owners=s["EQUANTA_OWNER_EMAILS"], config_text=config_text,
+        early_access=SupabaseEarlyAccess(rest, cfg.site.early_access_page_rows, cfg.site.early_access_max_rows),
+        used_once=SupabaseUsedOnce(rest),
+    )
+
+
+def _load(env: Mapping[str, str], config_path: Path | None) -> tuple[Config, str]:
+    path = config_path or Path(_text(env, "EQUANTA_CONFIG") or REPO_CONFIG)
+    try:
+        return load_config(path), path.read_text(encoding="utf-8")
+    except (OSError, ConfigError, ValueError):
+        raise LiveConfigError(["EQUANTA_CONFIG"]) from None  # the path and the file's text stay out of the log
+
+
+class _Cooling(Exception):
+    """A build failed a moment ago, so there is no new try yet."""
+
+
+class LiveApp:
+    """The WSGI app a host imports. It builds on the first request. After a failed build it answers
+    the fixed 500 until [site].live_retry_seconds have passed, then tries again."""
+
+    def __init__(self, env: Mapping[str, str] | None = None, config_path: Path | None = None,
+                 clock: Callable[[], float] = time.monotonic):
+        self._env = env  # None means os.environ, read when the build runs
+        self._config_path = config_path
+        self._clock = clock
+        self._app = None
+        self._cfg: Config | None = None  # kept once it loads, for the retry wait
+        self._text = ""
+        self._failed_at: float | None = None
+        self._config_failed = False  # the last try failed on the config file itself
+        self._lock = threading.Lock()  # one build at a time; a request that waited finds the app ready
+
+    def _build(self):
+        with self._lock:
+            if self._app is not None:
+                return self._app
+            now = self._clock()
+            if self._cfg is not None and self._failed_at is not None and \
+                    now - self._failed_at < self._cfg.site.live_retry_seconds:
+                raise _Cooling()
+            env = os.environ if self._env is None else self._env
+            try:
+                if self._cfg is None:
+                    try:
+                        self._cfg, self._text = _load(env, self._config_path)
+                    except LiveConfigError:
+                        # no retry wait is known without the config; the file read is cheap, so try again
+                        # next time, but say it only once
+                        if not self._config_failed:
+                            self._config_failed = True
+                            raise
+                        raise _Cooling() from None
+                    self._config_failed = False
+                self._app = build_live_app(env, self._cfg, self._text)
+            except _Cooling:
+                raise
+            except BaseException:
+                self._failed_at = now  # the next try waits; only this first failure is logged
+                raise
+            return self._app
+
+    def __call__(self, environ, start_response):
+        app = self._app
+        if app is None:
+            try:
+                app = self._build()
+            except _Cooling:
+                return self._not_ready(start_response)
+            except LiveConfigError as e:
+                print(f"equanta: site not set up. {e}", file=sys.stderr, flush=True)
+                return self._not_ready(start_response)
+            except Exception as e:  # the type only: the text could hold a value
+                print(f"equanta: site build failed ({type(e).__name__}).", file=sys.stderr, flush=True)
+                return self._not_ready(start_response)
+        return app(environ, start_response)
+
+    @staticmethod
+    def _not_ready(start_response):
+        body = FIXED_REPLY.encode("utf-8")
+        start_response("500 Internal Server Error", [("Content-Type", "text/plain; charset=utf-8"),
+                                                     ("Content-Length", str(len(body))),
+                                                     ("Cache-Control", "no-store")])
+        return [body]
+
+
+app = LiveApp()

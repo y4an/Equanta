@@ -317,12 +317,15 @@ def _connect(keys: list[tuple[str, str, str]], new_key: str | None, csrf: str) -
 
 # --- data and account ------------------------------------------------------------------------------------
 
-def _data(csrf: str, cfg: Config) -> str:
+def _data(csrf: str, cfg: Config, owner: bool) -> str:
+    # the early-access list holds other people's emails, so only owners get the link
+    early = f"""
+          <div class="data-row"><div><h3>Early-access list</h3><p class="muted">The emails of people who asked on the public page to hear when Equanta opens, as a CSV file.</p></div><a class="btn" href="/settings/early-access.csv">{icon("dl")}Download the list</a></div>""" if owner else ""
     return f"""<section class="block" id="data" aria-labelledby="d-h">
         <h2 id="d-h">Your data.</h2>
         <p class="lead">Everything saved lives in your account: listings, quotes, notes, ratings and research.</p>
         <div>
-          <div class="data-row"><div><h3>Download everything</h3><p class="muted">One file with every saved listing, note, rating and research finding.</p></div><a class="btn" href="/export">{icon("dl")}Download everything</a></div>
+          <div class="data-row"><div><h3>Download everything</h3><p class="muted">One file with every saved listing, note, rating and research finding.</p></div><a class="btn" href="/export">{icon("dl")}Download everything</a></div>{early}
           <div class="data-row data-row--stack"><div class="data-row__head"><div><h3 class="danger-h">Delete all data</h3><p class="muted">Removes every saved listing and its history from your account. This cannot be undone. The copy on your Mac stays as it is.</p></div><button class="btn btn--danger" type="button" data-confirm="del">{icon("trash")}Delete all data</button></div>
             <form class="confirm confirm--danger" id="del" data-confirm-seconds="{cfg.app.confirm_seconds}" method="post" action="/settings/delete-all">
               <input type="hidden" name="csrf" value="{e(csrf)}">
@@ -344,8 +347,8 @@ def _account(account: str, csrf: str) -> str:
 
 
 def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *, notes: Notes | None = None,
-           notice: str = "", nonce: str, csrf: str, account: str, tag: str = "") -> str:
-    """Settings. `keys` is (key id, name, created date); `new_key` is shown once."""
+           notice: str = "", nonce: str, csrf: str, account: str, tag: str = "", owner: bool = False) -> str:
+    """Settings. `keys` is (key id, name, created date); `new_key` is shown once. `owner` adds the early-access download."""
     body = f"""<section class="phead" data-enter aria-labelledby="s-h">
   <div class="wrap">
     {notice_html(notice)}
@@ -361,7 +364,7 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
     <div>
       {_assumptions(cfg, notes)}
       {_connect(keys, new_key, csrf)}
-      {_data(csrf, cfg)}
+      {_data(csrf, cfg, owner)}
       {_account(account, csrf)}
     </div>
   </div>

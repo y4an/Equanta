@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
 from ..portfolio import PortfolioError
-from .supabase import _LOCAL_HOSTS, _NoRedirect
+from .supabase import _LOCAL_HOSTS, _NoRedirect, make_opener  # noqa: F401 (tests reach _NoRedirect here)
 
 # RFC 7636: a PKCE verifier is 43 to 128 characters from A-Z a-z 0-9 - . _ ~
 _VERIFIER_BYTES = 64  # token_urlsafe(64) is 86 characters, inside the range
@@ -219,7 +219,7 @@ class SupabaseAuth:
         self._base = url.rstrip("/")
         self.origin = f"{parts.scheme}://{parts.netloc}"  # for a page's form-action rule
         self._anon = anon_key
-        self._opener = opener if opener is not None else urllib.request.build_opener(_NoRedirect)
+        self._opener = opener if opener is not None else make_opener()
         self._clock = clock
         self._timeout = timeout
         self._max = max_response_bytes
