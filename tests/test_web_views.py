@@ -505,7 +505,7 @@ def test_statement_band_has_real_counts(results):
 
 def test_home_empty_state():
     out = home.render([], DEFAULT, TODAY, **KW)
-    assert "Screen a listing from the extension or with /equanta on your Mac" in out
+    assert "Screen a listing from the extension or with Claude on your Mac (the Equanta connector)" in out
     assert "data-pin" not in out
     assert headline(out).startswith("Nothing new this week. None worth a call yet.")
     assert "Nothing saved yet" in out
@@ -651,7 +651,7 @@ def test_no_removed_section_when_none(results):
 
 def test_portfolio_empty_state():
     out = portfolio_view.render([], [], DEFAULT, TODAY, **KW)
-    assert "Screen a listing from the extension or with /equanta on your Mac" in out
+    assert "Screen a listing from the extension or with Claude on your Mac (the Equanta connector)" in out
     assert "data-scale" not in out and 'class="row' not in out
 
 

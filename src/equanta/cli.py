@@ -58,7 +58,7 @@ COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "cle
             "login", "logout", "upload")
 
 ONLINE_NOT_HERE = ("This Mac uses your online portfolio. Add listings with the Chrome extension "
-                   "or /equanta, and see the report on the website.")
+                   "or Claude on your Mac (the Equanta connector), and see the report on the website.")
 NOT_CONNECTED = "This Mac is not connected to an online portfolio. Run `equanta login --site <address>` first."
 # said after any login that did not finish: the Mac keeps whatever it had before
 UNCHANGED = ("Your previous connection is unchanged. If the site issued a new Mac key, "
@@ -513,7 +513,7 @@ def _online_main(args, cfg: Config, folder: Path, site: str, services: Services)
     if args.command == "list":
         results = remote.results()
         if not results:
-            print(f"Your online portfolio is empty ({site}). Add listings with the Chrome extension or /equanta.")
+            print(f"Your online portfolio is empty ({site}). Add listings with the Chrome extension or Claude on your Mac (the Equanta connector).")
             return OK
         print(ranked_table(results, cfg, source=remote.label, ids=[r.listing.row for r in results],
                            show_status=True))

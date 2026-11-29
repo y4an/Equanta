@@ -239,7 +239,7 @@ test("describe: 401 shows the server's own words as an error", () => {
 });
 
 test("describe: 429 and 500 show the server's error as is", () => {
-  const limit = "Monthly limit reached. Screen from the Mac with /equanta.";
+  const limit = "Monthly limit reached. Screen with Claude on your Mac (the Equanta connector).";
   assert.equal(describe({ error: limit }, 429, SITE).error, limit);
   assert.equal(describe({ error: "Something went wrong." }, 500, SITE).error, "Something went wrong.");
   assert.equal(describe({ error: "Bad gateway." }, 502, SITE).error, "Bad gateway.");

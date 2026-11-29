@@ -34,7 +34,7 @@ REPO_CONFIG = Path(__file__).resolve().parents[3] / "config.toml"
 _PASSWORD_BYTES = 12  # a throwaway password: 96 random bits
 _SECRET_BYTES = 32  # the signing secret for this run
 NO_READER = ("The local preview cannot read pages, because it has no field reader. "
-             "Screen from the Mac with /equanta, or use the real site.")
+             "Screen with Claude on your Mac (the Equanta connector), or use the real site.")
 
 
 @dataclass

@@ -38,7 +38,7 @@ FINDING = {"topic": "market", "text": "Pest control demand is steady year round.
            "sources": [{"title": "Industry report", "url": "https://example.com/report"}]}
 RATING = {"score": 85, "reason": "Owner works about 5 hours a week; a manager runs routes.",
           "evidence": [URL]}
-LIMIT_MSG = "Monthly limit reached. Screen from the Mac with /equanta."
+LIMIT_MSG = "Monthly limit reached. Screen with Claude on your Mac (the Equanta connector)."
 AUTH_MSG = "Sign in again: the key is missing or not valid."
 MONTH = "2026-11"
 SERVER_MSG = ("Something went wrong on our side. It may not have been saved; "

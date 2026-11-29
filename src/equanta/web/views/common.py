@@ -13,7 +13,7 @@ from ...models import ScoreResult
 from ...portfolio import STATUSES
 from ...verdict import CALL, MOVE, WATCH
 
-NEXT_STEP = "Screen a listing from the extension or with /equanta on your Mac."
+NEXT_STEP = "Screen a listing from the extension or with Claude on your Mac (the Equanta connector)."
 
 _WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 _VERDICT_KEY = {MOVE: "move", CALL: "call", WATCH: "watch"}  # anything else is "pass"

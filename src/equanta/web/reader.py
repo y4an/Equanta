@@ -17,7 +17,7 @@ from ..models import FIELDS
 NOT_A_LISTING = "This page doesn't look like a business-for-sale listing."
 UNAVAILABLE = (
     "The field reader is unavailable right now. "
-    "Try again, or screen from the Mac with /equanta."
+    "Try again, or screen with Claude on your Mac (the Equanta connector)."
 )
 _BAD_REPLY = "The field reader gave an answer that could not be used. Try again."
 _TOO_LONG = "The page was too long for the field reader to finish. Try again."
