@@ -198,4 +198,6 @@ def test_a_live_site_needs_a_used_once_list():
     auth = MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100)
     with pytest.raises(ValueError, match="used_once"):
         make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args)
-    make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, used_once=MemoryUsedOnce(10))
+    from equanta.web.early_access import MemoryDoNotEmail
+    make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, used_once=MemoryUsedOnce(10),
+              do_not_email=MemoryDoNotEmail())

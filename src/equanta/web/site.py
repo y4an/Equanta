@@ -36,7 +36,8 @@ from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
 from .views.common import plural
-from .early_access import EarlyAccess, EarlyAccessFull, MemoryEarlyAccess
+from .early_access import (UNSUB_KEY, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail, MemoryEarlyAccess,
+                           unsubscribe_key)
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
@@ -90,6 +91,13 @@ SIGNIN_DOWN = "Sign-in is unavailable right now. Try again in a moment."
 BAD_EMAIL = "That doesn't look like an email address. Check it and try again."
 EMAIL_BUSY = "Too many requests. Please try again later."
 EARLY_DOWN = "We couldn't save that just now. Please try again in a moment."
+UNSUB_DOWN = "We couldn't remove your address just now. Please try again in a moment."
+UNSUB_BUSY = "Too many requests from your connection. Please try again later."
+UNSUB_ASK = ("Your email address and the date you asked will be deleted from the early-access list. "
+             "You won't get any more emails from us.")
+UNSUB_DONE = ("We've deleted your email address from the early-access list. "
+              "We keep only a scrambled code made from it, so you won't be emailed again. "
+              "A copy the owner already downloaded as a CSV export isn't affected.")
 SECONDS_PER_MINUTE = 60
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
@@ -109,7 +117,8 @@ class _Out:
 
     def __init__(self, status: int, body: bytes = b"", ctype: str = _HTML,
                  headers: list[tuple[str, str]] | None = None, cache: str | None = None,
-                 form_to: str = ""):
+                 form_to: str = "", referrer: str = ""):
+        self.referrer = referrer  # a Referrer-Policy for this reply; "" keeps the site's own
         self.status, self.body, self.ctype = status, body, ctype
         self.headers = headers or []
         self.cache = cache  # a Cache-Control value; None means no-store
@@ -187,6 +196,10 @@ class _Limiter:
 def _digest(*parts: str) -> bytes:
     # a fixed-size key, so long or odd emails cannot bloat the limiter's table
     return hashlib.sha256("\0".join(parts).encode("utf-8", "surrogatepass")).digest()
+
+
+def _unsub_path(path: str) -> bool:
+    return path == "/unsubscribe" or path.startswith("/unsubscribe/")
 
 
 def _today() -> str:
@@ -317,7 +330,7 @@ class _Site:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
-                 early_access: EarlyAccess, used_once: UsedOnce, owners):
+                 early_access: EarlyAccess, used_once: UsedOnce, owners, do_not_email: DoNotEmail):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -344,11 +357,17 @@ class _Site:
             early_access = MemoryEarlyAccess(cfg.site.early_access_max_rows)
         self.early_access = early_access
         self.early_limiter = _Limiter(cfg.site.early_access_window_seconds, cfg.site.signin_max_tracked, clock)
+        self.unsub_limiter = _Limiter(cfg.site.unsubscribe_window_seconds, cfg.site.signin_max_tracked, clock)
         if used_once is None:
             if secure_cookies:  # a live site must keep approvals where every server instance sees them
                 raise ValueError("A live site (secure_cookies) needs used_once, where approved connect links are kept.")
             used_once = MemoryUsedOnce(cfg.site.signin_max_tracked, clock)
         self.used_once = used_once
+        if do_not_email is None:
+            if secure_cookies:  # a live site must remember opt-outs, or a restart would forget them
+                raise ValueError("A live site (secure_cookies) needs do_not_email, where unsubscribed keys are kept.")
+            do_not_email = MemoryDoNotEmail()
+        self.do_not_email = do_not_email
         # Chrome checks form-action on every redirect of the Google sign-in post
         sources = ["'self'"]
         if auth.google_enabled:
@@ -360,6 +379,8 @@ class _Site:
             (re.compile(r"/"), {"GET": self.root}, False),
             (re.compile(r"/early-access"), {"POST": self.request_access}, False),
             (re.compile(r"/privacy"), {"GET": self.privacy_page}, False),
+            (re.compile(rf"/unsubscribe/({UNSUB_KEY.pattern})"),
+             {"GET": self.unsubscribe_page, "POST": self.unsubscribe_now}, False),
             (re.compile(r"/portfolio"), {"GET": self.portfolio_page}, True),
             (re.compile(rf"/listing/{ints}"), {"GET": self.listing_page}, True),
             (re.compile(rf"/listing/{ints}/status"), {"POST": self.status}, True),
@@ -451,6 +472,8 @@ class _Site:
         return self.html(bare(title, body, nonce=req.nonce, csrf=req.csrf), status)
 
     def not_found(self, req: _Req) -> _Out:
+        if _unsub_path(req.path):  # a wrong key page sends no referrer and sets no cookie either
+            return self._unsub_out(req, 404, "Not found", "There is nothing at that address.")
         return self.message(req, 404, "Not found", "There is nothing at that address.", ("/", "Back to Equanta"))
 
     def shown(self, req: _Req) -> dict:
@@ -529,11 +552,15 @@ class _Site:
                 break
         if handlers is None:
             if allowed_methods:
-                out = self.message(req, 405, "Not allowed", "That page does not take this kind of request.")
+                if _unsub_path(req.path):  # keeps the key off referrers and sets no cookie
+                    out = self._unsub_out(req, 405, "Not allowed", "That page does not take this kind of request.")
+                else:
+                    out = self.message(req, 405, "Not allowed", "That page does not take this kind of request.")
                 out.headers.append(("Allow", ", ".join(allowed_methods)))
                 return out
             return self.not_found(req)
-        if method == "POST":
+        # a mail provider's one-click POST has no cookie and may have no Origin: the unguessable key is the authority
+        if method == "POST" and handlers != self.unsubscribe_now:
             self._check_origin(req)
             if not req.csrf_ok():
                 raise _Stop(self.message(req, 403, "Request refused", CSRF_FAILED))
@@ -573,7 +600,7 @@ class _Site:
             ("Content-Security-Policy", self.csp(req.nonce, out.form_to)),
             ("X-Frame-Options", "DENY"),
             ("X-Content-Type-Options", "nosniff"),
-            ("Referrer-Policy", "same-origin"),
+            ("Referrer-Policy", out.referrer or "same-origin"),
             *out.headers,
             *[("Set-Cookie", c) for c in req.set_cookies],
         ]
@@ -848,8 +875,11 @@ class _Site:
             out = self._marketing(req, error=EMAIL_BUSY, status=429)
             out.headers.append(("Retry-After", str(wait)))
             return out
+        key = self.unsub_key(email)
         try:
-            self.early_access.add(email, _stamp(self.clock()))  # a repeat is quietly a success
+            if self.do_not_email.has(key):  # unsubscribed before: keep nothing, and look like any other sign-up
+                return self.redirect("/?requested=1")
+            self.early_access.add(email, _stamp(self.clock()), key)  # a repeat is quietly a success
         except EarlyAccessFull:  # at the size cap: nothing is stored
             _LOG.warning("early access list is full")
             self.early_limiter.refund(keys, stamp)
@@ -859,6 +889,68 @@ class _Site:
             self.early_limiter.refund(keys, stamp)
             return self._marketing(req, error=EARLY_DOWN, status=502)
         return self.redirect("/?requested=1")
+
+    def unsub_key(self, email: str) -> str:
+        return unsubscribe_key(self.secret, email)
+
+    # --- unsubscribe (no sign-in; the key in the link is the authority) ---
+
+    def _unsub_out(self, req: _Req, status: int, title: str, text: str, buttons: str = "") -> _Out:
+        """A small page for the unsubscribe routes. No cookie is set, nothing is cached, no referrer is sent."""
+        body = f"""<main id="top" class="signin ground-blue on-blue">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
+    <h1>{escape(title)}</h1>
+    <p class="lead">{escape(text)}</p>
+    {buttons}
+    <div class="signin__legal">
+      <p class="big">{STATEMENT}</p>
+      <p class="small">{escape(DISCLAIMER)}</p>
+    </div>
+  </div>
+</main>"""
+        out = self.html(bare(title, body, nonce=req.nonce, csrf=""), status)
+        out.referrer = "no-referrer"
+        return out
+
+    def _unsub_busy(self, req: _Req) -> _Out | None:
+        """Count this page view against the visitor's address. A 429 page when over the limit, else None.
+        Only page views are counted: an opt-out (the POST) is never refused, because mail providers send
+        one-click POSTs for many people from a few shared addresses and every opt-out must be honoured."""
+        key = _digest("unsubscribe-address", self._client_address(req))
+        wait, _ = self.unsub_limiter.attempt([(key, self.cfg.site.unsubscribe_max_per_window)])
+        if not wait:
+            return None
+        out = self._unsub_out(req, 429, "Too many requests", UNSUB_BUSY)
+        out.headers.append(("Retry-After", str(wait)))
+        return out
+
+    def unsubscribe_page(self, req: _Req, key: str) -> _Out:
+        """The link in an email: asks once, removes nothing (mail scanners and previews fetch GET links)."""
+        busy = self._unsub_busy(req)
+        if busy:
+            return busy
+        buttons = (f'<div class="btn-row"><form method="post" action="/unsubscribe/{key}">'
+                   f'<button class="btn" type="submit">Yes, unsubscribe</button></form>'
+                   f'<a class="btn" href="/">Keep me on the list</a></div>')
+        return self._unsub_out(req, 200, "Are you sure?", UNSUB_ASK, buttons)
+
+    def unsubscribe_now(self, req: _Req, key: str) -> _Out:
+        """Removes the row at once. Same page whether the key was on the list, used already, or never there.
+        Never rate-limited (see _unsub_busy).
+
+        Order matters. If a row holds this key, the key goes on do_not_email first and the row is deleted
+        second: a failure in between leaves the person on both lists, so they are never mailed, and we say
+        "try again" (a retry is safe). Deleting first could lose the key and let anyone add them back. A key
+        that matches no row is not stored, so forged keys cannot fill the list; the page is the same."""
+        try:
+            if self.early_access.has_key(key):
+                self.do_not_email.add(key, _stamp(self.clock()))
+                self.early_access.remove_key(key)
+        except Exception as exc:  # the log line has the type, status and code only: never the key or an address
+            _LOG.warning("early access removal failed: %s", _failure(exc))
+            return self._unsub_out(req, 502, "Please try again", UNSUB_DOWN)
+        return self._unsub_out(req, 200, "You're unsubscribed.", UNSUB_DONE)
 
     def early_access_csv(self, req: _Req) -> _Out:
         if not self.is_owner(*req.user):  # the same page as an address that does not exist
@@ -1001,7 +1093,7 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               config_text: str = "", today: Callable[[], str] = _today, views=None,
               public_origin: str = "", clock: Callable[[], float] = time.time,
               early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None,
-              owners=None):
+              owners=None, do_not_email: DoNotEmail | None = None):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings, signin, connect, marketing and
@@ -1013,9 +1105,10 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     default, and a live site (secure_cookies) must pass one. `used_once` remembers
     approved connect links so each makes one key; same rule. `owners` are the
     emails (or user IDs) that may see the early-access list; a live site must pass
-    them, and without any nobody can.
+    them, and without any nobody can. `do_not_email` keeps the keys of people who unsubscribed (never
+    an address); in memory by default, and a live site must pass one.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
-                 early_access=early_access, used_once=used_once, owners=owners)
+                 early_access=early_access, used_once=used_once, owners=owners, do_not_email=do_not_email)

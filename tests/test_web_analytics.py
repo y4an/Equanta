@@ -62,7 +62,7 @@ def test_enabled_privacy_says_only_what_vercel_documents():
     assert "discarded after 24 hours" in t and "not tied to an IP address" in t
     assert "does not say what goes into that hash" in t and "we make no claim about those" in t
     # the cookie sentences claim only what our own code does while Vercel's script runs
-    assert "This page sets no cookies of its own. We set no advertising cookies." in t
+    assert "The unsubscribe page sets no cookies. This page sets no cookies of its own. We set no advertising cookies." in t
     assert "no advertising or tracking cookies" not in t
 
 
@@ -71,7 +71,7 @@ def test_disabled_pages_have_no_trace_of_analytics():
         for word in ("window.va", "vaq", "va-disable", "Visitor statistics", "optout", "Vercel", "analytics"):
             assert word not in doc, word
     assert home() == home(analytics="") and priv() == priv(analytics="")
-    assert "This page sets no cookies. There are no advertising or tracking cookies." in text(priv())
+    assert "The unsubscribe page and this page set no cookies. There are no advertising or tracking cookies." in text(priv())
 
 
 def test_intro_names_the_statistics_only_when_they_are_on():

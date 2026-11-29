@@ -226,7 +226,8 @@ SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cac
                 "signin_max_tracked", "signin_email_max_chars", "preview_session_seconds",
                 "early_access_max_per_window", "early_access_window_seconds", "early_access_email_max_chars",
                 "early_access_page_rows", "secret_min_bytes", "live_retry_seconds", "early_access_max_per_window_total", "early_access_max_rows",
-                "early_access_local_max_chars", "ipv6_prefix_bits"]
+                "early_access_local_max_chars", "ipv6_prefix_bits",
+                "unsubscribe_max_per_window", "unsubscribe_window_seconds"]
 
 
 def test_site_section_required():
@@ -252,6 +253,22 @@ def test_site_settings_loaded():
         assert (s.early_access_local_max_chars, s.ipv6_prefix_bits) == (64, 64)
         assert (s.early_access_email_max_chars, s.early_access_page_rows) == (254, 1000)
         assert s.contact_email == "hello@equanta.example"
+        assert (s.unsubscribe_max_per_window, s.unsubscribe_window_seconds) == (120, 3600)
+        assert s.postal_address == ""  # blank until the owner supplies one: nothing can be sent
+
+
+@pytest.mark.parametrize("bad", [5, None, True])
+def test_site_postal_address_must_be_text(bad):
+    data = base_data()
+    data["site"]["postal_address"] = bad
+    with pytest.raises(ConfigError, match="site.postal_address"):
+        parse_config(data)
+
+
+def test_site_postal_address_is_trimmed():
+    data = base_data()
+    data["site"]["postal_address"] = "  1 Main St, Town  "
+    assert parse_config(data).site.postal_address == "1 Main St, Town"
 
 
 @pytest.mark.parametrize("key", SITE_NUMBERS)

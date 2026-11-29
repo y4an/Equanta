@@ -347,6 +347,16 @@ live_retry_seconds = 30   # after the live site fails to build (a missing settin
                           # that a broken site is not rebuilt on every request
 contact_email = "hello@equanta.example"  # shown on the privacy page as where to write.
                           # ASSUMPTION: a placeholder until the domain is bought
+postal_address = ""       # the physical postal address printed in every email's footer. The US
+                          # CAN-SPAM Act requires a valid physical postal address in every
+                          # commercial email. It stays blank until the owner supplies one, and
+                          # nothing can be sent while it is blank
+unsubscribe_max_per_window = 120  # most unsubscribe PAGE VIEWS (GET) from one address in one
+                          # window. Opt-out POSTs are never limited: mail providers send one-click
+                          # unsubscribes for many of their users from a few shared addresses, and
+                          # every opt-out must be honoured. ASSUMPTION: the number only slows a
+                          # script fetching the page; the key is 256 bits, so guessing one is hopeless
+unsubscribe_window_seconds = 3600  # that window (an hour). ASSUMPTION: same as the sign-up window
 analytics_enabled = false  # Vercel Web Analytics on the public pages (home and privacy). ASSUMPTION:
                           # off until Analytics is turned on in the Vercel project and the privacy page is reviewed
 analytics_script_path = ""  # the "/<unique-path>/script.js" Vercel gives once Analytics is on

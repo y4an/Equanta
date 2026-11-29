@@ -18,7 +18,7 @@ from equanta import portfolio
 from equanta.report import DISCLAIMER
 from equanta.store import MemoryStore
 from equanta.web.auth import AuthError, MemoryAuth
-from equanta.web.early_access import MemoryEarlyAccess
+from equanta.web.early_access import MemoryDoNotEmail, MemoryEarlyAccess
 from equanta.web.keys import MemoryKeyStore, authenticate, hash_key
 from equanta.web.used_once import MemoryUsedOnce
 from equanta.web.site import make_site
@@ -246,6 +246,7 @@ class Env:
             kw.setdefault("public_origin", "https://site.test")
             kw.setdefault("allowed_users", [EMAIL])
             kw.setdefault("early_access", MemoryEarlyAccess(DEFAULT.site.early_access_max_rows))
+            kw.setdefault("do_not_email", MemoryDoNotEmail())
             kw.setdefault("used_once", MemoryUsedOnce(DEFAULT.site.signin_max_tracked))
         self.cfg = kw.pop("cfg", DEFAULT)
         self.app = make_site(self.cfg, self.store_for, self.auth, self.keys, secret=SECRET,
@@ -1610,6 +1611,7 @@ def _site_args(**kw):
     base = dict(secret=SECRET)
     if kw.get("secure_cookies"):  # a live site must say where early-access emails are kept
         base["early_access"] = MemoryEarlyAccess(DEFAULT.site.early_access_max_rows)
+        base["do_not_email"] = MemoryDoNotEmail()
         base["used_once"] = MemoryUsedOnce(DEFAULT.site.signin_max_tracked)
         base["owners"] = [EMAIL]
     base.update(kw)

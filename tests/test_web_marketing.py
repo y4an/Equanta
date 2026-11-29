@@ -225,8 +225,9 @@ def test_privacy_has_a_cookies_section(priv):
     assert "<h2>Cookies</h2>" in priv
     t = text(priv)
     assert "__Host-eq_csrf" in t  # the cookie site.py sets (cookie_name("csrf") on a live site)
-    assert "Pages on this site that have a form, and its short error pages" in t  # every page that sets it
-    assert "This page sets no cookies" in t  # /privacy itself (pinned in test_web_early_access)
+    # most pages with a form set it; the unsubscribe page has a form but sets none (pinned in test_web_unsubscribe)
+    assert "Most pages on this site that have a form, and its short error pages, set one cookie" in t
+    assert "The unsubscribe page and this page set no cookies." in t  # /privacy itself (pinned in test_web_early_access)
     assert "random value" in t and "no personal data" in t
     assert "no advertising or tracking cookies" in t
 
@@ -241,10 +242,21 @@ def test_privacy_cookie_and_ip_times_match_the_settings(priv):
 def test_privacy_makes_no_promise_that_is_not_built(priv):
     t = text(priv)
     assert "Every email from us says how to stop them" not in t
-    assert "We haven't sent any emails yet" in t and "simple way to stop them" in t
+    assert "We haven't sent any emails yet" in t and "simple way to stop them" not in t
     assert "email provider" not in t
     assert "hosting and database providers" in t
     assert "We never sell or share your email" in t
+
+
+def test_privacy_says_exactly_how_unsubscribing_works(priv):
+    t = text(priv)
+    assert ("Every email we send will have an unsubscribe link and a one-click unsubscribe header. "
+            "The link asks you to confirm once; the one-click header removes your address at once. "
+            "Either way works with no sign-in needed.") in t
+    assert ("When you unsubscribe, we delete your email address. We keep only a scrambled code made from it, "
+            "which can't be turned back into your address without our secret key, so nobody can add you back "
+            "and we never email you again.") in t
+    assert "Copies the owner already downloaded as a CSV export aren't touched by the link." in t
 
 
 def test_privacy_keeps_the_removal_and_screening_sections(priv):

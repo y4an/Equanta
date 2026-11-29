@@ -7,7 +7,10 @@ Settings, all read from the environment and never from a file:
   ANTHROPIC_API_KEY          the key for the field reader
   EQUANTA_SECRET             the signing secret, written as hex (for example from
                              `python -c "import secrets; print(secrets.token_hex(32))"`);
-                             at least [site].secret_min_bytes bytes once decoded
+                             at least [site].secret_min_bytes bytes once decoded.
+                             NEVER ROTATE IT without a migration: it also makes every email's
+                             unsubscribe key, so a new secret changes every key and the
+                             do_not_email list (keys of people who unsubscribed) stops matching
   EQUANTA_PUBLIC_ORIGIN      the site's own address: https://host[:port], ASCII only (punycode for
                              other letters), no path or query, and no :443
   EQUANTA_ALLOWED_USERS      emails that may sign in, comma separated
@@ -36,7 +39,7 @@ from ..store import Store
 from .auth import _TOKEN, SupabaseAuth
 from .keys import KeyStore
 from .server import make_server_app
-from .supabase import (Rest, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore, SupabaseUsage,
+from .supabase import (Rest, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore, SupabaseUsage,
                        SupabaseUsedOnce)
 
 REPO_CONFIG = Path(__file__).resolve().parents[3] / "config.toml"
@@ -134,6 +137,7 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
         allowed_users=s["EQUANTA_ALLOWED_USERS"], owners=s["EQUANTA_OWNER_EMAILS"], config_text=config_text,
         early_access=SupabaseEarlyAccess(rest, cfg.site.early_access_page_rows, cfg.site.early_access_max_rows),
         used_once=SupabaseUsedOnce(rest),
+        do_not_email=SupabaseDoNotEmail(rest),  # keys of people who unsubscribed; see the secret note above
     )
 
 

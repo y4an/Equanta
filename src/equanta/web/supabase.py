@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterator
 from .. import portfolio
 from ..portfolio import PortfolioError
 from ..store import ConflictError, _dump
-from .early_access import EarlyAccessFull
+from .early_access import EarlyAccessFull, is_unsub_key
 from .keys import is_key_id, key_id
 
 
@@ -270,33 +270,87 @@ class SupabaseEarlyAccess:
             "GET", "early_access", {"select": "email", "limit": "1", "offset": str(self._max - 1)})
         return bool(rows)
 
-    def add(self, email: str, when: str) -> bool:
-        # checked first, so a repeat of a stored email is also refused when full: harmless, and one call fewer
+    def add(self, email: str, when: str, key: str) -> bool:
         if self._full():
-            raise EarlyAccessFull()
+            # a stored email is not a new row: it is never refused, and a row with no key still gets one
+            rows = self._rest.request("GET", "early_access",
+                                      {"select": "unsub_key", "email": f"eq.{email}", "limit": "1"})
+            if not rows:
+                raise EarlyAccessFull()
+            if not rows[0].get("unsub_key"):
+                self._give_key(email, key)
+            return False
         # ignore-duplicates answers with no row when the email was already there
         rows = self._rest.request(
             "POST", "early_access", {"on_conflict": "email"},
-            body={"email": email, "requested_at": when},
+            body={"email": email, "requested_at": when, "unsub_key": key},
             prefer="resolution=ignore-duplicates,return=representation",
         )
+        if not rows:  # a repeat keeps its key; one from before keys existed gets this one
+            self._give_key(email, key)
         return bool(rows)
 
-    def all(self) -> list[tuple[str, str]]:
+    def _give_key(self, email: str, key: str) -> None:
+        # only a row with no key is touched; a key already there is never replaced
+        self._rest.request("PATCH", "early_access", {"email": f"eq.{email}", "unsub_key": "is.null"},
+                           body={"unsub_key": key})
+
+    def remove_key(self, key: str) -> bool:
+        if not is_unsub_key(key):  # nothing odd goes into the query
+            return False
+        # only the key comes back, so the deleted row's email is never read
+        rows = self._rest.request("DELETE", "early_access", {"unsub_key": f"eq.{key}", "select": "unsub_key"},
+                                  prefer="return=representation")
+        return bool(rows)
+
+    def has_key(self, key: str) -> bool:
+        if not is_unsub_key(key):
+            return False
+        rows = self._rest.request("GET", "early_access", {"select": "unsub_key", "unsub_key": f"eq.{key}", "limit": "1"})
+        return bool(rows)
+
+    def _pages(self, columns: str) -> list[dict]:
         # the database may cap a reply below the limit asked for, so read on until a page comes back empty
-        out: list[tuple[str, str]] = []
+        out: list[dict] = []
         while True:
             rows = self._rest.request(
                 "GET", "early_access",
-                {"select": "email,requested_at", "order": "requested_at.asc,email.asc",
+                {"select": columns, "order": "requested_at.asc,email.asc",
                  "limit": str(self._page), "offset": str(len(out))},
             )
             if not rows:
                 return out
-            seen = {e for e, _ in out}
+            seen = {r["email"] for r in out}
             if all(r["email"] in seen for r in rows):  # the offset was ignored: stop rather than loop for ever
                 raise RestError(None, reason="list did not advance")
-            out += [(r["email"], r.get("requested_at") or "") for r in rows]
+            out += rows
+
+    def all(self) -> list[tuple[str, str]]:
+        return [(r["email"], r.get("requested_at") or "") for r in self._pages("email,requested_at")]
+
+    def recipients(self) -> list[tuple[str, str]]:
+        return [(r["email"], r.get("unsub_key") or "") for r in self._pages("email,unsub_key")]
+
+
+class SupabaseDoNotEmail:
+    """Keys of people who unsubscribed, in `do_not_email`. Only a key and a date: never an address."""
+
+    def __init__(self, rest: Rest):
+        self._rest = rest
+
+    def add(self, key: str, when: str) -> None:
+        if not is_unsub_key(key):  # nothing odd goes into the body
+            raise ValueError("not an unsubscribe key")
+        # ignore-duplicates: a repeat keeps the first date and is not an error
+        self._rest.request("POST", "do_not_email", {"on_conflict": "unsub_key"},
+                           body={"unsub_key": key, "added_at": when},
+                           prefer="resolution=ignore-duplicates,return=minimal")
+
+    def has(self, key: str) -> bool:
+        if not is_unsub_key(key):
+            return False
+        rows = self._rest.request("GET", "do_not_email", {"select": "unsub_key", "unsub_key": f"eq.{key}", "limit": "1"})
+        return bool(rows)
 
 
 class SupabaseUsedOnce:

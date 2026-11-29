@@ -13,7 +13,7 @@ from equanta import portfolio
 from equanta.portfolio import PortfolioError
 from equanta.store import ConflictError
 from equanta.web.keys import hash_key, new_key
-from equanta.web.supabase import (KeyExistsError, Rest, RestError, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore,
+from equanta.web.supabase import (KeyExistsError, Rest, RestError, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore,
                                   SupabaseUsage)
 
 SERVICE_KEY = "service-key-SECRET-123"
@@ -24,7 +24,7 @@ class FakeRest:
     """In-memory stand-in for the PostgREST calls the three classes make."""
 
     PRIMARY = {"portfolios": ("user_id",), "api_keys": ("key_hash",), "usage": ("user_id", "month"),
-               "early_access": ("email",), "connect_used": ("pair",)}
+               "early_access": ("email",), "connect_used": ("pair",), "do_not_email": ("unsub_key",)}
 
     def __init__(self):
         self.tables = {name: [] for name in self.PRIMARY}
@@ -85,7 +85,9 @@ class FakeRest:
         if method == "DELETE":
             hit = [r for r in rows if self._match(r, query)]
             self.tables[table] = [r for r in rows if r not in hit]
-            return []
+            if "select" in query:  # like PostgREST, only the columns asked for come back
+                hit = [{c: r[c] for c in query["select"].split(",")} for r in hit]
+            return [copy.deepcopy(r) for r in hit] if prefer == "return=representation" else []
         raise AssertionError(method)
 
 
@@ -247,7 +249,7 @@ class _Server:
                 self.end_headers()
                 self.wfile.write(body)
 
-            do_GET = do_POST = do_PATCH = _go
+            do_GET = do_POST = do_PATCH = do_DELETE = _go
 
             def log_message(self, *a):
                 pass
@@ -492,7 +494,7 @@ def _schema():
 def test_schema_locks_tables():
     sql = _schema().lower()
     tables = re.findall(r"create table (?:if not exists )?(?:public\.)?(\w+)", sql)
-    assert sorted(tables) == ["api_keys", "connect_used", "early_access", "portfolios", "usage"]
+    assert sorted(tables) == ["api_keys", "connect_used", "do_not_email", "early_access", "portfolios", "usage"]
     for t in tables:
         assert re.search(rf"alter table (?:public\.)?{t} enable row level security", sql), t
     assert "create policy" not in sql
@@ -558,16 +560,19 @@ def test_schema_keeps_created_at_on_keys():
 
 # --- early access ---
 
+K1, K2 = "1" * 64, "2" * 64  # unsubscribe keys
+
 
 def test_early_access_add_is_insert_on_conflict_do_nothing():
     rest = FakeRest()
     ea = SupabaseEarlyAccess(rest, 100, 1000)
-    assert ea.add("a@x.com", "2026-11-29T10:00:00+00:00") is True
-    assert ea.add("a@x.com", "2026-11-29T11:00:00+00:00") is False  # already there: not an error
-    assert rest.tables["early_access"] == [{"email": "a@x.com", "requested_at": "2026-11-29T10:00:00+00:00"}]
+    assert ea.add("a@x.com", "2026-11-29T10:00:00+00:00", K1) is True
+    assert ea.add("a@x.com", "2026-11-29T11:00:00+00:00", K2) is False  # already there: not an error
+    assert rest.tables["early_access"] == [
+        {"email": "a@x.com", "requested_at": "2026-11-29T10:00:00+00:00", "unsub_key": K1}]  # the first key stays
     method, table, query, body, prefer = [c for c in rest.calls if c[0] == "POST"][0]
     assert (method, table, query) == ("POST", "early_access", {"on_conflict": "email"})
-    assert body == {"email": "a@x.com", "requested_at": "2026-11-29T10:00:00+00:00"}
+    assert body == {"email": "a@x.com", "requested_at": "2026-11-29T10:00:00+00:00", "unsub_key": K1}
     assert prefer == "resolution=ignore-duplicates,return=representation"
 
 
@@ -578,7 +583,7 @@ def test_early_access_all_is_oldest_first_and_reads_every_page():
             ("a@x.com", "2026-11-29T01:00:00+00:00"), ("d@x.com", "2026-11-29T04:00:00+00:00"),
             ("c@x.com", "2026-11-29T03:00:00+00:00")]
     for email, when in rows:
-        ea.add(email, when)
+        ea.add(email, when, K1)
     rest.calls.clear()
     assert [e for e, _ in ea.all()] == ["a@x.com", "b@x.com", "c@x.com", "d@x.com", "e@x.com"]
     gets = [c[2] for c in rest.calls]
@@ -589,8 +594,8 @@ def test_early_access_all_is_oldest_first_and_reads_every_page():
 def test_early_access_all_reads_on_until_an_empty_page():
     rest = FakeRest()
     ea = SupabaseEarlyAccess(rest, 2, 1000)
-    ea.add("a@x.com", "1")
-    ea.add("b@x.com", "2")
+    ea.add("a@x.com", "1", K1)
+    ea.add("b@x.com", "2", K2)
     rest.calls.clear()
     assert len(ea.all()) == 2 and len(rest.calls) == 2  # the empty page is what ends it
 
@@ -599,7 +604,7 @@ def test_early_access_all_is_whole_when_the_database_cap_is_below_the_page_size(
     rest = FakeRest()
     ea = SupabaseEarlyAccess(rest, 100, 1000)
     for i in range(7):
-        ea.add(f"p{i}@x.com", f"2026-11-29T00:00:0{i}+00:00")
+        ea.add(f"p{i}@x.com", f"2026-11-29T00:00:0{i}+00:00", K1)
     rest.max_rows = 3  # the database answers with at most 3 rows, whatever limit was asked
     assert [e for e, _ in ea.all()] == [f"p{i}@x.com" for i in range(7)]
 
@@ -616,20 +621,41 @@ def test_early_access_add_is_refused_once_the_list_is_full():
     from equanta.web.early_access import EarlyAccessFull
     rest = FakeRest()
     ea = SupabaseEarlyAccess(rest, 10, 2)
-    assert ea.add("a@x.com", "1") and ea.add("b@x.com", "2")
+    assert ea.add("a@x.com", "1", K1) and ea.add("b@x.com", "2", K2)
     rest.calls.clear()
     with pytest.raises(EarlyAccessFull):
-        ea.add("c@x.com", "3")
-    assert [c[0] for c in rest.calls] == ["GET"]  # only the check ran: nothing was written
+        ea.add("c@x.com", "3", K1)
+    assert [c[0] for c in rest.calls] == ["GET", "GET"]  # the check, then "is it already stored?": nothing written
     method, table, query, _, _ = rest.calls[0]
     assert table == "early_access" and query["limit"] == "1" and query["offset"] == "1"  # is there a row 2?
+    assert rest.calls[1][2]["email"] == "eq.c@x.com"
     assert len(rest.tables["early_access"]) == 2
+
+
+def test_a_stored_email_is_not_a_new_row_so_a_full_list_still_gives_a_keyless_row_its_key():
+    rest = FakeRest()
+    rest.tables["early_access"] += [{"email": "a@x.com", "requested_at": "1", "unsub_key": None},
+                                    {"email": "b@x.com", "requested_at": "2", "unsub_key": K2}]
+    ea = SupabaseEarlyAccess(rest, 10, 2)  # full
+    assert ea.add("a@x.com", "3", K1) is False  # not refused, not added
+    assert [r["unsub_key"] for r in rest.tables["early_access"]] == [K1, K2]
+    assert not [c for c in rest.calls if c[0] == "POST"]
+
+
+def test_a_full_list_leaves_a_stored_key_alone_on_a_repeat():
+    rest = FakeRest()
+    rest.tables["early_access"] += [{"email": "a@x.com", "requested_at": "1", "unsub_key": K2},
+                                    {"email": "b@x.com", "requested_at": "2", "unsub_key": K2}]
+    ea = SupabaseEarlyAccess(rest, 10, 2)
+    assert ea.add("a@x.com", "3", K1) is False
+    assert rest.tables["early_access"][0]["unsub_key"] == K2
+    assert not [c for c in rest.calls if c[0] == "PATCH"]
 
 
 def test_early_access_below_the_cap_is_added():
     rest = FakeRest()
     ea = SupabaseEarlyAccess(rest, 10, 3)
-    assert [ea.add(f"p{i}@x.com", "t") for i in range(3)] == [True, True, True]
+    assert [ea.add(f"p{i}@x.com", "t", K1) for i in range(3)] == [True, True, True]
 
 
 def test_early_access_empty_and_missing_time():
@@ -644,23 +670,23 @@ def test_early_access_errors_carry_no_email(server):
     srv = server(status=500, body=b'{"code": "XX000", "message": "a@x.com broke"}')
     ea = SupabaseEarlyAccess(Rest(srv.url, SERVICE_KEY, 5), 10, 1000)
     with pytest.raises(RestError) as e:
-        ea.add("a@x.com", "t")
+        ea.add("a@x.com", "t", K1)
     assert "a@x.com" not in str(e.value) and SERVICE_KEY not in str(e.value)
 
 
 def test_early_access_over_the_real_client(server):
-    row = b'[{"email": "a@x.com", "requested_at": "t"}]'
+    row = b'[{"email": "a@x.com", "requested_at": "t", "unsub_key": "k"}]'
     srv = server(body=lambda method: b"[]" if method == "GET" else row)  # not full; the insert returns its row
     ea = SupabaseEarlyAccess(Rest(srv.url, SERVICE_KEY, 5), 10, 1000)
-    assert ea.add("a@x.com", "t") is True
+    assert ea.add("a@x.com", "t", K1) is True
     assert srv.seen[0][0] == "GET" and "offset=999" in srv.seen[0][1]
     method, path, headers, body = srv.seen[1]
     assert (method, path) == ("POST", "/rest/v1/early_access?on_conflict=email")
     assert headers["prefer"] == "resolution=ignore-duplicates,return=representation"
     assert headers["authorization"] == f"Bearer {SERVICE_KEY}"
-    assert json.loads(body) == {"email": "a@x.com", "requested_at": "t"}
+    assert json.loads(body) == {"email": "a@x.com", "requested_at": "t", "unsub_key": K1}
     srv.body = b"[]"  # a repeat: nothing comes back
-    assert ea.add("a@x.com", "t") is False
+    assert ea.add("a@x.com", "t", K1) is False
 
 
 def test_schema_has_the_early_access_table_locked():
@@ -681,3 +707,142 @@ def test_schema_caps_the_email_length_and_upgrades_an_existing_table():
     assert "alter table early_access alter column requested_at set not null" in sql
     assert "alter table early_access drop constraint if exists early_access_email_length" in sql
     assert f"alter table early_access add constraint early_access_email_length check (length(email) <= {cap})" in sql
+
+
+def test_early_access_repeat_gives_a_keyless_row_its_key():
+    rest = FakeRest()
+    rest.tables["early_access"].append({"email": "a@x.com", "requested_at": "1", "unsub_key": None})
+    ea = SupabaseEarlyAccess(rest, 10, 1000)
+    assert ea.add("a@x.com", "2", K1) is False
+    assert rest.tables["early_access"][0]["unsub_key"] == K1
+    patch = [c for c in rest.calls if c[0] == "PATCH"][0]
+    assert patch[2] == {"email": "eq.a@x.com", "unsub_key": "is.null"} and patch[3] == {"unsub_key": K1}
+
+
+def test_early_access_repeat_never_replaces_a_key():
+    rest = FakeRest()
+    ea = SupabaseEarlyAccess(rest, 10, 1000)
+    ea.add("a@x.com", "1", K1)
+    ea.add("a@x.com", "2", K2)
+    assert rest.tables["early_access"][0]["unsub_key"] == K1
+
+
+def test_early_access_remove_key_deletes_the_row_by_key():
+    rest = FakeRest()
+    ea = SupabaseEarlyAccess(rest, 10, 1000)
+    ea.add("a@x.com", "1", K1)
+    ea.add("b@x.com", "2", K2)
+    rest.calls.clear()
+    assert ea.remove_key(K1) is True
+    # only the key comes back, so the deleted row's email is never read
+    assert rest.calls == [("DELETE", "early_access", {"unsub_key": f"eq.{K1}", "select": "unsub_key"}, None,
+                           "return=representation")]
+    assert [r["email"] for r in rest.tables["early_access"]] == ["b@x.com"]
+    assert ea.remove_key(K1) is False  # used already: no row comes back
+
+
+@pytest.mark.parametrize("bad", ["", "abc", K1 + "0", "*", K1[:-1] + ")", "is.null", "A" * 64])
+def test_early_access_remove_key_sends_nothing_for_a_malformed_key(bad):
+    rest = FakeRest()
+    ea = SupabaseEarlyAccess(rest, 10, 1000)
+    assert ea.remove_key(bad) is False
+    assert rest.calls == []
+
+
+def test_early_access_recipients_are_email_and_key_oldest_first():
+    rest = FakeRest()
+    ea = SupabaseEarlyAccess(rest, 2, 1000)
+    ea.add("b@x.com", "2026-11-29T02:00:00+00:00", K2)
+    ea.add("a@x.com", "2026-11-29T01:00:00+00:00", K1)
+    rest.tables["early_access"].append({"email": "c@x.com", "requested_at": "2026-11-29T03:00:00+00:00",
+                                        "unsub_key": None})
+    rest.calls.clear()
+    assert ea.recipients() == [("a@x.com", K1), ("b@x.com", K2), ("c@x.com", "")]
+    assert all(c[2]["select"] == "email,unsub_key" for c in rest.calls)
+
+
+def test_early_access_remove_over_the_real_client(server):
+    srv = server(body=b'[{"unsub_key": "k"}]')
+    ea = SupabaseEarlyAccess(Rest(srv.url, SERVICE_KEY, 5), 10, 1000)
+    assert ea.remove_key(K1) is True
+    method, path, headers, _ = srv.seen[0]
+    assert (method, path) == ("DELETE", f"/rest/v1/early_access?unsub_key=eq.{K1}&select=unsub_key")
+    assert headers["prefer"] == "return=representation"
+    srv.body = b"[]"
+    assert ea.remove_key(K1) is False
+
+
+def test_schema_has_the_unsubscribe_key_and_upgrades_an_existing_table():
+    sql = re.sub(r"[ \t]+", " ", _schema().lower())
+    assert re.search(r"create table if not exists early_access \([^;]*unsub_key text unique", sql)
+    assert "alter table early_access add column if not exists unsub_key text unique" in sql
+
+
+def test_early_access_has_key():
+    rest = FakeRest()
+    ea = SupabaseEarlyAccess(rest, 10, 1000)
+    ea.add("a@x.com", "1", K1)
+    rest.calls.clear()
+    assert ea.has_key(K1) is True and ea.has_key(K2) is False
+    assert rest.calls[0][2] == {"select": "unsub_key", "unsub_key": f"eq.{K1}", "limit": "1"}
+    ea.remove_key(K1)
+    assert ea.has_key(K1) is False
+
+
+@pytest.mark.parametrize("bad", ["", "abc", K1 + "0", "*", "is.null"])
+def test_early_access_has_key_sends_nothing_for_a_malformed_key(bad):
+    rest = FakeRest()
+    assert SupabaseEarlyAccess(rest, 10, 1000).has_key(bad) is False
+    assert rest.calls == []
+
+
+# --- do not email ---
+
+def test_do_not_email_add_is_insert_ignoring_duplicates():
+    rest = FakeRest()
+    dne = SupabaseDoNotEmail(rest)
+    dne.add(K1, "2026-11-29T10:00:00+00:00")
+    dne.add(K1, "2026-11-29T11:00:00+00:00")  # a repeat is not an error
+    assert rest.tables["do_not_email"] == [{"unsub_key": K1, "added_at": "2026-11-29T10:00:00+00:00"}]
+    method, table, query, body, prefer = rest.calls[0]
+    assert (method, table, query) == ("POST", "do_not_email", {"on_conflict": "unsub_key"})
+    assert body == {"unsub_key": K1, "added_at": "2026-11-29T10:00:00+00:00"}
+    assert prefer == "resolution=ignore-duplicates,return=minimal"
+
+
+def test_do_not_email_has():
+    rest = FakeRest()
+    dne = SupabaseDoNotEmail(rest)
+    assert dne.has(K1) is False
+    dne.add(K1, "t")
+    rest.calls.clear()
+    assert dne.has(K1) is True and dne.has(K2) is False
+    assert rest.calls[0][:3] == ("GET", "do_not_email", {"select": "unsub_key", "unsub_key": f"eq.{K1}", "limit": "1"})
+
+
+@pytest.mark.parametrize("bad", ["", "abc", K1 + "0", "*", "is.null", None])
+def test_do_not_email_sends_nothing_for_a_malformed_key(bad):
+    rest = FakeRest()
+    dne = SupabaseDoNotEmail(rest)
+    assert dne.has(bad) is False
+    with pytest.raises(ValueError):
+        dne.add(bad, "t")
+    assert rest.calls == []
+
+
+def test_do_not_email_errors_carry_no_key(server):
+    srv = server(status=500, body=b'{"code": "XX000", "message": "broke"}')
+    dne = SupabaseDoNotEmail(Rest(srv.url, SERVICE_KEY, 5))
+    for call in (lambda: dne.add(K1, "t"), lambda: dne.has(K1)):
+        with pytest.raises(RestError) as e:
+            call()
+        assert K1 not in str(e.value) and SERVICE_KEY not in str(e.value)
+
+
+def test_schema_has_the_do_not_email_table_locked():
+    sql = re.sub(r"[ \t]+", " ", _schema().lower())
+    assert re.search(r"create table if not exists do_not_email \(\s*unsub_key text primary key,", sql)
+    assert re.search(r"added_at timestamptz not null", sql)
+    assert "alter table do_not_email enable row level security" in sql
+    revoke = re.search(r"revoke all on table ([^;]*) from anon, authenticated;", sql).group(1)
+    assert "do_not_email" in revoke and "early_access" in revoke

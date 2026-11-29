@@ -33,10 +33,14 @@ alter table usage enable row level security;
 create table if not exists early_access (
     email        text primary key,     -- trimmed and lower-cased before it is stored
     requested_at timestamptz not null default now(),
+    unsub_key    text unique,          -- in unsubscribe links instead of the email; deleting the row removes the person
     constraint early_access_email_length check (length(email) <= 254)
 );
 alter table early_access enable row level security;
 -- For a table made by an earlier version of this file (safe to run again).
+-- A row made before keys existed has no key, so the sender skips it. The live list starts empty at
+-- go-live, so there is nothing to backfill; a repeat sign-up would give such a row its key anyway.
+alter table early_access add column if not exists unsub_key text unique;
 alter table early_access alter column requested_at set default now();
 update early_access set requested_at = now() where requested_at is null;
 alter table early_access alter column requested_at set not null;
@@ -51,9 +55,19 @@ create table if not exists connect_used (
 );
 alter table connect_used enable row level security;
 
+-- People who unsubscribed: only the unsubscribe key (an HMAC of the address made with EQUANTA_SECRET) and
+-- the date, never an address. A new sign-up whose key is here is not kept, and nothing is mailed to a key
+-- here. Rotating EQUANTA_SECRET changes every key, so this list would stop matching: never rotate the
+-- secret without a migration. Only the server touches this.
+create table if not exists do_not_email (
+    unsub_key text primary key,
+    added_at  timestamptz not null default now()
+);
+alter table do_not_email enable row level security;
+
 -- Supabase grants new public tables to anon and authenticated by default.
 -- Take that away, so row level security is not the only lock.
-revoke all on table portfolios, api_keys, usage, early_access, connect_used from anon, authenticated;
+revoke all on table portfolios, api_keys, usage, early_access, connect_used, do_not_email from anon, authenticated;
 -- Tables made later start locked too.
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 
