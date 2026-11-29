@@ -609,6 +609,19 @@ def test_privacy_takes_get_only():
     assert env.browser().post("/privacy", csrf=None).status in (403, 405)
 
 
+def test_the_csrf_cookie_is_set_where_the_privacy_page_says():
+    # the Cookies section says pages with a form, and the short error pages, set it; /privacy does not
+    for path, status in (("/", 200), ("/signin", 200), ("/no-such-page", 404)):
+        r = make()[0].browser().get(path)
+        assert r.status == status and any("eq_csrf=" in c for c in r.set_cookies), path
+    # a signed-in page sets it too when the browser has lost it
+    b = make()[0].signed_in()
+    r = b.request("GET", "/portfolio", drop=("eq_csrf",))
+    assert r.status == 200 and any("eq_csrf=" in c for c in r.set_cookies)
+    r = make()[0].browser().get("/privacy")
+    assert r.status == 200 and r.set_cookies == []
+
+
 # --- the owner's list ---
 
 def test_the_csv_needs_a_sign_in():

@@ -213,6 +213,44 @@ def test_privacy_without_contact_leaves_the_line_out():
     assert "What this form collects" in doc
 
 
+def test_privacy_says_what_the_ip_limiter_does(priv):
+    t = text(priv)
+    assert "don't store" not in t and "do not store" not in t
+    assert "IP address" in t and "hashed" in t and "in memory" in t
+    assert "never writes it to our database" in t
+    assert "hosting provider may keep its own request logs" in t
+
+
+def test_privacy_has_a_cookies_section(priv):
+    assert "<h2>Cookies</h2>" in priv
+    t = text(priv)
+    assert "__Host-eq_csrf" in t  # the cookie site.py sets (cookie_name("csrf") on a live site)
+    assert "Pages on this site that have a form, and its short error pages" in t  # every page that sets it
+    assert "This page sets no cookies" in t  # /privacy itself (pinned in test_web_early_access)
+    assert "random value" in t and "no personal data" in t
+    assert "no advertising or tracking cookies" in t
+
+
+def test_privacy_cookie_and_ip_times_match_the_settings(priv):
+    # the page words these as days and an hour; if the settings change, update the page
+    t = text(priv)
+    assert DEFAULT.site.cookie_max_age_seconds == 30 * 24 * 3600 and "30 days" in t
+    assert DEFAULT.site.early_access_window_seconds == 3600 and "about an hour" in t
+
+
+def test_privacy_makes_no_promise_that_is_not_built(priv):
+    t = text(priv)
+    assert "Every email from us says how to stop them" not in t
+    assert "We haven't sent any emails yet" in t and "simple way to stop them" in t
+    assert "email provider" not in t
+    assert "hosting and database providers" in t
+    assert "We never sell or share your email" in t
+
+
+def test_privacy_keeps_the_removal_and_screening_sections(priv):
+    assert "Removing your email" in priv and "Screening only" in priv
+
+
 # ---------------------------------------------------------------- the sample figures match the product
 
 @pytest.fixture(scope="module")
