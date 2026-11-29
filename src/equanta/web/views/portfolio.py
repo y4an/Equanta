@@ -10,7 +10,7 @@ from ...models import ScoreResult
 from ...portfolio import STATUSES
 from ...report import dscr_text, ratio
 from ...verdict import CALL, MOVE, PASS, WATCH, verdict
-from .common import (NEXT_STEP, badge_chip, e, fill, flag_count, icon, listing_id, plural, score_text,
+from .common import (badge_chip, e, fill, flag_count, icon, listing_id, next_step, plural, score_text,
                      status_label, verdict_chip, verdict_key)
 from .layout import page
 
@@ -171,7 +171,8 @@ def _toast(undo: tuple[int, str] | None, csrf: str) -> str:
 
 
 def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg: Config, today: str, *,
-           nonce: str, csrf: str, account: str, tag: str = "", undo: tuple[int, str] | None = None) -> str:
+           nonce: str, csrf: str, account: str, tag: str = "", undo: tuple[int, str] | None = None,
+           screening: bool = True) -> str:
     """Portfolio. `results` are in rank order; `removed` is (id, name, date) of archived listings.
     `undo` is (id, name) of a listing just removed: the Undo toast shows for it."""
     two = _two(results)
@@ -205,7 +206,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
 </section>"""
     else:
         heading = "Nothing saved yet."
-        scale = f'<p class="lead fade">{e(NEXT_STEP)}</p>'
+        scale = f'<p class="lead fade">{e(next_step(screening))}</p>'
         listing = ""
     body = f"""<section class="ground-blue on-blue phead" data-enter aria-labelledby="p-h">
   <div class="wrap">

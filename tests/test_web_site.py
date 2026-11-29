@@ -1679,11 +1679,23 @@ def test_the_pages_get_the_screening_off_flag_only_when_the_site_has_no_reader()
         seen["settings"] = screening
         return _settings(cfg, keys, new_key, nonce=nonce, csrf=csrf, account=account)
 
+    def home(results, cfg, today, *, nonce, csrf, account, tag="", screening=True):
+        seen["home"] = screening
+        return _home(results, cfg, today, nonce=nonce, csrf=csrf, account=account)
+
+    def portfolio_page(results, removed, cfg, today, *, nonce, csrf, account, tag="", undo=None, screening=True):
+        seen["portfolio"] = screening
+        return _portfolio(results, removed, cfg, today, nonce=nonce, csrf=csrf, account=account)
+
     for on in (True, False):
-        env = Env(views=fake_views(marketing=marketing, settings=settings), screening=on)
+        env = Env(views=fake_views(marketing=marketing, settings=settings, home=home, portfolio=portfolio_page),
+                  screening=on)
         env.browser().get("/")
-        env.signed_in().get("/settings")
-        assert seen == {"marketing": on, "settings": on}, on
+        b = env.signed_in()
+        b.get("/settings")
+        b.get("/")
+        b.get("/portfolio")
+        assert seen == {"marketing": on, "settings": on, "home": on, "portfolio": on}, on
 
 
 def test_the_real_pages_follow_the_flag_end_to_end():
@@ -1694,3 +1706,10 @@ def test_the_real_pages_follow_the_flag_end_to_end():
     assert "through Anthropic" not in off.browser().get("/").body
     assert "Screening on the site: off" in off.signed_in().get("/settings").body
     assert "Screening on the site" not in on.signed_in().get("/settings").body
+    for path in ("/", "/portfolio"):  # empty portfolios show the next step
+        for env, mac_only in ((on, False), (off, True)):
+            b = env.signed_in()
+            with env.store_for("alice").change() as data:
+                data["listings"].clear()
+            body = b.get(path).body
+            assert ("type /equanta" in body) is mac_only, (path, mac_only)

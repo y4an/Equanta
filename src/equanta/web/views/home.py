@@ -14,8 +14,8 @@ from ...models import FIELDS, ScoreResult
 from ...page import FIELD_NAMES, METRIC_NAMES, short_name
 from ...report import assumptions_line, dscr_text, money, ratio
 from ...verdict import CALL, MOVE, verdict
-from .common import (NEXT_STEP, badge_chip, count_words, e, fill, flag_count, headline, is_active, listing_id,
-                     plural, recent_badges, score_text, sentence_case, verdict_chip)
+from .common import (badge_chip, count_words, e, fill, flag_count, headline, is_active, listing_id,
+                     next_step, plural, recent_badges, score_text, sentence_case, verdict_chip)
 from .layout import page
 
 FORMULA = "payment = L × r ÷ (1 − (1 + r)^−n)"  # the standard loan payment formula
@@ -52,9 +52,9 @@ def _names(names: list[str], cfg: Config) -> str:
     return ", ".join(names[:limit]) + (f" and {more} more" if more > 0 else "")
 
 
-def _lead(results: list[ScoreResult], cfg: Config, today: str) -> str:
+def _lead(results: list[ScoreResult], cfg: Config, today: str, screening: bool = True) -> str:
     if not results:
-        return NEXT_STEP
+        return next_step(screening)
     groups = {"new": [], "down": [], "up": [], "changed": [], "gone": []}
     for r in results:
         for b in recent_badges(r, today, cfg):
@@ -326,7 +326,7 @@ def _statement(total: int, shortlisted: int) -> str:
 # --- the page ---------------------------------------------------------------------------------
 
 def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, csrf: str,
-           account: str, tag: str = "") -> str:
+           account: str, tag: str = "", screening: bool = True) -> str:
     """Home. `results` are ranked (best first), as Actions.results() returns them."""
     active = [r for r in results if is_active(r)]
     size = cfg.online.shortlist_size
@@ -340,7 +340,8 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
         buttons = (f'<a class="btn" href="/portfolio">See all {len(results)} ranked</a>'
                    f'<a class="btn btn--secondary" href="/listing/{listing_id(top)}">Open {e(short_name(top.listing.label))}</a>')
     else:
-        buttons = '<a class="btn" href="/settings">Connect the extension</a>'
+        buttons = ('<a class="btn" href="/settings">Connect the extension</a>' if screening
+                   else '<a class="btn" href="/settings">Connect your Mac</a>')
 
     counts = (f'<div class="counts"><div><b>{len(results)}</b><span>saved</span></div>'
               f'<div><b>{clean}</b><span>clean</span></div>'
@@ -352,7 +353,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
     elif results:
         left = '<div class="short__empty"><p>Nothing to shortlist: every saved listing is marked no longer listed.</p></div>'
     else:
-        left = f'<div class="short__empty"><p>Nothing saved yet. {e(NEXT_STEP)}</p></div>'
+        left = f'<div class="short__empty"><p>Nothing saved yet. {e(next_step(screening))}</p></div>'
 
     body = f"""<section class="hero ground-blue on-blue" data-enter aria-labelledby="hero-h">
   <div class="wrap">
@@ -360,7 +361,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
     <h1 class="hero__h" id="hero-h" data-split>{e(first)}<br class="lb"> <span class="ul">{e(second)}</span></h1>
     <div class="grid hero__row">
       <div class="hero__copy">
-        <p class="lead fade">{e(_lead(results, cfg, today))}</p>
+        <p class="lead fade">{e(_lead(results, cfg, today, screening))}</p>
         <div class="btn-row fade">{buttons}</div>
         <dl class="hero__facts fade">
           <div><dt>businesses saved</dt><dd>{len(results)}</dd></div>

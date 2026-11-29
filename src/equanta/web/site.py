@@ -658,7 +658,7 @@ class _Site:
 
     def home(self, req: _Req) -> _Out:
         results, _ = self._snapshot(req)
-        return self.html(self.views.home.render(results, self.cfg, self.today(), **self.shown(req)))
+        return self.html(self.views.home.render(results, self.cfg, self.today(), **self.shown(req), **self._screening()))
 
     def portfolio_page(self, req: _Req) -> _Out:
         results, removed = self._snapshot(req)
@@ -670,7 +670,8 @@ class _Site:
             hit = next((r for r in removed if r[0] == int(undo_id)), None)
             if hit:
                 extra["undo"] = (hit[0], hit[1])  # only passed when set
-        page = self.views.portfolio.render(results, removed, self.cfg, self.today(), **self.shown(req), **extra)
+        page = self.views.portfolio.render(results, removed, self.cfg, self.today(), **self.shown(req), **extra,
+                                            **self._screening())
         if notice:  # the page has no notice slot, so the message goes at the top of the page
             banner = f'<div class="wrap"><p class="lead" role="alert">{escape(notice)}</p></div>'
             page = page.replace('<main id="top">', '<main id="top">' + banner, 1)

@@ -292,9 +292,10 @@ SCREEN_OFF_LINE = "Screening on the site: off (screen on your Mac with Claude Co
 def _connect(keys: list[tuple[str, str, str]], new_key: str | None, csrf: str, screening: bool = True) -> str:
     if screening:
         lead = "The extension screens the page you are reading. Your Mac runs research with Claude and shows the results here."
-        status = ""
+        status = card_note = ""
     else:
-        lead = "Your Mac screens and researches with Claude (type /equanta in Claude Code) and shows the results here. The extension's Screen this page button works once screening on the site is switched on."
+        lead = "Your Mac screens and researches with Claude (type /equanta in Claude Code) and shows the results here."
+        card_note = '<p class="small muted">The extension\'s Screen this page button works once screening on the site is switched on.</p>'
         status = f'\n        <p class="small muted" id="screening-status">{SCREEN_OFF_LINE}</p>'
     return f"""<section class="block" id="connect" aria-labelledby="c-h">
         <h2 id="c-h">Connect the extension and your Mac.</h2>
@@ -302,7 +303,7 @@ def _connect(keys: list[tuple[str, str, str]], new_key: str | None, csrf: str, s
         <div class="setcards">
           <article class="setcard">
             <h3>{icon("browser")}Connect the extension</h3>
-            <ol class="steps"><li>Install the Equanta extension in your browser.</li><li>Create a key below and paste it into the extension.</li><li>Open a listing and press the Equanta button.</li></ol>
+            <ol class="steps"><li>Install the Equanta extension in your browser.</li><li>Create a key below and paste it into the extension.</li><li>Open a listing and press the Equanta button.</li></ol>{card_note}
           </article>
           <article class="setcard">
             <h3>{icon("laptop")}Connect your Mac</h3>
