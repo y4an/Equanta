@@ -69,9 +69,11 @@ SECONDS_PER_MINUTE = 60
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
 BAD_CONNECT = "This connect link is not valid. Run `equanta login` again."
+ALREADY_APPROVED = "Already approved. Run `equanta login` again."
 # notices shown after a redirect; the page picks one by a fixed word, never from query text
 SETTINGS_DONE = {
     "revoked": "Key revoked. Anything using it stops working.",
+    "mac": "This Mac is connected.",
     "deleted": f"Your online portfolio is now empty. {MAC_COPY}",
 }
 
@@ -288,6 +290,9 @@ class _Site:
         self.allowed = None if allowed_users is None else {str(u).strip().casefold() for u in allowed_users}
         self._notes = None
         self.limiter = _Limiter(cfg.site.signin_lockout_seconds, cfg.site.signin_max_tracked, clock)
+        self.clock = clock
+        self._used: dict[bytes, float] = {}  # approved (user, state) pair -> when it may be forgotten, oldest first
+        self._used_lock = threading.Lock()
         # Chrome checks form-action on every redirect of the Google sign-in post
         sources = ["'self'"]
         if auth.google_enabled:
@@ -641,13 +646,31 @@ class _Site:
     def _mac_label(self) -> str:
         return f"Mac ({self.today()})"
 
+    def _first_use(self, uid: str, state: str) -> bool:
+        """True the first time this (user, state) pair is approved within the login wait.
+
+        Kept in memory only (a restart forgets, and the listener is gone by then too).
+        The table holds at most signin_max_tracked pairs; the oldest go first.
+        """
+        pair, now = _digest("connect", uid, state), self.clock()
+        with self._used_lock:
+            for old in [k for k, until in self._used.items() if until <= now]:
+                del self._used[old]
+            if pair in self._used:
+                return False
+            while len(self._used) >= self.cfg.site.signin_max_tracked:
+                del self._used[next(iter(self._used))]
+            self._used[pair] = now + self.cfg.online.login_wait_seconds
+            return True
+
     def connect_page(self, req: _Req) -> _Out:
         args = self._connect_args(req.query())
         if args is None:
             return self._bad_connect(req)
         port, state = args
         return self.html(self.views.connect.ask(port=port, state=state, label=self._mac_label(),
-                                                account=req.user[1], csrf=req.csrf, nonce=req.nonce))
+                                                account=req.user[1], csrf=req.csrf, nonce=req.nonce,
+                                                confirm_seconds=self.cfg.app.confirm_seconds))
 
     def connect_approve(self, req: _Req) -> _Out:
         args = self._connect_args(req.form())
@@ -660,9 +683,12 @@ class _Site:
                                 f"You have the most keys allowed ({self.cfg.site.keys_max}). "
                                 "Revoke one you no longer use, then run `equanta login` again.",
                                 ("/settings", "Settings"))
+        if not self._first_use(uid, state):  # one approval per login: a repeat makes no key
+            return self.message(req, 409, "Already approved", ALREADY_APPROVED)
         raw = new_key()
         # as in create_key: the key is stored only once its page is ready, and a key that fails to store is never shown
-        page = self.views.connect.handoff(port=port, state=state, key=raw, csrf=req.csrf, nonce=req.nonce)
+        page = self.views.connect.handoff(port=port, state=state, key=raw, label=self._mac_label(),
+                                          csrf=req.csrf, nonce=req.nonce)
         self.keys.add(uid, hash_key(raw), self._mac_label())  # only the hash is kept
         return _Out(200, page.encode("utf-8"), form_to=f"{_LOOPBACK}:{port}")
 

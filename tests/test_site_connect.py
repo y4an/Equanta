@@ -5,6 +5,7 @@ page holds is the point: the key may only sit in one hidden input of one page.
 """
 
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -25,12 +26,12 @@ KEY = re.compile(r'name="key" value="(eq_[A-Za-z0-9_-]+)"')
 
 
 class Env:
-    def __init__(self):
-        clock = Clock()
+    def __init__(self, cfg=DEFAULT):
+        self.clock = clock = Clock()
         self.auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", clock=clock, ttl_seconds=100)
         self.keys = MemoryKeyStore(today=lambda: "2026-11-27")
         self.stores = {}
-        self.app = make_site(DEFAULT, lambda uid: self.stores.setdefault(uid, MemoryStore()), self.auth, self.keys,
+        self.app = make_site(cfg, lambda uid: self.stores.setdefault(uid, MemoryStore()), self.auth, self.keys,
                              secret=SECRET, secure_cookies=False, today=lambda: "2026-11-27", clock=clock)
         seed(self.stores.setdefault("alice", MemoryStore()))
 
@@ -152,7 +153,7 @@ def test_the_key_never_shows_on_another_page(env, me):
 
 def test_each_approval_is_its_own_key(env, me):
     a = KEY.search(approve(me).body).group(1)
-    b = KEY.search(approve(me).body).group(1)
+    b = KEY.search(approve(me, {"port": str(PORT), "state": "B" * 43}).body).group(1)
     assert a != b and len(env.keys.list("alice")) == 2
 
 
@@ -184,7 +185,7 @@ def test_handoff_csp_allows_only_that_port(env, me):
     swap = lambda c: re.sub(r"'nonce-[^']+'", "N", c).replace(f" http://127.0.0.1:{PORT}", "")
     assert swap(csp) == swap(ordinary)
     # the port in the policy is the one that was approved, not another
-    other = approve(me, {"port": "50000", "state": STATE})
+    other = approve(me, {"port": "50000", "state": "C" * 43})
     assert "form-action 'self' http://127.0.0.1:50000;" in other.csp and f":{PORT}" not in other.csp
 
 
@@ -201,6 +202,63 @@ def test_other_pages_csp_unchanged(env, me):
         assert "127.0.0.1" not in me.get(path, query=OK).csp and "127.0.0.1" not in me.get(path).csp
     # form-action text, exactly, on an ordinary page
     assert "form-action 'self'; base-uri 'none'" in me.get("/settings").csp
+
+
+def test_handoff_csp_keeps_self_so_the_listener_can_redirect_back(env, me):
+    # Chrome checks form-action on the listener's redirect; 'self' covers <site>/settings?done=mac
+    assert f"form-action 'self' http://127.0.0.1:{PORT};" in approve(me).csp
+
+
+def test_approving_twice_with_the_same_state_makes_one_key(env, me):
+    first = approve(me)
+    assert first.status == 200 and KEY.search(first.body)
+    again = approve(me)
+    assert again.status == 409 and "Already approved. Run `equanta login` again." in again.body
+    assert 'name="key"' not in again.body and "eq_" not in again.body and "127.0.0.1" not in again.csp
+    assert len(env.keys.list("alice")) == 1
+
+
+def test_a_used_state_is_forgotten_after_the_login_wait(env, me):
+    assert approve(me).status == 200
+    assert approve(me).status == 409
+    env.clock.now += DEFAULT.online.login_wait_seconds
+    assert approve(me).status == 200
+    assert len(env.keys.list("alice")) == 2
+
+
+def test_the_used_state_table_stays_bounded():
+    cfg = replace(DEFAULT, site=replace(DEFAULT.site, signin_max_tracked=3))
+    e = Env(cfg)
+    me = e.me()
+    for i in range(8):
+        assert approve(me, {"port": str(PORT), "state": f"{i:043d}"}).status == 200
+        e.keys._keys.clear()  # keep the key limit out of the way
+    assert len(e.app._used) <= 3
+    # the newest are still remembered
+    assert approve(me, {"port": str(PORT), "state": f"{7:043d}"}).status == 409
+
+
+def test_a_refused_approval_does_not_use_up_the_state(env, me):
+    assert approve(me, {"port": "80", "state": STATE}).status == 400  # bad port
+    assert approve(me).status == 200
+
+
+def test_the_ask_page_waits_before_approve_works(env, me):
+    r = me.get("/connect/mac", query=OK)
+    assert 'data-confirm="ap"' in r.body and "data-yes" in r.body and "data-no" in r.body
+    assert f'data-confirm-seconds="{DEFAULT.app.confirm_seconds}"' in r.body
+    assert re.search(r'<form[^>]*id="ap"[^>]*method="post"[^>]*action="/connect/mac"', r.body)
+
+
+def test_the_handoff_says_how_to_undo_it(env, me):
+    r = approve(me)
+    assert "If this didn't finish, revoke the Mac (2026-11-27) key in Settings." in r.body
+
+
+def test_settings_shows_a_fixed_notice_after_the_mac_connects(env, me):
+    assert "This Mac is connected." in me.get("/settings", query="done=mac").body
+    assert "This Mac is connected." not in me.get("/settings").body
+    assert "This Mac is connected." not in me.get("/settings", query="done=%3Cb%3Ex").body
 
 
 def test_handoff_is_no_store(env, me):
