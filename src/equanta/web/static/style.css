@@ -721,6 +721,7 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .signin__google { width: 100%; }
 .signin__or { text-align: center; font: 500 .8125rem/1 var(--mono); color: var(--g600); }
 .signin__error { border: 1px solid var(--red); background: var(--red-l); color: var(--red); border-radius: var(--r-btn); padding: 12px 14px; font-weight: 500; }
+.signin .confirm { max-width: 440px; }
 .signin__legal { max-width: 440px; margin-top: var(--s6); display: grid; gap: 8px; }
 .signin__legal .small { color: rgba(255, 255, 255, .9); }
 .signin__legal .big { font-size: 1.125rem; font-weight: 500; letter-spacing: -.02em; }
