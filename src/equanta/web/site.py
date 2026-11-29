@@ -764,8 +764,12 @@ class _Site:
         self.keys.add(uid, hash_key(raw), self._mac_label())  # only the hash is kept
         # two approvals at the same moment can both pass the check above, so look again now that this key is stored;
         # if the limit was passed, undo this key (its page is never shown). Both may undo theirs: safe, and a re-run fixes it
-        if len(self.keys.list(uid)) > self.cfg.site.keys_max:
-            self.keys.revoke(uid, hash_key(raw))
+        try:
+            if len(self.keys.list(uid)) > self.cfg.site.keys_max:
+                self.keys.revoke(uid, hash_key(raw))
+                return self._too_many_keys(req)
+        except Exception as exc:  # the key is never shown: the page says too many, and the log line has the type, status and code only
+            _LOG.warning("connect approval recount failed: %s", _failure(exc))
             return self._too_many_keys(req)
         return _Out(200, page.encode("utf-8"), form_to=f"{_LOOPBACK}:{port}")
 
