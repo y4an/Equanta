@@ -55,9 +55,19 @@ create table if not exists connect_used (
 );
 alter table connect_used enable row level security;
 
+-- People who unsubscribed: only the unsubscribe key (an HMAC of the address made with EQUANTA_SECRET) and
+-- the date, never an address. A new sign-up whose key is here is not kept, and nothing is mailed to a key
+-- here. Rotating EQUANTA_SECRET changes every key, so this list would stop matching: never rotate the
+-- secret without a migration. Only the server touches this.
+create table if not exists do_not_email (
+    unsub_key text primary key,
+    added_at  timestamptz not null default now()
+);
+alter table do_not_email enable row level security;
+
 -- Supabase grants new public tables to anon and authenticated by default.
 -- Take that away, so row level security is not the only lock.
-revoke all on table portfolios, api_keys, usage, early_access, connect_used from anon, authenticated;
+revoke all on table portfolios, api_keys, usage, early_access, connect_used, do_not_email from anon, authenticated;
 -- Tables made later start locked too.
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 

@@ -6,8 +6,11 @@ import json
 
 import pytest
 
-from equanta.web.early_access import (FILE_NAME, FileEarlyAccess, MemoryEarlyAccess, is_unsub_key,
-                                      unsubscribe_key)
+import os
+import stat
+
+from equanta.web.early_access import (DO_NOT_EMAIL_FILE, FILE_NAME, FileDoNotEmail, FileEarlyAccess, MemoryDoNotEmail,
+                                      MemoryEarlyAccess, is_unsub_key, unsubscribe_key)
 
 SECRET = b"s" * 32
 EMAIL = "a@example.com"
@@ -151,3 +154,84 @@ def test_a_repeat_gives_a_keyless_row_its_key_even_when_the_list_is_full(tmp_pat
         store.add(EMAIL, "t1", "")
         assert store.add(EMAIL, "t2", KEY) is False  # a stored email is not a new row
         assert store.recipients() == [(EMAIL, KEY)]
+
+
+# --- has_key: is a row with this key still on the list? ---
+
+def test_has_key_follows_the_row(store):
+    assert store.has_key(KEY) is False
+    store.add(EMAIL, "t1", KEY)
+    assert store.has_key(KEY) is True and store.has_key(OTHER) is False
+    store.remove_key(KEY)
+    assert store.has_key(KEY) is False
+
+
+def test_has_key_never_matches_a_blank_key(store):
+    store.add(EMAIL, "t1", "")
+    assert store.has_key("") is False
+
+
+# --- the do-not-email list: keys only, never an address ---
+
+@pytest.fixture(params=["memory", "file"])
+def dne(request, tmp_path):
+    return MemoryDoNotEmail() if request.param == "memory" else FileDoNotEmail(tmp_path)
+
+
+def test_dne_add_and_has(dne):
+    assert dne.has(KEY) is False
+    dne.add(KEY, "t1")
+    assert dne.has(KEY) is True and dne.has(OTHER) is False
+
+
+def test_dne_add_twice_is_fine_and_keeps_the_first_date(dne):
+    dne.add(KEY, "t1")
+    dne.add(KEY, "t2")  # ignore duplicates
+    assert dne.has(KEY) is True
+
+
+def test_dne_never_matches_a_blank_or_odd_key(dne):
+    for odd in ("", "abc", KEY.upper(), None):
+        assert dne.has(odd) is False
+        with pytest.raises(ValueError):
+            dne.add(odd, "t")
+    assert dne.has("") is False
+
+
+def test_dne_file_holds_only_keys_and_dates_and_survives_a_reload(tmp_path):
+    FileDoNotEmail(tmp_path).add(KEY, "t1")
+    path = tmp_path / DO_NOT_EMAIL_FILE
+    assert path.name == "do_not_email.json" and path.name != FILE_NAME
+    assert json.loads(path.read_text()) == [[KEY, "t1"]]
+    assert "example" not in path.read_text() and "@" not in path.read_text()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert FileDoNotEmail(tmp_path).has(KEY) is True
+    assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == []  # written atomically
+
+
+def test_dne_file_takes_many_writers_at_once(tmp_path):
+    import threading
+    s = FileDoNotEmail(tmp_path)
+    keys = [unsubscribe_key(SECRET, f"p{i}@example.com") for i in range(20)]
+    threads = [threading.Thread(target=s.add, args=(k, "t")) for k in keys]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert all(s.has(k) for k in keys)
+
+
+@pytest.mark.parametrize("rows", [[[KEY]], [[KEY, "t", "x"]], [[KEY, 5]], "text", [["nope", "t"]]])
+def test_an_odd_dne_file_is_refused_and_left_alone(tmp_path, rows):
+    (tmp_path / DO_NOT_EMAIL_FILE).write_text(json.dumps(rows))
+    before = (tmp_path / DO_NOT_EMAIL_FILE).read_text()
+    with pytest.raises(ValueError):
+        FileDoNotEmail(tmp_path).add(OTHER, "t")
+    with pytest.raises(ValueError):
+        FileDoNotEmail(tmp_path).has(KEY)  # an unreadable list is never taken to mean "not listed"
+    assert (tmp_path / DO_NOT_EMAIL_FILE).read_text() == before
+
+
+def test_dne_lives_apart_from_the_early_access_file(tmp_path):
+    FileEarlyAccess(tmp_path, 10).add(EMAIL, "t1", KEY)
+    FileDoNotEmail(tmp_path).add(KEY, "t2")
+    FileEarlyAccess(tmp_path, 10).remove_key(KEY)
+    assert FileDoNotEmail(tmp_path).has(KEY) is True  # removing the row leaves the memory of the opt-out

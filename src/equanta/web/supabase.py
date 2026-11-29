@@ -303,6 +303,12 @@ class SupabaseEarlyAccess:
                                   prefer="return=representation")
         return bool(rows)
 
+    def has_key(self, key: str) -> bool:
+        if not is_unsub_key(key):
+            return False
+        rows = self._rest.request("GET", "early_access", {"select": "unsub_key", "unsub_key": f"eq.{key}", "limit": "1"})
+        return bool(rows)
+
     def _pages(self, columns: str) -> list[dict]:
         # the database may cap a reply below the limit asked for, so read on until a page comes back empty
         out: list[dict] = []
@@ -324,6 +330,27 @@ class SupabaseEarlyAccess:
 
     def recipients(self) -> list[tuple[str, str]]:
         return [(r["email"], r.get("unsub_key") or "") for r in self._pages("email,unsub_key")]
+
+
+class SupabaseDoNotEmail:
+    """Keys of people who unsubscribed, in `do_not_email`. Only a key and a date: never an address."""
+
+    def __init__(self, rest: Rest):
+        self._rest = rest
+
+    def add(self, key: str, when: str) -> None:
+        if not is_unsub_key(key):  # nothing odd goes into the body
+            raise ValueError("not an unsubscribe key")
+        # ignore-duplicates: a repeat keeps the first date and is not an error
+        self._rest.request("POST", "do_not_email", {"on_conflict": "unsub_key"},
+                           body={"unsub_key": key, "added_at": when},
+                           prefer="resolution=ignore-duplicates,return=minimal")
+
+    def has(self, key: str) -> bool:
+        if not is_unsub_key(key):
+            return False
+        rows = self._rest.request("GET", "do_not_email", {"select": "unsub_key", "unsub_key": f"eq.{key}", "limit": "1"})
+        return bool(rows)
 
 
 class SupabaseUsedOnce:

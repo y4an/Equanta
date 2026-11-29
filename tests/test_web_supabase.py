@@ -13,7 +13,7 @@ from equanta import portfolio
 from equanta.portfolio import PortfolioError
 from equanta.store import ConflictError
 from equanta.web.keys import hash_key, new_key
-from equanta.web.supabase import (KeyExistsError, Rest, RestError, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore,
+from equanta.web.supabase import (KeyExistsError, Rest, RestError, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore,
                                   SupabaseUsage)
 
 SERVICE_KEY = "service-key-SECRET-123"
@@ -24,7 +24,7 @@ class FakeRest:
     """In-memory stand-in for the PostgREST calls the three classes make."""
 
     PRIMARY = {"portfolios": ("user_id",), "api_keys": ("key_hash",), "usage": ("user_id", "month"),
-               "early_access": ("email",), "connect_used": ("pair",)}
+               "early_access": ("email",), "connect_used": ("pair",), "do_not_email": ("unsub_key",)}
 
     def __init__(self):
         self.tables = {name: [] for name in self.PRIMARY}
@@ -494,7 +494,7 @@ def _schema():
 def test_schema_locks_tables():
     sql = _schema().lower()
     tables = re.findall(r"create table (?:if not exists )?(?:public\.)?(\w+)", sql)
-    assert sorted(tables) == ["api_keys", "connect_used", "early_access", "portfolios", "usage"]
+    assert sorted(tables) == ["api_keys", "connect_used", "do_not_email", "early_access", "portfolios", "usage"]
     for t in tables:
         assert re.search(rf"alter table (?:public\.)?{t} enable row level security", sql), t
     assert "create policy" not in sql
@@ -776,3 +776,73 @@ def test_schema_has_the_unsubscribe_key_and_upgrades_an_existing_table():
     sql = re.sub(r"[ \t]+", " ", _schema().lower())
     assert re.search(r"create table if not exists early_access \([^;]*unsub_key text unique", sql)
     assert "alter table early_access add column if not exists unsub_key text unique" in sql
+
+
+def test_early_access_has_key():
+    rest = FakeRest()
+    ea = SupabaseEarlyAccess(rest, 10, 1000)
+    ea.add("a@x.com", "1", K1)
+    rest.calls.clear()
+    assert ea.has_key(K1) is True and ea.has_key(K2) is False
+    assert rest.calls[0][2] == {"select": "unsub_key", "unsub_key": f"eq.{K1}", "limit": "1"}
+    ea.remove_key(K1)
+    assert ea.has_key(K1) is False
+
+
+@pytest.mark.parametrize("bad", ["", "abc", K1 + "0", "*", "is.null"])
+def test_early_access_has_key_sends_nothing_for_a_malformed_key(bad):
+    rest = FakeRest()
+    assert SupabaseEarlyAccess(rest, 10, 1000).has_key(bad) is False
+    assert rest.calls == []
+
+
+# --- do not email ---
+
+def test_do_not_email_add_is_insert_ignoring_duplicates():
+    rest = FakeRest()
+    dne = SupabaseDoNotEmail(rest)
+    dne.add(K1, "2026-11-29T10:00:00+00:00")
+    dne.add(K1, "2026-11-29T11:00:00+00:00")  # a repeat is not an error
+    assert rest.tables["do_not_email"] == [{"unsub_key": K1, "added_at": "2026-11-29T10:00:00+00:00"}]
+    method, table, query, body, prefer = rest.calls[0]
+    assert (method, table, query) == ("POST", "do_not_email", {"on_conflict": "unsub_key"})
+    assert body == {"unsub_key": K1, "added_at": "2026-11-29T10:00:00+00:00"}
+    assert prefer == "resolution=ignore-duplicates,return=minimal"
+
+
+def test_do_not_email_has():
+    rest = FakeRest()
+    dne = SupabaseDoNotEmail(rest)
+    assert dne.has(K1) is False
+    dne.add(K1, "t")
+    rest.calls.clear()
+    assert dne.has(K1) is True and dne.has(K2) is False
+    assert rest.calls[0][:3] == ("GET", "do_not_email", {"select": "unsub_key", "unsub_key": f"eq.{K1}", "limit": "1"})
+
+
+@pytest.mark.parametrize("bad", ["", "abc", K1 + "0", "*", "is.null", None])
+def test_do_not_email_sends_nothing_for_a_malformed_key(bad):
+    rest = FakeRest()
+    dne = SupabaseDoNotEmail(rest)
+    assert dne.has(bad) is False
+    with pytest.raises(ValueError):
+        dne.add(bad, "t")
+    assert rest.calls == []
+
+
+def test_do_not_email_errors_carry_no_key(server):
+    srv = server(status=500, body=b'{"code": "XX000", "message": "broke"}')
+    dne = SupabaseDoNotEmail(Rest(srv.url, SERVICE_KEY, 5))
+    for call in (lambda: dne.add(K1, "t"), lambda: dne.has(K1)):
+        with pytest.raises(RestError) as e:
+            call()
+        assert K1 not in str(e.value) and SERVICE_KEY not in str(e.value)
+
+
+def test_schema_has_the_do_not_email_table_locked():
+    sql = re.sub(r"[ \t]+", " ", _schema().lower())
+    assert re.search(r"create table if not exists do_not_email \(\s*unsub_key text primary key,", sql)
+    assert re.search(r"added_at timestamptz not null", sql)
+    assert "alter table do_not_email enable row level security" in sql
+    revoke = re.search(r"revoke all on table ([^;]*) from anon, authenticated;", sql).group(1)
+    assert "do_not_email" in revoke and "early_access" in revoke
