@@ -1,0 +1,200 @@
+"""Online mode on the Mac: a small API client and RemoteActions.
+
+RemoteActions has the same methods as Actions, so the connector and the CLI can
+use either. Writes go to the site. Reads fetch the whole portfolio, keep a
+private backup copy, and score it here with this Mac's config.toml, so the text
+matches file mode. A network or sign-in problem is a plain ActionError; it never
+falls back to the local portfolio file. The key goes only in the Authorization
+header and is never put in a message.
+"""
+import http.client
+import json
+import re
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from .actions import ActionError, Actions, Saved
+from .config import Config
+from .connection import checked_site
+from .portfolio import PortfolioError, save, validate
+from .scoring import ScoreResult
+from .store import MemoryStore
+
+SIGN_IN_AGAIN = "Sign in again: run `equanta login`."
+OFFLINE = "Equanta online is not reachable. Check your connection; nothing was saved locally."
+BACKUP_FILE = "online-backup.json"
+UNEXPECTED = "Equanta online sent a reply this version does not understand."
+REDIRECTED = "Equanta online redirected the request, which is not followed. Check the site address."
+UNREADABLE = "Equanta online sent a portfolio this version can't read."
+SERVER_PROBLEM = "Equanta online had a problem. It may not have been saved; check the portfolio before trying again."
+BAD_REQUEST = "Equanta online refused the request."
+ERROR_CAP = 2000  # safety cap on server text shown to the user, not a tunable
+
+_KEY_CHARS = re.compile(r"[A-Za-z0-9_-]+")  # what a personal key is made of
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # a redirect becomes an HTTPError, so the key is never forwarded
+
+
+def _default_opener():
+    return urllib.request.build_opener(_NoRedirect)
+
+
+class ApiClient:
+    """Calls the Equanta API with a personal key. JSON in, JSON out."""
+
+    def __init__(self, site: str, key: str, timeout: float, opener=None):
+        self.site = checked_site(site)
+        if not isinstance(key, str) or not _KEY_CHARS.fullmatch(key):
+            raise ActionError(SIGN_IN_AGAIN)
+        self._key = key
+        self.timeout = timeout
+        self.opener = opener or _default_opener()  # injected in tests; they never touch the network
+
+    def get(self, path: str) -> dict:
+        return self._call("GET", path, None)
+
+    def post(self, path: str, body: dict) -> dict:
+        return self._call("POST", path, body)
+
+    def _clean(self, text: str) -> str:
+        # the key must never show, whatever the server echoes back
+        text = text.replace(self._key, "...")
+        return _CONTROL.sub(" ", text).strip()[:ERROR_CAP]
+
+    def _server_error(self, raw: bytes) -> str | None:
+        try:
+            error = json.loads(raw.decode("utf-8")).get("error")
+        except (ValueError, AttributeError, RecursionError):
+            return None
+        cleaned = self._clean(error) if isinstance(error, str) else ""
+        return cleaned or None
+
+    def _call(self, method: str, path: str, body: dict | None) -> dict:
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        headers = {"Authorization": f"Bearer {self._key}", "Accept": "application/json",
+                   "User-Agent": "equanta"}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(self.site + path, data=data, headers=headers, method=method)
+        try:
+            try:
+                with self.opener.open(request, timeout=self.timeout) as response:
+                    status, raw = response.status, response.read()
+            except urllib.error.HTTPError as e:
+                status = e.code
+                try:
+                    raw = e.read()
+                except OSError:
+                    raw = b""
+                finally:
+                    e.close()
+        except (OSError, http.client.HTTPException):
+            # no chained error: its text could hold the request
+            raise ActionError(OFFLINE, unavailable=True) from None
+        return self._answer(status, raw)
+
+    def _answer(self, status: int, raw: bytes) -> dict:
+        if 200 <= status < 300:
+            try:
+                reply = json.loads(raw.decode("utf-8"))
+            except (ValueError, RecursionError):
+                reply = None
+            if not isinstance(reply, dict):
+                raise ActionError(UNEXPECTED, unavailable=True)
+            return reply
+        if 300 <= status < 400:
+            raise ActionError(REDIRECTED, unavailable=True)
+        error = self._server_error(raw)
+        if status == 401:
+            raise ActionError(SIGN_IN_AGAIN)
+        if status == 409:
+            raise ActionError(error or BAD_REQUEST, conflict=True)
+        if status >= 500:
+            raise ActionError(error or SERVER_PROBLEM, unavailable=True)
+        raise ActionError(error or BAD_REQUEST)
+
+
+def _message(reply: dict) -> str:
+    message = reply.get("message")
+    if not isinstance(message, str):
+        raise ActionError(UNEXPECTED, unavailable=True)
+    return message
+
+
+class RemoteActions:
+    """The same methods as Actions, answered by the online portfolio."""
+
+    def __init__(self, client: ApiClient, cfg: Config, backup_dir: Path):
+        self.client = client
+        self.cfg = cfg
+        self.backup_dir = Path(backup_dir)
+        self.label = f"online ({client.site})"
+
+    # writes: the site does the change and says what happened
+
+    def _write(self, path: str, body: dict) -> str:
+        return _message(self.client.post(path, body))
+
+    def add_listing(self, fields: dict[str, str], quotes: dict[str, str], source_url: str = "") -> Saved:
+        reply = self.client.post("/api/listings",
+                                 {"fields": fields, "quotes": quotes or {}, "source_url": source_url})
+        listing_id = reply.get("id")
+        if not isinstance(listing_id, int) or isinstance(listing_id, bool):
+            raise ActionError(UNEXPECTED, unavailable=True)
+        return Saved(listing_id, _message(reply))
+
+    def set_status(self, listing_id: int, status: str = "", note: str | None = None) -> str:
+        body = {"status": status}
+        if note is not None:
+            body["note"] = note
+        return self._write(f"/api/listings/{int(listing_id)}/status", body)
+
+    def save_research(self, listing_id: int, depth: str, findings: list[dict],
+                      researchers: int = 1, brand: str = "") -> str:
+        return self._write(f"/api/listings/{int(listing_id)}/research",
+                           {"depth": depth, "findings": findings, "researchers": researchers, "brand": brand})
+
+    def save_ratings(self, listing_id: int, ratings: dict[str, dict]) -> str:
+        return self._write(f"/api/listings/{int(listing_id)}/ratings", {"ratings": ratings})
+
+    def mark_gone(self, listing_id: int, gone: bool = True) -> str:
+        return self._write(f"/api/listings/{int(listing_id)}/gone", {"gone": gone})
+
+    def clear_fields(self, listing_id: int, fields: list[str]) -> str:
+        return self._write(f"/api/listings/{int(listing_id)}/clear", {"fields": fields})
+
+    def remove(self, listing_id: int) -> str:
+        return self._write(f"/api/listings/{int(listing_id)}/remove", {})
+
+    def restore(self, listing_id: int) -> str:
+        return self._write(f"/api/listings/{int(listing_id)}/restore", {})
+
+    # reads: fetch it all, keep a backup, score here
+
+    def _local_view(self) -> Actions:
+        reply = self.client.get("/api/export")
+        try:
+            doc = validate(reply.get("portfolio"))
+        except PortfolioError:
+            raise ActionError(UNREADABLE, unavailable=True) from None
+        try:
+            save(self.backup_dir / BACKUP_FILE, doc)  # private; only after the reply checked out
+        except OSError as e:
+            raise ActionError(f"Can't write the backup copy of your online portfolio ({e.strerror}).") from None
+        store = MemoryStore(doc)
+        store.label = self.label
+        return Actions(store, self.cfg)
+
+    def show_portfolio(self) -> str:
+        return self._local_view().show_portfolio()
+
+    def get_memo(self, listing_id: int) -> str:
+        return self._local_view().get_memo(listing_id)
+
+    def results(self) -> list[ScoreResult]:
+        return self._local_view().results()
