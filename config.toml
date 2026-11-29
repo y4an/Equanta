@@ -351,11 +351,11 @@ postal_address = ""       # the physical postal address printed in every email's
                           # CAN-SPAM Act requires a valid physical postal address in every
                           # commercial email. It stays blank until the owner supplies one, and
                           # nothing can be sent while it is blank
-unsubscribe_max_per_window = 120  # most unsubscribe page views and clicks from one address in one
-                          # window. ASSUMPTION: generous on purpose, because a mail provider sends
-                          # one-click unsubscribes for many of its users from the same few
-                          # addresses, and a real unsubscribe must never be refused. The key is
-                          # 256 bits, so guessing one is hopeless; this only slows a script
+unsubscribe_max_per_window = 120  # most unsubscribe PAGE VIEWS (GET) from one address in one
+                          # window. Opt-out POSTs are never limited: mail providers send one-click
+                          # unsubscribes for many of their users from a few shared addresses, and
+                          # every opt-out must be honoured. ASSUMPTION: the number only slows a
+                          # script fetching the page; the key is 256 bits, so guessing one is hopeless
 unsubscribe_window_seconds = 3600  # that window (an hour). ASSUMPTION: same as the sign-up window
 google_origin = "https://accounts.google.com"  # where Supabase sends the browser for
                           # Google sign-in. Chrome checks every redirect of a form post

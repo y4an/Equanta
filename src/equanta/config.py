@@ -210,7 +210,7 @@ class SiteSettings:
     early_access_page_rows: int  # rows asked for per call when the early-access list is downloaded
     contact_email: str  # where the privacy page says to write
     postal_address: str  # physical address in every email footer; blank means nothing can be sent
-    unsubscribe_max_per_window: int  # unsubscribe page views and clicks per address in one window
+    unsubscribe_max_per_window: int  # unsubscribe page views (not opt-out POSTs) per address in one window
     unsubscribe_window_seconds: int  # that window
 
 

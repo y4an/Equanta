@@ -260,11 +260,11 @@ def test_a_store_failure_is_a_502_try_again_page_that_never_says_unsubscribed(po
     assert r.header("Cache-Control") == "no-store" and r.header("Referrer-Policy") == "no-referrer"
 
 
-def test_a_failed_removal_does_not_use_up_the_visitors_allowance():
+def test_a_failed_removal_is_never_a_429():
     env, _ = make(early_access=BrokenRemove(ROWS))
     b = env.browser()
     for _ in range(LIMIT + 5):
-        assert one_click(b).status == 502  # never 429
+        assert one_click(b).status == 502
 
 
 def test_get_still_works_when_the_store_is_down():
@@ -274,16 +274,36 @@ def test_get_still_works_when_the_store_is_down():
 
 # --- rate limit, per address ---
 
-def test_the_limit_counts_per_address_and_never_removes_when_limited():
+def test_the_limit_is_on_get_only():
     env, store = listed()
     b = env.browser()
     for _ in range(LIMIT):
         assert b.get(PATH).status == 200
     r = b.get(PATH)
     assert r.status == 429 and int(r.header("Retry-After")) > 0
-    assert "unsubscribed" not in r.body.lower()
+    assert "unsubscribed" not in r.body.lower() and "Yes, unsubscribe" not in r.body
+    # a person who got limited on the page can still opt out: a POST is never refused
     r = one_click(b)
-    assert r.status == 429 and [e for e, _ in store.all()] == [STORED]  # nothing was removed
+    assert r.status == 200 and "You're unsubscribed." in plain(r) and store.all() == []
+
+
+def test_many_one_click_posts_from_one_address_all_succeed():
+    # mail providers send one-click POSTs for many of their users from a few shared addresses
+    env, store = listed()
+    b = env.browser()
+    for i in range(LIMIT * 3):
+        key = KEY if i == 0 else f"{i:064x}"
+        r = one_click(b, path=f"/unsubscribe/{key}")
+        assert r.status == 200 and "You're unsubscribed." in plain(r)
+    assert store.all() == []  # the real one was removed on the first
+
+
+def test_posts_do_not_use_up_the_allowance_for_pages():
+    env, _ = listed()
+    b = env.browser()
+    for _ in range(LIMIT + 10):
+        assert one_click(b).status == 200
+    assert b.get(PATH).status == 200  # the page still opens: only page views are counted
 
 
 def test_another_address_has_its_own_allowance_and_the_window_passes():
@@ -294,7 +314,7 @@ def test_another_address_has_its_own_allowance_and_the_window_passes():
     assert b.get(PATH).status == 429
     other = env.browser()
     other.addr = "198.51.100.7"
-    assert one_click(other).status == 200 and store.all() == []
+    assert other.get(PATH).status == 200  # its own allowance
     env.clock.now += WINDOW + 1
     assert b.get(PATH).status == 200
 

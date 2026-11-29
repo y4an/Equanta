@@ -884,19 +884,21 @@ class _Site:
         out.referrer = "no-referrer"
         return out
 
-    def _unsub_busy(self, req: _Req) -> tuple[_Out | None, list[bytes], float]:
-        """Count this visit against the visitor's address. Returns (a 429 page or None, keys, stamp)."""
-        keys = [_digest("unsubscribe-address", self._client_address(req))]
-        wait, stamp = self.unsub_limiter.attempt([(keys[0], self.cfg.site.unsubscribe_max_per_window)])
+    def _unsub_busy(self, req: _Req) -> _Out | None:
+        """Count this page view against the visitor's address. A 429 page when over the limit, else None.
+        Only page views are counted: an opt-out (the POST) is never refused, because mail providers send
+        one-click POSTs for many people from a few shared addresses and every opt-out must be honoured."""
+        key = _digest("unsubscribe-address", self._client_address(req))
+        wait, _ = self.unsub_limiter.attempt([(key, self.cfg.site.unsubscribe_max_per_window)])
         if not wait:
-            return None, keys, stamp
+            return None
         out = self._unsub_out(req, 429, "Too many requests", UNSUB_BUSY)
         out.headers.append(("Retry-After", str(wait)))
-        return out, keys, stamp
+        return out
 
     def unsubscribe_page(self, req: _Req, key: str) -> _Out:
         """The link in an email: asks once, removes nothing (mail scanners and previews fetch GET links)."""
-        busy, _, _ = self._unsub_busy(req)
+        busy = self._unsub_busy(req)
         if busy:
             return busy
         buttons = (f'<div class="btn-row"><form method="post" action="/unsubscribe/{key}">'
@@ -905,15 +907,12 @@ class _Site:
         return self._unsub_out(req, 200, "Are you sure?", UNSUB_ASK, buttons)
 
     def unsubscribe_now(self, req: _Req, key: str) -> _Out:
-        """Removes the row at once. Same page whether the key was on the list, used already, or never there."""
-        busy, keys, stamp = self._unsub_busy(req)
-        if busy:
-            return busy
+        """Removes the row at once. Same page whether the key was on the list, used already, or never there.
+        Never rate-limited (see _unsub_busy)."""
         try:
             self.early_access.remove_key(key)
         except Exception as exc:  # the log line has the type, status and code only: never the key or an address
             _LOG.warning("early access removal failed: %s", _failure(exc))
-            self.unsub_limiter.refund(keys, stamp)
             return self._unsub_out(req, 502, "Please try again", UNSUB_DOWN)
         return self._unsub_out(req, 200, "You're unsubscribed.", UNSUB_DONE)
 
