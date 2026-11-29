@@ -16,7 +16,9 @@ CONNECTION_FILE = "connection.json"
 KEYCHAIN_SERVICE = "equanta"
 KEYCHAIN_NOT_FOUND = 44  # the `security` tool's own exit code for "item not found"
 
-DEFAULT_PORTS = {"https": 443, "http": 80}  # protocol constants
+# protocol constant. Only https: the local preview (http) always keeps its port,
+# so a checked address is always accepted again.
+DEFAULT_PORTS = {"https": 443}
 
 _SITE_MESSAGE = "The site address must be a plain https address, like https://equanta.co."
 # https://host[:port], or the local preview http://127.0.0.1:port / http://localhost:port
@@ -43,7 +45,7 @@ def checked_site(url: str) -> str:
     if port == 0:
         raise ConnectionError_(_SITE_MESSAGE)
     host = parts.hostname or ""
-    if port == DEFAULT_PORTS[parts.scheme]:
+    if port == DEFAULT_PORTS.get(parts.scheme):
         port = None  # the same site always gives the same string
     return f"{parts.scheme}://{host}" + (f":{port}" if port is not None else "")
 
@@ -125,7 +127,9 @@ class Keychain:
         name = keychain_account(site, folder)
         if not isinstance(key, str) or not _KEY_CHARS.fullmatch(key):
             raise ConnectionError_("That key has characters a personal key never has.")
-        # The key goes on stdin, so it never shows in the process list.
+        # The key goes on stdin, so it never shows in the process list. Known trade-off:
+        # an item made through `security` can be read without a prompt by any process
+        # running as the same user.
         command = f"add-generic-password -U -s {KEYCHAIN_SERVICE} -a {_quoted(name)} -w {key}\n"
         done = self._call(["security", "-i"], stdin=command)
         if done.returncode != 0:

@@ -390,31 +390,60 @@ def _login(args, cfg: Config, folder: Path, services: Services) -> int:
         ApiClient(site, key, cfg.online.client_timeout_seconds, services.opener).get("/api/listings")
     except ActionError as e:
         return _fail(f"{e} {UNCHANGED}")
+    except KeyboardInterrupt:
+        return _fail("cancelled. " + UNCHANGED)
     # It works: now store it. If that fails, put back what was there before.
+    old_site = _old_site(folder)
     old_key = _old_key(services, site, folder)
     try:
         services.keychain.put(site, folder, key)
         save_connection(folder, site)
-    except (PortfolioError, OSError) as e:
-        problems = [f"can't save the connection ({e.strerror})." if isinstance(e, OSError) else str(e)]
+    except (PortfolioError, OSError, KeyboardInterrupt) as e:
+        if isinstance(e, KeyboardInterrupt):
+            problems = ["cancelled."]
+        elif isinstance(e, OSError):
+            problems = [f"can't save the connection ({e.strerror})."]
+        else:
+            problems = [str(e)]
         try:
-            if old_key:
+            if old_key is UNKNOWN:
+                # the old entry could not be read, so it is not ours to delete or overwrite
+                problems.append("The Keychain entry could not be checked before saving, so it was left as it is.")
+            elif old_key:
                 services.keychain.put(site, folder, old_key)
             else:
                 services.keychain.delete(site, folder)
         except ConnectionError_ as k:
             problems.append(str(k))
         return _fail(" ".join(problems) + " " + UNCHANGED)
+    if old_site and old_site != site:
+        # this folder used to point at another site: its key is no longer needed
+        try:
+            services.keychain.delete(old_site, folder)
+        except ConnectionError_:
+            print(f"equanta: the key for {old_site} could not be removed from the Keychain. "
+                  "Revoke it in Settings on that site.", file=sys.stderr)
     print(f"Connected to {site}. This Mac now uses your online portfolio.")
     return OK
 
 
-def _old_key(services: Services, site: str, folder: Path) -> str | None:
-    # the key stored before this login, if it can be read
+UNKNOWN = object()  # "could not read the old key", as opposed to None ("there was none")
+
+
+def _old_site(folder: Path) -> str | None:
+    # the site this folder was connected to, if the file can be read
+    try:
+        return load_connection(folder)
+    except ConnectionError_:
+        return None
+
+
+def _old_key(services: Services, site: str, folder: Path):
+    # the key stored before this login: a string, None if none, or UNKNOWN if it can't be read
     try:
         return services.keychain.get(site, folder)
     except ConnectionError_:
-        return None
+        return UNKNOWN
 
 
 def _logout(folder: Path, services: Services) -> int:

@@ -31,7 +31,7 @@ def test_constants_and_error_type():
     assert issubclass(ConnectionError_, PortfolioError)
 
 
-@pytest.mark.parametrize("url, site", [
+VALID_SITES = [
     ("https://equanta.co", "https://equanta.co"),
     ("https://equanta.co/", "https://equanta.co"),
     ("https://app.equanta.co:8443", "https://app.equanta.co:8443"),
@@ -42,11 +42,21 @@ def test_constants_and_error_type():
     ("https://equanta.co:443", "https://equanta.co"),
     ("https://equanta.co:443/", "https://equanta.co"),
     ("https://equanta.co:0443", "https://equanta.co"),
-    ("http://127.0.0.1:80", "http://127.0.0.1"),  # plain http default port is dropped too
+    ("http://127.0.0.1:80", "http://127.0.0.1:80"),  # the preview always keeps its port
+    ("http://localhost:80", "http://localhost:80"),
     ("https://equanta.co:80", "https://equanta.co:80"),  # 80 is only the default for http
-])
+]
+
+
+@pytest.mark.parametrize("url, site", VALID_SITES)
 def test_checked_site_accepts_https_and_local_preview(url, site):
     assert checked_site(url) == site
+
+
+@pytest.mark.parametrize("url, site", VALID_SITES)
+def test_checked_site_is_idempotent(url, site):
+    # a checked address is always accepted again, and comes back the same
+    assert checked_site(checked_site(url)) == checked_site(url)
 
 
 @pytest.mark.parametrize("url", [

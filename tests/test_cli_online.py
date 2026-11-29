@@ -10,6 +10,7 @@ import json
 import threading
 import time
 import urllib.parse
+import urllib.request
 from dataclasses import replace
 
 import pytest
@@ -392,6 +393,125 @@ def test_login_that_cannot_save_the_connection_file_removes_a_new_key(tmp_path, 
     monkeypatch.setattr("equanta.cli.save_connection", broken)
     code, keychain, browser = login(tmp_path, world, good(world))
     assert code == 2 and keychain.keys == {}
+
+
+# --- switching sites, Ctrl+C, and an unreadable old key ---
+
+OTHER_SITE = "https://other.example"
+
+
+def on_other_site(world):
+    """The fake API app answers for SITE; make it answer for OTHER_SITE too."""
+    real = world.opener
+
+    class Rewrite:
+        def open(self, req, timeout=None):
+            again = urllib.request.Request(req.full_url.replace(OTHER_SITE, SITE), headers=dict(req.header_items()))
+            return real.open(again, timeout=timeout)
+
+    world.opener = Rewrite()
+
+
+def test_login_to_a_different_site_removes_the_old_sites_key(tmp_path, capsys):
+    world, keychain, _, _ = connected(tmp_path)  # connected to SITE
+    on_other_site(world)
+    code, keychain, browser = login(tmp_path, world, good(world), site=OTHER_SITE, keychain=keychain)
+    assert code == 0
+    assert keychain.keys == mine(tmp_path, world.key, site=OTHER_SITE)
+    assert keychain.deleted == [keychain_account(SITE, tmp_path / "mac")]
+    assert load_connection(tmp_path / "mac") == OTHER_SITE
+
+
+def test_login_to_a_different_site_tells_you_if_the_old_key_stays(tmp_path, capsys):
+    world, keychain, _, _ = connected(tmp_path)
+
+    class Stuck(FakeKeychain):
+        def delete(self, site, folder):
+            raise ConnectionError_("Could not remove your key from the macOS Keychain.")
+
+    stuck = Stuck()
+    stuck.keys.update(keychain.keys)
+    on_other_site(world)
+    code, stuck, browser = login(tmp_path, world, good(world), site=OTHER_SITE, keychain=stuck)
+    err = capsys.readouterr().err
+    assert code == 0 and load_connection(tmp_path / "mac") == OTHER_SITE
+    assert SITE in err and "Revoke" in err
+
+
+def test_relogin_to_the_same_site_does_not_delete_anything(tmp_path):
+    world, keychain, _, _ = connected(tmp_path)
+    code, keychain, browser = login(tmp_path, world, good(world), keychain=keychain)
+    assert code == 0 and keychain.deleted == []
+
+
+def test_login_with_a_damaged_connection_file_still_works(tmp_path):
+    world, keychain, _, _ = connected(tmp_path)
+    (tmp_path / "mac" / CONNECTION_FILE).write_text("not json {", encoding="utf-8")
+    code, keychain, browser = login(tmp_path, world, good(world), keychain=keychain)
+    assert code == 0 and load_connection(tmp_path / "mac") == SITE and keychain.deleted == []
+
+
+def test_ctrl_c_while_checking_the_key_writes_nothing(tmp_path, capsys):
+    world, keychain, _, _ = connected(tmp_path)
+    before = file_bytes(tmp_path)
+
+    class Interrupted:
+        def open(self, req, timeout=None):
+            raise KeyboardInterrupt
+
+    world.opener = Interrupted()
+    code, keychain, browser = login(tmp_path, world, good(world), keychain=keychain)
+    err = capsys.readouterr().err
+    assert code == 2 and "cancelled" in err and UNCHANGED in err
+    assert keychain.keys == mine(tmp_path, world.key) and keychain.puts == []
+    assert file_bytes(tmp_path) == before
+
+
+def test_ctrl_c_while_storing_puts_the_old_key_back(tmp_path, capsys):
+    world, keychain, _, _ = connected(tmp_path)
+    before = file_bytes(tmp_path)
+
+    class Interrupted(FakeKeychain):
+        def put(self, site, folder, key):
+            super().put(site, folder, key)
+            if len(self.puts) == 1:  # stored, then Ctrl+C (only the first time)
+                raise KeyboardInterrupt
+
+    stored = Interrupted()
+    stored.keys.update(keychain.keys)
+    code, stored, browser = login(tmp_path, world, good(world), keychain=stored)
+    err = capsys.readouterr().err
+    assert code == 2 and "cancelled" in err and UNCHANGED in err
+    assert stored.keys == mine(tmp_path, world.key) and file_bytes(tmp_path) == before
+
+
+def test_ctrl_c_before_the_connection_file_is_written_removes_a_new_key(tmp_path, world, monkeypatch):
+    def interrupted(folder, site):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("equanta.cli.save_connection", interrupted)
+    code, keychain, browser = login(tmp_path, world, good(world))
+    assert code == 2 and keychain.keys == {}
+    assert not (tmp_path / "mac" / CONNECTION_FILE).exists()
+
+
+def test_rollback_leaves_the_entry_alone_when_the_old_key_could_not_be_read(tmp_path, world, monkeypatch, capsys):
+    class Unreadable(FakeKeychain):
+        def get(self, site, folder):
+            raise ConnectionError_("Could not read your key from the macOS Keychain.")
+
+    keychain = Unreadable()
+    keychain.keys.update(mine(tmp_path, "eq_oldkeyfromlastweek"))  # an entry that really exists
+
+    def broken(folder, site):
+        raise OSError(13, "Permission denied")
+
+    monkeypatch.setattr("equanta.cli.save_connection", broken)
+    code, keychain, browser = login(tmp_path, world, good(world), keychain=keychain)
+    err = capsys.readouterr().err
+    assert code == 2 and keychain.deleted == []  # never deleted what might have been there
+    assert keychain.keys == mine(tmp_path, world.key)  # not touched again after the failed save
+    assert "left as it is" in err and UNCHANGED in err
 
 
 # --- two folders on one site never share a key ---
