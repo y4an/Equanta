@@ -405,6 +405,11 @@ class _Site:
         return (f"default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; img-src 'self'; "
                 f"connect-src 'self'; form-action {form_action}; base-uri 'none'; frame-ancestors 'none'")
 
+    def _analytics(self) -> dict:
+        # given to the public pages only when analytics is on, so they are unchanged when it is off
+        s = self.cfg.site
+        return {"analytics": s.analytics_script_path} if s.analytics_enabled and s.analytics_script_path else {}
+
     def own_origin(self, req: _Req) -> str:
         if self.public_origin:
             return self.public_origin
@@ -608,11 +613,13 @@ class _Site:
 
     def _marketing(self, req: _Req, state: str = "", error: str = "", status: int = 200) -> _Out:
         # only fixed words reach the page; nothing the visitor typed does
-        page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error)
+        page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error,
+                                           **self._analytics())
         return self.html(page, status)
 
     def privacy_page(self, req: _Req) -> _Out:
-        return self.html(self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email))
+        return self.html(self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email,
+                                                  **self._analytics()))
 
     def home(self, req: _Req) -> _Out:
         results, _ = self._snapshot(req)
