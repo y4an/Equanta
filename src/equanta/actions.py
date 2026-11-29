@@ -27,6 +27,7 @@ from .store import ConflictError, Store
 from .verdict import verdict
 
 CHANGED = "The listing changed while saving. Check show_portfolio to see where it stands."
+NOT_EMPTY = "The online portfolio already has listings. Upload only works into an empty one."
 MAYBE_SAVED = " It may not have been saved; check the portfolio before trying again."
 
 
@@ -134,6 +135,17 @@ class Actions:
         else:
             head = f"Saved as portfolio ID {entry['id']}: {short(r.listing.label)}."
         return Saved(entry["id"], "\n".join([head, *self._screen_lines(rank, r, total)]))
+
+    def import_portfolio(self, doc: dict) -> None:
+        """Put a whole checked portfolio into an empty store, once. The check is
+        inside the change, so nothing saved in between is overwritten. The
+        store's next ID is never lowered, so an ID used before is not reused."""
+        with self._changing("Not uploaded: ") as data:
+            if data.get("listings") or data.get("archived"):
+                raise ActionError(NOT_EMPTY, conflict=True)
+            new = {**doc, "next_id": max(doc["next_id"], data.get("next_id", 1))}
+            data.clear()
+            data.update(new)
 
     def show_portfolio(self) -> str:
         results = self.results()
