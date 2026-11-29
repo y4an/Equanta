@@ -726,6 +726,15 @@ STRICT = {
     "19-digit id": lambda d: (d["listings"][0].update(id=10**18), d.update(next_id=10**18 + 1)),
     "duplicate links": lambda d: d["listings"][1].update(source_url=d["listings"][0]["source_url"]),
     "long note": lambda d: d["listings"][0].update(note="n" * (DEFAULT.note_max_chars + 1)),
+    "nul in text": lambda d: d["listings"][0].update(note="a\x00b"),
+    "lone surrogate": lambda d: d["listings"][0].update(note="a\ud800b"),
+    "next_id too big": lambda d: d.update(next_id=10**17 + 1),
+    "researchers over the cap": lambda d: d["listings"][0].update(research={"quick": {
+        "date": "2026-11-04", "researchers": DEFAULT.research.max_researchers + 1,
+        "findings": [{"topic": "market", "text": "Steady.", "signal": "good",
+                      "sources": [{"title": "R", "url": "https://example.com/r"}]}]}}),
+    "rating cites a link nobody saved": lambda d: d["listings"][0].update(ratings={"hands_off": {
+        "score": 80, "date": "2026-11-05", "reason": "ok", "evidence": ["https://example.com/other"]}}),
 }
 
 

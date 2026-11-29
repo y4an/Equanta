@@ -13,13 +13,14 @@ from .config import Config
 from .links import norm_url
 from .models import FIELDS
 from .portfolio import PortfolioError, safe_url
-from .ratings import RATED_FACTORS
-from .research import DEPTHS
+from .ratings import RATED_FACTORS, _clean as _clean_rating, _evidence_pool
+from .research import DEPTHS, _clean as _clean_findings, check_researchers
 
 # The same limit as the /api/listings/<id> routes: IDs of up to this many digits.
 MAX_ID_DIGITS = 18
 
 UNKNOWN_KEY = "The portfolio has data Equanta doesn't use, so it can't be uploaded."
+BAD_TEXT = "The portfolio has text that can't be saved (a null character or a broken character)."
 NOT_FINITE = "The portfolio has a number that isn't valid."
 UNSAFE_LINK = "A listing link isn't a safe http or https link."
 ID_TOO_BIG = "A listing ID or next_id is too large."
@@ -65,23 +66,45 @@ def _check_keys(doc: dict) -> None:
             _only(r, RATING_KEYS)
 
 
-def _check_numbers(doc: dict) -> None:
-    # walks the whole document without recursion; only known keys are left by now
+def _bad_text(text: str) -> bool:
+    if "\x00" in text:
+        return True
+    try:
+        text.encode("utf-8")  # a lone surrogate can't be written
+    except UnicodeEncodeError:
+        return True
+    return False
+
+
+def _walk(doc: dict):
+    # every key and value, without recursion; only known keys are left by now
     stack: list = [doc]
     while stack:
         item = stack.pop()
         if isinstance(item, dict):
+            stack.extend(item.keys())
             stack.extend(item.values())
         elif isinstance(item, list):
             stack.extend(item)
-        elif isinstance(item, float) and not math.isfinite(item):  # NaN or infinity
-            raise PortfolioError(NOT_FINITE)
+        else:
+            yield item
+
+
+def _check_text(doc: dict) -> None:
+    if any(isinstance(x, str) and _bad_text(x) for x in _walk(doc)):
+        raise PortfolioError(BAD_TEXT)
+
+
+def _check_numbers(doc: dict) -> None:
+    if any(isinstance(x, float) and not math.isfinite(x) for x in _walk(doc)):  # NaN or infinity
+        raise PortfolioError(NOT_FINITE)
 
 
 def _check_ids(doc: dict) -> None:
     ids = [e["id"] for e in doc["listings"] + doc.get("archived", [])]
-    limit = 10 ** MAX_ID_DIGITS
-    if any(i >= limit for i in ids) or doc["next_id"] >= limit:
+    # the last 18-digit number is the top, so an add can never reach a 19-digit ID
+    top = 10 ** (MAX_ID_DIGITS - 1)
+    if any(i > top for i in ids) or doc["next_id"] > top:
         raise PortfolioError(ID_TOO_BIG)
     if ids and doc["next_id"] <= max(ids):
         raise PortfolioError(NEXT_ID)
@@ -117,11 +140,24 @@ def _check_lengths(doc: dict, cfg: Config) -> None:
                     raise PortfolioError(TOO_LONG)
 
 
+def _check_saved_limits(doc: dict, cfg: Config) -> None:
+    # the limits save_research and save_ratings hold new data to, applied to the whole document
+    for e in doc["listings"] + doc.get("archived", []):
+        for run in e.get("research", {}).values():
+            check_researchers(run["researchers"], cfg.research)
+            _clean_findings(run["findings"], cfg.research)
+        pool = _evidence_pool(e)
+        for name, rating in e.get("ratings", {}).items():
+            _clean_rating(name, rating, pool, cfg)
+
+
 def check_import(doc: dict, cfg: Config) -> dict:
     """Refuse an uploaded portfolio that is not strictly clean. Call after portfolio.validate."""
     _check_keys(doc)
+    _check_text(doc)
     _check_numbers(doc)
     _check_ids(doc)
     _check_links(doc)
     _check_lengths(doc, cfg)
+    _check_saved_limits(doc, cfg)
     return doc

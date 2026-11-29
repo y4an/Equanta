@@ -105,6 +105,12 @@ def _clean(findings, limits: ResearchLimits) -> list[dict]:
     return out
 
 
+def check_researchers(researchers, limits: ResearchLimits) -> None:
+    if not (isinstance(researchers, int) and not isinstance(researchers, bool)
+            and 1 <= researchers <= limits.max_researchers):
+        raise PortfolioError(f"researchers must be 1 to {limits.max_researchers} (research.max_researchers)")
+
+
 def set_research(
     data: dict,
     listing_id: int,
@@ -119,9 +125,7 @@ def set_research(
     """Save a research run on a listing, replacing the earlier run of that depth."""
     if depth not in DEPTHS:
         raise PortfolioError(f'unknown research depth "{depth}". Use one of: {", ".join(DEPTHS)}')
-    if not (isinstance(researchers, int) and not isinstance(researchers, bool)
-            and 1 <= researchers <= limits.max_researchers):
-        raise PortfolioError(f"researchers must be 1 to {limits.max_researchers} (research.max_researchers)")
+    check_researchers(researchers, limits)
     entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
     if entry is None:
         raise PortfolioError(f"no listing #{listing_id} in the portfolio")
