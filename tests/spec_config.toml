@@ -97,7 +97,7 @@ concern_below = 0.15      # a cushion under 15% is worth checking: a small
 good_at = 0.30            # a cushion of 30% or more is a plus
 
 [verdict]                 # the action label on each listing. All ASSUMPTION
-move_at = 75              # Move quickly: score at or above this (and clean)
+move_at = 75              # Strong on paper: score at or above this (and clean)
 call_at = 60              # Worth a call
 watch_at = 45             # Keep watching; below this is Likely a pass
 min_rated_to_rush = 3     # of the 4 rated factors, a saved listing needs this many

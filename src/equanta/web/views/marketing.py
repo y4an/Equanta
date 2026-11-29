@@ -246,7 +246,7 @@ def _break_even() -> str:
 
 def _verdicts() -> str:
     labels = (
-        ("Move quickly.", "Scores 75 or more on the stated numbers.", ""),
+        ("Strong on paper.", "Scores 75 or more on the stated numbers.", ""),
         ("Worth a call.", "Promising, a few things to check first.", " vlabel--call"),
         ("Keep watching.", "Mixed; wait for more data or a price drop.", ""),
         ("Likely a pass.", "Weak numbers or serious red flags.", ""),

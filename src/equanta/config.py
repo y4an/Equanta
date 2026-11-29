@@ -145,10 +145,10 @@ class StressSettings:
 class VerdictSettings:
     """Score cut-offs for the action verdict."""
 
-    move_at: float  # Move quickly needs at least this score
+    move_at: float  # Strong on paper needs at least this score
     call_at: float  # Worth a call
     watch_at: float  # Keep watching; below this is Likely a pass
-    min_rated_to_rush: int  # factors a saved listing needs rated for Move quickly
+    min_rated_to_rush: int  # factors a saved listing needs rated for Strong on paper
     max_sources: int  # source links shown next to the verdict label
 
 

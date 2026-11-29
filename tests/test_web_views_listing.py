@@ -774,7 +774,7 @@ def test_settings_tags_and_notes_come_from_the_notes_dict():
     assert 'chip chip--src">Sourced<' in row and "WSJ prime, 7.00% since 2026-09-17." in row
     row = re.search(r"<div><dt>Cash down</dt>.*?</div>", out, re.S).group(0)
     assert "Your choice" in row and "SBA 7(a) minimum equity injection" in row
-    row = re.search(r"<div><dt>Move quickly</dt>.*?</div>", out, re.S).group(0)
+    row = re.search(r"<div><dt>Strong on paper</dt>.*?</div>", out, re.S).group(0)
     assert "Assumption" in row
     only = {"loan_rate.prime_rate": ("Sourced", "only this")}
     out = settings_page(notes=only)

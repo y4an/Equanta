@@ -229,3 +229,12 @@ def test_csv_run_table_and_memos_show_verdict(tmp_path):
                  "--out", str(out)]) == 0
     assert "| Verdict |" in (out / "ranked.md").read_text()
     assert "**Verdict: " in next(out.glob("01-*.md")).read_text()
+
+
+def test_top_verdict_is_strong_on_paper_and_the_old_name_is_gone():
+    from pathlib import Path
+    assert MOVE == "Strong on paper"
+    root = Path(__file__).resolve().parents[1]
+    files = [*(root / "src").rglob("*.py"), root / "README.md", root / "config.toml"]
+    for f in files:
+        assert "move quickly" not in f.read_text(encoding="utf-8").lower(), f
