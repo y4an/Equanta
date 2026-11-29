@@ -33,10 +33,12 @@ alter table usage enable row level security;
 create table if not exists early_access (
     email        text primary key,     -- trimmed and lower-cased before it is stored
     requested_at timestamptz not null default now(),
+    unsub_key    text unique,          -- in unsubscribe links instead of the email; deleting the row removes the person
     constraint early_access_email_length check (length(email) <= 254)
 );
 alter table early_access enable row level security;
 -- For a table made by an earlier version of this file (safe to run again).
+alter table early_access add column if not exists unsub_key text unique;
 alter table early_access alter column requested_at set default now();
 update early_access set requested_at = now() where requested_at is null;
 alter table early_access alter column requested_at set not null;

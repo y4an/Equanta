@@ -36,7 +36,7 @@ from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
 from .views.common import plural
-from .early_access import EarlyAccess, EarlyAccessFull, MemoryEarlyAccess
+from .early_access import UNSUB_KEY, EarlyAccess, EarlyAccessFull, MemoryEarlyAccess, unsubscribe_key
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
 from .views.layout import MARK, STATEMENT, bare
 
@@ -89,6 +89,12 @@ SIGNIN_DOWN = "Sign-in is unavailable right now. Try again in a moment."
 BAD_EMAIL = "That doesn't look like an email address. Check it and try again."
 EMAIL_BUSY = "Too many requests. Please try again later."
 EARLY_DOWN = "We couldn't save that just now. Please try again in a moment."
+UNSUB_DOWN = "We couldn't remove your address just now. Please try again in a moment."
+UNSUB_BUSY = "Too many requests from your connection. Please try again later."
+UNSUB_ASK = ("Your email address and the date you asked will be deleted from the early-access list. "
+             "You won't get any more emails from us.")
+UNSUB_DONE = ("We've deleted your email address from the early-access list. "
+              "A copy the owner already downloaded as a CSV export isn't affected.")
 SECONDS_PER_MINUTE = 60
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
@@ -107,7 +113,8 @@ class _Out:
 
     def __init__(self, status: int, body: bytes = b"", ctype: str = _HTML,
                  headers: list[tuple[str, str]] | None = None, cache: str | None = None,
-                 form_to: str = ""):
+                 form_to: str = "", referrer: str = ""):
+        self.referrer = referrer  # a Referrer-Policy for this reply; "" keeps the site's own
         self.status, self.body, self.ctype = status, body, ctype
         self.headers = headers or []
         self.cache = cache  # a Cache-Control value; None means no-store
@@ -339,6 +346,7 @@ class _Site:
             early_access = MemoryEarlyAccess(cfg.site.early_access_max_rows)
         self.early_access = early_access
         self.early_limiter = _Limiter(cfg.site.early_access_window_seconds, cfg.site.signin_max_tracked, clock)
+        self.unsub_limiter = _Limiter(cfg.site.unsubscribe_window_seconds, cfg.site.signin_max_tracked, clock)
         self._used: dict[bytes, float] = {}  # approved (user, state) pair -> when it may be forgotten, oldest first
         self._used_lock = threading.Lock()
         # Chrome checks form-action on every redirect of the Google sign-in post
@@ -352,6 +360,8 @@ class _Site:
             (re.compile(r"/"), {"GET": self.root}, False),
             (re.compile(r"/early-access"), {"POST": self.request_access}, False),
             (re.compile(r"/privacy"), {"GET": self.privacy_page}, False),
+            (re.compile(rf"/unsubscribe/({UNSUB_KEY.pattern})"),
+             {"GET": self.unsubscribe_page, "POST": self.unsubscribe_now}, False),
             (re.compile(r"/portfolio"), {"GET": self.portfolio_page}, True),
             (re.compile(rf"/listing/{ints}"), {"GET": self.listing_page}, True),
             (re.compile(rf"/listing/{ints}/status"), {"POST": self.status}, True),
@@ -432,7 +442,10 @@ class _Site:
         return self.html(bare(title, body, nonce=req.nonce, csrf=req.csrf), status)
 
     def not_found(self, req: _Req) -> _Out:
-        return self.message(req, 404, "Not found", "There is nothing at that address.", ("/", "Back to Equanta"))
+        out = self.message(req, 404, "Not found", "There is nothing at that address.", ("/", "Back to Equanta"))
+        if req.path.startswith("/unsubscribe/"):  # a wrong key page sends no referrer either
+            out.referrer = "no-referrer"
+        return out
 
     def shown(self, req: _Req) -> dict:
         """The keyword arguments every signed-in page takes."""
@@ -514,7 +527,8 @@ class _Site:
                 out.headers.append(("Allow", ", ".join(allowed_methods)))
                 return out
             return self.not_found(req)
-        if method == "POST":
+        # a mail provider's one-click POST has no cookie and may have no Origin: the unguessable key is the authority
+        if method == "POST" and handlers != self.unsubscribe_now:
             self._check_origin(req)
             if not req.csrf_ok():
                 raise _Stop(self.message(req, 403, "Request refused", CSRF_FAILED))
@@ -554,7 +568,7 @@ class _Site:
             ("Content-Security-Policy", self.csp(req.nonce, out.form_to)),
             ("X-Frame-Options", "DENY"),
             ("X-Content-Type-Options", "nosniff"),
-            ("Referrer-Policy", "same-origin"),
+            ("Referrer-Policy", out.referrer or "same-origin"),
             *out.headers,
             *[("Set-Cookie", c) for c in req.set_cookies],
         ]
@@ -823,7 +837,7 @@ class _Site:
             out.headers.append(("Retry-After", str(wait)))
             return out
         try:
-            self.early_access.add(email, _stamp(self.clock()))  # a repeat is quietly a success
+            self.early_access.add(email, _stamp(self.clock()), self.unsub_key(email))  # a repeat is quietly a success
         except EarlyAccessFull:  # at the size cap: nothing is stored
             _LOG.warning("early access list is full")
             self.early_limiter.refund(keys, stamp)
@@ -833,6 +847,62 @@ class _Site:
             self.early_limiter.refund(keys, stamp)
             return self._marketing(req, error=EARLY_DOWN, status=502)
         return self.redirect("/?requested=1")
+
+    def unsub_key(self, email: str) -> str:
+        return unsubscribe_key(self.secret, email)
+
+    # --- unsubscribe (no sign-in; the key in the link is the authority) ---
+
+    def _unsub_out(self, req: _Req, status: int, title: str, text: str, buttons: str = "") -> _Out:
+        """A small page for the unsubscribe routes. No cookie is set, nothing is cached, no referrer is sent."""
+        body = f"""<main id="top" class="signin ground-blue on-blue">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
+    <h1>{escape(title)}</h1>
+    <p class="lead">{escape(text)}</p>
+    {buttons}
+    <div class="signin__legal">
+      <p class="big">{STATEMENT}</p>
+      <p class="small">{escape(DISCLAIMER)}</p>
+    </div>
+  </div>
+</main>"""
+        out = self.html(bare(title, body, nonce=req.nonce, csrf=""), status)
+        out.referrer = "no-referrer"
+        return out
+
+    def _unsub_busy(self, req: _Req) -> tuple[_Out | None, list[bytes], float]:
+        """Count this visit against the visitor's address. Returns (a 429 page or None, keys, stamp)."""
+        keys = [_digest("unsubscribe-address", self._client_address(req))]
+        wait, stamp = self.unsub_limiter.attempt([(keys[0], self.cfg.site.unsubscribe_max_per_window)])
+        if not wait:
+            return None, keys, stamp
+        out = self._unsub_out(req, 429, "Too many requests", UNSUB_BUSY)
+        out.headers.append(("Retry-After", str(wait)))
+        return out, keys, stamp
+
+    def unsubscribe_page(self, req: _Req, key: str) -> _Out:
+        """The link in an email: asks once, removes nothing (mail scanners and previews fetch GET links)."""
+        busy, _, _ = self._unsub_busy(req)
+        if busy:
+            return busy
+        buttons = (f'<div class="btn-row"><form method="post" action="/unsubscribe/{key}">'
+                   f'<button class="btn" type="submit">Yes, unsubscribe</button></form>'
+                   f'<a class="btn" href="/">Keep me on the list</a></div>')
+        return self._unsub_out(req, 200, "Are you sure?", UNSUB_ASK, buttons)
+
+    def unsubscribe_now(self, req: _Req, key: str) -> _Out:
+        """Removes the row at once. Same page whether the key was on the list, used already, or never there."""
+        busy, keys, stamp = self._unsub_busy(req)
+        if busy:
+            return busy
+        try:
+            self.early_access.remove_key(key)
+        except Exception as exc:  # the log line has the type, status and code only: never the key or an address
+            _LOG.warning("early access removal failed: %s", _failure(exc))
+            self.unsub_limiter.refund(keys, stamp)
+            return self._unsub_out(req, 502, "Please try again", UNSUB_DOWN)
+        return self._unsub_out(req, 200, "You're unsubscribed.", UNSUB_DONE)
 
     def early_access_csv(self, req: _Req) -> _Out:
         out = io.StringIO()

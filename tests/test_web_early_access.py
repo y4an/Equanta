@@ -26,6 +26,7 @@ WINDOW = DEFAULT.site.early_access_window_seconds
 ROWS = DEFAULT.site.early_access_max_rows
 LOCAL_MAX = DEFAULT.site.early_access_local_max_chars
 SEEN: list[dict] = []
+KEY = "0" * 64  # an unsubscribe key for rows added by hand
 
 
 def _marketing(*, csrf, nonce, state="", error=""):
@@ -43,7 +44,7 @@ def _privacy(*, nonce, contact):
 class Down:
     """A store that fails; its error text must never reach a visitor."""
 
-    def add(self, email, when):
+    def add(self, email, when, key):
         raise RuntimeError(f"SECRET-DB-DETAIL {email}")
 
     def all(self):
@@ -353,7 +354,7 @@ class Rejects:
     def __init__(self, error):
         self.error = error
 
-    def add(self, email, when):
+    def add(self, email, when, key):
         raise self.error
 
     def all(self):
@@ -567,10 +568,10 @@ def test_a_live_site_needs_an_early_access_store():
 
 def test_the_row_cap_is_refused_by_every_store(tmp_path):
     for store in (MemoryEarlyAccess(2), FileEarlyAccess(tmp_path, 2)):
-        assert store.add("a@x.com", "t") and store.add("b@x.com", "t")
+        assert store.add("a@x.com", "t", KEY) and store.add("b@x.com", "t", KEY)
         with pytest.raises(EarlyAccessFull):
-            store.add("c@x.com", "t")
-        assert store.add("a@x.com", "t") is False  # a repeat is not a new row, so it is not refused
+            store.add("c@x.com", "t", KEY)
+        assert store.add("a@x.com", "t", KEY) is False  # a repeat is not a new row, so it is not refused
         assert [e for e, _ in store.all()] == ["a@x.com", "b@x.com"]
     env, _ = make()
     b = env.browser()
@@ -613,14 +614,14 @@ def test_privacy_takes_get_only():
 
 def test_the_csv_needs_a_sign_in():
     env, store = make()
-    store.add(STORED, "2026-11-29T10:00:00+00:00")
+    store.add(STORED, "2026-11-29T10:00:00+00:00", KEY)
     r = env.browser().get("/settings/early-access.csv")
     assert (r.status, r.location) == (303, "/signin") and STORED not in r.body
 
 
 def test_the_csv_is_refused_to_an_account_that_may_not_sign_in():
     env, store = make(allowed_users=["someone.else@mail.test"])
-    store.add(STORED, "2026-11-29T10:00:00+00:00")
+    store.add(STORED, "2026-11-29T10:00:00+00:00", KEY)
     b = env.browser()
     assert b.login().status == 403
     r = b.get("/settings/early-access.csv")
@@ -629,7 +630,7 @@ def test_the_csv_is_refused_to_an_account_that_may_not_sign_in():
 
 def test_the_csv_is_refused_when_the_session_is_not_allowed_any_more():
     env, store = make(secure_cookies=True)  # a live site: only EMAIL may sign in
-    store.add(STORED, "2026-11-29T10:00:00+00:00")
+    store.add(STORED, "2026-11-29T10:00:00+00:00", KEY)
     b = env.signed_in()
     assert b.get("/settings/early-access.csv").status == 200
     env.stores.clear()
@@ -640,8 +641,8 @@ def test_the_csv_is_refused_when_the_session_is_not_allowed_any_more():
 
 def test_the_csv_lists_every_request():
     env, store = make()
-    store.add("a@example.com", "2026-11-28T09:00:00+00:00")
-    store.add("b@example.com", "2026-11-29T10:30:00+00:00")
+    store.add("a@example.com", "2026-11-28T09:00:00+00:00", KEY)
+    store.add("b@example.com", "2026-11-29T10:30:00+00:00", KEY)
     r = env.signed_in().get("/settings/early-access.csv")
     assert r.status == 200
     assert r.header("Content-Type") == "text/csv; charset=utf-8"
@@ -660,7 +661,7 @@ def test_an_empty_list_is_just_the_header():
 @pytest.mark.parametrize("cell", ["=1+1@x.com", "+a@x.com", "-a@x.com", "@a@x.com"])
 def test_the_csv_cannot_carry_a_spreadsheet_formula(cell):
     env, store = make()
-    store.add(cell, "2026-11-29T10:00:00+00:00")
+    store.add(cell, "2026-11-29T10:00:00+00:00", KEY)
     row = env.signed_in().get("/settings/early-access.csv").body.splitlines()[1]
     assert row.startswith("'" + cell)
 
@@ -776,16 +777,16 @@ def test_the_real_static_folder_is_read_for_an_mk_file():
 
 def test_memory_store_keeps_order_and_refuses_repeats():
     s = MemoryEarlyAccess(ROWS)
-    assert s.add("a@x.com", "t1") is True
-    assert s.add("b@x.com", "t2") is True
-    assert s.add("a@x.com", "t3") is False
+    assert s.add("a@x.com", "t1", KEY) is True
+    assert s.add("b@x.com", "t2", KEY) is True
+    assert s.add("a@x.com", "t3", KEY) is False
     assert s.all() == [("a@x.com", "t1"), ("b@x.com", "t2")]
 
 
 def test_file_store_round_trip_and_privacy(tmp_path):
     s = FileEarlyAccess(tmp_path, ROWS)
     assert s.all() == []
-    assert s.add("a@x.com", "t1") is True and s.add("a@x.com", "t2") is False and s.add("é@x.com", "t3") is True
+    assert s.add("a@x.com", "t1", KEY) is True and s.add("a@x.com", "t2", KEY) is False and s.add("é@x.com", "t3", KEY) is True
     path = tmp_path / FILE_NAME
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert FileEarlyAccess(tmp_path, ROWS).all() == [("a@x.com", "t1"), ("é@x.com", "t3")]  # a fresh object sees the same
@@ -797,7 +798,7 @@ def test_file_store_never_overwrites_a_file_it_cannot_read(tmp_path):
     path.write_text("not json at all")
     s = FileEarlyAccess(tmp_path, ROWS)
     with pytest.raises(ValueError):
-        s.add("a@x.com", "t")
+        s.add("a@x.com", "t", KEY)
     assert path.read_text() == "not json at all"
     path.write_text('{"a": 1}')
     with pytest.raises(ValueError):
@@ -806,14 +807,14 @@ def test_file_store_never_overwrites_a_file_it_cannot_read(tmp_path):
 
 def test_file_store_failed_write_leaves_the_old_file(tmp_path, monkeypatch):
     s = FileEarlyAccess(tmp_path, ROWS)
-    s.add("a@x.com", "t1")
+    s.add("a@x.com", "t1", KEY)
 
     def boom(*a):
         raise OSError("disk full")
 
     monkeypatch.setattr(os, "replace", boom)
     with pytest.raises(OSError):
-        s.add("b@x.com", "t2")
+        s.add("b@x.com", "t2", KEY)
     monkeypatch.undo()
     assert s.all() == [("a@x.com", "t1")]
     assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == []
@@ -821,7 +822,7 @@ def test_file_store_failed_write_leaves_the_old_file(tmp_path, monkeypatch):
 
 def test_file_store_takes_many_writers_at_once(tmp_path):
     s = FileEarlyAccess(tmp_path, ROWS)
-    threads = [threading.Thread(target=s.add, args=(f"p{i}@x.com", "t")) for i in range(20)]
+    threads = [threading.Thread(target=s.add, args=(f"p{i}@x.com", "t", KEY)) for i in range(20)]
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert len(s.all()) == 20

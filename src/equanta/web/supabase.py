@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from .. import portfolio
 from ..portfolio import PortfolioError
 from ..store import ConflictError, _dump
-from .early_access import EarlyAccessFull
+from .early_access import EarlyAccessFull, is_unsub_key
 from .keys import is_key_id, key_id
 
 
@@ -264,30 +264,46 @@ class SupabaseEarlyAccess:
             "GET", "early_access", {"select": "email", "limit": "1", "offset": str(self._max - 1)})
         return bool(rows)
 
-    def add(self, email: str, when: str) -> bool:
+    def add(self, email: str, when: str, key: str) -> bool:
         # checked first, so a repeat of a stored email is also refused when full: harmless, and one call fewer
         if self._full():
             raise EarlyAccessFull()
         # ignore-duplicates answers with no row when the email was already there
         rows = self._rest.request(
             "POST", "early_access", {"on_conflict": "email"},
-            body={"email": email, "requested_at": when},
+            body={"email": email, "requested_at": when, "unsub_key": key},
             prefer="resolution=ignore-duplicates,return=representation",
         )
+        if not rows:  # a repeat keeps its key; one from before keys existed gets this one
+            self._rest.request("PATCH", "early_access", {"email": f"eq.{email}", "unsub_key": "is.null"},
+                               body={"unsub_key": key})
         return bool(rows)
 
-    def all(self) -> list[tuple[str, str]]:
+    def remove_key(self, key: str) -> bool:
+        if not is_unsub_key(key):  # nothing odd goes into the query
+            return False
+        rows = self._rest.request("DELETE", "early_access", {"unsub_key": f"eq.{key}"},
+                                  prefer="return=representation")
+        return bool(rows)
+
+    def _pages(self, columns: str) -> list[dict]:
         # the database may cap a reply below the limit asked for, so read on until a page comes back empty
-        out: list[tuple[str, str]] = []
+        out: list[dict] = []
         while True:
             rows = self._rest.request(
                 "GET", "early_access",
-                {"select": "email,requested_at", "order": "requested_at.asc,email.asc",
+                {"select": columns, "order": "requested_at.asc,email.asc",
                  "limit": str(self._page), "offset": str(len(out))},
             )
             if not rows:
                 return out
-            seen = {e for e, _ in out}
+            seen = {r["email"] for r in out}
             if all(r["email"] in seen for r in rows):  # the offset was ignored: stop rather than loop for ever
                 raise RestError(None, reason="list did not advance")
-            out += [(r["email"], r.get("requested_at") or "") for r in rows]
+            out += rows
+
+    def all(self) -> list[tuple[str, str]]:
+        return [(r["email"], r.get("requested_at") or "") for r in self._pages("email,requested_at")]
+
+    def recipients(self) -> list[tuple[str, str]]:
+        return [(r["email"], r.get("unsub_key") or "") for r in self._pages("email,unsub_key")]
