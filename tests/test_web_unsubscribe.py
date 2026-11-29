@@ -351,3 +351,33 @@ def test_no_log_line_holds_the_email(caplog, capsys):
     seen = capsys.readouterr()
     for text in (caplog.text, seen.out, seen.err):
         assert STORED not in text and WHO.lower() not in text and "example.com" not in text
+
+
+# --- a repeat sign-up whose key cannot be saved ---
+
+def test_a_failed_key_save_on_a_repeat_sign_up_says_try_again_and_a_retry_fixes_it(caplog):
+    from equanta.web.supabase import RestError, SupabaseEarlyAccess
+    from test_web_supabase import FakeRest
+
+    class FlakyRest(FakeRest):
+        down = True
+
+        def request(self, method, table, query, body=None, prefer=None):
+            if method == "PATCH" and self.down:
+                raise RestError(503, "XX000")
+            return super().request(method, table, query, body, prefer)
+
+    caplog.set_level(logging.DEBUG)
+    rest = FlakyRest()
+    # a row from before keys existed
+    rest.tables["early_access"].append({"email": STORED, "requested_at": "t0", "unsub_key": None})
+    env, _ = make(early_access=SupabaseEarlyAccess(rest, 10, ROWS))
+    r = send(env.browser(), {"email": WHO})
+    # the address was stored already, but it has no key yet, so the visitor is asked to try again: honest,
+    # because the retry is what gives the row its key (no "you're on the list" is promised before that)
+    assert r.status == 502 and "try again" in r.body.lower()
+    assert rest.tables["early_access"][0]["unsub_key"] is None
+    assert STORED not in caplog.text and "example.com" not in caplog.text
+    rest.down = False
+    assert send(env.browser(), {"email": WHO}).status == 303
+    assert rest.tables["early_access"][0]["unsub_key"] == KEY
