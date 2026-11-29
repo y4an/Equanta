@@ -81,6 +81,38 @@ def test_supabase_claim_deletes_expired_rows_first():
     assert query == {"expires_at": "lt.2027-01-15T08:00:00+00:00"} and body is None
 
 
+def test_the_expiry_timestamps_are_sent_url_encoded(monkeypatch):
+    """Through the real Rest: a '+' left raw in a query string would be read as a space."""
+    from equanta.web import supabase as sb
+    from equanta.web.supabase import Rest
+
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        @staticmethod
+        def read():
+            return b"[]"
+
+    sent = []
+
+    class Opener:
+        @staticmethod
+        def open(req, timeout):
+            sent.append((req.get_method(), req.full_url, req.data))
+            return Reply()
+
+    monkeypatch.setattr(sb, "_OPENER", Opener())
+    SupabaseUsedOnce(Rest("https://project.supabase.co", "service-key", 5), Clock()).claim("abc", NOW + 300)
+    method, url, _ = sent[0]
+    assert method == "DELETE"
+    assert url.endswith("/rest/v1/connect_used?expires_at=lt.2027-01-15T08%3A00%3A00%2B00%3A00")
+    assert "+00:00" not in url
+
+
 def test_supabase_failure_raises():
     class Down(FakeRest):
         def request(self, method, table, query, body=None, prefer=None):
@@ -131,6 +163,27 @@ def test_a_failing_list_makes_no_key_and_shows_a_plain_error(caplog):
     assert env.keys.list("alice") == []
     assert "SECRET-DB-DETAIL" not in r.body and "SECRET-DB-DETAIL" not in caplog.text
     assert "RestError status 503 code PGRST000" in caplog.text
+
+
+def test_a_list_that_cleans_up_but_cannot_insert_makes_no_key(caplog):
+    # the DELETE works and the POST fails: a half-working database must still mint nothing
+    class InsertFails(FakeRest):
+        def request(self, method, table, query, body=None, prefer=None):
+            if method == "POST":
+                self.tried_post = True
+                raise RestError(500, "XX000")
+            return super().request(method, table, query, body, prefer)
+
+    rest = InsertFails()
+    env = live_env(rest)
+    me = env.me()
+    with caplog.at_level(logging.WARNING):
+        r = approve(me)
+    assert [c[0] for c in rest.calls] == ["DELETE"] and rest.tried_post  # the clean-up ran, then the insert failed
+    assert r.status == 502 and "Connecting is unavailable" in r.body
+    assert 'name="key"' not in r.body and "eq_" not in r.body
+    assert env.keys.list("alice") == []
+    assert "RestError status 500 code XX000" in caplog.text
 
 
 def test_a_live_site_needs_a_used_once_list():
