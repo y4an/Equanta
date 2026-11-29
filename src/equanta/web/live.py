@@ -1,0 +1,166 @@
+"""The real site, put together from environment settings (the live twin of preview.py).
+
+Settings, all read from the environment and never from a file:
+  SUPABASE_URL               the project address, https://<ref>.supabase.co (no path)
+  SUPABASE_ANON_KEY          the public (anon) key, used for sign-in
+  SUPABASE_SERVICE_ROLE_KEY  the service key the server uses for the database
+  ANTHROPIC_API_KEY          the key for the field reader
+  EQUANTA_SECRET             the signing secret, written as hex (for example from
+                             `python -c "import secrets; print(secrets.token_hex(32))"`);
+                             at least [site].secret_min_bytes bytes once decoded
+  EQUANTA_PUBLIC_ORIGIN      the site's own address: https://host, no path or query
+  EQUANTA_ALLOWED_USERS      emails that may sign in, comma separated
+  EQUANTA_CONFIG             optional: another config.toml than the repo's own
+
+`app` is the module-level WSGI entry a host imports. It builds on the first
+request. Standard library plus the existing anthropic package only.
+"""
+
+import os
+import re
+import sys
+import threading
+from collections.abc import Mapping
+from pathlib import Path
+
+import anthropic
+
+from ..config import Config, ConfigError, is_https_origin, load_config
+from ..store import Store
+from .auth import _TOKEN, SupabaseAuth
+from .keys import KeyStore
+from .server import make_server_app
+from .supabase import (Rest, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore, SupabaseUsage,
+                       SupabaseUsedOnce)
+
+REPO_CONFIG = Path(__file__).resolve().parents[3] / "config.toml"
+FIXED_REPLY = "The site is not set up yet."  # the only thing a visitor sees when the build fails
+_EMAIL = re.compile(r"[^@\s,]+@[^@\s,]+")
+
+
+class LiveConfigError(ValueError):
+    """Settings are missing or bad. Holds the variable names only, never a value."""
+
+    def __init__(self, names: list[str]):
+        self.names = list(names)
+        super().__init__("Missing or invalid settings: " + ", ".join(self.names) + ".")
+
+
+def _text(env: Mapping[str, str], name: str) -> str:
+    value = env.get(name, "")
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _secret(text: str, min_bytes: int) -> bytes | None:
+    # hex only, so there is one way to write it down
+    if not re.fullmatch(r"[0-9A-Fa-f]+", text) or len(text) % 2:
+        return None
+    raw = bytes.fromhex(text)
+    return raw if len(raw) >= min_bytes else None
+
+
+def _users(text: str) -> list[str] | None:
+    names = [u.strip() for u in text.split(",") if u.strip()]
+    return names if names and all(_EMAIL.fullmatch(u) for u in names) else None
+
+
+def _settings(env: Mapping[str, str], cfg: Config) -> dict:
+    """The checked settings, or a LiveConfigError naming every bad variable."""
+    bad: list[str] = []
+    got: dict = {}
+
+    def need(name: str, check=lambda v: v):
+        value = _text(env, name)
+        checked = check(value) if value else None
+        if checked is None or checked == "":
+            bad.append(name)
+        else:
+            got[name] = checked
+
+    base = lambda v: v.rstrip("/") if is_https_origin(v.rstrip("/")) else None  # a pasted trailing slash is fine
+    token = lambda v: v if _TOKEN.fullmatch(v) else None  # the characters a header may carry
+    need("SUPABASE_URL", base)
+    need("SUPABASE_ANON_KEY", token)
+    need("SUPABASE_SERVICE_ROLE_KEY", token)
+    need("ANTHROPIC_API_KEY", token)
+    need("EQUANTA_SECRET", lambda v: _secret(v, cfg.site.secret_min_bytes))
+    need("EQUANTA_PUBLIC_ORIGIN", lambda v: v if is_https_origin(v) else None)
+    need("EQUANTA_ALLOWED_USERS", _users)
+    if bad:
+        raise LiveConfigError(sorted(bad))
+    return got
+
+
+def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
+    """The WSGI app for the real site. Nothing here calls the network."""
+    s = _settings(env, cfg)
+    try:
+        rest = Rest(s["SUPABASE_URL"], s["SUPABASE_SERVICE_ROLE_KEY"], cfg.online.db_timeout_seconds)
+        auth = SupabaseAuth(s["SUPABASE_URL"], s["SUPABASE_ANON_KEY"], timeout=cfg.online.auth_timeout_seconds,
+                            max_response_bytes=cfg.online.auth_max_response_bytes)
+    except ValueError:  # the messages never hold a value; the checks above make this unlikely
+        raise LiveConfigError(["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) from None
+    reader = anthropic.Anthropic(api_key=s["ANTHROPIC_API_KEY"], timeout=cfg.online.reader_timeout_seconds,
+                                 max_retries=cfg.online.reader_max_retries)
+
+    def stores(user_id: str) -> Store:
+        return SupabaseStore(rest, user_id)
+
+    keys: KeyStore = SupabaseKeys(rest)
+    return make_server_app(
+        cfg, stores, auth, keys, SupabaseUsage(rest), reader,
+        secret=s["EQUANTA_SECRET"], secure_cookies=True, public_origin=s["EQUANTA_PUBLIC_ORIGIN"],
+        allowed_users=s["EQUANTA_ALLOWED_USERS"], config_text=config_text,
+        early_access=SupabaseEarlyAccess(rest, cfg.site.early_access_page_rows, cfg.site.early_access_max_rows),
+        used_once=SupabaseUsedOnce(rest),
+    )
+
+
+def _load(env: Mapping[str, str], config_path: Path | None) -> tuple[Config, str]:
+    path = config_path or Path(_text(env, "EQUANTA_CONFIG") or REPO_CONFIG)
+    try:
+        return load_config(path), path.read_text(encoding="utf-8")
+    except (OSError, ConfigError, ValueError):
+        raise LiveConfigError(["EQUANTA_CONFIG"]) from None  # the path and the file's text stay out of the log
+
+
+class LiveApp:
+    """The WSGI app a host imports. It builds on the first request, and tries again after a failure."""
+
+    def __init__(self, env: Mapping[str, str] | None = None, config_path: Path | None = None):
+        self._env = env  # None means os.environ, read when the build runs
+        self._config_path = config_path
+        self._app = None
+        self._lock = threading.Lock()
+
+    def _build(self):
+        with self._lock:  # one build at a time; a request that waited finds the app ready
+            if self._app is None:
+                env = os.environ if self._env is None else self._env
+                cfg, text = _load(env, self._config_path)
+                self._app = build_live_app(env, cfg, text)
+            return self._app
+
+    def __call__(self, environ, start_response):
+        app = self._app
+        if app is None:
+            try:
+                app = self._build()
+            except LiveConfigError as e:
+                print(f"equanta: site not set up. {e}", file=sys.stderr, flush=True)
+                return self._not_ready(start_response)
+            except Exception as e:  # the type only: the text could hold a value
+                print(f"equanta: site build failed ({type(e).__name__}).", file=sys.stderr, flush=True)
+                return self._not_ready(start_response)
+        return app(environ, start_response)
+
+    @staticmethod
+    def _not_ready(start_response):
+        body = FIXED_REPLY.encode("utf-8")
+        start_response("500 Internal Server Error", [("Content-Type", "text/plain; charset=utf-8"),
+                                                     ("Content-Length", str(len(body))),
+                                                     ("Cache-Control", "no-store")])
+        return [body]
+
+
+app = LiveApp()

@@ -241,6 +241,12 @@ reader_model = "claude-haiku-5-5"  # model that reads listing text into fields.
                           # is enough to copy fields
 reader_max_tokens = 2000  # most tokens the reader writes back. ASSUMPTION: 8
                           # short fields plus their quotes
+reader_timeout_seconds = 30  # wait for one field-reader call to Claude. ASSUMPTION: a
+                          # short read takes a few seconds, so 30 is a wide margin; check
+                          # it against the host's function time limit at go-live
+reader_max_retries = 2    # times the Anthropic client retries a failed or rate-limited
+                          # call. ASSUMPTION: two quiet retries cover a brief blip; the
+                          # SDK's own default is also 2
 page_text_max_chars = 200000  # longest page text accepted. ASSUMPTION:
                           # about 200 KB covers a long listing page
 max_body_bytes = 1000000  # biggest request body accepted. ASSUMPTION: 200k chars
@@ -328,6 +334,9 @@ early_access_email_max_chars = 254  # longest email accepted on the early-access
 early_access_page_rows = 1000  # rows asked for per call when the owner downloads the
                           # early-access list. ASSUMPTION: Supabase's default cap on rows
                           # per reply is 1000, so each call stays under it
+secret_min_bytes = 32     # shortest signing secret the live site accepts, after decoding.
+                          # RFC 2104 section 3: an HMAC key should be at least as long as
+                          # the hash output; HMAC-SHA256 gives 32 bytes
 contact_email = "hello@equanta.example"  # shown on the privacy page as where to write.
                           # ASSUMPTION: a placeholder until the domain is bought
 google_origin = "https://accounts.google.com"  # where Supabase sends the browser for
