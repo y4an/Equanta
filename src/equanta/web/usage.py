@@ -9,6 +9,9 @@ class Usage(Protocol):
     def bump(self, user_id: str, month: str) -> int:
         """Add one and return the new count."""
 
+    def delete_user(self, user_id: str) -> None:
+        """Forget every month's count for this user. Safe to repeat."""
+
 
 class MemoryUsage:
     def __init__(self) -> None:
@@ -21,3 +24,7 @@ class MemoryUsage:
         n = self.count(user_id, month) + 1
         self._counts[(user_id, month)] = n
         return n
+
+    def delete_user(self, user_id: str) -> None:
+        for k in [k for k in self._counts if k[0] == user_id]:
+            del self._counts[k]

@@ -31,6 +31,10 @@ class Store(Protocol):
         else saved in between."""
         ...
 
+    def delete(self) -> None:
+        """Remove this portfolio altogether (not just empty it). Safe to repeat."""
+        ...
+
 
 class FileStore:
     """The portfolio file in a folder. The folder lock rules out conflicts."""
@@ -51,6 +55,10 @@ class FileStore:
             yield data
             if _dump(data) != before:
                 portfolio.save(self.path, data)
+
+    def delete(self) -> None:
+        with portfolio.locked(self.folder):
+            self.path.unlink(missing_ok=True)
 
 
 class MemoryStore:
@@ -76,4 +84,8 @@ class MemoryStore:
         if self.version != started:
             raise ConflictError()
         self.doc = copy.deepcopy(data)
+        self.version += 1
+
+    def delete(self) -> None:
+        self.doc = portfolio.empty()
         self.version += 1

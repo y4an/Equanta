@@ -20,6 +20,7 @@ from equanta.store import MemoryStore
 from equanta.web.auth import AuthError, MemoryAuth
 from equanta.web.early_access import MemoryDoNotEmail, MemoryEarlyAccess
 from equanta.web.keys import MemoryKeyStore, authenticate, hash_key
+from equanta.web.usage import MemoryUsage
 from equanta.web.used_once import MemoryUsedOnce
 from equanta.web.site import make_site
 from equanta.web.supabase import RestError
@@ -242,6 +243,7 @@ class Env:
         self.views = kw.pop("views", None) or fake_views()
         secure = kw.pop("secure_cookies", False)
         kw.setdefault("owners", [EMAIL])  # the test account owns the site
+        self.usage = kw.setdefault("usage", MemoryUsage())  # Delete my account clears the usage counts too
         if secure:  # a live site needs both
             kw.setdefault("public_origin", "https://site.test")
             kw.setdefault("allowed_users", [EMAIL])

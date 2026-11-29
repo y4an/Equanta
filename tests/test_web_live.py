@@ -187,6 +187,21 @@ def test_the_owner_list_reaches_the_site(monkeypatch):
     assert seen["owners"] == ["owner@example.com"]
 
 
+def test_the_site_can_delete_a_sign_in_user_with_the_service_key(monkeypatch):
+    seen = {}
+    real = live.make_server_app
+
+    def spy(*a, **k):
+        seen.update(k)
+        return real(*a, **k)
+
+    monkeypatch.setattr(live, "make_server_app", spy)
+    build_live_app(GOOD, DEFAULT, "")
+    admin = seen["account_remover"]
+    assert isinstance(admin, live.SupabaseAdmin)
+    assert admin._key == GOOD["SUPABASE_SERVICE_ROLE_KEY"]  # the service key, not the public one
+
+
 def _reader_client(cfg):
     seen = {}
     real = live.anthropic.Anthropic

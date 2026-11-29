@@ -125,6 +125,7 @@ class MemoryAuth:
         self._access: dict[str, tuple[int, str]] = {}  # access token -> (expires_at, refresh token)
         self._refresh: dict[str, str] = {}  # refresh token -> its access token
         self._codes: dict[str, str] = {}  # google code -> verifier
+        self._deleted = False  # set by delete_user
 
     def _issue(self) -> Session:
         now = int(self._clock())
@@ -145,7 +146,7 @@ class MemoryAuth:
         # both are always compared, so a wrong email takes as long as a wrong password
         ok_email = _same(_email_key(email), self._email)
         ok_password = _same(password, self._password)
-        return self._issue() if (ok_email & ok_password) else None
+        return self._issue() if (ok_email & ok_password & (not self._deleted)) else None
 
     def google_start(self, redirect_to: str) -> tuple[str, str]:
         if not self.google_enabled:
@@ -182,6 +183,14 @@ class MemoryAuth:
         if isinstance(access_token, str):
             self._drop(access=access_token)
 
+    def delete_user(self, user_id: str) -> None:
+        # the one account is gone: no password works and every login ends. Safe to repeat.
+        if user_id == self._user_id:
+            self._deleted = True
+            self._access.clear()
+            self._refresh.clear()
+            self._codes.clear()
+
 
 class _Rejected(Exception):
     """Supabase answered with an error status. Internal: callers turn it into None or AuthError."""
@@ -195,6 +204,30 @@ class _Rejected(Exception):
         return AuthError(self.status, self.code)
 
 
+def _gotrue_code(e: urllib.error.HTTPError, max_bytes: int) -> str | None:
+    try:
+        code = json.loads(e.read(max_bytes + 1)).get("error_code")
+    except (ValueError, AttributeError, OSError, http.client.HTTPException):
+        return None
+    return code if isinstance(code, str) and _CODE.fullmatch(code) else None
+
+
+def _check_base_url(url: str) -> urllib.parse.SplitResult:
+    """The parsed sign-in URL, or a ValueError that never repeats it."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        hostname, _ = parts.hostname, parts.port
+    except (ValueError, AttributeError):
+        raise ValueError("The sign-in URL must start with https://") from None
+    if parts.scheme == "http" and hostname not in _LOCAL_HOSTS:
+        raise ValueError("The sign-in URL must use https:// (http:// is for localhost only)")
+    if parts.scheme not in ("http", "https") or not hostname:
+        raise ValueError("The sign-in URL must start with https://")
+    if "@" in parts.netloc or "?" in url or "#" in url:
+        raise ValueError("The sign-in URL must be plain: no user name, query or fragment")
+    return parts
+
+
 class SupabaseAuth:
     """Supabase Auth over REST, called with the public (anon) key."""
 
@@ -202,18 +235,8 @@ class SupabaseAuth:
         self, url: str, anon_key: str, opener=None, clock: Callable[[], float] = time.time,
         *, timeout: float, max_response_bytes: int, google_enabled: bool = True,
     ):
-        # the messages below never repeat the url or the key
-        try:
-            parts = urllib.parse.urlsplit(url)
-            hostname, _ = parts.hostname, parts.port
-        except (ValueError, AttributeError):
-            raise ValueError("The sign-in URL must start with https://") from None
-        if parts.scheme == "http" and hostname not in _LOCAL_HOSTS:
-            raise ValueError("The sign-in URL must use https:// (http:// is for localhost only)")
-        if parts.scheme not in ("http", "https") or not hostname:
-            raise ValueError("The sign-in URL must start with https://")
-        if "@" in parts.netloc or "?" in url or "#" in url:
-            raise ValueError("The sign-in URL must be plain: no user name, query or fragment")
+        # the messages never repeat the url or the key
+        parts = _check_base_url(url)
         if not isinstance(anon_key, str) or not _TOKEN.fullmatch(anon_key):
             raise ValueError("The sign-in key is missing or has odd characters")
         self._base = url.rstrip("/")
@@ -254,11 +277,7 @@ class SupabaseAuth:
         return out
 
     def _error_code(self, e: urllib.error.HTTPError) -> str | None:
-        try:
-            code = json.loads(e.read(self._max + 1)).get("error_code")
-        except (ValueError, AttributeError, OSError, http.client.HTTPException):
-            return None
-        return code if isinstance(code, str) and _CODE.fullmatch(code) else None
+        return _gotrue_code(e, self._max)
 
     def _session(self, data: dict) -> Session:
         user = data.get("user")
@@ -343,6 +362,41 @@ class SupabaseAuth:
             self._call("POST", "/auth/v1/logout?scope=local", bearer=access_token)
         except Exception:  # best effort: the site forgets the login either way
             pass
+
+
+class SupabaseAdmin:
+    """Removes a Supabase Auth user, called with the service role key (never the public key).
+
+    Errors carry a status and a short code only: never the key, the URL or a user id.
+    """
+
+    def __init__(self, url: str, service_key: str, opener=None, *, timeout: float, max_response_bytes: int):
+        _check_base_url(url)
+        if not isinstance(service_key, str) or not _TOKEN.fullmatch(service_key):
+            raise ValueError("The service key is missing or has odd characters")
+        self._base = url.rstrip("/")
+        self._key = service_key
+        self._opener = opener if opener is not None else make_opener()
+        self._timeout = timeout
+        self._max = max_response_bytes
+
+    def delete_user(self, user_id: str) -> None:
+        """Delete the user for good. A user that is already gone counts as done, so a retry is safe."""
+        if not isinstance(user_id, str) or not user_id.strip("."):  # empty or dots only would change the path
+            raise AuthError(None, reason="odd user id")
+        path = f"/auth/v1/admin/users/{urllib.parse.quote(user_id, safe='')}"
+        headers = {"apikey": self._key, "Authorization": f"Bearer {self._key}", "Accept": "application/json"}
+        req = urllib.request.Request(self._base + path, headers=headers, method="DELETE")
+        try:
+            with self._opener.open(req, timeout=self._timeout) as resp:
+                resp.read(self._max + 1)
+        except urllib.error.HTTPError as e:
+            code = _gotrue_code(e, self._max)
+            if e.code == 404 and code == "user_not_found":
+                return
+            raise AuthError(e.code, code) from None
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
+            raise AuthError(None, reason=type(getattr(e, "reason", e)).__name__) from None
 
 
 def _positive_number(v) -> bool:
