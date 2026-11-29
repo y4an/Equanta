@@ -540,6 +540,151 @@ def test_export():
     assert body["portfolio"]["listings"][0]["fields"]["name"] == "Harbor Pest Control"
 
 
+# --- import: move a whole portfolio up once ---
+
+NOT_EMPTY_MSG = "The online portfolio already has listings. Upload only works into an empty one."
+
+
+def _local_portfolio():
+    """A real portfolio: 2 listings and 1 archived, with a status, a note and history."""
+    w = World()
+    w.add()
+    w.post("/api/listings", {"fields": {**LISTING_FIELDS, "name": "Second Co"}, "quotes": QUOTES,
+                             "source_url": URL + "2"})
+    w.post("/api/listings", {"fields": {**LISTING_FIELDS, "name": "Third Co"}, "quotes": QUOTES,
+                             "source_url": URL + "3"})
+    w.post("/api/listings/1/status", {"status": "contacted", "note": "Called the broker"})
+    w.post("/api/listings/3/remove")
+    doc = w.get("/api/export")[1]["portfolio"]
+    assert len(doc["listings"]) == 2 and len(doc["archived"]) == 1
+    return doc
+
+
+def test_import_into_empty_keeps_ids_and_history():
+    doc = _local_portfolio()
+    w = World()
+    status, body, headers = w.post("/api/import", {"portfolio": doc})
+    assert status == 200
+    assert body["message"] == "Uploaded 2 listings (1 archived)." and body["count"] == 2
+    assert body["disclaimer"] == DISCLAIMER and headers["Cache-Control"] == "no-store"
+    assert w.get("/api/export")[1]["portfolio"] == doc
+    assert w.stores["alice"].doc == doc
+    assert w.stores["bob"].doc["listings"] == []  # another user is untouched
+
+
+def test_import_refused_when_not_empty():
+    doc = _local_portfolio()
+    w = World()
+    w.add()
+    before = json.dumps(w.stores["alice"].doc, sort_keys=True)
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert (status, body["error"]) == (409, NOT_EMPTY_MSG)
+    assert json.dumps(w.stores["alice"].doc, sort_keys=True) == before
+
+
+def test_import_refused_when_only_archived_listings():
+    doc = _local_portfolio()
+    w = World()
+    w.add()
+    w.post("/api/listings/1/remove")
+    assert w.stores["alice"].doc["listings"] == [] and len(w.stores["alice"].doc["archived"]) == 1
+    before = json.dumps(w.stores["alice"].doc, sort_keys=True)
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert (status, body["error"]) == (409, NOT_EMPTY_MSG)
+    assert json.dumps(w.stores["alice"].doc, sort_keys=True) == before
+
+
+def test_import_cannot_race_past_the_empty_check():
+    # someone else saves a listing after our read but before our change: refused, not overwritten
+    doc = _local_portfolio()
+
+    class Late(MemoryStore):
+        @contextlib.contextmanager
+        def change(self):
+            self.doc["listings"].append(doc["listings"][0])  # arrives first
+            self.doc["next_id"] = 9
+            with super().change() as data:
+                yield data
+
+    w = World(store_cls=Late)
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert (status, body["error"]) == (409, NOT_EMPTY_MSG)
+    assert len(w.stores["alice"].doc["listings"]) == 1 and w.stores["alice"].doc["next_id"] == 9
+
+
+@pytest.mark.parametrize("body", [
+    {},
+    {"portfolio": None},
+    {"portfolio": "text"},
+    {"portfolio": []},
+    {"portfolio": {}},
+    {"portfolio": {"version": 2, "next_id": 1, "listings": []}},
+    {"portfolio": {"version": 1, "next_id": 1, "listings": [{"id": 1, "fields": {"nope": "x"}}]}},
+    {"portfolio": {"version": 1, "next_id": 1, "listings": "x"}},
+    {"portfolio": {"version": 1, "next_id": 1, "listings": [], "archived": 5}},
+    {"portfolio": {"version": 1, "next_id": 1, "listings": [{"id": 1, "fields": {}, "research": 7}]}},
+    {"portfolio": {"version": 1, "next_id": 1, "listings": [{"id": 1, "fields": {}, "ratings": []}]}},
+])
+def test_import_refuses_invalid_document(body):
+    w = World()
+    status, resp, _ = w.post("/api/import", body)
+    assert status == 400 and resp["error"] and DISCLAIMER in resp["disclaimer"]
+    assert w.stores["alice"].doc == MemoryStore().doc
+
+
+def test_import_refuses_hand_edited_document():
+    doc = _local_portfolio()
+    doc["next_id"] = 1  # not above the listing IDs
+    w = World()
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert status == 400 and "next_id" in body["error"]
+    doc = _local_portfolio()
+    doc["listings"][1]["id"] = doc["listings"][0]["id"]
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert status == 400 and "twice" in body["error"]
+    assert w.stores["alice"].doc == MemoryStore().doc
+
+
+def test_import_never_echoes_the_document():
+    doc = _local_portfolio()
+    doc["listings"][0]["fields"]["name"] = "SECRET-NAME-123"
+    doc["next_id"] = 1  # makes it invalid
+    w = World()
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert status == 400 and "SECRET-NAME-123" not in json.dumps(body)
+
+
+def test_import_too_large_413():
+    w = World()
+    assert w.send("POST", "/api/import", raw=b"x", length=10**9)[0] == 413
+
+
+def test_import_needs_key():
+    doc = _local_portfolio()
+    w = World()
+    for key in (None, "eq_wrong"):
+        status, body, _ = w.send("POST", "/api/import", {"portfolio": doc}, user=None, key=key)
+        assert (status, body["error"]) == (401, AUTH_MSG)
+    assert w.stores["alice"].doc == MemoryStore().doc
+
+
+def test_import_wrong_method_405():
+    w = World()
+    status, _, headers = w.get("/api/import")
+    assert status == 405 and headers["Allow"] == "POST"
+
+
+def test_import_then_screen_gets_next_id():
+    doc = _local_portfolio()
+    other = "Lakeside Plumbing"  # a different business, so it is not a duplicate of the uploaded ones
+    w = World(FakeClient(fields={**LISTING_FIELDS, "name": other},
+                         quotes={**READER_QUOTES, "name": other}))
+    w.post("/api/import", {"portfolio": doc})
+    status, body, _ = w.post("/api/screen", {"page_text": PAGE.replace("Harbor Pest Control", other),
+                                             "source_url": URL + "new"})
+    assert (status, body.get("error")) == (200, None) and body["id"] == doc["next_id"]  # 4: the archived listing's ID is not reused
+
+
 # --- conflicts and changes underneath ---
 
 class Racing(MemoryStore):

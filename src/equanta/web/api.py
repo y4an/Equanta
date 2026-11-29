@@ -13,7 +13,7 @@ from collections.abc import Callable
 from ..actions import MAYBE_SAVED, ActionError, Actions
 from ..config import Config
 from ..memo import render_memo
-from ..portfolio import PortfolioError, checked_link
+from ..portfolio import PortfolioError, checked_link, validate
 from ..report import DISCLAIMER
 from ..store import ConflictError, Store
 from ..verdict import verdict
@@ -24,6 +24,7 @@ from .usage import Usage
 AUTH_ERROR = "Sign in again: the key is missing or not valid."
 LIMIT_ERROR = "Monthly limit reached. Screen from the Mac with /equanta."
 TOO_LARGE = "That request is too large."
+NOT_EMPTY = "The online portfolio already has listings. Upload only works into an empty one."
 NOT_JSON = "The request body must be JSON."
 SERVER_ERROR = (
     "Something went wrong on our side. It may not have been saved; "
@@ -136,6 +137,7 @@ class _App:
             (re.compile(rf"/api/listings/{ints}/remove"), {"POST": self.remove}),
             (re.compile(rf"/api/listings/{ints}/restore"), {"POST": self.restore}),
             (re.compile(r"/api/export"), {"GET": self.export}),
+            (re.compile(r"/api/import"), {"POST": self.upload}),
         ]
 
     # routing
@@ -311,6 +313,21 @@ class _App:
 
     def export(self, actions, user, body):
         return {"portfolio": actions.store.read()}
+
+    def upload(self, actions, user, body):
+        # one-time move of a whole portfolio into an empty online one
+        try:
+            doc = validate(body.get("portfolio"))
+        except PortfolioError as e:
+            raise _bad(str(e)) from None
+        with actions.store.change() as data:
+            # checked inside the change, so nothing saved in between is overwritten
+            if data.get("listings") or data.get("archived"):
+                raise _Refuse(409, NOT_EMPTY)
+            data.clear()
+            data.update(doc)
+        return {"message": f"Uploaded {len(doc['listings'])} listings ({len(doc.get('archived', []))} archived).",
+                "count": len(doc["listings"])}
 
 
 def make_app(cfg: Config, stores: Callable[[str], Store], keys: KeyStore, usage: Usage,
