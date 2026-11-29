@@ -564,8 +564,9 @@ def test_a_live_site_needs_an_early_access_store():
         make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args)
     from equanta.web.used_once import MemoryUsedOnce
     from equanta.web.early_access import MemoryDoNotEmail
+    from equanta.web.usage import MemoryUsage
     make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, early_access=MemoryEarlyAccess(ROWS),
-              used_once=MemoryUsedOnce(10), do_not_email=MemoryDoNotEmail())
+              used_once=MemoryUsedOnce(10), do_not_email=MemoryDoNotEmail(), usage=MemoryUsage())
     make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), secret=SECRET, secure_cookies=False)  # local is fine
 
 
@@ -986,7 +987,8 @@ def test_a_live_site_must_name_its_owners():
     auth = MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100)
     with pytest.raises(ValueError, match="owners"):
         make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args)
-    make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, owners=[EMAIL])
+    from equanta.web.usage import MemoryUsage
+    make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, owners=[EMAIL], usage=MemoryUsage())
 
 
 def test_the_preview_keeps_opt_outs_in_their_own_private_file(tmp_path):

@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import datetime
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -57,8 +58,16 @@ class FileStore:
                 portfolio.save(self.path, data)
 
     def delete(self) -> None:
+        # moved aside, never removed: it is the user's own file. An older backup is never overwritten.
         with portfolio.locked(self.folder):
-            self.path.unlink(missing_ok=True)
+            if not self.path.exists():
+                return
+            stem = f"portfolio.deleted-{datetime.date.today().isoformat()}"
+            target, n = self.folder / f"{stem}.json", 1
+            while target.exists():
+                n += 1
+                target = self.folder / f"{stem}-{n}.json"
+            self.path.rename(target)
 
 
 class MemoryStore:

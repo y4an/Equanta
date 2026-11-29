@@ -1616,6 +1616,7 @@ def _site_args(**kw):
         base["do_not_email"] = MemoryDoNotEmail()
         base["used_once"] = MemoryUsedOnce(DEFAULT.site.signin_max_tracked)
         base["owners"] = [EMAIL]
+        base["usage"] = MemoryUsage()  # and where usage counts are kept
     base.update(kw)
     return make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100),
                      MemoryKeyStore(), **base)

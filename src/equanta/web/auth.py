@@ -34,6 +34,7 @@ _VERIFIER_MAX_CHARS = 128
 _TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]+")
 # GoTrue error codes look like "invalid_credentials"
 _CODE = re.compile(r"[A-Za-z0-9_]{1,40}")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 @dataclass(frozen=True)
@@ -339,7 +340,7 @@ class SupabaseAuth:
         try:
             data = self._call("GET", "/auth/v1/user", bearer=access_token)
         except _Rejected as r:
-            if r.status in (401, 403):
+            if r.status in (401, 403) or (r.status == 404 and r.code == "user_not_found"):  # a deleted user is signed out
                 return None
             raise r.error() from None
         user_id, email = data.get("id"), data.get("email")
@@ -382,9 +383,10 @@ class SupabaseAdmin:
 
     def delete_user(self, user_id: str) -> None:
         """Delete the user for good. A user that is already gone counts as done, so a retry is safe."""
-        if not isinstance(user_id, str) or not user_id.strip("."):  # empty or dots only would change the path
+        # Supabase user ids are UUIDs; anything else is refused before a call, so it can never change the path
+        if not isinstance(user_id, str) or not _UUID.fullmatch(user_id.lower()):
             raise AuthError(None, reason="odd user id")
-        path = f"/auth/v1/admin/users/{urllib.parse.quote(user_id, safe='')}"
+        path = f"/auth/v1/admin/users/{user_id.lower()}"
         headers = {"apikey": self._key, "Authorization": f"Bearer {self._key}", "Accept": "application/json"}
         req = urllib.request.Request(self._base + path, headers=headers, method="DELETE")
         try:

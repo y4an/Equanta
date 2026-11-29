@@ -382,10 +382,14 @@ class _Site:
             do_not_email = MemoryDoNotEmail()
         self.do_not_email = do_not_email
         # what "Delete my account" needs besides the stores and keys: the usage counts, and a way to remove the
-        # sign-in user. Without them the route refuses and deletes nothing.
+        # sign-in user. A live site must have both; a local one without them refuses the route and deletes nothing.
         self.usage = usage
         self.account_remover = account_remover if account_remover is not None else (
             auth if callable(getattr(auth, "delete_user", None)) else None)
+        if secure_cookies and self.usage is None:  # a live site must be able to clear usage counts on Delete my account
+            raise ValueError("A live site (secure_cookies) needs usage, where monthly screen counts are kept.")
+        if secure_cookies and self.account_remover is None:  # ... and remove the sign-in user
+            raise ValueError("A live site (secure_cookies) needs account_remover, which deletes the sign-in user.")
         # Chrome checks form-action on every redirect of the Google sign-in post
         sources = ["'self'"]
         if auth.google_enabled:
@@ -871,11 +875,21 @@ class _Site:
         except Exception as exc:  # the log line has the type, status and code only: never an email or a key
             _LOG.warning("account deletion failed: %s", _failure(exc))
             return self.message(req, 502, "Please try again", ACCOUNT_DELETE_DOWN, ("/settings", "Settings"))
+        # A key or portfolio saved in the moment before the user was removed would be left behind, so sweep once
+        # more. The account is already gone, so a failure here is only logged.
+        try:
+            self.keys.delete_user(uid)
+            self.stores(uid).delete()
+            self.usage.delete_user(uid)
+        except Exception as exc:
+            _LOG.warning("account deletion sweep failed: %s", _failure(exc))
         self._clear_session(req)
         return self.redirect("/account-deleted")
 
     def account_deleted(self, req: _Req) -> _Out:
-        return self.message(req, 200, ACCOUNT_GONE_TITLE, ACCOUNT_GONE)
+        # no cookie, no cache, no referrer: the page is the same for anyone
+        return self._unsub_out(req, 200, ACCOUNT_GONE_TITLE, ACCOUNT_GONE,
+                               '<p><a class="btn" href="/">Back to Equanta</a></p>')
 
     def export(self, req: _Req) -> _Out:
         try:
@@ -939,7 +953,7 @@ class _Site:
     # --- unsubscribe (no sign-in; the key in the link is the authority) ---
 
     def _unsub_out(self, req: _Req, status: int, title: str, text: str, buttons: str = "") -> _Out:
-        """A small page for the unsubscribe routes. No cookie is set, nothing is cached, no referrer is sent."""
+        """A small page with no cookie, no cache and no referrer (the unsubscribe routes, the account-deleted page)."""
         body = f"""<main id="top" class="signin ground-blue on-blue">
   <div class="wrap">
     <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>

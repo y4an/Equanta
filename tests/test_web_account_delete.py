@@ -332,14 +332,22 @@ def test_memory_stores_delete_only_this_user():
     assert store.read()["listings"] == []
 
 
-def test_file_store_delete_removes_the_file_and_can_repeat(tmp_path):
+def test_file_store_delete_moves_the_file_aside_and_never_overwrites(tmp_path):
     store = FileStore(tmp_path)
     seed(store, ["One"])
-    assert store.path.exists()
     store.delete()
-    assert not store.path.exists()
+    assert not store.path.exists() and store.read()["listings"] == []
+    (first,) = list(tmp_path.glob("portfolio.deleted-*.json"))
+    assert "One" in first.read_text()  # the user's own file is kept
+    store.delete()  # nothing to move: no error, no new file
+    assert list(tmp_path.glob("portfolio.deleted-*.json")) == [first]
+    seed(store, ["Two"])
     store.delete()
-    assert store.read()["listings"] == []
+    seed(store, ["Three"])
+    store.delete()
+    backups = sorted(tmp_path.glob("portfolio.deleted-*.json"))
+    assert len(backups) == 3 and "One" in first.read_text()  # an older backup is untouched
+    assert sorted(t for f in backups for t in ("One", "Two", "Three") if t in f.read_text()) == ["One", "Three", "Two"]
 
 
 def _filled_rest():
@@ -491,12 +499,19 @@ def test_admin_refuses_odd_user_ids_before_calling(uid):
     assert op.calls == []
 
 
-def test_admin_keeps_a_user_id_inside_one_path_segment():
+@pytest.mark.parametrize("uid", ["x/../../token?grant_type=password#", "alice", UID + "/x", UID[:-1], UID + "0", " " + UID,
+                                 UID.replace("-", ""), "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5g"])
+def test_admin_refuses_anything_but_a_uuid_before_any_call(uid):
     a, op = admin(b"{}")
-    a.delete_user("x/../../token?grant_type=password#")
-    path = op.calls[0][0].full_url[len(URL):]
-    assert path.startswith("/auth/v1/admin/users/") and "/" not in path[len("/auth/v1/admin/users/"):]
-    assert "?" not in path and "#" not in path
+    with pytest.raises(AuthError):
+        a.delete_user(uid)
+    assert op.calls == []
+
+
+def test_admin_lowercases_a_uuid_for_the_path():
+    a, op = admin(b"{}")
+    a.delete_user(UID.upper())
+    assert op.calls[0][0].full_url == f"{URL}/auth/v1/admin/users/{UID}"
 
 
 @pytest.mark.parametrize("url", ["http://project.supabase.co", "ftp://x.test", "https://u:p@x.test", "https://x.test?a=1"])
@@ -520,3 +535,169 @@ def test_memory_auth_delete_user_ends_every_login_and_blocks_sign_in():
     assert a.user(s.access_token) is None and a.refresh(s.refresh_token) is None
     assert a.password(EMAIL, PASSWORD) is None
     a.delete_user("u1")  # a repeat is fine
+
+
+# --- the review's fixes ---
+
+class RaceRemover:
+    """Stands in for the sign-in remover: just before the user goes, a stale key and portfolio are saved (a race)."""
+
+    env = None
+    inner = None
+
+    def delete_user(self, user_id):
+        self.env.keys.add(user_id, hash_key("eq_late_key"), "late")
+        seed(self.env.store_for(user_id), ["Late Co"])
+        self.env.usage.bump(user_id, "2026-11")
+        self.inner.delete_user(user_id)
+
+
+def test_a_key_or_listing_saved_during_the_delete_is_gone_afterwards():
+    remover = RaceRemover()
+    env = populated(account_remover=remover)
+    remover.env, remover.inner = env, env.auth
+    me = env.signed_in()
+    r = me.post("/settings/delete-account", {"confirm": PHRASE})
+    assert (r.status, r.location) == (303, "/account-deleted")
+    assert env.keys.user_for(hash_key("eq_late_key")) is None
+    alice_is_gone(env)
+    bob_is_intact(env)
+
+
+def test_a_failed_second_sweep_is_logged_and_still_ends_on_the_confirmation_page(caplog):
+    env = populated()
+    me = env.signed_in()
+    calls = []
+    real = env.keys.delete_user
+
+    def flaky(user_id):
+        calls.append(user_id)
+        if len(calls) == 2:  # the second pass, after the sign-in user is gone
+            raise RestError(503, "PGRST000")
+        real(user_id)
+
+    env.keys.delete_user = flaky
+    with caplog.at_level(logging.WARNING):
+        r = me.post("/settings/delete-account", {"confirm": PHRASE})
+    assert (r.status, r.location) == (303, "/account-deleted")
+    assert len(calls) == 2
+    logged = " ".join(rec.getMessage() for rec in caplog.records)
+    assert "RestError status 503 code PGRST000" in logged and EMAIL not in logged and "alice" not in logged
+    assert env.auth.password(EMAIL, PASSWORD) is None  # the account is gone
+
+
+def test_the_second_sweep_runs_after_the_user_is_removed():
+    order = []
+
+    class Spy(MemoryAuth):
+        def delete_user(self, user_id):
+            order.append("auth")
+            super().delete_user(user_id)
+
+    clock = Env().clock
+    env = populated(auth=Spy(EMAIL, PASSWORD, user_id="alice", clock=clock, ttl_seconds=100), clock=clock)
+    real_keys, real_usage = env.keys.delete_user, env.usage.delete_user
+    env.keys.delete_user = lambda u: (order.append("keys"), real_keys(u))
+    env.usage.delete_user = lambda u: (order.append("usage"), real_usage(u))
+    env.signed_in().post("/settings/delete-account", {"confirm": PHRASE})
+    assert order == ["keys", "usage", "auth", "keys", "usage"]
+
+
+def test_a_second_browsers_session_ends_when_the_account_is_deleted():
+    env = populated()
+    first, second = env.signed_in(), env.signed_in()
+    assert second.get("/portfolio").status == 200
+    first.post("/settings/delete-account", {"confirm": PHRASE})
+    r = second.get("/portfolio")
+    assert (r.status, r.location) == (303, "/signin")
+    assert not any(k in second.jar for k in ("eq_at", "eq_rt"))  # its stale cookies are cleared too
+    assert env.keys.list("alice") == []
+
+
+def test_account_deleted_page_sets_no_cookie_and_is_not_cached():
+    env = populated()
+    me = env.signed_in()
+    r = me.post("/settings/delete-account", {"confirm": PHRASE})
+    page = me.follow(r)
+    assert page.status == 200 and page.set_cookies == []
+    assert page.header("Cache-Control") == "no-store" and page.header("Referrer-Policy") == "no-referrer"
+    fresh = env.browser().get("/account-deleted")
+    assert fresh.status == 200 and fresh.set_cookies == []
+
+
+class _Resp:
+    def __init__(self, body):
+        self._body = json.dumps(body).encode()
+
+    def read(self, n=-1):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class RoutedOpener:
+    """Plays Supabase Auth for the site: sign-in works, GET /user answers what the test says."""
+
+    def __init__(self, user_reply):
+        self.user_reply = user_reply
+
+    def open(self, req, timeout=None):
+        path = req.full_url[len(URL):]
+        if path.startswith("/auth/v1/token?grant_type=password"):
+            return _Resp({"access_token": "AT-1", "refresh_token": "RT-1", "expires_at": 4_000_000_000,
+                          "user": {"id": "uid-1", "email": EMAIL}})
+        if path == "/auth/v1/user":
+            raise self.user_reply
+        if path.startswith("/auth/v1/token?grant_type=refresh_token"):
+            raise http_error(400, {"error_code": "refresh_token_not_found"})
+        if path.startswith("/auth/v1/logout"):
+            return _Resp({})
+        raise AssertionError(path)
+
+
+@pytest.mark.parametrize("status,code", [(403, "user_banned"), (404, "user_not_found")])
+def test_a_deleted_user_with_a_stale_session_is_signed_out_cleanly(status, code):
+    from equanta.web.auth import SupabaseAuth
+    reply = http_error(status, {"code": status, "error_code": code})
+    auth = SupabaseAuth(URL, "anon-key", opener=RoutedOpener(reply), timeout=5, max_response_bytes=100000)
+    env = Env(auth=auth)
+    b = env.browser()
+    assert b.login().status == 303 and "eq_at" in b.jar
+    r = b.get("/portfolio")
+    assert (r.status, r.location) == (303, "/signin")
+    assert "eq_at" not in b.jar and "eq_rt" not in b.jar
+    cleared = {c.split("=")[0] for c in r.set_cookies if "Max-Age=0" in c}
+    assert {"eq_at", "eq_rt"} <= cleared
+
+
+def test_any_other_404_still_means_sign_in_is_down():
+    from equanta.web.auth import SupabaseAuth
+    reply = http_error(404, {"error_code": "no_such_route"})
+    auth = SupabaseAuth(URL, "anon-key", opener=RoutedOpener(reply), timeout=5, max_response_bytes=100000)
+    with pytest.raises(AuthError):
+        auth.user("AT-1")
+
+
+def test_a_live_site_without_usage_or_a_way_to_remove_users_does_not_start():
+    from equanta.web.early_access import MemoryDoNotEmail
+    from equanta.web.site import make_site
+    from equanta.web.used_once import MemoryUsedOnce
+    from test_web_site import SECRET, _site_args
+
+    with pytest.raises(ValueError, match="usage"):
+        _site_args(secure_cookies=True, public_origin="https://site.test", allowed_users=[EMAIL], usage=None)
+
+    class Plain:  # a sign-in object with no delete_user
+        google_enabled = False
+
+    live = dict(secret=SECRET, secure_cookies=True, public_origin="https://site.test", allowed_users=[EMAIL],
+                owners=[EMAIL], usage=MemoryUsage(), early_access=MemoryEarlyAccess(10),
+                used_once=MemoryUsedOnce(10), do_not_email=MemoryDoNotEmail())
+    with pytest.raises(ValueError, match="account_remover"):
+        make_site(DEFAULT, lambda u: MemoryStore(), Plain(), MemoryKeyStore(), **live)
+    make_site(DEFAULT, lambda u: MemoryStore(), Plain(), MemoryKeyStore(), **live, account_remover=MemoryAuth(
+        EMAIL, PASSWORD, ttl_seconds=100))

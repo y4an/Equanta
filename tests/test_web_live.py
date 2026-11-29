@@ -193,6 +193,7 @@ def test_the_site_can_delete_a_sign_in_user_with_the_service_key(monkeypatch):
 
     def spy(*a, **k):
         seen.update(k)
+        seen["args"] = a
         return real(*a, **k)
 
     monkeypatch.setattr(live, "make_server_app", spy)
@@ -200,6 +201,21 @@ def test_the_site_can_delete_a_sign_in_user_with_the_service_key(monkeypatch):
     admin = seen["account_remover"]
     assert isinstance(admin, live.SupabaseAdmin)
     assert admin._key == GOOD["SUPABASE_SERVICE_ROLE_KEY"]  # the service key, not the public one
+    assert isinstance(seen["args"][4], live.SupabaseUsage)  # the real usage store, so the route never answers 501
+
+
+def test_the_live_site_always_has_what_delete_account_needs(monkeypatch):
+    seen = {}
+    from equanta.web import server
+    real = server.make_site
+
+    def spy(*a, **k):
+        seen.update(k)
+        return real(*a, **k)
+
+    monkeypatch.setattr(server, "make_site", spy)
+    build_live_app(GOOD, DEFAULT, "")
+    assert isinstance(seen["usage"], live.SupabaseUsage) and isinstance(seen["account_remover"], live.SupabaseAdmin)
 
 
 def _reader_client(cfg):
