@@ -19,7 +19,8 @@ Settings, all read from the environment and never from a file:
   EQUANTA_CONFIG             optional: another config.toml than the repo's own
 
 `app` is the module-level WSGI entry a host imports. It builds on the first
-request. Standard library plus the existing anthropic package only.
+request. Standard library plus the optional anthropic package only (the site starts without it,
+but a build with a key set then fails with a clear message).
 """
 
 import http.client
@@ -32,7 +33,10 @@ import urllib.parse
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-import anthropic
+try:
+    import anthropic
+except ImportError:  # only the `web` extra has it; the site must still start, and say so when a key needs it
+    anthropic = None
 
 from ..config import Config, ConfigError, is_https_origin, load_config
 from ..store import Store
@@ -122,6 +126,8 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
                             max_response_bytes=cfg.online.auth_max_response_bytes)
     except ValueError:  # the messages never hold a value; the checks above make this unlikely
         raise LiveConfigError(["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) from None
+    if anthropic is None:
+        raise LiveConfigError(["the anthropic package is not installed (install the web extra)"])
     reader = anthropic.Anthropic(api_key=s["ANTHROPIC_API_KEY"], timeout=cfg.online.reader_timeout_seconds,
                                  max_retries=cfg.online.reader_max_retries,
                                  # like the other clients: no proxy settings from the environment

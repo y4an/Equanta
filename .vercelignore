@@ -1,0 +1,9 @@
+tests/
+fixtures/
+output/
+.reports/
+.claude/
+.github/
+.venv/
+*.md
+!README.md
