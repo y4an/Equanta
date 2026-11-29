@@ -13,6 +13,9 @@ from ...models import ScoreResult
 from ...portfolio import STATUSES
 from ...verdict import CALL, MOVE, WATCH
 
+# typed to confirm Delete my account on Settings; the server checks the same text
+DELETE_ACCOUNT_PHRASE = "delete my account"
+
 NEXT_STEP = "Screen a listing from the extension or with Claude on your Mac (the Equanta connector)."
 
 _WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")

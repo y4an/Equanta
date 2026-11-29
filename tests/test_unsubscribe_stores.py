@@ -252,3 +252,33 @@ def test_the_secret_note_and_the_launch_todo_are_written_down():
     assert "confirm by email before anyone is mailed" in doc
     assert "A confirmed sign-up is the only thing that may take a key off do_not_email." in doc
     assert "NEVER ROTATE" in live.__doc__
+
+
+# --- the tag in an unsubscribe link ---
+
+def test_the_tag_is_a_domain_separated_128_bit_hmac_of_the_key():
+    import hmac as _hmac
+    from equanta.web.early_access import unsubscribe_tag
+    want = _hmac.new(SECRET, b"unsubscribe-tag\0" + KEY.encode(), hashlib.sha256).hexdigest()[:32]
+    assert unsubscribe_tag(SECRET, KEY) == want and len(want) == 32
+    assert unsubscribe_tag(SECRET, OTHER) != want and unsubscribe_tag(b"t" * 32, KEY) != want
+    # not the key's own prefix, and not an HMAC of the bare key
+    assert not KEY.startswith(want)
+    assert want != _hmac.new(SECRET, KEY.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def test_tag_ok_accepts_only_the_real_tag_and_compares_in_constant_time(monkeypatch):
+    import hmac as _hmac
+    from equanta.web import early_access
+    from equanta.web.early_access import tag_ok, unsubscribe_tag
+    good = unsubscribe_tag(SECRET, KEY)
+    seen = []
+    real = _hmac.compare_digest
+    monkeypatch.setattr(early_access.hmac, "compare_digest", lambda a, b: seen.append(1) or real(a, b))
+    assert tag_ok(SECRET, KEY, good) is True
+    assert seen == [1]  # the comparison goes through hmac.compare_digest
+    assert tag_ok(SECRET, KEY, unsubscribe_tag(SECRET, OTHER)) is False
+    assert tag_ok(b"t" * 32, KEY, good) is False
+    for bad in ("", good[:-1], good + "0", good.upper(), "g" * 32, None, 5, "\u00e9" * 32):
+        assert tag_ok(SECRET, KEY, bad) is False
+    assert tag_ok(SECRET, "nope", good) is False

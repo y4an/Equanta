@@ -172,6 +172,10 @@ class SupabaseStore:
         if not saved:
             raise ConflictError()
 
+    def delete(self) -> None:
+        # the row itself goes; the filter is always this user's id
+        self._rest.request("DELETE", "portfolios", {"user_id": f"eq.{self._user}"}, prefer="return=minimal")
+
 
 class KeyExistsError(PortfolioError):
     """That key hash is already stored."""
@@ -232,6 +236,10 @@ class SupabaseKeys:
         )
         return bool(rows)
 
+    def delete_user(self, user_id: str) -> None:
+        # live and revoked rows alike; the filter is always this user's id
+        self._rest.request("DELETE", "api_keys", {"user_id": f"eq.{user_id}"}, prefer="return=minimal")
+
 
 class SupabaseUsage:
     """Screens per user per month in `usage`. bump is one atomic SQL call."""
@@ -255,6 +263,9 @@ class SupabaseUsage:
             raise RestError(None, reason="bump_usage gave no count")
         return n
 
+    def delete_user(self, user_id: str) -> None:
+        self._rest.request("DELETE", "usage", {"user_id": f"eq.{user_id}"}, prefer="return=minimal")
+
 
 class SupabaseEarlyAccess:
     """Early-access emails in `early_access`. An email is stored once; a repeat is ignored."""
@@ -264,14 +275,14 @@ class SupabaseEarlyAccess:
         self._page = page_rows  # rows asked for per call; the database may send fewer
         self._max = max_rows  # the list never grows past this
 
-    def _full(self) -> bool:
+    def full(self) -> bool:
         # is there a row at position max_rows? (one small read, no row counting)
         rows = self._rest.request(
             "GET", "early_access", {"select": "email", "limit": "1", "offset": str(self._max - 1)})
         return bool(rows)
 
     def add(self, email: str, when: str, key: str) -> bool:
-        if self._full():
+        if self.full():
             # a stored email is not a new row: it is never refused, and a row with no key still gets one
             rows = self._rest.request("GET", "early_access",
                                       {"select": "unsub_key", "email": f"eq.{email}", "limit": "1"})

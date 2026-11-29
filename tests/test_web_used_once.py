@@ -199,5 +199,6 @@ def test_a_live_site_needs_a_used_once_list():
     with pytest.raises(ValueError, match="used_once"):
         make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args)
     from equanta.web.early_access import MemoryDoNotEmail
+    from equanta.web.usage import MemoryUsage
     make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, used_once=MemoryUsedOnce(10),
-              do_not_email=MemoryDoNotEmail())
+              do_not_email=MemoryDoNotEmail(), usage=MemoryUsage())
