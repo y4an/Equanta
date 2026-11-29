@@ -207,6 +207,7 @@ class OnlineSettings:
     reader_max_tokens: int  # most tokens the reader may write back
     page_text_max_chars: int  # longest page text accepted
     max_body_bytes: int  # biggest request body the web API accepts
+    import_max_bytes: int  # biggest request body /api/import accepts
     monthly_screens_max: int  # screens one user can run per month
     db_timeout_seconds: int  # wait for one database call
     auth_timeout_seconds: int  # wait for one sign-in call

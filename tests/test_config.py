@@ -179,12 +179,13 @@ def test_online_settings_loaded():
         assert o.reader_model == "claude-haiku-5-5"
         assert (o.reader_max_tokens, o.page_text_max_chars) == (2000, 200000)
         assert (o.max_body_bytes, o.monthly_screens_max) == (1000000, 2000)
+        assert o.import_max_bytes == 4000000
         assert o.db_timeout_seconds == 10
         assert (o.auth_timeout_seconds, o.auth_max_response_bytes) == (10, 100000)
         assert (o.shortlist_size, o.lead_names_max) == (3, 3)
 
 
-@pytest.mark.parametrize("key", ["reader_max_tokens", "page_text_max_chars", "max_body_bytes", "monthly_screens_max", "db_timeout_seconds", "auth_timeout_seconds", "auth_max_response_bytes", "shortlist_size", "lead_names_max", "client_timeout_seconds", "login_wait_seconds"])
+@pytest.mark.parametrize("key", ["reader_max_tokens", "page_text_max_chars", "max_body_bytes", "import_max_bytes", "monthly_screens_max", "db_timeout_seconds", "auth_timeout_seconds", "auth_max_response_bytes", "shortlist_size", "lead_names_max", "client_timeout_seconds", "login_wait_seconds"])
 @pytest.mark.parametrize("bad", [0, -1, "3", True, 1.5])
 def test_online_numbers_validated(key, bad):
     data = base_data()

@@ -246,6 +246,11 @@ page_text_max_chars = 200000  # longest page text accepted. ASSUMPTION:
 max_body_bytes = 1000000  # biggest request body accepted. ASSUMPTION: 200k chars
                           # of page text, JSON-escaped, can pass 300 KB; Vercel's
                           # limit is 4.5 MB
+import_max_bytes = 4000000  # biggest body for /api/import only. A real portfolio is
+                          # about 9 KB a listing, so 1 MB stops near 110 listings.
+                          # Vercel's request body limit is 4.5 MB
+                          # (https://vercel.com/docs/functions/limitations).
+                          # ASSUMPTION: 4 MB leaves headroom under it
 monthly_screens_max = 2000  # screens per user per month. ASSUMPTION: a
                           # safe monthly cap on paid page reads
 db_timeout_seconds = 10   # wait for one database call. ASSUMPTION: a PostgREST

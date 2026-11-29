@@ -685,6 +685,205 @@ def test_import_then_screen_gets_next_id():
     assert (status, body.get("error")) == (200, None) and body["id"] == doc["next_id"]  # 4: the archived listing's ID is not reused
 
 
+def _one_listing_doc(next_id=2):
+    from equanta import portfolio
+    data = portfolio.empty()
+    portfolio.add(data, LISTING_FIELDS, source_url=URL, today="2026-11-01")
+    data["next_id"] = next_id
+    return data
+
+
+def test_import_one_listing_is_singular():
+    w = World()
+    status, body, _ = w.post("/api/import", {"portfolio": _one_listing_doc()})
+    assert status == 200 and body["message"] == "Uploaded 1 listing (0 archived)." and body["count"] == 1
+
+
+def test_import_empty_document_says_zero_listings():
+    w = World()
+    status, body, _ = w.post("/api/import", {"portfolio": MemoryStore().doc})
+    assert status == 200 and body["message"] == "Uploaded 0 listings (0 archived)."
+
+
+def _deep():
+    deep = []
+    for _ in range(600):
+        deep = [deep]
+    return deep
+
+
+def _nan_doc(d):
+    d["listings"][0]["ratings"] = {"hands_off": {"score": float("nan"), "date": "x", "reason": "r",
+                                                 "evidence": [URL]}}
+
+
+STRICT = {
+    "unknown key": lambda d: d["listings"][0].update(extra="x"),
+    "unknown top key": lambda d: d.update(extra="x"),
+    "deep nested value": lambda d: d["listings"][0].update(extra=_deep()),
+    "nan": _nan_doc,
+    "javascript link": lambda d: d["listings"][0].update(source_url="javascript:alert(1)"),
+    "19-digit id": lambda d: (d["listings"][0].update(id=10**18), d.update(next_id=10**18 + 1)),
+    "duplicate links": lambda d: d["listings"][1].update(source_url=d["listings"][0]["source_url"]),
+    "long note": lambda d: d["listings"][0].update(note="n" * (DEFAULT.note_max_chars + 1)),
+}
+
+
+@pytest.mark.parametrize("name", STRICT)
+def test_import_refuses_what_the_strict_check_refuses(name):
+    doc = _local_portfolio()
+    STRICT[name](doc)
+    w = World()
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert status == 400 and body["error"] and DISCLAIMER in body["disclaimer"]
+    assert w.stores["alice"].doc == MemoryStore().doc
+    for text in ("javascript", "alert", "nnnnn", "extra"):
+        assert text not in body["error"]
+
+
+def test_import_has_its_own_size_limit():
+    online = DEFAULT.online
+    assert online.import_max_bytes > online.max_body_bytes
+    w = World()
+    # above the usual limit but under the import one: accepted (read before any check)
+    doc = _one_listing_doc()
+    doc["listings"][0]["fields"]["name"] = "x" * (online.max_body_bytes + 1000)
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert status == 200 and body["count"] == 1
+    # above the import limit: refused before reading, with the import wording
+    w = World()
+    status, body, _ = w.send("POST", "/api/import", raw=b"x", length=online.import_max_bytes + 1)
+    assert (status, body["error"]) == (413, "The portfolio is too large to upload in one go.")
+    # the other routes keep the small limit
+    status, body, _ = w.send("POST", "/api/screen", raw=b"x", length=online.max_body_bytes + 1)
+    assert (status, body["error"]) == (413, "That request is too large.")
+
+
+def test_import_never_lowers_next_id():
+    # an empty store that has used IDs up to 5 (everything deleted): its next_id of 6 stays
+    w = World()
+    w.stores["alice"] = MemoryStore({"version": 1, "next_id": 6, "listings": []})
+    status, _, _ = w.post("/api/import", {"portfolio": _one_listing_doc(next_id=3)})
+    assert status == 200
+    assert w.stores["alice"].doc["next_id"] == 6
+    other = "Lakeside Plumbing"
+    w.client = FakeClient(fields={**LISTING_FIELDS, "name": other}, quotes={**READER_QUOTES, "name": other})
+    w.app = make_app(w.cfg, lambda u: w.stores[u], w.keys, w.usage, w.client, month=lambda: MONTH)
+    status, body, _ = w.post("/api/screen", {"page_text": PAGE.replace("Harbor Pest Control", other),
+                                             "source_url": URL + "new"})
+    assert (status, body.get("error")) == (200, None) and body["id"] == 6
+
+
+def test_import_raises_next_id_when_the_upload_is_higher():
+    w = World()
+    w.stores["alice"] = MemoryStore({"version": 1, "next_id": 2, "listings": []})
+    w.post("/api/import", {"portfolio": _one_listing_doc(next_id=9)})
+    assert w.stores["alice"].doc["next_id"] == 9
+
+
+def test_import_conflict_when_someone_saves_in_between():
+    doc = _local_portfolio()
+    w = World(store_cls=Racing)
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert status == 409 and "changed while saving" in body["error"]
+    assert w.stores["alice"].doc == MemoryStore().doc
+
+
+def test_import_store_outage_is_502_may_not_have_been_saved():
+    from equanta.web.supabase import RestError
+
+    class Down(MemoryStore):
+        @contextlib.contextmanager
+        def change(self):
+            with super().change() as data:
+                yield data
+            raise RestError(503, "PGRST000")
+
+    w = World(store_cls=Down)
+    status, body, _ = w.post("/api/import", {"portfolio": _local_portfolio()})
+    assert status == 502 and "may not have been saved" in body["error"]
+    assert "Not uploaded" not in body["error"] and "SECRET" not in json.dumps(body)
+
+
+# --- import through the Supabase store, with a fake PostgREST ---
+
+def _supabase_world(rest):
+    from equanta.web.supabase import SupabaseStore
+    users = iter(["alice", "bob"])
+    return World(store_cls=lambda: SupabaseStore(rest, next(users)))
+
+
+def test_import_supabase_no_row_yet_inserts():
+    from test_web_supabase import FakeRest
+    rest = FakeRest()
+    w = _supabase_world(rest)
+    doc = _local_portfolio()
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert status == 200 and body["count"] == 2
+    (row,) = rest.tables["portfolios"]
+    assert (row["user_id"], row["version"], row["doc"]) == ("alice", 1, doc)
+    assert [c[0] for c in rest.calls if c[1] == "portfolios" and c[0] != "GET"] == ["POST"]
+    assert w.get("/api/export")[1]["portfolio"] == doc
+
+
+def test_import_supabase_someone_saved_first_is_409_and_untouched():
+    from test_web_supabase import FakeRest
+
+    class Racy(FakeRest):
+        def request(self, method, table, query, body=None, prefer=None):
+            if method == "POST" and table == "portfolios" and not self.tables["portfolios"]:
+                # another request inserts the row between our read and our insert
+                self.tables["portfolios"].append({"user_id": "alice", "version": 1, "doc": _one_listing_doc()})
+            return super().request(method, table, query, body, prefer)
+
+    rest = Racy()
+    w = _supabase_world(rest)
+    status, body, _ = w.post("/api/import", {"portfolio": _local_portfolio()})
+    assert status == 409 and body["error"].startswith("Not uploaded: ")  # the fake's own 409 text
+    assert rest.tables["portfolios"][0]["doc"] == _one_listing_doc()
+
+
+def test_import_supabase_existing_empty_row_is_patched_with_its_version():
+    from test_web_supabase import FakeRest
+    rest = FakeRest()
+    rest.tables["portfolios"].append({"user_id": "alice", "version": 3,
+                                      "doc": {"version": 1, "next_id": 6, "listings": []}})
+    w = _supabase_world(rest)
+    doc = _local_portfolio()
+    status, body, _ = w.post("/api/import", {"portfolio": doc})
+    assert status == 200
+    patches = [c for c in rest.calls if c[0] == "PATCH"]
+    assert len(patches) == 1 and patches[0][2]["version"] == "eq.3" and patches[0][3]["version"] == 4
+    (row,) = rest.tables["portfolios"]
+    assert row["version"] == 4 and row["doc"]["next_id"] == 6  # never lowered
+    assert row["doc"]["listings"] == doc["listings"] and row["doc"]["archived"] == doc["archived"]
+
+
+def test_import_supabase_non_empty_row_is_409_with_no_write():
+    from test_web_supabase import FakeRest
+    rest = FakeRest()
+    rest.tables["portfolios"].append({"user_id": "alice", "version": 2, "doc": _one_listing_doc()})
+    w = _supabase_world(rest)
+    status, body, _ = w.post("/api/import", {"portfolio": _local_portfolio()})
+    assert (status, body["error"]) == (409, NOT_EMPTY_MSG)
+    assert not [c for c in rest.calls if c[0] in ("POST", "PATCH")]
+
+
+def test_import_supabase_outage_is_502_with_no_detail():
+    from test_web_supabase import FakeRest
+    from equanta.web.supabase import RestError
+
+    class Down(FakeRest):
+        def request(self, method, table, query, body=None, prefer=None):
+            if method in ("POST", "PATCH"):
+                raise RestError(None, reason="URLError")
+            return super().request(method, table, query, body, prefer)
+
+    w = _supabase_world(Down())
+    status, body, _ = w.post("/api/import", {"portfolio": _local_portfolio()})
+    assert status == 502 and "may not have been saved" in body["error"]
+
+
 # --- conflicts and changes underneath ---
 
 class Racing(MemoryStore):

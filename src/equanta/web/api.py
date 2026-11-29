@@ -12,6 +12,7 @@ from collections.abc import Callable
 
 from ..actions import MAYBE_SAVED, ActionError, Actions
 from ..config import Config
+from ..importcheck import MAX_ID_DIGITS, check_import
 from ..memo import render_memo
 from ..portfolio import PortfolioError, checked_link, validate
 from ..report import DISCLAIMER
@@ -24,7 +25,7 @@ from .usage import Usage
 AUTH_ERROR = "Sign in again: the key is missing or not valid."
 LIMIT_ERROR = "Monthly limit reached. Screen from the Mac with /equanta."
 TOO_LARGE = "That request is too large."
-NOT_EMPTY = "The online portfolio already has listings. Upload only works into an empty one."
+IMPORT_TOO_LARGE = "The portfolio is too large to upload in one go."
 NOT_JSON = "The request body must be JSON."
 SERVER_ERROR = (
     "Something went wrong on our side. It may not have been saved; "
@@ -124,7 +125,7 @@ class _App:
         self.cfg, self.stores, self.keys = cfg, stores, keys
         self.usage, self.client, self.month = usage, reader_client, month
         # (path pattern, {method: handler}); handlers take (actions, body, *path args)
-        ints = r"([0-9]{1,18})"
+        ints = rf"([0-9]{{1,{MAX_ID_DIGITS}}})"
         self.routes = [
             (re.compile(r"/api/screen"), {"POST": self.screen}),
             (re.compile(r"/api/listings"), {"POST": self.add, "GET": self.list}),
@@ -155,15 +156,15 @@ class _App:
             raise _Refuse(405, "That method is not allowed here.")
         raise _Refuse(404, "Not found.")
 
-    def _body(self, environ) -> dict:
+    def _body(self, environ, limit: int, too_large: str) -> dict:
         try:
             length = int(environ.get("CONTENT_LENGTH") or 0)
         except ValueError:
             raise _bad("The request length is not valid.") from None
         if length < 0:
             raise _bad("The request length is not valid.")
-        if length > self.cfg.online.max_body_bytes:
-            raise _Refuse(413, TOO_LARGE)  # checked before anything is read
+        if length > limit:
+            raise _Refuse(413, too_large)  # checked before anything is read
         raw = environ["wsgi.input"].read(length) if length else b""
         if not raw.strip():
             return {}
@@ -190,7 +191,12 @@ class _App:
             user = authenticate(environ.get("HTTP_AUTHORIZATION"), self.keys)
             if user is None:
                 raise _Refuse(401, AUTH_ERROR)
-            body = self._body(environ) if method == "POST" else {}
+            body = {}
+            if method == "POST":
+                if handler == self.upload:  # a whole portfolio gets a bigger limit
+                    body = self._body(environ, self.cfg.online.import_max_bytes, IMPORT_TOO_LARGE)
+                else:
+                    body = self._body(environ, self.cfg.online.max_body_bytes, TOO_LARGE)
             actions = Actions(self.stores(user), self.cfg)
             return 200, handler(actions, user, body, *args), extra
         except _Refuse as e:
@@ -317,17 +323,12 @@ class _App:
     def upload(self, actions, user, body):
         # one-time move of a whole portfolio into an empty online one
         try:
-            doc = validate(body.get("portfolio"))
+            doc = check_import(validate(body.get("portfolio")), self.cfg)
         except PortfolioError as e:
             raise _bad(str(e)) from None
-        with actions.store.change() as data:
-            # checked inside the change, so nothing saved in between is overwritten
-            if data.get("listings") or data.get("archived"):
-                raise _Refuse(409, NOT_EMPTY)
-            data.clear()
-            data.update(doc)
-        return {"message": f"Uploaded {len(doc['listings'])} listings ({len(doc.get('archived', []))} archived).",
-                "count": len(doc["listings"])}
+        actions.import_portfolio(doc)
+        n, archived = len(doc["listings"]), len(doc.get("archived", []))
+        return {"message": f"Uploaded {n} listing{'' if n == 1 else 's'} ({archived} archived).", "count": n}
 
 
 def make_app(cfg: Config, stores: Callable[[str], Store], keys: KeyStore, usage: Usage,

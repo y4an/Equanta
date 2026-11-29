@@ -1,0 +1,127 @@
+"""A stricter check for a portfolio uploaded to the online store.
+
+portfolio.validate is kept easy on purpose, because a local file may have
+been edited by hand. An upload is data from outside, so it must also use only
+keys Equanta writes, hold only finite numbers and safe links, stay inside the
+same length limits as everything else, and not repeat a live link.
+Messages are fixed text: they never repeat anything from the document.
+"""
+
+import math
+
+from .config import Config
+from .links import norm_url
+from .models import FIELDS
+from .portfolio import PortfolioError, safe_url
+from .ratings import RATED_FACTORS
+from .research import DEPTHS
+
+# The same limit as the /api/listings/<id> routes: IDs of up to this many digits.
+MAX_ID_DIGITS = 18
+
+UNKNOWN_KEY = "The portfolio has data Equanta doesn't use, so it can't be uploaded."
+NOT_FINITE = "The portfolio has a number that isn't valid."
+UNSAFE_LINK = "A listing link isn't a safe http or https link."
+ID_TOO_BIG = "A listing ID or next_id is too large."
+NEXT_ID = "next_id must be above every listing ID."
+DUPLICATE_LINK = "Two listings have the same link."
+TOO_LONG = "A note, rating reason, finding or source title is longer than allowed."
+
+# the keys each part of portfolio.json may hold: what portfolio.py, research.py and ratings.py write
+TOP_KEYS = {"version", "next_id", "listings", "archived"}
+LISTING_KEYS = {"id", "added", "source_url", "fields", "quotes", "status", "note", "status_changed",
+                "removed", "history", "gone", "last_checked", "research", "ratings"}
+HISTORY_KEYS = {"date", "changes", "quotes"}
+RUN_KEYS = {"date", "researchers", "brand", "findings"}
+FINDING_KEYS = {"topic", "text", "signal", "sources"}
+SOURCE_KEYS = {"title", "url"}
+RATING_KEYS = {"score", "reason", "date", "evidence"}
+
+
+def _only(obj: dict, allowed) -> None:
+    if not set(obj) <= set(allowed):
+        raise PortfolioError(UNKNOWN_KEY)
+
+
+def _check_keys(doc: dict) -> None:
+    _only(doc, TOP_KEYS)
+    for e in doc["listings"] + doc.get("archived", []):
+        _only(e, LISTING_KEYS)
+        _only(e.get("fields", {}), FIELDS)
+        _only(e.get("quotes", {}), FIELDS)
+        for h in e.get("history", []):
+            _only(h, HISTORY_KEYS)
+            _only(h.get("changes", {}), FIELDS)
+            _only(h.get("quotes", {}), FIELDS)
+        _only(e.get("research", {}), DEPTHS)
+        for run in e.get("research", {}).values():
+            _only(run, RUN_KEYS)
+            for f in run.get("findings", []):
+                _only(f, FINDING_KEYS)
+                for s in f.get("sources", []):
+                    _only(s, SOURCE_KEYS)
+        _only(e.get("ratings", {}), RATED_FACTORS)
+        for r in e.get("ratings", {}).values():
+            _only(r, RATING_KEYS)
+
+
+def _check_numbers(doc: dict) -> None:
+    # walks the whole document without recursion; only known keys are left by now
+    stack: list = [doc]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, float) and not math.isfinite(item):  # NaN or infinity
+            raise PortfolioError(NOT_FINITE)
+
+
+def _check_ids(doc: dict) -> None:
+    ids = [e["id"] for e in doc["listings"] + doc.get("archived", [])]
+    limit = 10 ** MAX_ID_DIGITS
+    if any(i >= limit for i in ids) or doc["next_id"] >= limit:
+        raise PortfolioError(ID_TOO_BIG)
+    if ids and doc["next_id"] <= max(ids):
+        raise PortfolioError(NEXT_ID)
+
+
+def _check_links(doc: dict) -> None:
+    seen = set()
+    for e in doc["listings"] + doc.get("archived", []):
+        url = e.get("source_url", "")
+        if url and not safe_url(url):
+            raise PortfolioError(UNSAFE_LINK)
+    for e in doc["listings"]:
+        url = e.get("source_url", "")
+        if url:
+            key = norm_url(url)
+            if key in seen:
+                raise PortfolioError(DUPLICATE_LINK)
+            seen.add(key)
+
+
+def _check_lengths(doc: dict, cfg: Config) -> None:
+    for e in doc["listings"] + doc.get("archived", []):
+        if len(e.get("note", "")) > cfg.note_max_chars:
+            raise PortfolioError(TOO_LONG)
+        for r in e.get("ratings", {}).values():
+            if len(r["reason"]) > cfg.factors.reason_max_chars:
+                raise PortfolioError(TOO_LONG)
+        for run in e.get("research", {}).values():
+            for f in run["findings"]:
+                if len(f["text"]) > cfg.research.finding_max_chars:
+                    raise PortfolioError(TOO_LONG)
+                if any(len(s["title"]) > cfg.research.source_title_max_chars for s in f["sources"]):
+                    raise PortfolioError(TOO_LONG)
+
+
+def check_import(doc: dict, cfg: Config) -> dict:
+    """Refuse an uploaded portfolio that is not strictly clean. Call after portfolio.validate."""
+    _check_keys(doc)
+    _check_numbers(doc)
+    _check_ids(doc)
+    _check_links(doc)
+    _check_lengths(doc, cfg)
+    return doc
