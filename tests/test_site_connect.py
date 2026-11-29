@@ -333,3 +333,30 @@ def test_handoff_form_from_the_site_is_accepted_by_a_real_listener(env, me, orig
     assert r.getheader("Location") == f"{site}/settings?done=mac" == site + DONE_PATH
     assert got["key"] == parsed.fields["key"]
     assert authenticate(f"Bearer {got['key']}", env.keys) == "alice"
+
+
+def test_two_approvals_at_the_same_moment_cannot_pass_the_key_limit(env, me):
+    # both pass the limit check, then both store: the second to store sees it went over
+    limit = DEFAULT.site.keys_max
+    for i in range(limit - 1):
+        env.keys.add("alice", hash_key(f"eq_fill{i}"), f"k{i}")
+    real_add = env.keys.add
+
+    def racing_add(uid, key_hash, label):
+        real_add("alice", hash_key("eq_other_request"), "Mac (other)")  # the other approval stored first
+        real_add(uid, key_hash, label)
+
+    env.keys.add = racing_add
+    r = approve(me)
+    assert r.status == 409 and "Too many keys" in r.body and 'name="key"' not in r.body and "eq_" not in r.body
+    assert "127.0.0.1" not in r.csp
+    labels = [label for _, label, _ in env.keys.list("alice")]
+    assert len(labels) == limit and "Mac (2026-11-27)" not in labels  # this request's key was revoked again
+
+
+def test_a_key_under_the_limit_is_kept_after_the_second_check(env, me):
+    for i in range(DEFAULT.site.keys_max - 1):
+        env.keys.add("alice", hash_key(f"eq_fill{i}"), f"k{i}")
+    r = approve(me)
+    assert r.status == 200 and KEY.search(r.body)
+    assert len(env.keys.list("alice")) == DEFAULT.site.keys_max

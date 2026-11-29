@@ -749,10 +749,7 @@ class _Site:
         port, state = args
         uid = req.user[0]
         if len(self.keys.list(uid)) >= self.cfg.site.keys_max:
-            return self.message(req, 409, "Too many keys",
-                                f"You have the most keys allowed ({self.cfg.site.keys_max}). "
-                                "Revoke one you no longer use, then run `equanta login` again.",
-                                ("/settings", "Settings"))
+            return self._too_many_keys(req)
         try:
             first = self._first_use(uid, state)
         except Exception as exc:  # no key is made when the list can't be checked; the log line has the type, status and code only
@@ -765,7 +762,18 @@ class _Site:
         page = self.views.connect.handoff(port=port, state=state, key=raw, label=self._mac_label(),
                                           csrf=req.csrf, nonce=req.nonce)
         self.keys.add(uid, hash_key(raw), self._mac_label())  # only the hash is kept
+        # two approvals at the same moment can both pass the check above, so look again now that this key is stored;
+        # if the limit was passed, undo this key (its page is never shown). Both may undo theirs: safe, and a re-run fixes it
+        if len(self.keys.list(uid)) > self.cfg.site.keys_max:
+            self.keys.revoke(uid, hash_key(raw))
+            return self._too_many_keys(req)
         return _Out(200, page.encode("utf-8"), form_to=f"{_LOOPBACK}:{port}")
+
+    def _too_many_keys(self, req: _Req) -> _Out:
+        return self.message(req, 409, "Too many keys",
+                            f"You have the most keys allowed ({self.cfg.site.keys_max}). "
+                            "Revoke one you no longer use, then run `equanta login` again.",
+                            ("/settings", "Settings"))
 
     def revoke_key(self, req: _Req, key_id: str) -> _Out:
         if not is_key_id(key_id) or not self.keys.revoke_id(req.user[0], key_id):  # own keys only
