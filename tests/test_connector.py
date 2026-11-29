@@ -248,3 +248,107 @@ def test_save_ratings_refusals(server, tmp_path):
         with pytest.raises(ToolError, match=why):
             asyncio.run(server.call_tool("save_ratings", args))
     assert path.read_bytes() == before
+
+
+# --- online mode (this Mac is connected to a site) ---
+
+class FakeKeychain:
+    def __init__(self, keys=None, error=None):
+        self.keys, self.error = keys or {}, error
+
+    def get(self, site):
+        if self.error:
+            raise self.error
+        return self.keys.get(site)
+
+
+def online_server(tmp_path, key="unset", keychain_error=None):
+    from equanta.config import load_config
+    from equanta.connection import save_connection
+    from test_remote import SITE, World
+    world = World(tmp_path / "world", load_config(CONFIG))
+    folder = tmp_path / "equanta"
+    save_connection(folder, SITE)
+    keys = {} if key is None else {SITE: world.key if key == "unset" else key}
+    server = build_server(CONFIG, folder, keychain=FakeKeychain(keys, keychain_error), opener=world.opener)
+    return server, world, folder
+
+
+def test_connector_uses_online_when_connected(tmp_path):
+    server, world, folder = online_server(tmp_path)
+    text = call(server, "add_listing", **LISTING)
+    assert "Saved as portfolio ID 1" in text and DISCLAIMER in text
+    assert len(world.store.doc["listings"]) == 1  # it is in the site's store
+    assert not (folder / "portfolio.json").exists()  # and not in the local file
+    assert "Harbor Pest Control" in call(server, "show_portfolio")
+    assert world.opener.calls[0].headers["authorization"] == f"Bearer {world.key}"
+
+
+def test_connector_missing_key_says_sign_in_again(tmp_path):
+    from equanta.remote import SIGN_IN_AGAIN
+    server, world, folder = online_server(tmp_path, key=None)
+    for tool, args in [("add_listing", LISTING), ("show_portfolio", {}), ("write_portfolio_page", {})]:
+        with pytest.raises(ToolError) as e:
+            asyncio.run(server.call_tool(tool, args))
+        assert SIGN_IN_AGAIN in str(e.value)
+    assert world.opener.calls == []  # no request without a key
+    assert not (folder / "portfolio.json").exists()  # never falls back to the file
+
+
+def test_connector_corrupt_connection_file_is_a_tool_error(tmp_path):
+    from equanta.connection import CONNECTION_FILE
+    server, world, folder = online_server(tmp_path)
+    (folder / CONNECTION_FILE).write_text("not json", encoding="utf-8")
+    for tool in ("show_portfolio", "write_portfolio_page"):
+        with pytest.raises(ToolError, match="equanta login"):
+            asyncio.run(server.call_tool(tool, {}))
+    assert world.opener.calls == []
+
+
+def test_connector_keychain_problem_is_a_tool_error(tmp_path):
+    from equanta.connection import ConnectionError_
+    server, world, folder = online_server(
+        tmp_path, keychain_error=ConnectionError_("Could not read your key from the macOS Keychain."))
+    with pytest.raises(ToolError, match="Keychain"):
+        asyncio.run(server.call_tool("show_portfolio", {}))
+
+
+def test_connector_online_server_down_is_a_plain_message(tmp_path):
+    class Down:
+        def open(self, req, timeout=None):
+            raise OSError("boom")
+    server, world, folder = online_server(tmp_path)
+    server = build_server(CONFIG, folder, keychain=FakeKeychain({"https://equanta.example": world.key}),
+                          opener=Down())
+    with pytest.raises(ToolError, match="not reachable"):
+        asyncio.run(server.call_tool("show_portfolio", {}))
+    assert not (folder / "portfolio.json").exists()
+
+
+def test_portfolio_page_points_online(tmp_path):
+    server, world, folder = online_server(tmp_path)
+    call(server, "add_listing", **LISTING)
+    text = call(server, "write_portfolio_page")
+    assert text == "Your portfolio is online: https://equanta.example/portfolio"
+    assert not (folder / "output").exists() and not (folder / "portfolio.json").exists()
+
+
+def test_portfolio_page_online_points_even_when_empty(tmp_path):
+    server, world, folder = online_server(tmp_path)
+    assert call(server, "write_portfolio_page").endswith("/portfolio")
+
+
+def test_file_mode_unchanged_without_connection(tmp_path):
+    class NoKeychain:
+        def get(self, site):
+            raise AssertionError("the Keychain must not be touched in file mode")
+
+    class NoNetwork:
+        def open(self, *a, **k):
+            raise AssertionError("no network in file mode")
+
+    folder = tmp_path / "equanta"
+    server = build_server(CONFIG, folder, keychain=NoKeychain(), opener=NoNetwork())
+    assert "Saved as portfolio ID 1" in call(server, "add_listing", **LISTING)
+    assert (folder / "portfolio.json").exists()
+    assert "Portfolio page written" in call(server, "write_portfolio_page")
