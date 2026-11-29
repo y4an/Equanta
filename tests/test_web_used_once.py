@@ -140,7 +140,7 @@ def test_a_live_site_needs_a_used_once_list():
     from equanta.web.keys import MemoryKeyStore
     from equanta.web.site import make_site
     from test_web_site import EMAIL, PASSWORD, SECRET
-    args = dict(secret=SECRET, secure_cookies=True, public_origin="https://site.test", allowed_users=[EMAIL],
+    args = dict(secret=SECRET, secure_cookies=True, public_origin="https://site.test", allowed_users=[EMAIL], owners=[EMAIL],
                 early_access=MemoryEarlyAccess(10))
     auth = MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100)
     with pytest.raises(ValueError, match="used_once"):

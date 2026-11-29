@@ -317,7 +317,7 @@ class _Site:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
-                 early_access: EarlyAccess, used_once: UsedOnce):
+                 early_access: EarlyAccess, used_once: UsedOnce, owners):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -326,12 +326,15 @@ class _Site:
             raise ValueError("public_origin must be an https origin like https://equanta.example (no path or trailing slash).")
         if secure_cookies and allowed_users is None:  # a live site must say who may sign in
             raise ValueError("A live site (secure_cookies) needs allowed_users, the accounts that may sign in.")
+        if secure_cookies and owners is None:  # a live site must say who owns it (who may see the early-access list)
+            raise ValueError("A live site (secure_cookies) needs owners, the accounts that may see the early-access list.")
         self.cfg, self.stores, self.auth, self.keys = cfg, stores, auth, keys
         self.secret, self.secure, self.tag = secret, secure_cookies, tag
         self.config_text, self.today = config_text, today
         self.views = views if views is not None else _RealViews()
         self.public_origin = public_origin.rstrip("/")
         self.allowed = None if allowed_users is None else {str(u).strip().casefold() for u in allowed_users}
+        self.owners = {str(u).strip().casefold() for u in owners or ()}  # none given: nobody owns it
         self._notes = None
         self.limiter = _Limiter(cfg.site.signin_lockout_seconds, cfg.site.signin_max_tracked, clock)
         self.clock = clock
@@ -413,6 +416,10 @@ class _Site:
 
     def is_allowed(self, user_id: str, email: str) -> bool:
         return self.allowed is None or user_id.casefold() in self.allowed or email.casefold() in self.allowed
+
+    def is_owner(self, user_id: str, email: str) -> bool:
+        """An owner who may also sign in. Owners see the early-access list, which holds other people's emails."""
+        return self.is_allowed(user_id, email) and (user_id.casefold() in self.owners or email.casefold() in self.owners)
 
     def html(self, page: str, status: int = 200) -> _Out:
         return _Out(status, page.encode("utf-8"))
@@ -646,7 +653,7 @@ class _Site:
         notes = self._settings_notes()
         keys = self.keys.list(req.user[0]) + ([extra_key] if extra_key else [])
         page = self.views.settings.render(self.cfg, keys, new_key_text,
-                                          notes=notes, notice=notice, **self.shown(req))
+                                          notes=notes, notice=notice, owner=self.is_owner(*req.user), **self.shown(req))
         return self.html(page, status)
 
     def _settings_notes(self):
@@ -833,6 +840,8 @@ class _Site:
         return self.redirect("/?requested=1")
 
     def early_access_csv(self, req: _Req) -> _Out:
+        if not self.is_owner(*req.user):  # the same page as an address that does not exist
+            return self.not_found(req)
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(["email", "requested_at"])
@@ -970,7 +979,8 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               secret: bytes, secure_cookies: bool = True, allowed_users=None, tag: str = "",
               config_text: str = "", today: Callable[[], str] = _today, views=None,
               public_origin: str = "", clock: Callable[[], float] = time.time,
-              early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None):
+              early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None,
+              owners=None):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings, signin, connect, marketing and
@@ -980,9 +990,11 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     `clock` gives the time in seconds, for the sign-in lockout and the early-access
     limit. `early_access` keeps the emails from the public page; it is in memory by
     default, and a live site (secure_cookies) must pass one. `used_once` remembers
-    approved connect links so each makes one key; same rule.
+    approved connect links so each makes one key; same rule. `owners` are the
+    emails (or user IDs) that may see the early-access list; a live site must pass
+    them, and without any nobody can.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
-                 early_access=early_access, used_once=used_once)
+                 early_access=early_access, used_once=used_once, owners=owners)

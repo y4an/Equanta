@@ -557,7 +557,7 @@ def test_a_live_site_needs_an_early_access_store():
     from equanta.store import MemoryStore
     from equanta.web.keys import MemoryKeyStore
     from equanta.web.site import make_site
-    args = dict(secret=SECRET, secure_cookies=True, public_origin="https://site.test", allowed_users=[EMAIL])
+    args = dict(secret=SECRET, secure_cookies=True, public_origin="https://site.test", allowed_users=[EMAIL], owners=[EMAIL])
     auth = MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100)
     with pytest.raises(ValueError, match="early_access"):
         make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args)
@@ -872,3 +872,102 @@ def test_settings_links_the_csv_only_to_a_signed_in_visitor():
     page = me.get("/settings")
     assert page.status == 200 and 'href="/settings/early-access.csv"' in page.body
     assert me.get("/settings/early-access.csv").status == 200  # the link leads somewhere that works
+
+
+# --- only owners may see the list ---
+
+GUEST = "guest@mail.test"
+
+
+class TwoAccounts:
+    """Two sign-in accounts behind one Auth, for a site with an owner and another allowed user."""
+
+    google_enabled = False
+
+    def __init__(self, clock):
+        self.parts = [MemoryAuth(EMAIL, PASSWORD, user_id="alice", clock=clock, ttl_seconds=100),
+                      MemoryAuth(GUEST, PASSWORD, user_id="bob", clock=clock, ttl_seconds=100)]
+
+    def password(self, email, password):
+        return next((s for a in self.parts if (s := a.password(email, password))), None)
+
+    def user(self, token):
+        return next((u for a in self.parts if (u := a.user(token))), None)
+
+    def refresh(self, token):
+        return next((s for a in self.parts if (s := a.refresh(token))), None)
+
+    def sign_out(self, token):
+        for a in self.parts:
+            a.sign_out(token)
+
+
+def two_users(**kw):
+    from test_web_site import Clock
+    clock = Clock()
+    env, store = make(clock=clock, auth=TwoAccounts(clock), allowed_users=[EMAIL, GUEST], owners=[EMAIL], **kw)
+    store.add(STORED, "2026-11-29T10:00:00+00:00")
+    return env, store
+
+
+def test_a_non_owner_gets_the_not_found_page_for_the_csv():
+    from test_web_site import CALLS
+    env, _ = two_users()
+    guest = env.browser()
+    assert guest.login(GUEST).status == 303
+    r = guest.get("/settings/early-access.csv")
+    unknown = guest.get("/settings/no-such-page")
+    assert r.status == 404 and STORED not in r.body
+    nonce = lambda resp: resp.body.replace(resp.nonce, "N")
+    assert nonce(r) == nonce(unknown) and r.header("Content-Type") == unknown.header("Content-Type")
+    CALLS.clear()
+    assert guest.get("/settings").status == 200
+    assert CALLS[-1][1]["owner"] is False and "early-access.csv" not in guest.get("/settings").body
+
+
+def test_the_owner_gets_the_csv_and_the_link():
+    from test_web_site import CALLS
+    env, _ = two_users()
+    owner = env.signed_in()
+    assert STORED in owner.get("/settings/early-access.csv").body
+    CALLS.clear()
+    assert 'href="/settings/early-access.csv"' in owner.get("/settings").body
+    assert CALLS[-1][1]["owner"] is True
+
+
+def test_owner_matching_ignores_case_and_accepts_the_user_id():
+    from test_web_site import Clock
+    clock = Clock()
+    env, store = make(clock=clock, auth=TwoAccounts(clock), allowed_users=[EMAIL, GUEST], owners=[GUEST.upper()])
+    store.add(STORED, "2026-11-29T10:00:00+00:00")
+    b = env.browser()
+    b.login(GUEST)
+    assert b.get("/settings/early-access.csv").status == 200
+    env2, _ = make(allowed_users=[EMAIL], owners=["ALICE"])  # the user id works too
+    assert env2.signed_in().get("/settings/early-access.csv").status == 200
+
+
+def test_an_owner_who_may_not_sign_in_is_not_an_owner():
+    env, _ = make(allowed_users=["someone.else@mail.test"], owners=[EMAIL])
+    b = env.browser()
+    assert b.login().status == 403
+    assert b.get("/settings/early-access.csv").status != 200
+
+
+def test_no_owners_means_nobody_sees_the_list():
+    env, _ = make(owners=[])
+    assert env.signed_in().get("/settings/early-access.csv").status == 404
+
+
+def test_a_live_site_must_name_its_owners():
+    from equanta.store import MemoryStore
+    from equanta.web.keys import MemoryKeyStore
+    from equanta.web.site import make_site
+    from equanta.web.used_once import MemoryUsedOnce
+    from test_web_site import SECRET
+    args = dict(secret=SECRET, secure_cookies=True, public_origin="https://site.test", allowed_users=[EMAIL],
+                early_access=MemoryEarlyAccess(ROWS), used_once=MemoryUsedOnce(10))
+    auth = MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100)
+    with pytest.raises(ValueError, match="owners"):
+        make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args)
+    make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, owners=[EMAIL])

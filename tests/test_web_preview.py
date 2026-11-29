@@ -224,3 +224,16 @@ def test_source_never_names_the_real_folder_by_reading_it():
     # the preview must not open ~/Equanta itself, only compare paths
     text = Path(preview.__file__).read_text()
     assert "open(" not in text
+
+
+def test_the_preview_account_owns_the_early_access_list(folder):
+    p = preview.build_preview(folder, DEFAULT, "")
+    _, _, body, jar = call(p.app, "GET", "/signin")
+    csrf = body.split('name="csrf" value="')[1].split('"')[0]
+    cookies = dict(jar)
+    _, _, _, jar = call(p.app, "POST", "/signin", cookies=cookies,
+                        form={"csrf": csrf, "email": p.email, "password": p.password})
+    cookies.update(jar)
+    status, _, page, _ = call(p.app, "GET", "/settings", cookies=cookies)
+    assert status == 200 and 'href="/settings/early-access.csv"' in page
+    assert call(p.app, "GET", "/settings/early-access.csv", cookies=cookies)[0] == 200

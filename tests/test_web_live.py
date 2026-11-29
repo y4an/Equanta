@@ -20,6 +20,7 @@ GOOD = {
     "SUPABASE_URL": "https://project-ref.supabase.co",
     "EQUANTA_PUBLIC_ORIGIN": "https://equanta.example",
     "EQUANTA_ALLOWED_USERS": "Owner@Example.com, second@example.com",
+    "EQUANTA_OWNER_EMAILS": "OWNER@example.com",
     **SECRETS,
 }
 NAMES = sorted(GOOD)
@@ -155,6 +156,31 @@ def test_allowed_users_must_be_a_list_of_emails(users):
     err = problem_names({**GOOD, "EQUANTA_ALLOWED_USERS": users})
     assert err.names == ["EQUANTA_ALLOWED_USERS"]
     assert "nope" not in str(err)
+
+
+@pytest.mark.parametrize("owners", [",", "not-an-email", "stranger@example.com",
+                                    "owner@example.com, stranger@example.com"])
+def test_owners_must_be_emails_that_may_sign_in(owners):
+    err = problem_names({**GOOD, "EQUANTA_OWNER_EMAILS": owners})
+    assert err.names == ["EQUANTA_OWNER_EMAILS"]
+    assert "stranger" not in str(err) and "not-an-email" not in str(err)
+
+
+def test_owners_are_matched_ignoring_case():
+    build_live_app({**GOOD, "EQUANTA_OWNER_EMAILS": " SECOND@Example.COM , owner@example.com"}, DEFAULT, "")
+
+
+def test_the_owner_list_reaches_the_site(monkeypatch):
+    seen = {}
+    real = live.make_server_app
+
+    def spy(*a, **k):
+        seen.update(k)
+        return real(*a, **k)
+
+    monkeypatch.setattr(live, "make_server_app", spy)
+    build_live_app(GOOD, DEFAULT, "")
+    assert seen["owners"] == ["owner@example.com"]
 
 
 @pytest.mark.parametrize("url", ["http://project.supabase.co", "project.supabase.co", "https://p.supabase.co/rest/v1",

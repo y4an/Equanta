@@ -10,6 +10,8 @@ Settings, all read from the environment and never from a file:
                              at least [site].secret_min_bytes bytes once decoded
   EQUANTA_PUBLIC_ORIGIN      the site's own address: https://host, no path or query
   EQUANTA_ALLOWED_USERS      emails that may sign in, comma separated
+  EQUANTA_OWNER_EMAILS       emails that may download the early-access list (other people's
+                             emails), comma separated; each must also be in EQUANTA_ALLOWED_USERS
   EQUANTA_CONFIG             optional: another config.toml than the repo's own
 
 `app` is the module-level WSGI entry a host imports. It builds on the first
@@ -86,6 +88,12 @@ def _settings(env: Mapping[str, str], cfg: Config) -> dict:
     need("EQUANTA_SECRET", lambda v: _secret(v, cfg.site.secret_min_bytes))
     need("EQUANTA_PUBLIC_ORIGIN", lambda v: v if is_https_origin(v) else None)
     need("EQUANTA_ALLOWED_USERS", _users)
+    need("EQUANTA_OWNER_EMAILS", _users)
+    allowed = {u.casefold() for u in got.get("EQUANTA_ALLOWED_USERS", [])}
+    if "EQUANTA_OWNER_EMAILS" in got:
+        got["EQUANTA_OWNER_EMAILS"] = [u.casefold() for u in got["EQUANTA_OWNER_EMAILS"]]
+        if "EQUANTA_ALLOWED_USERS" in got and not set(got["EQUANTA_OWNER_EMAILS"]) <= allowed:
+            bad.append("EQUANTA_OWNER_EMAILS")  # an owner who cannot sign in is a mistake
     if bad:
         raise LiveConfigError(sorted(bad))
     return got
@@ -110,7 +118,7 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
     return make_server_app(
         cfg, stores, auth, keys, SupabaseUsage(rest), reader,
         secret=s["EQUANTA_SECRET"], secure_cookies=True, public_origin=s["EQUANTA_PUBLIC_ORIGIN"],
-        allowed_users=s["EQUANTA_ALLOWED_USERS"], config_text=config_text,
+        allowed_users=s["EQUANTA_ALLOWED_USERS"], owners=s["EQUANTA_OWNER_EMAILS"], config_text=config_text,
         early_access=SupabaseEarlyAccess(rest, cfg.site.early_access_page_rows, cfg.site.early_access_max_rows),
         used_once=SupabaseUsedOnce(rest),
     )

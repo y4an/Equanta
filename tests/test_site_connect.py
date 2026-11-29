@@ -33,6 +33,7 @@ KEY = re.compile(r'name="key" value="(eq_[A-Za-z0-9_-]+)"')
 class Env:
     def __init__(self, cfg=DEFAULT, **site_options):
         self.clock = clock = Clock()
+        site_options.setdefault("owners", [EMAIL])
         self.auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", clock=clock, ttl_seconds=100)
         self.keys = MemoryKeyStore(today=lambda: "2026-11-27")
         self.stores = {}
