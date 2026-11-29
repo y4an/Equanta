@@ -35,10 +35,11 @@ from ..report import DISCLAIMER
 from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
-from .views.common import plural
+from .views.common import DELETE_ACCOUNT_PHRASE, plural
 from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
                            MemoryEarlyAccess, tag_ok, unsubscribe_key)
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
+from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
 
@@ -108,8 +109,19 @@ CONNECT_DOWN = "Connecting is unavailable right now. Nothing was approved. Try a
 SETTINGS_DONE = {
     "revoked": "Key revoked. Anything using it stops working.",
     "mac": "This Mac is connected.",
-    "deleted": f"Your online portfolio is now empty. {MAC_COPY}",
+    "deleted": f"Your saved listings are deleted and your online portfolio is now empty. Your account, keys and sign-in are still here. {MAC_COPY}",
 }
+ACCOUNT_DELETE_DOWN = ("We couldn't finish deleting your account just now. Some of your data may already be gone. "
+                       "It is safe to try again, and the second try picks up where this one stopped.")
+ACCOUNT_DELETE_OFF = "Deleting an account is not set up on this site, so nothing was deleted."
+ACCOUNT_GONE_TITLE = "Your account is deleted"
+ACCOUNT_GONE = ("We deleted your account: your saved listings, your keys, your usage counts and your sign-in. "
+                "You are signed out. The Equanta folder on your Mac (~/Equanta, or the folder you chose with --dir) "
+                "was not touched. Those are your own files, including online-backup.json if you connected this Mac. "
+                "To remove them, drag that folder to the Bin, or run rm -r ~/Equanta in Terminal. "
+                "The key stored in your Mac's Keychain no longer works; equanta logout removes it. "
+                "The early-access list is separate and was not changed. "
+                "To leave that list, use the unsubscribe link in any email from us.")
 
 
 class _Out:
@@ -330,7 +342,8 @@ class _Site:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
-                 early_access: EarlyAccess, used_once: UsedOnce, owners, do_not_email: DoNotEmail):
+                 early_access: EarlyAccess, used_once: UsedOnce, owners, do_not_email: DoNotEmail,
+                 usage: Usage | None, account_remover):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -368,6 +381,15 @@ class _Site:
                 raise ValueError("A live site (secure_cookies) needs do_not_email, where unsubscribed keys are kept.")
             do_not_email = MemoryDoNotEmail()
         self.do_not_email = do_not_email
+        # what "Delete my account" needs besides the stores and keys: the usage counts, and a way to remove the
+        # sign-in user. A live site must have both; a local one without them refuses the route and deletes nothing.
+        self.usage = usage
+        self.account_remover = account_remover if account_remover is not None else (
+            auth if callable(getattr(auth, "delete_user", None)) else None)
+        if secure_cookies and self.usage is None:  # a live site must be able to clear usage counts on Delete my account
+            raise ValueError("A live site (secure_cookies) needs usage, where monthly screen counts are kept.")
+        if secure_cookies and self.account_remover is None:  # ... and remove the sign-in user
+            raise ValueError("A live site (secure_cookies) needs account_remover, which deletes the sign-in user.")
         # Chrome checks form-action on every redirect of the Google sign-in post
         sources = ["'self'"]
         if auth.google_enabled:
@@ -390,6 +412,8 @@ class _Site:
             (re.compile(r"/settings/keys"), {"POST": self.create_key}, True),
             (re.compile(r"/settings/keys/([0-9a-f]{16})/revoke"), {"POST": self.revoke_key}, True),
             (re.compile(r"/settings/delete-all"), {"POST": self.delete_all}, True),
+            (re.compile(r"/settings/delete-account"), {"POST": self.delete_account}, True),
+            (re.compile(r"/account-deleted"), {"GET": self.account_deleted}, False),
             (re.compile(r"/connect/mac"), {"GET": self.connect_page, "POST": self.connect_approve}, True),
             (re.compile(r"/export"), {"GET": self.export}, True),
             (re.compile(r"/settings/early-access\.csv"), {"GET": self.early_access_csv}, True),
@@ -834,6 +858,39 @@ class _Site:
             return self._settings_out(req, notice=str(e), status=409)
         return self.redirect("/settings?done=deleted")
 
+    def delete_account(self, req: _Req) -> _Out:
+        """Delete this user's own data and account. The sign-in user goes last, so a failure in between
+        leaves an account that can still sign in and try again; every step is safe to repeat."""
+        if req.form().get("confirm", "") != DELETE_ACCOUNT_PHRASE:
+            return self._settings_out(req, notice=f'Type "{DELETE_ACCOUNT_PHRASE}" to confirm. Nothing was deleted.',
+                                      status=400)
+        if self.usage is None or self.account_remover is None:
+            return self.message(req, 501, "Not available", ACCOUNT_DELETE_OFF, ("/settings", "Settings"))
+        uid = req.user[0]
+        try:
+            self.keys.delete_user(uid)  # first, so no key can add data back
+            self.stores(uid).delete()
+            self.usage.delete_user(uid)
+            self.account_remover.delete_user(uid)
+        except Exception as exc:  # the log line has the type, status and code only: never an email or a key
+            _LOG.warning("account deletion failed: %s", _failure(exc))
+            return self.message(req, 502, "Please try again", ACCOUNT_DELETE_DOWN, ("/settings", "Settings"))
+        # A key or portfolio saved in the moment before the user was removed would be left behind, so sweep once
+        # more. The account is already gone, so a failure here is only logged.
+        try:
+            self.keys.delete_user(uid)
+            self.stores(uid).delete()
+            self.usage.delete_user(uid)
+        except Exception as exc:
+            _LOG.warning("account deletion sweep failed: %s", _failure(exc))
+        self._clear_session(req)
+        return self.redirect("/account-deleted")
+
+    def account_deleted(self, req: _Req) -> _Out:
+        # no cookie, no cache, no referrer: the page is the same for anyone
+        return self._unsub_out(req, 200, ACCOUNT_GONE_TITLE, ACCOUNT_GONE,
+                               '<p><a class="btn" href="/">Back to Equanta</a></p>')
+
     def export(self, req: _Req) -> _Out:
         try:
             data = self.stores(req.user[0]).read()
@@ -918,7 +975,7 @@ class _Site:
     # --- unsubscribe (no sign-in; the key in the link is the authority) ---
 
     def _unsub_out(self, req: _Req, status: int, title: str, text: str, buttons: str = "") -> _Out:
-        """A small page for the unsubscribe routes. No cookie is set, nothing is cached, no referrer is sent."""
+        """A small page with no cookie, no cache and no referrer (the unsubscribe routes, the account-deleted page)."""
         body = f"""<main id="top" class="signin ground-blue on-blue">
   <div class="wrap">
     <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
@@ -1131,7 +1188,8 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               config_text: str = "", today: Callable[[], str] = _today, views=None,
               public_origin: str = "", clock: Callable[[], float] = time.time,
               early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None,
-              owners=None, do_not_email: DoNotEmail | None = None):
+              owners=None, do_not_email: DoNotEmail | None = None,
+              usage: Usage | None = None, account_remover=None):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings, signin, connect, marketing and
@@ -1144,9 +1202,12 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     approved connect links so each makes one key; same rule. `owners` are the
     emails (or user IDs) that may see the early-access list; a live site must pass
     them, and without any nobody can. `do_not_email` keeps the keys of people who unsubscribed (never
-    an address); in memory by default, and a live site must pass one.
+    an address); in memory by default, and a live site must pass one. `usage` and `account_remover`
+    (an object with delete_user(user_id); the auth object itself when it has one) let a signed-in user delete their
+    account; without them that route refuses and deletes nothing.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
-                 early_access=early_access, used_once=used_once, owners=owners, do_not_email=do_not_email)
+                 early_access=early_access, used_once=used_once, owners=owners, do_not_email=do_not_email,
+                 usage=usage, account_remover=account_remover)

@@ -172,6 +172,10 @@ class SupabaseStore:
         if not saved:
             raise ConflictError()
 
+    def delete(self) -> None:
+        # the row itself goes; the filter is always this user's id
+        self._rest.request("DELETE", "portfolios", {"user_id": f"eq.{self._user}"}, prefer="return=minimal")
+
 
 class KeyExistsError(PortfolioError):
     """That key hash is already stored."""
@@ -232,6 +236,10 @@ class SupabaseKeys:
         )
         return bool(rows)
 
+    def delete_user(self, user_id: str) -> None:
+        # live and revoked rows alike; the filter is always this user's id
+        self._rest.request("DELETE", "api_keys", {"user_id": f"eq.{user_id}"}, prefer="return=minimal")
+
 
 class SupabaseUsage:
     """Screens per user per month in `usage`. bump is one atomic SQL call."""
@@ -254,6 +262,9 @@ class SupabaseUsage:
         if not isinstance(n, int) or isinstance(n, bool):
             raise RestError(None, reason="bump_usage gave no count")
         return n
+
+    def delete_user(self, user_id: str) -> None:
+        self._rest.request("DELETE", "usage", {"user_id": f"eq.{user_id}"}, prefer="return=minimal")
 
 
 class SupabaseEarlyAccess:

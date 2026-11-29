@@ -44,6 +44,9 @@ class KeyStore(Protocol):
     def revoke_id(self, user_id: str, key_id: str) -> bool:
         """Revoke one of this user's own keys by its short id. False if there is no such key."""
 
+    def delete_user(self, user_id: str) -> None:
+        """Remove every key row this user has, live and revoked. Safe to repeat."""
+
 
 def _today() -> str:
     return datetime.date.today().isoformat()
@@ -73,6 +76,10 @@ class MemoryKeyStore:
                 del self._keys[h]
                 return True
         return False
+
+    def delete_user(self, user_id: str) -> None:
+        for h in [h for h, (owner, _, _) in self._keys.items() if owner == user_id]:
+            del self._keys[h]
 
     def revoke(self, user_id: str, key_hash: str) -> bool:
         entry = self._keys.get(key_hash)

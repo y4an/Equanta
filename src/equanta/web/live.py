@@ -36,7 +36,7 @@ import anthropic
 
 from ..config import Config, ConfigError, is_https_origin, load_config
 from ..store import Store
-from .auth import _TOKEN, SupabaseAuth
+from .auth import _TOKEN, SupabaseAdmin, SupabaseAuth
 from .keys import KeyStore
 from .server import make_server_app
 from .supabase import (Rest, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore, SupabaseUsage,
@@ -120,6 +120,8 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
         rest = Rest(s["SUPABASE_URL"], s["SUPABASE_SERVICE_ROLE_KEY"], cfg.online.db_timeout_seconds)
         auth = SupabaseAuth(s["SUPABASE_URL"], s["SUPABASE_ANON_KEY"], timeout=cfg.online.auth_timeout_seconds,
                             max_response_bytes=cfg.online.auth_max_response_bytes)
+        admin = SupabaseAdmin(s["SUPABASE_URL"], s["SUPABASE_SERVICE_ROLE_KEY"], timeout=cfg.online.auth_timeout_seconds,
+                              max_response_bytes=cfg.online.auth_max_response_bytes)
     except ValueError:  # the messages never hold a value; the checks above make this unlikely
         raise LiveConfigError(["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) from None
     reader = anthropic.Anthropic(api_key=s["ANTHROPIC_API_KEY"], timeout=cfg.online.reader_timeout_seconds,
@@ -137,6 +139,7 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
         allowed_users=s["EQUANTA_ALLOWED_USERS"], owners=s["EQUANTA_OWNER_EMAILS"], config_text=config_text,
         early_access=SupabaseEarlyAccess(rest, cfg.site.early_access_page_rows, cfg.site.early_access_max_rows),
         used_once=SupabaseUsedOnce(rest),
+        account_remover=admin,  # deletes the sign-in user last, with the service key
         do_not_email=SupabaseDoNotEmail(rest),  # keys of people who unsubscribed; see the secret note above
     )
 
