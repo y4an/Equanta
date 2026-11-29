@@ -29,9 +29,23 @@ create table if not exists usage (
 );
 alter table usage enable row level security;
 
+-- People who asked for early access on the public page. Only the server touches this.
+create table if not exists early_access (
+    email        text primary key,     -- trimmed and lower-cased before it is stored
+    requested_at timestamptz not null default now(),
+    constraint early_access_email_length check (length(email) <= 254)
+);
+alter table early_access enable row level security;
+-- For a table made by an earlier version of this file (safe to run again).
+alter table early_access alter column requested_at set default now();
+update early_access set requested_at = now() where requested_at is null;
+alter table early_access alter column requested_at set not null;
+alter table early_access drop constraint if exists early_access_email_length;
+alter table early_access add constraint early_access_email_length check (length(email) <= 254);
+
 -- Supabase grants new public tables to anon and authenticated by default.
 -- Take that away, so row level security is not the only lock.
-revoke all on table portfolios, api_keys, usage from anon, authenticated;
+revoke all on table portfolios, api_keys, usage, early_access from anon, authenticated;
 -- Tables made later start locked too.
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 

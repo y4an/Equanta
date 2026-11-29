@@ -18,6 +18,7 @@ from equanta import portfolio
 from equanta.report import DISCLAIMER
 from equanta.store import MemoryStore
 from equanta.web.auth import AuthError, MemoryAuth
+from equanta.web.early_access import MemoryEarlyAccess
 from equanta.web.keys import MemoryKeyStore, authenticate, hash_key
 from equanta.web.site import make_site
 from equanta.web.supabase import RestError
@@ -70,10 +71,19 @@ def _signin(*, error="", google=True, csrf, nonce):
     return _page("signin", nonce, csrf, "", f"<p>google={google}</p><p class='error'>{error}</p>")
 
 
+def _marketing(*, csrf, nonce, state="", error=""):
+    return _page("marketing", nonce, csrf, "", f"<p>state={state}</p><p class='error'>{error}</p>")
+
+
+def _privacy(*, nonce, contact):
+    return _page("privacy", nonce, "", "", f"<p>contact={contact}</p>")
+
+
 def fake_views(**over):
     ns = dict(home=SimpleNamespace(render=_home), portfolio=SimpleNamespace(render=_portfolio),
               listing=SimpleNamespace(render=_listing), settings=SimpleNamespace(render=_settings),
-              signin=SimpleNamespace(render=_signin))
+              signin=SimpleNamespace(render=_signin), marketing=SimpleNamespace(render=_marketing),
+              privacy=SimpleNamespace(render=_privacy))
     ns.update({k: SimpleNamespace(render=v) for k, v in over.items()})
     return SimpleNamespace(**ns)
 
@@ -232,6 +242,7 @@ class Env:
         if secure:  # a live site needs both
             kw.setdefault("public_origin", "https://site.test")
             kw.setdefault("allowed_users", [EMAIL])
+            kw.setdefault("early_access", MemoryEarlyAccess(DEFAULT.site.early_access_max_rows))
         self.cfg = kw.pop("cfg", DEFAULT)
         self.app = make_site(self.cfg, self.store_for, self.auth, self.keys, secret=SECRET,
                              secure_cookies=secure, views=self.views, today=lambda: "2026-11-27",
@@ -269,7 +280,7 @@ def names_in(store):
 
 # --- signed out ---
 
-@pytest.mark.parametrize("path", ["/", "/portfolio", "/listing/1", "/settings", "/export"])
+@pytest.mark.parametrize("path", ["/portfolio", "/listing/1", "/settings", "/settings/early-access.csv", "/export"])
 def test_signed_out_pages_go_to_signin(env, path):
     b = env.browser()
     r = b.get(path)
@@ -329,7 +340,7 @@ def test_wrong_password_shows_error_and_sets_no_session(env):
     assert r.status == 401 and BAD_TEXT in r.body
     assert not any(c.startswith(("eq_at", "eq_rt")) for c in r.set_cookies)
     assert "nope-nope" not in r.body
-    assert b.get("/").location == "/signin"
+    assert b.get("/portfolio").location == "/signin"
 
 
 BAD_TEXT = "do not match"
@@ -365,7 +376,7 @@ def test_refresh_failing_sends_to_signin_and_clears_cookies(env, me):
 def test_garbage_cookies_are_ignored(env):
     b = env.browser()
     b.jar.update({"eq_at": "bad value;<x>", "eq_rt": "../../etc"})
-    assert b.get("/").location == "/signin"
+    assert b.get("/portfolio").location == "/signin"
 
 
 def test_signout_clears_cookies_and_revokes(env, me):
@@ -377,7 +388,7 @@ def test_signout_clears_cookies_and_revokes(env, me):
     assert env.auth.user(at) is None and env.auth.refresh(rt) is None
     # the old cookies no longer work
     me.jar.update({"eq_at": at, "eq_rt": rt})
-    assert me.get("/").location == "/signin"
+    assert me.get("/portfolio").location == "/signin"
 
 
 def test_signout_with_expired_access_still_revokes(env, me):
@@ -1060,7 +1071,7 @@ def test_after_the_limit_signin_is_locked_and_auth_is_not_asked():
     assert r.status == 429 and f"Too many tries. Wait {minutes} minutes and try again." in r.body
     assert len(auth.tries) == asked
     assert not any(c.startswith(("eq_at", "eq_rt")) for c in r.set_cookies)
-    assert b.get("/").location == "/signin"
+    assert b.get("/portfolio").location == "/signin"
 
 
 def test_lockout_wording_counts_down_and_says_one_minute():
@@ -1593,6 +1604,8 @@ def test_head_is_like_get_without_a_body(env):
 
 def _site_args(**kw):
     base = dict(secret=SECRET)
+    if kw.get("secure_cookies"):  # a live site must say where early-access emails are kept
+        base["early_access"] = MemoryEarlyAccess(DEFAULT.site.early_access_max_rows)
     base.update(kw)
     return make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100),
                      MemoryKeyStore(), **base)

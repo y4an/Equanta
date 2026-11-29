@@ -1,4 +1,4 @@
-"""Supabase versions of the portfolio store, key store and usage counter.
+"""Supabase versions of the portfolio store, key store, usage counter and early-access list.
 
 They talk to PostgREST over plain urllib with the server's service key.
 Errors carry the status and PostgREST's error code only: never the key, the
@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from .. import portfolio
 from ..portfolio import PortfolioError
 from ..store import ConflictError, _dump
+from .early_access import EarlyAccessFull
 from .keys import is_key_id, key_id
 
 
@@ -247,3 +248,46 @@ class SupabaseUsage:
         if not isinstance(n, int) or isinstance(n, bool):
             raise RestError(None, reason="bump_usage gave no count")
         return n
+
+
+class SupabaseEarlyAccess:
+    """Early-access emails in `early_access`. An email is stored once; a repeat is ignored."""
+
+    def __init__(self, rest: Rest, page_rows: int, max_rows: int):
+        self._rest = rest
+        self._page = page_rows  # rows asked for per call; the database may send fewer
+        self._max = max_rows  # the list never grows past this
+
+    def _full(self) -> bool:
+        # is there a row at position max_rows? (one small read, no row counting)
+        rows = self._rest.request(
+            "GET", "early_access", {"select": "email", "limit": "1", "offset": str(self._max - 1)})
+        return bool(rows)
+
+    def add(self, email: str, when: str) -> bool:
+        # checked first, so a repeat of a stored email is also refused when full: harmless, and one call fewer
+        if self._full():
+            raise EarlyAccessFull()
+        # ignore-duplicates answers with no row when the email was already there
+        rows = self._rest.request(
+            "POST", "early_access", {"on_conflict": "email"},
+            body={"email": email, "requested_at": when},
+            prefer="resolution=ignore-duplicates,return=representation",
+        )
+        return bool(rows)
+
+    def all(self) -> list[tuple[str, str]]:
+        # the database may cap a reply below the limit asked for, so read on until a page comes back empty
+        out: list[tuple[str, str]] = []
+        while True:
+            rows = self._rest.request(
+                "GET", "early_access",
+                {"select": "email,requested_at", "order": "requested_at.asc,email.asc",
+                 "limit": str(self._page), "offset": str(len(out))},
+            )
+            if not rows:
+                return out
+            seen = {e for e, _ in out}
+            if all(r["email"] in seen for r in rows):  # the offset was ignored: stop rather than loop for ever
+                raise RestError(None, reason="list did not advance")
+            out += [(r["email"], r.get("requested_at") or "") for r in rows]
