@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .actions import ActionError, Actions, Saved
+from .actions import MAYBE_SAVED, ActionError, Actions, Saved
 from .config import Config
 from .connection import checked_site
 from .portfolio import PortfolioError, save, validate
@@ -23,6 +23,8 @@ from .store import MemoryStore
 
 SIGN_IN_AGAIN = "Sign in again: run `equanta login`."
 OFFLINE = "Equanta online is not reachable. Check your connection; nothing was saved locally."
+# a write may have reached the site before the network failed
+OFFLINE_WRITE = OFFLINE + MAYBE_SAVED
 BACKUP_FILE = "online-backup.json"
 UNEXPECTED = "Equanta online sent a reply this version does not understand."
 REDIRECTED = "Equanta online redirected the request, which is not followed. Check the site address."
@@ -95,7 +97,7 @@ class ApiClient:
                     e.close()
         except (OSError, http.client.HTTPException):
             # no chained error: its text could hold the request
-            raise ActionError(OFFLINE, unavailable=True) from None
+            raise ActionError(OFFLINE if method == "GET" else OFFLINE_WRITE, unavailable=True) from None
         return self._answer(status, raw)
 
     def _answer(self, status: int, raw: bytes) -> dict:

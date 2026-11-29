@@ -13,9 +13,9 @@ from wsgiref.util import setup_testing_defaults
 import pytest
 
 from conftest import DEFAULT
-from equanta.actions import ActionError, Actions
+from equanta.actions import MAYBE_SAVED, ActionError, Actions
 from equanta.portfolio import load
-from equanta.remote import OFFLINE, SIGN_IN_AGAIN, ApiClient, RemoteActions
+from equanta.remote import OFFLINE, OFFLINE_WRITE, SIGN_IN_AGAIN, ApiClient, RemoteActions
 from equanta.store import FileStore, MemoryStore
 from equanta.web.api import make_app
 from equanta.web.keys import MemoryKeyStore, hash_key, new_key
@@ -284,14 +284,33 @@ def test_network_error_says_not_reachable_and_writes_nothing_local(tmp_path):
     for raises in (urllib.error.URLError("no route"), TimeoutError("timed out"),
                    ConnectionResetError("reset"), OSError("boom")):
         _, remote = canned_remote(tmp_path, raises=raises)
-        for call in (remote.show_portfolio, remote.results, lambda: remote.get_memo(1),
-                     lambda: remote.add_listing(FIELDS, QUOTES, URL),
-                     lambda: remote.set_status(1, "contacted"), lambda: remote.remove(1)):
+        for call in (remote.show_portfolio, remote.results, lambda: remote.get_memo(1)):
             with pytest.raises(ActionError) as e:
                 call()
             assert str(e.value) == OFFLINE and e.value.unavailable
+        # a write may have reached the site before the network failed
+        for call in (lambda: remote.add_listing(FIELDS, QUOTES, URL),
+                     lambda: remote.set_status(1, "contacted"), lambda: remote.remove(1),
+                     lambda: remote.save_ratings(1, {"hands_off": RATING})):
+            with pytest.raises(ActionError) as e:
+                call()
+            assert str(e.value) == OFFLINE_WRITE and e.value.unavailable
     assert "nothing was saved locally" in OFFLINE and "not reachable" in OFFLINE
+    assert OFFLINE_WRITE == OFFLINE + MAYBE_SAVED
+    assert "may not have been saved" in OFFLINE_WRITE
     assert sorted(p.name for p in folder.iterdir()) == ["portfolio.json"]
+
+
+def test_write_timeout_says_it_may_have_been_saved(world):
+    world.add()
+    world.client.opener = Canned(raises=TimeoutError("timed out"))
+    with pytest.raises(ActionError) as e:
+        world.remote.remove(1)
+    assert str(e.value).endswith("It may not have been saved; check the portfolio before trying again.")
+    assert e.value.unavailable
+    with pytest.raises(ActionError) as e:
+        world.client.post("/api/import", {"portfolio": {}})  # any post is a write
+    assert str(e.value) == OFFLINE_WRITE
 
 
 def test_offline_never_serves_an_old_backup(world):
