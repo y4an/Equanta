@@ -195,10 +195,27 @@ def test_a_malformed_key_is_a_404(bad, method):
     assert [e for e, _ in store.all()] == [STORED]
 
 
-def test_other_methods_are_not_allowed():
+def test_other_methods_are_not_allowed_and_send_no_referrer_and_no_cookie():
     env, _ = listed()
-    r = env.browser().request("PUT", PATH)
-    assert r.status == 405 and r.header("Allow") == "GET, POST"
+    for method in ("PUT", "DELETE", "PATCH"):
+        r = env.browser().request(method, PATH)
+        assert r.status == 405 and r.header("Allow") == "GET, POST"
+        assert r.header("Referrer-Policy") == "no-referrer" and r.set_cookies == []
+        assert r.header("Cache-Control") == "no-store"
+
+
+@pytest.mark.parametrize("path", ["/unsubscribe/nope", "/unsubscribe/", f"/unsubscribe/{KEY}/x"])
+def test_the_404_for_this_path_sends_no_referrer_and_no_cookie(path):
+    env, _ = listed()
+    r = env.browser().get(path)
+    assert r.status == 404
+    assert r.header("Referrer-Policy") == "no-referrer" and r.set_cookies == []
+
+
+def test_a_404_elsewhere_is_unchanged():
+    env, _ = listed()
+    r = env.browser().get("/nothing-here")
+    assert r.status == 404 and r.header("Referrer-Policy") == "same-origin"
 
 
 # --- headers ---

@@ -196,6 +196,10 @@ def _digest(*parts: str) -> bytes:
     return hashlib.sha256("\0".join(parts).encode("utf-8", "surrogatepass")).digest()
 
 
+def _unsub_path(path: str) -> bool:
+    return path == "/unsubscribe" or path.startswith("/unsubscribe/")
+
+
 def _today() -> str:
     return datetime.date.today().isoformat()
 
@@ -454,10 +458,9 @@ class _Site:
         return self.html(bare(title, body, nonce=req.nonce, csrf=req.csrf), status)
 
     def not_found(self, req: _Req) -> _Out:
-        out = self.message(req, 404, "Not found", "There is nothing at that address.", ("/", "Back to Equanta"))
-        if req.path.startswith("/unsubscribe/"):  # a wrong key page sends no referrer either
-            out.referrer = "no-referrer"
-        return out
+        if _unsub_path(req.path):  # a wrong key page sends no referrer and sets no cookie either
+            return self._unsub_out(req, 404, "Not found", "There is nothing at that address.")
+        return self.message(req, 404, "Not found", "There is nothing at that address.", ("/", "Back to Equanta"))
 
     def shown(self, req: _Req) -> dict:
         """The keyword arguments every signed-in page takes."""
@@ -535,7 +538,10 @@ class _Site:
                 break
         if handlers is None:
             if allowed_methods:
-                out = self.message(req, 405, "Not allowed", "That page does not take this kind of request.")
+                if _unsub_path(req.path):  # keeps the key off referrers and sets no cookie
+                    out = self._unsub_out(req, 405, "Not allowed", "That page does not take this kind of request.")
+                else:
+                    out = self.message(req, 405, "Not allowed", "That page does not take this kind of request.")
                 out.headers.append(("Allow", ", ".join(allowed_methods)))
                 return out
             return self.not_found(req)
