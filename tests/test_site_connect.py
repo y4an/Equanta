@@ -31,13 +31,13 @@ KEY = re.compile(r'name="key" value="(eq_[A-Za-z0-9_-]+)"')
 
 
 class Env:
-    def __init__(self, cfg=DEFAULT):
+    def __init__(self, cfg=DEFAULT, **site_options):
         self.clock = clock = Clock()
         self.auth = MemoryAuth(EMAIL, PASSWORD, user_id="alice", clock=clock, ttl_seconds=100)
         self.keys = MemoryKeyStore(today=lambda: "2026-11-27")
         self.stores = {}
         self.app = make_site(cfg, lambda uid: self.stores.setdefault(uid, MemoryStore()), self.auth, self.keys,
-                             secret=SECRET, secure_cookies=False, today=lambda: "2026-11-27", clock=clock)
+                             secret=SECRET, secure_cookies=False, today=lambda: "2026-11-27", clock=clock, **site_options)
         seed(self.stores.setdefault("alice", MemoryStore()))
 
     def browser(self):
@@ -238,7 +238,7 @@ def test_the_used_state_table_stays_bounded():
     for i in range(8):
         assert approve(me, {"port": str(PORT), "state": f"{i:043d}"}).status == 200
         e.keys._keys.clear()  # keep the key limit out of the way
-    assert len(e.app._used) <= 3
+    assert len(e.app.used_once._used) <= 3
     # the newest are still remembered
     assert approve(me, {"port": str(PORT), "state": f"{7:043d}"}).status == 409
 

@@ -561,7 +561,9 @@ def test_a_live_site_needs_an_early_access_store():
     auth = MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100)
     with pytest.raises(ValueError, match="early_access"):
         make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args)
-    make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, early_access=MemoryEarlyAccess(ROWS))
+    from equanta.web.used_once import MemoryUsedOnce
+    make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, early_access=MemoryEarlyAccess(ROWS),
+              used_once=MemoryUsedOnce(10))
     make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), secret=SECRET, secure_cookies=False)  # local is fine
 
 
