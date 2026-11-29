@@ -101,7 +101,7 @@ class Actions:
         return found[0], found[1], len(results)
 
     def _screen_lines(self, rank: int, r, total: int) -> list[str]:
-        flags = ([r.cap_reason] if r.capped or r.full_capped else []) + r.red_flags
+        flags = r.flags
         return [
             f"{score_summary(r)}, rank {rank} of {total}.",
             _verdict_line(r, self.cfg),

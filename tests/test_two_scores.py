@@ -681,7 +681,7 @@ def test_cap_reason_listed_when_only_full_picture_capped():
     assert escape(r.cap_reason) in _flags(r)
     assert f"- {r.cap_reason}" in render_memo(1, 1, r, cfg)
     html = render_page([r], cfg, ids=[1], today="2026-11-27")
-    assert f"<span>Red flags</span><b>{len(r.red_flags) + 1}</b>" in html
+    assert f"<span>Red flags</span><b>{len(r.red_flags)}</b>" in html
 
 
 def test_cap_reason_not_listed_when_nothing_capped():

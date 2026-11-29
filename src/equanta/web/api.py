@@ -62,7 +62,7 @@ def _this_month() -> str:
 def listing_json(r, rank: int, cfg: Config) -> dict:
     """One ranked listing, as the API shows it."""
     m = r.metrics
-    flags = ([r.cap_reason] if r.capped or r.full_capped else []) + list(r.red_flags)
+    flags = r.flags
     return {
         "id": r.listing.row,
         "rank": rank,
