@@ -609,6 +609,15 @@ def test_privacy_takes_get_only():
     assert env.browser().post("/privacy", csrf=None).status in (403, 405)
 
 
+def test_the_csrf_cookie_is_set_where_the_privacy_page_says():
+    # the Cookies section names the home page, the sign-in page and the short error pages, and not /privacy
+    for path, status in (("/", 200), ("/signin", 200), ("/no-such-page", 404)):
+        r = make()[0].browser().get(path)
+        assert r.status == status and any("eq_csrf=" in c for c in r.set_cookies), path
+    r = make()[0].browser().get("/privacy")
+    assert r.status == 200 and r.set_cookies == []
+
+
 # --- the owner's list ---
 
 def test_the_csv_needs_a_sign_in():
