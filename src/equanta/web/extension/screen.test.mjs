@@ -1,0 +1,275 @@
+// Unit tests for screen.js. Run with: node --test screen.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  CANT_READ, KEY_MESSAGE, OFFLINE, SETUP_MESSAGE, SITE_MESSAGE,
+  buildRequest, checkKey, checkSite, cleanSite, describe, pageProblem,
+  permissionPattern, readPage, setupProblem,
+} from "./screen.js";
+
+const KEY = "eq_" + "A1b2C3d4".repeat(5) + "-_x";
+const SITE = "https://equanta.example";
+
+// ---- site address: same rule as equanta.connection.checked_site ----
+
+test("checkSite accepts https origins and the local preview", () => {
+  for (const url of [
+    "https://equanta.co", "https://equanta.co/", "https://equanta.co:8443",
+    "https://a.b-c.example/", "http://127.0.0.1:8765", "http://localhost:8765/",
+  ]) {
+    assert.equal(checkSite(url), null, url);
+  }
+});
+
+test("cleanSite returns the origin without a trailing slash", () => {
+  assert.equal(cleanSite("https://equanta.co/"), "https://equanta.co");
+  assert.equal(cleanSite("https://Equanta.CO:8443/"), "https://equanta.co:8443");
+  assert.equal(cleanSite("http://localhost:08765"), "http://localhost:8765");
+  assert.equal(cleanSite("https://equanta.co:443"), "https://equanta.co:443");
+  assert.equal(cleanSite("https://evil.example/x"), null);
+});
+
+test("checkSite refuses a path, query, fragment, userinfo, http and other schemes", () => {
+  for (const url of [
+    "https://equanta.co/app", "https://equanta.co//", "https://equanta.co?x=1",
+    "https://equanta.co/#top", "https://user@equanta.co", "https://user:pw@equanta.co",
+    "http://equanta.co", "http://127.0.0.1", "http://localhost", "http://192.168.0.5:8765",
+    "ftp://equanta.co", "javascript:alert(1)", "chrome://extensions", "equanta.co",
+    "", " https://equanta.co", "https://equanta.co ", "https://equanta.co\n",
+    "https://", "https://-bad.example", "https://bad.example-",
+    "https://equanta.co:0", "https://equanta.co:65536", "https://equanta.co:80a",
+    "http://127.0.0.1:0", "https://equanta.co:",
+  ]) {
+    assert.equal(checkSite(url), SITE_MESSAGE, JSON.stringify(url));
+  }
+});
+
+test("checkSite refuses things that are not text", () => {
+  for (const v of [null, undefined, 5, {}, ["https://equanta.co"]]) {
+    assert.equal(checkSite(v), SITE_MESSAGE);
+  }
+});
+
+test("permissionPattern is the origin plus /*", () => {
+  assert.equal(permissionPattern("https://equanta.co"), "https://equanta.co/*");
+  assert.equal(permissionPattern("http://127.0.0.1:8765"), "http://127.0.0.1:8765/*");
+});
+
+// ---- key ----
+
+test("checkKey accepts eq_ plus url-safe characters only", () => {
+  assert.equal(checkKey(KEY), null);
+  for (const bad of ["", "eq_", "abc", "eq_ has space", "eq_a+b", "eq_a/b", "EQ_abc", "eq_abc\n",
+                     null, undefined, 7]) {
+    assert.equal(checkKey(bad), KEY_MESSAGE, JSON.stringify(bad));
+  }
+});
+
+// ---- setup and page checks (no request is sent when these fail) ----
+
+test("setupProblem asks for a site and key when either is missing or bad", () => {
+  assert.equal(setupProblem({}), SETUP_MESSAGE);
+  assert.equal(setupProblem({ site: SITE }), SETUP_MESSAGE);
+  assert.equal(setupProblem({ key: KEY }), SETUP_MESSAGE);
+  assert.equal(setupProblem({ site: "http://evil.example", key: KEY }), SETUP_MESSAGE);
+  assert.equal(setupProblem({ site: SITE, key: "nope" }), SETUP_MESSAGE);
+  assert.equal(setupProblem(undefined), SETUP_MESSAGE);
+  assert.equal(setupProblem({ site: SITE, key: KEY }), null);
+  assert.equal(SETUP_MESSAGE, "Open Equanta options and add your site and key.");
+});
+
+test("pageProblem refuses pages the extension can't read", () => {
+  for (const url of [
+    "chrome://extensions", "chrome-extension://abc/popup.html", "about:blank", "file:///tmp/x.html",
+    "view-source:https://example.com", "data:text/html,hi", "edge://settings",
+    "https://chromewebstore.google.com/detail/x", "https://chrome.google.com/webstore/detail/x",
+    "https://example.com/listing.pdf", "https://example.com/files/Listing.PDF?dl=1",
+    "", undefined, null, "not a url",
+  ]) {
+    assert.equal(pageProblem(url), CANT_READ, String(url));
+  }
+  assert.equal(CANT_READ, "Equanta can't read this page. Open the listing itself and try again.");
+});
+
+test("pageProblem lets ordinary http and https pages through", () => {
+  for (const url of [
+    "https://www.bizbuysell.com/Business-Opportunity/x/123/", "http://example.com/a?b=1#c",
+    "https://example.com/pdf-guide", "https://chrome.google.com/other",
+  ]) {
+    assert.equal(pageProblem(url), null, url);
+  }
+});
+
+test("readPage returns the visible text and the address of the page", () => {
+  const saved = [globalThis.document, globalThis.location];
+  globalThis.document = { body: { innerText: "Hello listing" } };
+  globalThis.location = { href: "https://example.com/x" };
+  try {
+    assert.deepEqual(readPage(), { text: "Hello listing", url: "https://example.com/x" });
+    globalThis.document = { body: null };
+    assert.deepEqual(readPage(), { text: "", url: "https://example.com/x" });
+  } finally {
+    [globalThis.document, globalThis.location] = saved;
+  }
+});
+
+// ---- the request ----
+
+test("buildRequest sends a Bearer key and a JSON body to /api/screen", () => {
+  const page = { text: "Plumbing co. for sale, asking $500,000", url: "https://example.com/l/1" };
+  const { url, init } = buildRequest(SITE, KEY, page);
+  assert.equal(url, "https://equanta.example/api/screen");
+  assert.equal(init.method, "POST");
+  assert.equal(init.headers.Authorization, `Bearer ${KEY}`);
+  assert.equal(init.headers["Content-Type"], "application/json");
+  assert.deepEqual(JSON.parse(init.body), { page_text: page.text, source_url: page.url });
+  assert.equal(init.redirect, "error");     // never follow a redirect with the key
+  assert.equal(init.credentials, "omit");   // no cookies
+  assert.ok(!url.includes(KEY));            // the key is never in the address
+});
+
+test("buildRequest tolerates a trailing slash on the site", () => {
+  const { url } = buildRequest("https://equanta.example/", KEY, { text: "t", url: "https://e.com/" });
+  assert.equal(url, "https://equanta.example/api/screen");
+});
+
+test("buildRequest refuses a bad site or key rather than sending them", () => {
+  const page = { text: "t", url: "https://e.com/" };
+  assert.throws(() => buildRequest("http://evil.example", KEY, page));
+  assert.throws(() => buildRequest(SITE, "not-a-key", page));
+});
+
+// ---- the reply ----
+
+function okReply(over = {}, listing = {}) {
+  return {
+    id: 6,
+    message: "Saved.",
+    not_read: [],
+    listing: {
+      id: 6, rank: 2, name: "48-Year South Florida HVAC", industry: "hvac", status: "new",
+      source_url: "https://example.com/l/1", gone: "", on_paper: 74, full_picture: null,
+      capped: false, verdict: "Worth a call", flags: ["Owner is GM", "Lease terms not stated"],
+      multiple: 3, dscr: 1.6, cash_return: 0.3, ...listing,
+    },
+    disclaimer: "Screening only. Test sentence.",
+    ...over,
+  };
+}
+
+test("describe: success shows name, On paper, verdict, flags, link and disclaimer", () => {
+  const d = describe(okReply(), 200, SITE);
+  assert.equal(d.error, null);
+  assert.equal(d.title, "48-Year South Florida HVAC");
+  assert.equal(d.link, "https://equanta.example/listing/6");
+  assert.equal(d.disclaimer, "Screening only. Test sentence.");
+  const texts = d.lines.map((l) => l.text);
+  assert.deepEqual(texts, ["On paper 74", "Worth a call", "Owner is GM", "Lease terms not stated"]);
+  assert.deepEqual(d.lines.map((l) => l.kind), ["scores", "verdict", "flag", "flag"]);
+});
+
+test("describe: Full picture shows when present, and a score of 0 still shows", () => {
+  const d = describe(okReply({}, { on_paper: 0, full_picture: 68 }), 200, SITE);
+  assert.equal(d.lines[0].text, "On paper 0 · Full picture 68");
+  const e = describe(okReply({}, { full_picture: 0 }), 200, SITE);
+  assert.equal(e.lines[0].text, "On paper 74 · Full picture 0");
+});
+
+test("describe: scores with a decimal show one place, like the site", () => {
+  const d = describe(okReply({}, { on_paper: 73.66, full_picture: 68.04 }), 200, SITE);
+  assert.equal(d.lines[0].text, "On paper 73.7 · Full picture 68");
+});
+
+test("describe: a capped listing marks its scores with a star", () => {
+  const d = describe(okReply({}, { capped: true, on_paper: 50, full_picture: 50 }), 200, SITE);
+  assert.equal(d.lines[0].text, "On paper 50* · Full picture 50*");
+  const e = describe(okReply({}, { capped: true, on_paper: 50 }), 200, SITE);
+  assert.equal(e.lines[0].text, "On paper 50*");
+});
+
+test("describe: only the first 3 flags are shown", () => {
+  const flags = ["a", "b", "c", "d", "e"];
+  const d = describe(okReply({}, { flags }), 200, SITE);
+  assert.deepEqual(d.lines.filter((l) => l.kind === "flag").map((l) => l.text), ["a", "b", "c"]);
+});
+
+test("describe: a listing with no flags shows none", () => {
+  const d = describe(okReply({}, { flags: [] }), 200, SITE);
+  assert.equal(d.lines.filter((l) => l.kind === "flag").length, 0);
+});
+
+test("describe: fields that were not read get a plain note", () => {
+  const d = describe(okReply({ not_read: ["asking_price", "sde"] }), 200, SITE);
+  const note = d.lines.find((l) => l.kind === "note");
+  assert.ok(note);
+  assert.match(note.text, /asking price, sde/);
+  assert.match(note.text, /Not read/);
+  assert.equal(d.lines[d.lines.length - 1], note);
+});
+
+test("describe: no link without a good site or a whole-number id", () => {
+  assert.equal(describe(okReply(), 200).link, null);
+  assert.equal(describe(okReply(), 200, "http://evil.example").link, null);
+  assert.equal(describe(okReply({ id: "6/../x" }, { id: "6/../x" }), 200, SITE).link, null);
+  assert.equal(describe(okReply({ id: 0 }, { id: 0 }), 200, SITE).link, null);
+  // the reply-level id is used when the listing has none
+  assert.equal(describe(okReply({ id: 9 }, { id: undefined }), 200, SITE).link,
+    "https://equanta.example/listing/9");
+});
+
+test("describe: a missing disclaimer in the reply is null, not made up", () => {
+  const d = describe(okReply({ disclaimer: undefined }), 200, SITE);
+  assert.equal(d.disclaimer, null);
+});
+
+test("describe: server text is passed through untouched (it is shown as plain text)", () => {
+  const nasty = "<img src=x onerror=alert(1)>";
+  const d = describe(okReply({}, { name: nasty, flags: [nasty] }), 200, SITE);
+  assert.equal(d.title, nasty);
+  assert.equal(d.lines[2].text, nasty);
+});
+
+test("describe: 401 shows the server's own words as an error", () => {
+  const d = describe({ error: "Sign in again.", disclaimer: "Screening only." }, 401, SITE);
+  assert.equal(d.error, "Sign in again.");
+  assert.equal(d.link, null);
+  assert.deepEqual(d.lines, []);
+  assert.equal(d.disclaimer, "Screening only.");
+});
+
+test("describe: 429 and 500 show the server's error as is", () => {
+  const limit = "Monthly limit reached. Screen from the Mac with /equanta.";
+  assert.equal(describe({ error: limit }, 429, SITE).error, limit);
+  assert.equal(describe({ error: "Something went wrong." }, 500, SITE).error, "Something went wrong.");
+  assert.equal(describe({ error: "Bad gateway." }, 502, SITE).error, "Bad gateway.");
+  assert.equal(describe({ error: "Too big." }, 413, SITE).error, "Too big.");
+});
+
+test("describe: an error reply without text, or not JSON, gets a plain fallback", () => {
+  for (const [reply, status] of [[{}, 500], [null, 502], ["<html>", 500], [{ error: 5 }, 400],
+                                  [{ error: "" }, 429]]) {
+    const d = describe(reply, status, SITE);
+    assert.equal(typeof d.error, "string");
+    assert.ok(d.error.length > 0);
+    assert.ok(d.error.includes(String(status)), String(status));
+    assert.equal(d.link, null);
+  }
+});
+
+test("describe: a 200 with a reply that has no listing is an error, not a crash", () => {
+  const d = describe({ id: 3 }, 200, SITE);
+  assert.ok(d.error);
+  assert.equal(d.link, null);
+});
+
+test("describe: status 0 (network failure) says Equanta is not reachable", () => {
+  const d = describe(null, 0, SITE);
+  assert.equal(d.error, OFFLINE);
+});
+
+test("the error messages never contain the key", () => {
+  for (const m of [CANT_READ, KEY_MESSAGE, OFFLINE, SETUP_MESSAGE, SITE_MESSAGE]) {
+    assert.ok(!m.includes(KEY));
+  }
+});

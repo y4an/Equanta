@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Equanta",
+  "version": "0.3.0",
+  "description": "Screen the listing on this page with Equanta. Reads the tab only when you click. Screening only, not financial advice.",
+  "action": {
+    "default_title": "Screen with Equanta",
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["https://*/*", "http://127.0.0.1/*", "http://localhost/*"]
+}

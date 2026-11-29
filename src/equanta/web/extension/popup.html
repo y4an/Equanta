@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Equanta</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body class="popup">
+  <header class="top">
+    <span class="brand">Equanta</span>
+    <button id="options" class="textbtn" type="button">Options</button>
+  </header>
+  <main>
+    <button id="screen" class="btn" type="button">Screen this page</button>
+    <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+    <section id="result" hidden>
+      <h1 id="title" class="title"></h1>
+      <ul id="lines" class="lines"></ul>
+      <a id="open" class="open" hidden>Open in Equanta</a>
+    </section>
+  </main>
+  <footer>
+    <p id="disclaimer" class="disclaimer">Screening only. Verify tax returns, bank statements, and quality of earnings with a lawyer and accountant before any purchase.</p>
+  </footer>
+</body>
+</html>
