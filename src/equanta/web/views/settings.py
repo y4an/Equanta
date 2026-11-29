@@ -302,6 +302,7 @@ def _connect(keys: list[tuple[str, str, str]], new_key: str | None, csrf: str) -
           <article class="setcard setcard--wide" aria-labelledby="k-h">
             <h3 id="k-h">{icon("key")}Keys</h3>
             <p class="muted">Each key works for one device and can be revoked here. Give it a name you will recognise, such as the browser or the Mac it is for.</p>
+            <p class="muted">Connect the Mac: run <code>equanta login</code> in Terminal. It makes a key for you; there is nothing to copy.</p>
             {_new_key(new_key)}
             <form class="keyform" method="post" action="/settings/keys">
               <input type="hidden" name="csrf" value="{e(csrf)}">

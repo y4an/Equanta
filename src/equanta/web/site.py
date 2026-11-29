@@ -42,6 +42,10 @@ _CSRF_VALUE = re.compile(rf"[0-9a-f]{{{_CSRF_BYTES * 2}}}")
 _CODE = re.compile(r"[A-Za-z0-9._~-]{1,2048}")  # a Google sign-in code
 _HOST = re.compile(r"[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?")
 _ADDRESS = re.compile(r"[0-9A-Fa-f:.]{1,45}")  # an IPv4 or IPv6 address as text
+_PORT_FIRST, _PORT_LAST = 1024, 65535  # a listener port: above the well-known range, up to the last port
+_PORT = re.compile(r"[0-9]{1,5}")  # ASCII digits only
+_STATE = re.compile(r"[A-Za-z0-9_-]{32,64}")  # the Mac's random handoff value (token_urlsafe(32) is 43)
+_LOOPBACK = "http://127.0.0.1"  # where the Mac's login listener runs
 _FORM_TYPE = "application/x-www-form-urlencoded"
 _HTML = "text/html; charset=utf-8"
 
@@ -64,6 +68,7 @@ SIGNIN_DOWN = "Sign-in is unavailable right now. Try again in a moment."
 SECONDS_PER_MINUTE = 60
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
+BAD_CONNECT = "This connect link is not valid. Run `equanta login` again."
 # notices shown after a redirect; the page picks one by a fixed word, never from query text
 SETTINGS_DONE = {
     "revoked": "Key revoked. Anything using it stops working.",
@@ -75,10 +80,12 @@ class _Out:
     """One reply, before the standard headers are added."""
 
     def __init__(self, status: int, body: bytes = b"", ctype: str = _HTML,
-                 headers: list[tuple[str, str]] | None = None, cache: str | None = None):
+                 headers: list[tuple[str, str]] | None = None, cache: str | None = None,
+                 form_to: str = ""):
         self.status, self.body, self.ctype = status, body, ctype
         self.headers = headers or []
         self.cache = cache  # a Cache-Control value; None means no-store
+        self.form_to = form_to  # one extra place a form on this page may post to (the Mac handoff only)
 
 
 class _Stop(Exception):
@@ -299,6 +306,7 @@ class _Site:
             (re.compile(r"/settings/keys"), {"POST": self.create_key}, True),
             (re.compile(r"/settings/keys/([0-9a-f]{16})/revoke"), {"POST": self.revoke_key}, True),
             (re.compile(r"/settings/delete-all"), {"POST": self.delete_all}, True),
+            (re.compile(r"/connect/mac"), {"GET": self.connect_page, "POST": self.connect_approve}, True),
             (re.compile(r"/export"), {"GET": self.export}, True),
             (re.compile(r"/signin"), {"GET": self.signin_page, "POST": self.signin}, False),
             (re.compile(r"/signin/google"), {"POST": self.google_start}, False),
@@ -327,9 +335,11 @@ class _Site:
     def clear_cookie(self, req: _Req, base: str) -> None:
         self.add_cookie(req, base, "", 0)
 
-    def csp(self, nonce: str) -> str:
+    def csp(self, nonce: str, form_to: str = "") -> str:
+        # form_to is only ever set by the Mac handoff page; every other page gets the plain policy
+        form_action = f"'self' {form_to}" if form_to else self.form_action
         return (f"default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; img-src 'self'; "
-                f"connect-src 'self'; form-action {self.form_action}; base-uri 'none'; frame-ancestors 'none'")
+                f"connect-src 'self'; form-action {form_action}; base-uri 'none'; frame-ancestors 'none'")
 
     def own_origin(self, req: _Req) -> str:
         if self.public_origin:
@@ -485,7 +495,7 @@ class _Site:
             ("Content-Type", out.ctype),
             ("Content-Length", str(len(out.body))),
             ("Cache-Control", out.cache or "no-store"),
-            ("Content-Security-Policy", self.csp(req.nonce)),
+            ("Content-Security-Policy", self.csp(req.nonce, out.form_to)),
             ("X-Frame-Options", "DENY"),
             ("X-Content-Type-Options", "nosniff"),
             ("Referrer-Policy", "same-origin"),
@@ -614,6 +624,47 @@ class _Site:
                                  notice="Your new key is shown once. Copy it now; it can't be shown again.")
         self.keys.add(uid, hash_key(raw), label)  # only the hash is kept
         return out
+
+    # --- connect this Mac ---
+
+    @staticmethod
+    def _connect_args(values: dict[str, str]) -> tuple[int, str] | None:
+        """(port, state) when both are well formed, else None."""
+        port, state = values.get("port", ""), values.get("state", "")
+        if not _PORT.fullmatch(port) or not _PORT_FIRST <= int(port) <= _PORT_LAST or not _STATE.fullmatch(state):
+            return None
+        return int(port), state
+
+    def _bad_connect(self, req: _Req) -> _Out:
+        return self.message(req, 400, "Connect link not valid", BAD_CONNECT)
+
+    def _mac_label(self) -> str:
+        return f"Mac ({self.today()})"
+
+    def connect_page(self, req: _Req) -> _Out:
+        args = self._connect_args(req.query())
+        if args is None:
+            return self._bad_connect(req)
+        port, state = args
+        return self.html(self.views.connect.ask(port=port, state=state, label=self._mac_label(),
+                                                account=req.user[1], csrf=req.csrf, nonce=req.nonce))
+
+    def connect_approve(self, req: _Req) -> _Out:
+        args = self._connect_args(req.form())
+        if args is None:
+            return self._bad_connect(req)
+        port, state = args
+        uid = req.user[0]
+        if len(self.keys.list(uid)) >= self.cfg.site.keys_max:
+            return self.message(req, 409, "Too many keys",
+                                f"You have the most keys allowed ({self.cfg.site.keys_max}). "
+                                "Revoke one you no longer use, then run `equanta login` again.",
+                                ("/settings", "Settings"))
+        raw = new_key()
+        # as in create_key: the key is stored only once its page is ready, and a key that fails to store is never shown
+        page = self.views.connect.handoff(port=port, state=state, key=raw, csrf=req.csrf, nonce=req.nonce)
+        self.keys.add(uid, hash_key(raw), self._mac_label())  # only the hash is kept
+        return _Out(200, page.encode("utf-8"), form_to=f"{_LOOPBACK}:{port}")
 
     def revoke_key(self, req: _Req, key_id: str) -> _Out:
         if not is_key_id(key_id) or not self.keys.revoke_id(req.user[0], key_id):  # own keys only
@@ -751,7 +802,7 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               public_origin: str = "", clock: Callable[[], float] = time.time):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
-    `views` has home, portfolio, listing, settings and signin, each with a
+    `views` has home, portfolio, listing, settings, signin and connect, each with a
     render function (the real modules by default). `public_origin`, when set
     (for example "https://equanta.example"), is the site's own address for the
     Google return link and the Origin check; otherwise the Host header is used.

@@ -297,6 +297,9 @@
     if (box.classList.contains('toast')) box.classList.remove('is-on'); else box.remove();
   }));
 
+  /* ---- connect handoff: the form with data-autosubmit posts itself once; its button is the fallback ---- */
+  $$('[data-autosubmit]').forEach((f) => { if (f.tagName === 'FORM') f.submit(); });
+
   /* ---- copy button: copies the text of the element named in data-copy, then a check shows for 1.5 s ---- */
   $$('[data-copy]').forEach((b) => b.addEventListener('click', () => {
     const src = document.getElementById(b.dataset.copy);
