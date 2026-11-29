@@ -122,7 +122,7 @@ def _bank_loan(cfg: Config, notes: Notes | None) -> str:
                         f'<td class="num">{lr.prime_rate + t.spread:.2%}</td></tr>')
             prev = t.up_to
         tiers = ('<div class="tblwrap"><table class="tbl mt-16"><thead><tr><th>Bank loan size</th>'
-                 '<th class="r">Spread over prime</th><th class="r">Rate today</th></tr></thead>'
+                 '<th class="r">Spread over prime</th><th class="r">Rate used</th></tr></thead>'
                  f'<tbody>{"".join(body)}</tbody></table></div>' + _section_note(notes, "loan_rate.tiers"))
     if lr.mode == "fixed":
         tag = f"{_pct(a.down_payment)} down · {a.term_years:g} years · {lr.fixed_rate:.2%}"

@@ -944,3 +944,9 @@ def test_shortlist_size_is_validated():
     data["online"]["shortlist_size"] = 0
     with pytest.raises(ConfigError, match="online.shortlist_size"):
         parse_config(data)
+
+
+def test_rate_column_is_headed_rate_used():
+    out = settings_page()
+    assert "Spread over prime" in out
+    assert '<th class="r">Rate used</th>' in out and "Rate today" not in out
