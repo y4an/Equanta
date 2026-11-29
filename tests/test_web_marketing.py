@@ -252,7 +252,10 @@ def test_privacy_says_exactly_how_unsubscribing_works(priv):
     t = text(priv)
     assert ("Every email we send will have an unsubscribe link and a one-click unsubscribe header. "
             "The link asks you to confirm once; the one-click header removes your address at once. "
-            "Either way your address is deleted from the list, with no sign-in needed.") in t
+            "Either way works with no sign-in needed.") in t
+    assert ("When you unsubscribe, we delete your email address. We keep only a scrambled code made from it, "
+            "which can't be turned back into your address without our secret key, so nobody can add you back "
+            "and we never email you again.") in t
     assert "Copies the owner already downloaded as a CSV export aren't touched by the link." in t
 
 

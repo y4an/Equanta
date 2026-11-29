@@ -62,7 +62,7 @@ def render(*, nonce: str, contact: str, analytics: str = "") -> str:
       <h2>Cookies</h2>
       <p>Most pages on this site that have a form, and its short error pages, set one cookie, called __Host-eq_csrf. It checks that a form was sent from this site. It holds a random value and no personal data, and it lasts 30 days. {cookie_claim} Signing in to the private site sets two more cookies to keep you signed in; using the early-access form does not.</p>
       <h2>Why we keep your email</h2>
-      <p>We'll only email you about Equanta's early access and launch. We haven't sent any emails yet. Every email we send will have an unsubscribe link and a one-click unsubscribe header. The link asks you to confirm once; the one-click header removes your address at once. Either way your address is deleted from the list, with no sign-in needed. Copies the owner already downloaded as a CSV export aren't touched by the link.</p>
+      <p>We'll only email you about Equanta's early access and launch. We haven't sent any emails yet. Every email we send will have an unsubscribe link and a one-click unsubscribe header. The link asks you to confirm once; the one-click header removes your address at once. Either way works with no sign-in needed. When you unsubscribe, we delete your email address. We keep only a scrambled code made from it, which can't be turned back into your address without our secret key, so nobody can add you back and we never email you again. Copies the owner already downloaded as a CSV export aren't touched by the link.</p>
       <h2>Where your email is stored</h2>
       <p>With our hosting and database providers. We never sell or share your email.</p>
       {removal_block}
