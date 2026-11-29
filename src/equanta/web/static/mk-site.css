@@ -81,6 +81,7 @@ p { text-wrap: pretty; }
   border: 1px solid transparent; border-radius: var(--r-btn); background: var(--bg); color: var(--fg);
   font: 500 16px/1 var(--sans); white-space: nowrap; cursor: pointer;
   transition: background-color var(--m-out) var(--ease), transform var(--m-out) var(--ease); }
+.btn[hidden] { display: none; } /* the privacy page's opt-out button shows only once its script runs */
 .on-blue .btn, .nav .btn { --bg: #fff; --fg: var(--ink); }
 @media (hover: hover) and (pointer: fine) {
   [data-motion] .btn:hover { background: color-mix(in srgb, var(--bg) 86%, var(--ink)); transform: translateY(-1px); transition-duration: var(--m-in); }

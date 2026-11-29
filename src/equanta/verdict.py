@@ -8,7 +8,7 @@ from .models import ScoreResult
 from .portfolio import safe_url
 from .ratings import RATED_FACTORS, norm_url, rated_count
 
-MOVE, CALL, WATCH, PASS = "Move quickly", "Worth a call", "Keep watching", "Likely a pass"
+MOVE, CALL, WATCH, PASS = "Strong on paper", "Worth a call", "Keep watching", "Likely a pass"
 MEANINGS = {
     MOVE: "strong on every count; competition likely",
     CALL: "promising, a few things to check first",
