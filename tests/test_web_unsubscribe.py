@@ -11,12 +11,13 @@ import re
 import pytest
 
 from conftest import DEFAULT
-from equanta.web.early_access import MemoryDoNotEmail, MemoryEarlyAccess, unsubscribe_key
+from equanta.web.early_access import MemoryDoNotEmail, MemoryEarlyAccess, unsubscribe_key, unsubscribe_tag
 from test_web_early_access import ROWS, STORED, WHO, make, send
 from test_web_site import EMAIL, SECRET
 
 KEY = unsubscribe_key(SECRET, STORED)
-PATH = f"/unsubscribe/{KEY}"
+TAG = unsubscribe_tag(SECRET, KEY)
+PATH = f"/unsubscribe/{KEY}/{TAG}"
 LIMIT = DEFAULT.site.unsubscribe_max_per_window
 WINDOW = DEFAULT.site.unsubscribe_window_seconds
 ONE_CLICK = b"List-Unsubscribe=One-Click"
@@ -32,6 +33,11 @@ def listed(**kw):
     send(env.browser(), {"email": WHO})
     assert store.recipients() == [(STORED, KEY)]
     return env, store
+
+
+def link(key, secret=SECRET):
+    """The link for a key with its real tag."""
+    return f"/unsubscribe/{key}/{unsubscribe_tag(secret, key)}"
 
 
 def plain(r):
@@ -97,9 +103,10 @@ def test_get_has_no_sign_in_no_cookie_and_no_hidden_extras():
 
 def test_get_says_the_same_for_a_key_that_is_not_on_the_list():
     env, _ = listed()
-    other = env.browser().get(f"/unsubscribe/{'0' * 64}")
-    assert (other.status, norm(other.body).replace("0" * 64, "K")) == (
-        200, norm(env.browser().get(PATH).body).replace(KEY, "K"))
+    other = env.browser().get(link("0" * 64))
+    mine = env.browser().get(PATH)
+    assert (other.status, norm(other.body).replace("0" * 64, "K").replace(unsubscribe_tag(SECRET, "0" * 64), "T")) == (
+        200, norm(mine.body).replace(KEY, "K").replace(TAG, "T"))
 
 
 def test_keep_me_on_the_list_is_a_plain_link_that_changes_nothing():
@@ -174,14 +181,16 @@ def test_unknown_used_and_valid_keys_get_the_same_reply():
     env, store = listed()
     replies = []
     for key in (KEY, KEY, "0" * 64):  # valid, then used, then never there
-        r = one_click(env.browser(), path=f"/unsubscribe/{key}")
-        replies.append((r.status, norm(plain(r)).replace(key, "K"), r.header("Cache-Control"), r.header("Referrer-Policy")))
+        r = one_click(env.browser(), path=link(key))
+        replies.append((r.status, norm(plain(r)).replace(key, "K").replace(unsubscribe_tag(SECRET, key), "T"), r.header("Cache-Control"), r.header("Referrer-Policy")))
     assert replies[0] == replies[1] == replies[2]
     assert replies[0][0] == 200 and "You're unsubscribed." in replies[0][1]
 
 
 @pytest.mark.parametrize("bad", ["", "abc", "0" * 63, "0" * 65, "A" * 64, "g" * 64, "0" * 63 + "/", "0" * 63 + "%2e",
-                                 KEY + "/", "..", "%2e%2e"])
+                                 KEY + "/", "..", "%2e%2e", KEY, f"{KEY}/", f"{KEY}/{TAG}/", f"{KEY}/{TAG[:-1]}",
+                                 f"{KEY}/{TAG}0", f"{KEY}/{TAG.upper()}", f"{KEY}/{'g' * 32}", f"{KEY}//{TAG}",
+                                 f"{KEY}/{TAG}%2e", f"{KEY}/{KEY}"])
 @pytest.mark.parametrize("method", ["GET", "POST"])
 def test_a_malformed_key_is_a_404(bad, method):
     env, store = listed()
@@ -201,7 +210,7 @@ def test_other_methods_are_not_allowed_and_send_no_referrer_and_no_cookie():
         assert r.header("Cache-Control") == "no-store"
 
 
-@pytest.mark.parametrize("path", ["/unsubscribe/nope", "/unsubscribe/", f"/unsubscribe/{KEY}/x"])
+@pytest.mark.parametrize("path", ["/unsubscribe/nope", "/unsubscribe/", f"/unsubscribe/{KEY}/x", f"/unsubscribe/{KEY}"])
 def test_the_404_for_this_path_sends_no_referrer_and_no_cookie(path):
     env, _ = listed()
     r = env.browser().get(path)
@@ -310,7 +319,7 @@ def test_many_one_click_posts_from_one_address_all_succeed():
     b = env.browser()
     for i in range(LIMIT * 3):
         key = KEY if i == 0 else f"{i:064x}"
-        r = one_click(b, path=f"/unsubscribe/{key}")
+        r = one_click(b, path=link(key))
         assert r.status == 200 and "You're unsubscribed." in plain(r)
     assert store.all() == []  # the real one was removed on the first
 
@@ -484,10 +493,10 @@ def test_a_second_click_after_the_row_is_gone_is_still_done():
 
 def test_a_key_that_matches_no_row_is_not_stored_so_forged_keys_cannot_fill_the_list():
     env, store = listed()
-    r = one_click(env.browser(), path=f"/unsubscribe/{'0' * 64}")
+    r = one_click(env.browser(), path=link("0" * 64))
     assert r.status == 200 and "You're unsubscribed." in plain(r)  # the same page for any well-formed key
     for i in range(50):
-        one_click(env.browser(), path=f"/unsubscribe/{i + 1:064x}")
+        one_click(env.browser(), path=link(f"{i + 1:064x}"))
     assert env.dne._keys == {}  # nothing was added
     assert [e for e, _ in store.all()] == [STORED]
 

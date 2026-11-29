@@ -846,3 +846,14 @@ def test_schema_has_the_do_not_email_table_locked():
     assert "alter table do_not_email enable row level security" in sql
     revoke = re.search(r"revoke all on table ([^;]*) from anon, authenticated;", sql).group(1)
     assert "do_not_email" in revoke and "early_access" in revoke
+
+
+def test_schema_remembers_a_key_when_a_row_is_deleted_by_hand():
+    sql = re.sub(r"\s+", " ", _schema().lower())
+    assert "create or replace function early_access_remember_unsub() returns trigger" in sql
+    assert re.search(r"create trigger early_access_remember_unsub after delete on early_access for each row "
+                     r"execute function early_access_remember_unsub\(\)", sql)
+    assert "insert into do_not_email (unsub_key) values (old.unsub_key) on conflict do nothing" in sql
+    assert "revoke all on function early_access_remember_unsub() from public, anon, authenticated" in sql
+    # safe to run again
+    assert "drop trigger if exists early_access_remember_unsub on early_access" in sql

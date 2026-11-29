@@ -36,8 +36,8 @@ from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
 from .views.common import plural
-from .early_access import (UNSUB_KEY, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail, MemoryEarlyAccess,
-                           unsubscribe_key)
+from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
+                           MemoryEarlyAccess, tag_ok, unsubscribe_key)
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
@@ -379,7 +379,7 @@ class _Site:
             (re.compile(r"/"), {"GET": self.root}, False),
             (re.compile(r"/early-access"), {"POST": self.request_access}, False),
             (re.compile(r"/privacy"), {"GET": self.privacy_page}, False),
-            (re.compile(rf"/unsubscribe/({UNSUB_KEY.pattern})"),
+            (re.compile(rf"/unsubscribe/({UNSUB_KEY.pattern})/({UNSUB_TAG.pattern})"),
              {"GET": self.unsubscribe_page, "POST": self.unsubscribe_now}, False),
             (re.compile(r"/portfolio"), {"GET": self.portfolio_page}, True),
             (re.compile(rf"/listing/{ints}"), {"GET": self.listing_page}, True),
@@ -877,9 +877,7 @@ class _Site:
             return out
         key = self.unsub_key(email)
         try:
-            if self.do_not_email.has(key):  # unsubscribed before: keep nothing, and look like any other sign-up
-                return self.redirect("/?requested=1")
-            self.early_access.add(email, _stamp(self.clock()), key)  # a repeat is quietly a success
+            self._keep_sign_up(email, key)
         except EarlyAccessFull:  # at the size cap: nothing is stored
             _LOG.warning("early access list is full")
             self.early_limiter.refund(keys, stamp)
@@ -889,6 +887,29 @@ class _Site:
             self.early_limiter.refund(keys, stamp)
             return self._marketing(req, error=EARLY_DOWN, status=502)
         return self.redirect("/?requested=1")
+
+    def _keep_sign_up(self, email: str, key: str) -> None:
+        """Store the sign-up unless this key is on do_not_email. The visitor sees the same page either way.
+
+        Both paths do the same kind of store work (about three reads and a write), so how long the reply
+        takes does not say whether an address unsubscribed. A listed address keeps nothing; the extra
+        calls are real work, not padding: look for a stray row to remove, and write the key again (a
+        repeat is ignored, the first date stays).
+
+        A sign-up can race an unsubscribe: it finds the key not listed, the unsubscribe lists the key and
+        deletes the row, and then the sign-up adds the row again. So after adding, the list is read again
+        and a row whose key is now listed is removed."""
+        when = _stamp(self.clock())
+        if self.do_not_email.has(key):
+            stray = self.early_access.has_key(key)
+            self.do_not_email.add(key, when)
+            self.do_not_email.has(key)
+            if stray:
+                self.early_access.remove_key(key)
+            return
+        self.early_access.add(email, when, key)  # a repeat is quietly a success
+        if self.do_not_email.has(key):
+            self.early_access.remove_key(key)
 
     def unsub_key(self, email: str) -> str:
         return unsubscribe_key(self.secret, email)
@@ -925,24 +946,31 @@ class _Site:
         out.headers.append(("Retry-After", str(wait)))
         return out
 
-    def unsubscribe_page(self, req: _Req, key: str) -> _Out:
-        """The link in an email: asks once, removes nothing (mail scanners and previews fetch GET links)."""
+    def unsubscribe_page(self, req: _Req, key: str, tag: str) -> _Out:
+        """The link in an email: asks once, removes nothing (mail scanners and previews fetch GET links).
+        The page never reads a store, so it is the same for any well-formed key and tag: showing it
+        for a forged tag tells nobody whether a tag is real. The POST does the checking."""
         busy = self._unsub_busy(req)
         if busy:
             return busy
-        buttons = (f'<div class="btn-row"><form method="post" action="/unsubscribe/{key}">'
+        buttons = (f'<div class="btn-row"><form method="post" action="/unsubscribe/{key}/{tag}">'
                    f'<button class="btn" type="submit">Yes, unsubscribe</button></form>'
                    f'<a class="btn" href="/">Keep me on the list</a></div>')
         return self._unsub_out(req, 200, "Are you sure?", UNSUB_ASK, buttons)
 
-    def unsubscribe_now(self, req: _Req, key: str) -> _Out:
+    def unsubscribe_now(self, req: _Req, key: str, tag: str) -> _Out:
         """Removes the row at once. Same page whether the key was on the list, used already, or never there.
         Never rate-limited (see _unsub_busy).
+
+        A link whose tag does not belong to its key was not made by us: it gets the same page, with no
+        store call, so forged POSTs (which are never limited) cost no lookups. The check is constant-time.
 
         Order matters. If a row holds this key, the key goes on do_not_email first and the row is deleted
         second: a failure in between leaves the person on both lists, so they are never mailed, and we say
         "try again" (a retry is safe). Deleting first could lose the key and let anyone add them back. A key
         that matches no row is not stored, so forged keys cannot fill the list; the page is the same."""
+        if not tag_ok(self.secret, key, tag):
+            return self._unsub_out(req, 200, "You're unsubscribed.", UNSUB_DONE)
         try:
             if self.early_access.has_key(key):
                 self.do_not_email.add(key, _stamp(self.clock()))

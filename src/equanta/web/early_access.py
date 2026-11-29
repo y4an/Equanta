@@ -40,6 +40,28 @@ def unsubscribe_key(secret: bytes, email: str) -> str:
     return hmac.new(secret, b"unsubscribe\0" + email.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
 
 
+# The tag in a link is the first 16 bytes (128 bits) of an HMAC-SHA256, in lower-case hex. Forging one
+# online needs about 2**128 guesses, far beyond any rate a server can take, and the link stays short.
+# Not a tunable: changing it breaks every link already mailed.
+UNSUB_TAG_BYTES = 16
+UNSUB_TAG = re.compile(rf"[0-9a-f]{{{UNSUB_TAG_BYTES * 2}}}")
+
+
+def unsubscribe_tag(secret: bytes, key: str) -> str:
+    """The self-check in an unsubscribe link, made from the key. Its own prefix keeps it apart from
+    the key itself and from every other value made with the site secret. The server can tell a forged
+    link from a real one without asking a store."""
+    mac = hmac.new(secret, b"unsubscribe-tag\0" + key.encode("ascii", "replace"), hashlib.sha256)
+    return mac.digest()[:UNSUB_TAG_BYTES].hex()
+
+
+def tag_ok(secret: bytes, key: str, tag: str) -> bool:
+    """Does this tag belong to this key? Constant-time, and False for anything but a well-formed tag."""
+    if not (is_unsub_key(key) and isinstance(tag, str) and UNSUB_TAG.fullmatch(tag)):
+        return False
+    return hmac.compare_digest(unsubscribe_tag(secret, key).encode("ascii"), tag.encode("ascii"))
+
+
 def is_unsub_key(text) -> bool:
     return isinstance(text, str) and UNSUB_KEY.fullmatch(text) is not None
 

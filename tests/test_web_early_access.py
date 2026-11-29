@@ -6,8 +6,10 @@ The pages are fakes here; the real ones are written separately.
 import dataclasses
 import logging
 import os
+import secrets
 import stat
 import threading
+import types
 import urllib.parse
 
 import pytest
@@ -989,13 +991,16 @@ def test_a_live_site_must_name_its_owners():
     make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, owners=[EMAIL])
 
 
-def test_the_preview_keeps_opt_outs_in_their_own_private_file(tmp_path):
+def test_the_preview_keeps_opt_outs_in_their_own_private_file(tmp_path, monkeypatch):
     import json
     from equanta.web import preview
     from equanta.web.early_access import DO_NOT_EMAIL_FILE
     from test_web_site import Browser
     folder = tmp_path / "copy"
     folder.mkdir()
+    secret = b"p" * 32  # the preview's secret is random each run; pin it to build the link's tag
+    monkeypatch.setattr(preview, "secrets", types.SimpleNamespace(token_urlsafe=secrets.token_urlsafe,
+                                                                  token_bytes=lambda n: secret))
     p = preview.build_preview(folder, DEFAULT, "")
     b = Browser(p.app, host="127.0.0.1:8765")
 
@@ -1005,7 +1010,9 @@ def test_the_preview_keeps_opt_outs_in_their_own_private_file(tmp_path):
 
     assert sign_up().status == 303
     key = FileEarlyAccess(folder, ROWS).recipients()[0][1]
-    assert b.request("POST", f"/unsubscribe/{key}", raw=b"", headers={"origin": None}).status == 200
+    from equanta.web.early_access import unsubscribe_tag
+    assert b.request("POST", f"/unsubscribe/{key}/{unsubscribe_tag(secret, key)}", raw=b"",
+                     headers={"origin": None}).status == 200
     assert FileEarlyAccess(folder, ROWS).all() == []
     rows = json.loads((folder / DO_NOT_EMAIL_FILE).read_text())
     assert [r[0] for r in rows] == [key] and STORED not in (folder / DO_NOT_EMAIL_FILE).read_text()

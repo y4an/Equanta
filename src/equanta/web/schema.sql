@@ -65,6 +65,26 @@ create table if not exists do_not_email (
 );
 alter table do_not_email enable row level security;
 
+-- Deleting an early_access row by hand (for example in the Supabase table editor) must not let the person
+-- be added back or mailed, so any delete of a row that has a key puts that key on do_not_email, whoever
+-- or whatever does the delete. The app's own unsubscribe already lists the key first; this repeat is
+-- ignored (on conflict do nothing), so the first date stays. Only a well-formed key is copied.
+-- Note: a row deleted just to erase a test sign-up leaves its scrambled key behind too, so that address
+-- cannot sign up again. Take its key off do_not_email by hand if that was not wanted.
+create or replace function early_access_remember_unsub() returns trigger
+language plpgsql set search_path = public as $$
+begin
+    if old.unsub_key ~ '^[0-9a-f]{64}$' then
+        insert into do_not_email (unsub_key) values (old.unsub_key) on conflict do nothing;
+    end if;
+    return old;
+end;
+$$;
+revoke all on function early_access_remember_unsub() from public, anon, authenticated;
+drop trigger if exists early_access_remember_unsub on early_access;
+create trigger early_access_remember_unsub after delete on early_access
+    for each row execute function early_access_remember_unsub();
+
 -- Supabase grants new public tables to anon and authenticated by default.
 -- Take that away, so row level security is not the only lock.
 revoke all on table portfolios, api_keys, usage, early_access, connect_used, do_not_email from anon, authenticated;

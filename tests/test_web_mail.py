@@ -9,11 +9,14 @@ import pytest
 
 import equanta.web.mail as mail
 from conftest import DEFAULT
-from equanta.web.early_access import MemoryDoNotEmail, MemoryEarlyAccess, unsubscribe_key
+from equanta.web.early_access import (MemoryDoNotEmail, MemoryEarlyAccess, tag_ok, unsubscribe_key,
+                                      unsubscribe_tag)
 from equanta.web.mail import MailError, MemoryMailer, compose_early_access, send_early_access
 
 EMAIL = "a@example.com"
-KEY = unsubscribe_key(b"s" * 32, EMAIL)
+SECRET = b"s" * 32
+KEY = unsubscribe_key(SECRET, EMAIL)
+LINK = f"/unsubscribe/{KEY}/{unsubscribe_tag(SECRET, KEY)}"
 ORIGIN = "https://equanta.example"
 POSTAL = "1 Example Street, Springfield 00000"
 CONTACT = "hello@equanta.example"
@@ -22,7 +25,7 @@ REASON = "You're getting this because you asked for Equanta early access."
 
 def compose(**over):
     args = dict(email=EMAIL, key=KEY, subject="Equanta is open", text="Hello.\n",
-                origin=ORIGIN, postal_address=POSTAL, contact=CONTACT)
+                origin=ORIGIN, postal_address=POSTAL, contact=CONTACT, secret=SECRET)
     args.update(over)
     return compose_early_access(args.pop("email"), args.pop("key"), args.pop("subject"), args.pop("text"), **args)
 
@@ -35,7 +38,7 @@ def body(msg):
 
 def test_message_has_both_unsubscribe_headers():
     msg = compose()
-    assert msg["List-Unsubscribe"] == f"<{ORIGIN}/unsubscribe/{KEY}>"
+    assert msg["List-Unsubscribe"] == f"<{ORIGIN}{LINK}>"
     assert msg["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"  # RFC 8058
 
 
@@ -46,7 +49,7 @@ def test_message_addresses_and_subject():
 
 def test_body_ends_with_the_link_the_postal_address_and_why():
     lines = body(compose(text="Hello.")).rstrip("\n").split("\n")
-    assert lines[-3:] == [f"Unsubscribe: {ORIGIN}/unsubscribe/{KEY}", POSTAL, REASON]
+    assert lines[-3:] == [f"Unsubscribe: {ORIGIN}{LINK}", POSTAL, REASON]
     assert lines[0] == "Hello."
 
 
@@ -65,7 +68,7 @@ def test_a_local_http_origin_is_allowed_only_behind_the_test_only_argument():
         with pytest.raises(MailError, match="origin"):
             compose(origin=origin)  # production paths always need https
         msg = compose(origin=origin, allow_insecure_for_tests=True)
-        assert msg["List-Unsubscribe"] == f"<{origin}/unsubscribe/{KEY}>"
+        assert msg["List-Unsubscribe"] == f"<{origin}{LINK}>"
 
 
 def test_the_test_only_argument_never_allows_a_non_local_http_origin():
@@ -79,10 +82,11 @@ def test_the_sender_has_no_way_to_allow_http():
     store.add(EMAIL, "t", KEY)
     with pytest.raises(TypeError):
         send_early_access(store, MemoryMailer(), "s", "t", origin="http://localhost", postal_address=POSTAL,
-                          contact=CONTACT, do_not_email=MemoryDoNotEmail(), allow_insecure_for_tests=True)
+                          contact=CONTACT, secret=SECRET, do_not_email=MemoryDoNotEmail(),
+                          allow_insecure_for_tests=True)
     with pytest.raises(MailError, match="origin"):
         send_early_access(store, MemoryMailer(), "s", "t", origin="http://localhost", postal_address=POSTAL,
-                          contact=CONTACT, do_not_email=MemoryDoNotEmail())
+                          contact=CONTACT, secret=SECRET, do_not_email=MemoryDoNotEmail())
 
 
 # --- what it refuses ---
@@ -139,7 +143,7 @@ def stored(*rows):
 
 def send(store, mailer, **over):
     args = dict(subject="Equanta is open", text="Hello.\n", origin=ORIGIN, postal_address=POSTAL, contact=CONTACT,
-                do_not_email=MemoryDoNotEmail())
+                secret=SECRET, do_not_email=MemoryDoNotEmail())
     args.update(over)
     return send_early_access(store, mailer, **args)
 
@@ -152,7 +156,7 @@ def test_send_goes_to_every_keyed_row_and_skips_keyless_ones():
     assert (counts.sent, counts.skipped) == (2, 1) and tuple(counts) == (2, 1)
     assert [m["To"] for m in mailer.sent] == [EMAIL, "b@example.com"]
     assert [m["List-Unsubscribe"] for m in mailer.sent] == [
-        f"<{ORIGIN}/unsubscribe/{KEY}>", f"<{ORIGIN}/unsubscribe/{other}>"]  # each one its own link
+        f"<{ORIGIN}{LINK}>", f"<{ORIGIN}/unsubscribe/{other}/{unsubscribe_tag(SECRET, other)}>"]  # each one its own link
 
 
 def test_every_sent_message_can_be_unsubscribed_from():
@@ -161,7 +165,7 @@ def test_every_sent_message_can_be_unsubscribed_from():
     send(store, mailer)
     (msg,) = mailer.sent
     assert msg["List-Unsubscribe"] and msg["List-Unsubscribe-Post"]
-    assert f"{ORIGIN}/unsubscribe/{KEY}" in body(msg)
+    assert f"{ORIGIN}{LINK}" in body(msg)
 
 
 def test_send_refuses_everything_while_the_postal_address_is_blank():
@@ -245,7 +249,7 @@ def test_send_skips_anyone_on_the_do_not_email_list_and_counts_them_as_skipped()
 def test_send_cannot_be_called_without_the_do_not_email_list():
     with pytest.raises(TypeError):
         send_early_access(stored((EMAIL, KEY)), MemoryMailer(), "s", "t", origin=ORIGIN, postal_address=POSTAL,
-                          contact=CONTACT)
+                          contact=CONTACT, secret=SECRET)
 
 
 def test_an_unreadable_do_not_email_list_stops_the_send_before_that_message():
@@ -262,3 +266,35 @@ def test_an_unreadable_do_not_email_list_stops_the_send_before_that_message():
 def test_the_module_keeps_the_launch_todo():
     assert "confirm by email before anyone is mailed" in " ".join(mail.__doc__.split())
     assert "A confirmed sign-up is the only thing that may take a key off do_not_email." in " ".join(mail.__doc__.split())
+
+
+# --- the tag in every link ---
+
+def test_the_link_and_the_one_click_header_carry_a_valid_tag():
+    import re
+    msg = compose()
+    for link in (msg["List-Unsubscribe"].strip("<>"), re.search(r"Unsubscribe: (\S+)", body(msg)).group(1)):
+        found = re.fullmatch(re.escape(ORIGIN) + r"/unsubscribe/([0-9a-f]{64})/([0-9a-f]{32})", link)
+        assert found and found.group(1) == KEY
+        assert tag_ok(SECRET, KEY, found.group(2))
+    assert msg["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+
+
+def test_every_message_from_a_send_has_its_own_valid_tag():
+    import re
+    other = unsubscribe_key(SECRET, "b@example.com")
+    mailer = MemoryMailer()
+    send(stored((EMAIL, KEY), ("b@example.com", other)), mailer)
+    for msg, key in zip(mailer.sent, (KEY, other)):
+        key_, tag = re.fullmatch(r"<.*/unsubscribe/(\w+)/(\w+)>", msg["List-Unsubscribe"]).groups()
+        assert key_ == key and tag_ok(SECRET, key, tag)
+
+
+@pytest.mark.parametrize("secret", [None, b"", "text"])
+def test_a_message_cannot_be_built_without_the_secret(secret):
+    with pytest.raises(MailError, match="secret"):
+        compose(secret=secret)
+
+
+def test_a_different_secret_makes_a_different_tag():
+    assert compose(secret=b"t" * 32)["List-Unsubscribe"] != compose()["List-Unsubscribe"]
