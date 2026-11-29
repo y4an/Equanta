@@ -1,0 +1,49 @@
+"""The privacy page for the early-access list: same top bar and footer as the
+signed-out page, one plain column of text.
+
+contact comes from the site's settings and is shown as a mailto link. When it
+is empty the removal line is left out entirely, never printed as a placeholder.
+"""
+
+from urllib.parse import quote
+
+from .common import e
+from .marketing import document, footer
+
+TITLE = "Privacy · Equanta"
+DESCRIPTION = "What the Equanta early-access form collects, why, where it is kept, and how to be removed."
+
+
+def _removal(contact: str) -> str:
+    contact = contact.strip()
+    if not contact:
+        return ""
+    # quote() keeps the address one mailto target (no extra headers or recipients); e() escapes both.
+    href = "mailto:" + quote(contact, safe="@.+-_")
+    return f'<p>Email <a class="link" href="{e(href)}">{e(contact)}</a> and we\'ll remove your address.</p>'
+
+
+def render(*, nonce: str, contact: str) -> str:
+    removal = _removal(contact)
+    removal_block = (f'<h2>Removing your email</h2>\n      {removal}' if removal else "")
+    main = f"""<main id="top" class="doc">
+  <section class="doc__page" aria-labelledby="privacy-h">
+    <div class="wrap doc__wrap">
+      <h1 id="privacy-h">Privacy for the early-access list</h1>
+      <p class="doc__meta">Last updated 29 November 2026. This page covers the early-access form on the Equanta home page.</p>
+      <h2>What this form collects</h2>
+      <p>Your email address and the time you asked. Nothing else from this form.</p>
+      <p>We also use your connection's IP address briefly to limit abuse; we don't store it.</p>
+      <h2>Why we keep your email</h2>
+      <p>We'll only email you about Equanta's early access and launch. Every email from us says how to stop them.</p>
+      <h2>Where your email is stored</h2>
+      <p>With our hosting and email providers. We never sell or share your email.</p>
+      {removal_block}
+      <h2>Screening only</h2>
+      <p>Equanta screens business listings from the numbers they state. It is not financial advice.</p>
+      <p class="doc__back"><a class="link" href="/">Back to Equanta</a></p>
+    </div>
+  </section>
+</main>"""
+    return document(nonce=nonce, title=TITLE, description=DESCRIPTION, og_title=TITLE,
+                    og_description=DESCRIPTION, page="privacy", main=main, foot=footer())

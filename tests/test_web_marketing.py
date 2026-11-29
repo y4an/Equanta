@@ -1,0 +1,240 @@
+"""The signed-out page and /privacy: the form contract, the strict CSP rules,
+escaping, and the sample figures the page shows (checked against the real
+pipeline, so the page cannot drift from what the product prints)."""
+
+import html as htmllib
+import re
+from pathlib import Path
+
+import pytest
+
+from conftest import DEFAULT
+from equanta.ingest import read_listings
+from equanta.report import DISCLAIMER
+from equanta.scoring import factor_parts, score_all
+from equanta.web.views import marketing, privacy
+from equanta.web.views.layout import STATEMENT
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "fixtures" / "sample_listings.csv"
+STATIC = ROOT / "src" / "equanta" / "web" / "static"
+NONCE = "n0nce-abc123"
+CSRF = "csrf-token-xyz"
+MK_NAME = re.compile(r"mk-[a-z0-9-]+\.(css|js|svg|png|jpg|webp|woff2)")  # what the server serves
+
+
+def page(**kw) -> str:
+    return marketing.render(csrf=CSRF, nonce=NONCE, **kw)
+
+
+def text(doc: str) -> str:
+    """Visible-ish text: tags out, entities decoded, whitespace folded."""
+    doc = re.sub(r"<!--.*?-->", " ", doc, flags=re.S)
+    return re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", doc)))
+
+
+def forms(doc: str) -> list[str]:
+    return re.findall(r"<form\b.*?</form>", doc, flags=re.S)
+
+
+@pytest.fixture(scope="module")
+def home() -> str:
+    return page()
+
+
+@pytest.fixture(scope="module")
+def priv() -> str:
+    return privacy.render(nonce=NONCE, contact="hello@equanta.example")
+
+
+# ---------------------------------------------------------------- both views render
+
+def test_both_views_are_full_documents(home, priv):
+    for doc in (home, priv):
+        assert doc.startswith("<!doctype html>")
+        assert '<html lang="en"' in doc and doc.rstrip().endswith("</html>")
+        assert doc.count("<main") == 1 and '<main id="top"' in doc
+        assert '<meta name="viewport"' in doc and "<title>" in doc and '<meta name="description"' in doc
+    assert "<h1" in home and "Listing screener for" in home
+    assert "<title>Privacy · Equanta</title>" in priv
+
+
+def test_disclaimer_verbatim(home, priv):
+    # in the footer and once near the verdicts; the footer of /privacy too
+    assert home.count(htmllib.escape(DISCLAIMER)) >= 2
+    assert DISCLAIMER in text(home) and DISCLAIMER in text(priv)
+    assert STATEMENT in text(home) and STATEMENT in text(priv)
+    assert "not affiliated with Equanta" in text(home)
+
+
+# ---------------------------------------------------------------- the form contract (brief section 7)
+
+def test_form_contract(home):
+    fs = forms(home)
+    assert len(fs) == 2  # the hero and the close
+    for f in fs:
+        assert re.search(r'<form\b[^>]*\bmethod="post"', f)
+        assert re.search(r'<form\b[^>]*\baction="/early-access"', f)
+        assert f'<input type="hidden" name="csrf" value="{CSRF}">' in f
+        email = re.search(r'<input\b[^>]*\bname="email"[^>]*>', f).group(0)
+        assert 'type="email"' in email and 'autocomplete="email"' in email
+        eid = re.search(r'id="([^"]+)"', email).group(1)
+        assert re.search(rf'<label\b[^>]*for="{eid}"[^>]*>Email</label>', f)  # a label you can see
+        # the honeypot: named company, out of the tab order, no autofill, in an aria-hidden wrapper
+        hp = re.search(r'<div class="access__hp" aria-hidden="true">(.*?)</div>', f, flags=re.S).group(1)
+        company = re.search(r'<input\b[^>]*\bname="company"[^>]*>', hp).group(0)
+        assert 'tabindex="-1"' in company and 'autocomplete="off"' in company
+        assert "Request early access</button>" in f
+        assert 'href="/privacy"' in f
+    ids = re.findall(r'\bid="([^"]+)"', home)
+    assert len(ids) == len(set(ids)), "every id on the page is unique"
+
+
+def test_honeypot_hidden_by_a_class_not_inline_style(home):
+    css = (STATIC / "mk-site.css").read_text()
+    assert re.search(r"\.access__hp\s*\{[^}]*left:\s*-10000px", css)
+
+
+def test_done_state_replaces_both_forms(home):
+    done = page(state="done", error="ignored")
+    assert forms(done) == []
+    assert 'name="email"' not in done and 'name="company"' not in done
+    t = text(done)
+    assert t.count("Your early-access request is in.") == 2
+    assert "ignored" not in t  # no error, and no email echoed back
+    assert 'role="status"' in done
+
+
+def test_unknown_state_is_the_default(home):
+    assert page(state="weird") == home
+
+
+def test_error_shown_under_each_email_field_and_escaped():
+    bad = page(error='Bad <b>"email"</b> & more')
+    assert '<b>"email"' not in bad
+    assert bad.count("Bad &lt;b&gt;&quot;email&quot;&lt;/b&gt; &amp; more") == 2
+    for f in forms(bad):
+        email = re.search(r'<input\b[^>]*\bname="email"[^>]*>', f).group(0)
+        assert 'aria-invalid="true"' in email
+        eid = re.search(r'id="([^"]+)"', email).group(1)
+        assert f'{eid}-error' in email  # aria-describedby names the error line
+        assert re.search(rf'id="{eid}-error"[^>]*>Bad &lt;b&gt;', f)
+    assert 'aria-invalid' not in page()
+
+
+def test_csrf_and_nonce_are_escaped():
+    doc = marketing.render(csrf='"><script>x</script>', nonce='"><x')
+    assert "<script>x</script>" not in doc and '"><x' not in doc
+    assert "&quot;&gt;&lt;script&gt;" in doc
+
+
+# ---------------------------------------------------------------- the strict CSP
+
+@pytest.mark.parametrize("which", ["home", "priv"])
+def test_nothing_inline_but_nonced_scripts(which, home, priv):
+    doc = home if which == "home" else priv
+    assert not re.search(r"\sstyle\s*=", doc), "no inline style attributes"
+    assert "<style" not in doc
+    assert not re.search(r"\son[a-z]+\s*=", doc), "no inline event handlers"
+    scripts = re.findall(r"<script\b[^>]*>", doc)
+    assert scripts
+    for tag in scripts:
+        assert f'nonce="{NONCE}"' in tag
+        src = re.search(r'src="([^"]+)"', tag)
+        if src:
+            assert src.group(1).startswith("/static/mk-")
+
+
+@pytest.mark.parametrize("which", ["home", "priv"])
+def test_no_external_urls(which, home, priv):
+    doc = home if which == "home" else priv
+    for attr, url in re.findall(r'\b(href|src|action|content)="([^"]*)"', doc):
+        if attr == "content" and not url.startswith(("http", "//")):
+            continue
+        assert not url.startswith(("http:", "https:", "//", "data:")), (attr, url)
+        if attr in ("href", "src", "action"):
+            assert url.startswith(("/", "#", "mailto:")), (attr, url)
+
+
+@pytest.mark.parametrize("which", ["home", "priv"])
+def test_no_internal_names(which, home, priv):
+    doc = home if which == "home" else priv
+    for word in ("/equanta", ".reports", "CLAUDE.md", "Chairman", "BOARD", "worktree", "localhost"):
+        assert word not in doc, word
+
+
+def test_static_files_exist_and_match_the_served_pattern(home, priv):
+    for doc in (home, priv):
+        for name in re.findall(r'/static/([^"#?]+)', doc):
+            assert (STATIC / name).is_file(), name
+            assert name == "favicon.svg" or MK_NAME.fullmatch(name), name
+    for path in STATIC.glob("mk-*"):
+        assert MK_NAME.fullmatch(path.name), path.name
+
+
+def test_module_imports_stay_in_the_static_folder():
+    for path in STATIC.glob("mk-*.js"):
+        js = path.read_text()
+        for spec in re.findall(r"""(?:import\s[^'"]*|import\()\s*['"]([^'"]+)['"]""", js):
+            assert spec.startswith("./mk-"), (path.name, spec)
+        # no network: the only URL is the SVG namespace name, which is never fetched
+        urls = set(re.findall(r"https?://[^\s'\"`)]+", js)) - {"http://www.w3.org/2000/svg"}
+        assert not urls, (path.name, urls)
+
+
+# ---------------------------------------------------------------- /privacy
+
+def test_privacy_contact_is_an_escaped_mailto():
+    doc = privacy.render(nonce=NONCE, contact='a"b<c>@x.example')
+    assert 'a"b<c>' not in doc
+    assert "a&quot;b&lt;c&gt;@x.example" in doc
+    href = re.search(r'href="(mailto:[^"]*)"', doc).group(1)
+    assert "<" not in href and '"' not in href
+    assert "and we'll remove your address" in text(doc)
+
+
+def test_privacy_contact_cannot_add_mail_headers():
+    doc = privacy.render(nonce=NONCE, contact="me@x.example?bcc=you@y.example")
+    href = re.search(r'href="(mailto:[^"]*)"', doc).group(1)
+    assert "?" not in href and "&" not in htmllib.unescape(href)
+
+
+def test_privacy_without_contact_leaves_the_line_out():
+    doc = privacy.render(nonce=NONCE, contact="  ")
+    assert "mailto:" not in doc and "Removing your email" not in doc
+    assert "What this form collects" in doc
+
+
+# ---------------------------------------------------------------- the sample figures match the product
+
+@pytest.fixture(scope="module")
+def results():
+    return {r.listing.name: r for r in score_all(read_listings(FIXTURE), DEFAULT)}
+
+
+def test_plumbing_figures_match_the_pipeline(results, home):
+    r = results["Sample Co B - Residential Plumbing"]
+    m = r.metrics
+    shown = text(home)
+    assert f"${m.manager_salary:,.0f}" == "$72,000"
+    assert f"${m.cash_flow_for_debt:,.0f}" == "$88,000"
+    assert f"${m.total_debt_service:,.0f}" == "$57,089"
+    assert f"{m.dscr:.2f}" == "1.54"
+    assert f"${m.breakeven_sde:,.0f}" == "$143,361"
+    assert f"{m.sde_cushion:.0%}" == "10%"
+    assert f"{m.annual_rate:.2%}" == "10.00%"
+    assert f"${r.listing.sde - m.breakeven_sde:,.0f}" == "$16,639"
+    assert f"{r.total:.1f}" == "78.7"
+    full = sum(p.points for p in factor_parts(r.listing, r.total, DEFAULT))
+    assert f"{full:.1f}" == "61.1"
+    for figure in ("$72,000", "$88,000", "$57,089", "1.54", "$143,361", "10%", "10.00%", "$16,639", "78.7", "61.1"):
+        assert figure in shown, figure
+
+
+def test_gift_shop_figures_match_the_pipeline(results, home):
+    r = results["Sample Co G - Gift Shop"]
+    assert r.capped and f"{r.total:.1f}" == "50.0" and f"{r.raw_total:.1f}" == "90.0"
+    assert "50.0*" in home and "90.0 before the cap" in home
+    assert "SDE is 57% of revenue" in home
+    # the margin flag shows once on the page
+    assert text(home).count("SDE is 57% of revenue") == 1
