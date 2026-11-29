@@ -65,7 +65,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+def make_opener() -> urllib.request.OpenerDirector:
+    """No redirects, and no proxy settings from the environment (HTTPS_PROXY and the like)."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+
+
+_OPENER = make_opener()
 
 
 class Rest:

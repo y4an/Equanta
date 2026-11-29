@@ -47,7 +47,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _default_opener():
-    return urllib.request.build_opener(_NoRedirect)
+    # no redirects, and no proxy settings from the environment
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
 
 class ApiClient:
