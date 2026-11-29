@@ -847,13 +847,14 @@ def test_file_store_takes_many_writers_at_once(tmp_path):
 # --- wiring ---
 
 def test_the_whole_app_passes_the_store_through():
+    # a stand-in reader is given: with none, the pages would be handed the screening-off flag the fake pages lack
     from equanta.store import MemoryStore
     from equanta.web.keys import MemoryKeyStore
     from equanta.web.server import make_server_app
     from equanta.web.usage import MemoryUsage
     store = MemoryEarlyAccess(ROWS)
     app = make_server_app(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100),
-                          MemoryKeyStore(), MemoryUsage(), None, secret=b"s" * 32, secure_cookies=False,
+                          MemoryKeyStore(), MemoryUsage(), object(), secret=b"s" * 32, secure_cookies=False,
                           views=fake_views(marketing=_marketing, privacy=_privacy), early_access=store)
     from test_web_site import Browser
     b = Browser(app)

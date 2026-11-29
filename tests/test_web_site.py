@@ -1664,3 +1664,33 @@ def test_nothing_is_printed(env, me, capsys):
     me.get("/nope")
     out = capsys.readouterr()
     assert out.out == "" and out.err == ""
+
+
+# --- screening on the site: the pages are told only when it is off ---
+
+def test_the_pages_get_the_screening_off_flag_only_when_the_site_has_no_reader():
+    seen = {}
+
+    def marketing(*, csrf, nonce, state="", error="", screening=True):
+        seen["marketing"] = screening
+        return _marketing(csrf=csrf, nonce=nonce)
+
+    def settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account, tag="", owner=False, screening=True):
+        seen["settings"] = screening
+        return _settings(cfg, keys, new_key, nonce=nonce, csrf=csrf, account=account)
+
+    for on in (True, False):
+        env = Env(views=fake_views(marketing=marketing, settings=settings), screening=on)
+        env.browser().get("/")
+        env.signed_in().get("/settings")
+        assert seen == {"marketing": on, "settings": on}, on
+
+
+def test_the_real_pages_follow_the_flag_end_to_end():
+    from equanta.web.site import _RealViews
+    on = Env(views=_RealViews())
+    off = Env(views=_RealViews(), screening=False)
+    assert "through Anthropic" in on.browser().get("/").body
+    assert "through Anthropic" not in off.browser().get("/").body
+    assert "Screening on the site: off" in off.signed_in().get("/settings").body
+    assert "Screening on the site" not in on.signed_in().get("/settings").body

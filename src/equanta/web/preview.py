@@ -5,7 +5,10 @@
 It serves a COPY of a portfolio folder on 127.0.0.1 only, with one throwaway
 account (a new password every start, printed here). It never reads or writes
 the real portfolio folder: it refuses to start on it. There is no field
-reader, so screening a page says so plainly. Standard library only.
+reader. By default the site runs as it does without an Anthropic key (screening
+on the site is off and says so). `--screening on` shows the pages as they look
+when a reader is set up; screening a page then says plainly the preview cannot
+read it. Standard library only.
 """
 
 import argparse
@@ -57,13 +60,13 @@ class _NoReader:
         raise ReaderError(NO_READER)
 
 
-def build_preview(folder: Path, cfg: Config, config_text: str) -> Preview:
+def build_preview(folder: Path, cfg: Config, config_text: str, screening: bool = False) -> Preview:
     store = FileStore(folder)
     password = secrets.token_urlsafe(_PASSWORD_BYTES)
     auth = MemoryAuth(EMAIL, password, user_id=USER_ID, ttl_seconds=cfg.site.preview_session_seconds)
     keys = MemoryKeyStore()
     app = make_server_app(
-        cfg, lambda user_id: store, auth, keys, MemoryUsage(), _NoReader(),
+        cfg, lambda user_id: store, auth, keys, MemoryUsage(), _NoReader() if screening else None,
         secret=secrets.token_bytes(_SECRET_BYTES), secure_cookies=False, tag=TAG, config_text=config_text,
         owners=[EMAIL],  # the one preview account owns the preview
         early_access=FileEarlyAccess(folder, cfg.site.early_access_max_rows),  # the preview's own list, in the preview folder
@@ -149,6 +152,9 @@ def main(argv: list[str] | None = None) -> int:
                                      description="Serve a copy of a portfolio folder on 127.0.0.1 to look at the pages.")
     parser.add_argument("--dir", type=Path, required=True, help="a COPY of a portfolio folder (never the real one)")
     parser.add_argument("--port", type=_port, help="port to listen on (default: [site].preview_port in config.toml)")
+    parser.add_argument("--screening", choices=("off", "on"), default="off",
+                        help="off (default): no reader, like a site without an Anthropic key. "
+                             "on: show the pages as with a reader (screening still says the preview cannot read pages)")
     parser.add_argument("--config", type=Path, default=REPO_CONFIG, help="config file (default: the repo's config.toml)")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     config = args.config.expanduser()
@@ -164,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
         print(problem, file=sys.stderr)
         return 2
     port = args.port or cfg.site.preview_port
-    preview = build_preview(folder, cfg, config_text)
+    preview = build_preview(folder, cfg, config_text, screening=args.screening == "on")
     print(f"Equanta preview of {folder}\n"
           f"  Open:     http://{HOST}:{port}/signin\n"
           f"  Email:    {preview.email}\n"

@@ -172,6 +172,15 @@ test("describe: success shows name, On paper, verdict, flags, link and disclaime
   assert.deepEqual(d.lines.map((l) => l.kind), ["scores", "verdict", "flag", "flag"]);
 });
 
+test("describe: the site's screening-is-off answer (503) is shown as its own plain message", () => {
+  const msg = "Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead: open Claude Code and type /equanta.";
+  const d = describe({ error: msg, disclaimer: "Screening only. Test sentence." }, 503, SITE);
+  assert.equal(d.error, msg);
+  assert.deepEqual(d.lines, []);
+  assert.equal(d.link, null);
+  assert.equal(d.disclaimer, "Screening only. Test sentence.");
+});
+
 test("describe: Full picture shows when present, and a score of 0 still shows", () => {
   const d = describe(okReply({}, { on_paper: 0, full_picture: 68 }), 200, SITE);
   assert.equal(d.lines[0].text, "On paper 0 · Full picture 68");

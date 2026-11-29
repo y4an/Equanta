@@ -67,9 +67,9 @@ class FakeClient:
 class World:
     """An app plus two users, Alice and Bob, each with a key and a store."""
 
-    def __init__(self, client=None, cfg=DEFAULT, store_cls=MemoryStore):
+    def __init__(self, client=None, cfg=DEFAULT, store_cls=MemoryStore, reader=True):
         self.cfg = cfg
-        self.client = client or FakeClient()
+        self.client = (client or FakeClient()) if reader else None  # reader=False: the site has no reader
         self.keys, self.usage = MemoryKeyStore(), MemoryUsage()
         self.stores = {"alice": store_cls(), "bob": store_cls()}
         self.key = {}
@@ -121,6 +121,52 @@ def test_screen_saves_and_scores():
     assert w.usage.count("alice", MONTH) == 1 and w.client.calls == 1
     assert headers["Content-Type"].startswith("application/json")
     assert [x["name"] for x in w.get("/api/listings")[1]["listings"]] == ["Harbor Pest Control"]
+
+
+# --- no reader (no Anthropic key): screening on the site is off ---
+
+NO_SCREEN_MSG = ("Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead: "
+                 "open Claude Code and type /equanta.")
+
+
+def test_screen_without_a_reader_is_503_with_the_plain_message_and_counts_nothing():
+    w = World(reader=False)
+    status, body, headers = w.post("/api/screen", {"page_text": PAGE, "source_url": URL})
+    assert status == 503 and body["error"] == NO_SCREEN_MSG
+    assert "disclaimer" in body and headers["Content-Type"].startswith("application/json")
+    assert w.usage.count("alice", MONTH) == 0
+    assert w.get("/api/listings")[1]["listings"] == []  # nothing saved
+
+
+def test_screen_without_a_reader_refuses_before_reading_the_body():
+    # a bad body, a bad link and an oversized length all get the same answer: the body is never looked at
+    w = World(reader=False)
+    big = str(DEFAULT.online.max_body_bytes + 1)
+    for kw in ({"raw": b"not json"}, {"body": {"page_text": 5, "source_url": 7}}, {"body": {}},
+               {"raw": b"{}", "length": big}):
+        status, body, _ = w.post("/api/screen", **kw)
+        assert (status, body["error"]) == (503, NO_SCREEN_MSG), kw
+    assert w.usage.count("alice", MONTH) == 0
+
+
+def test_screen_without_a_reader_does_not_tell_an_unauthenticated_caller():
+    w = World(reader=False)
+    for kw in ({"user": None}, {"key": "eq_wrong"}):
+        status, body, _ = w.post("/api/screen", {"page_text": PAGE}, **kw)
+        assert (status, body["error"]) == (401, AUTH_MSG), kw  # same as with a reader
+
+
+def test_the_other_routes_work_without_a_reader():
+    w = World(reader=False)
+    assert w.add()[0] == 200
+    assert [x["name"] for x in w.get("/api/listings")[1]["listings"]] == ["Harbor Pest Control"]
+    assert w.get("/api/screen")[0] == 405  # the method check is unchanged
+
+
+def test_screen_with_a_reader_is_unchanged_by_the_new_check():
+    w = World()
+    assert w.post("/api/screen", {"page_text": PAGE, "source_url": URL})[0] == 200
+    assert w.client.calls == 1 and w.usage.count("alice", MONTH) == 1
 
 
 def test_screen_refuses_missing_page_text():

@@ -708,6 +708,15 @@ def test_settings_chrome():
         assert f'id="{anchor[1:]}"' in out
 
 
+def test_settings_says_when_screening_on_the_site_is_off_and_is_silent_when_it_is_on():
+    line = "Screening on the site: off (screen on your Mac with Claude Code)"
+    assert line in text(settings_page(screening=False))
+    assert "Screening on the site" not in text(settings_page())
+    assert "The extension screens the page you are reading" not in text(settings_page(screening=False))
+    assert "The extension screens the page you are reading" in text(settings_page())
+    assert settings_page() == settings_page(screening=True)
+
+
 def test_settings_values_are_the_configs():
     out = settings_page()
     t = text(out)

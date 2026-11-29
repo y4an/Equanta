@@ -330,7 +330,8 @@ class _Site:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
-                 early_access: EarlyAccess, used_once: UsedOnce, owners, do_not_email: DoNotEmail):
+                 early_access: EarlyAccess, used_once: UsedOnce, owners, do_not_email: DoNotEmail,
+                 screening: bool = True):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -344,6 +345,7 @@ class _Site:
         self.cfg, self.stores, self.auth, self.keys = cfg, stores, auth, keys
         self.secret, self.secure, self.tag = secret, secure_cookies, tag
         self.config_text, self.today = config_text, today
+        self.screening = screening  # false: the site has no reader, so its pages must not say it screens
         self.views = views if views is not None else _RealViews()
         self.public_origin = public_origin.rstrip("/")
         self.allowed = None if allowed_users is None else {str(u).strip().casefold() for u in allowed_users}
@@ -432,6 +434,10 @@ class _Site:
         # checked again here: a Config built in code skips the loader's check
         ok = s.analytics_enabled and analytics_path_ok(s.analytics_script_path)
         return {"analytics": s.analytics_script_path} if ok else {}
+
+    def _screening(self) -> dict:
+        # given to the pages only when site screening is off, so custom page functions are unaffected when it is on
+        return {} if self.screening else {"screening": False}
 
     def own_origin(self, req: _Req) -> str:
         if self.public_origin:
@@ -643,7 +649,7 @@ class _Site:
     def _marketing(self, req: _Req, state: str = "", error: str = "", status: int = 200) -> _Out:
         # only fixed words reach the page; nothing the visitor typed does
         page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error,
-                                           **self._analytics())
+                                           **self._analytics(), **self._screening())
         return self.html(page, status)
 
     def privacy_page(self, req: _Req) -> _Out:
@@ -689,7 +695,8 @@ class _Site:
         notes = self._settings_notes()
         keys = self.keys.list(req.user[0]) + ([extra_key] if extra_key else [])
         page = self.views.settings.render(self.cfg, keys, new_key_text,
-                                          notes=notes, notice=notice, owner=self.is_owner(*req.user), **self.shown(req))
+                                          notes=notes, notice=notice, owner=self.is_owner(*req.user), **self.shown(req),
+                                          **self._screening())
         return self.html(page, status)
 
     def _settings_notes(self):
@@ -1093,7 +1100,7 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               config_text: str = "", today: Callable[[], str] = _today, views=None,
               public_origin: str = "", clock: Callable[[], float] = time.time,
               early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None,
-              owners=None, do_not_email: DoNotEmail | None = None):
+              owners=None, do_not_email: DoNotEmail | None = None, screening: bool = True):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings, signin, connect, marketing and
@@ -1106,9 +1113,11 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     approved connect links so each makes one key; same rule. `owners` are the
     emails (or user IDs) that may see the early-access list; a live site must pass
     them, and without any nobody can. `do_not_email` keeps the keys of people who unsubscribed (never
-    an address); in memory by default, and a live site must pass one.
+    an address); in memory by default, and a live site must pass one. `screening` says whether the site
+    has a field reader; when false the pages say screening on the site is off (make_server_app sets it).
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
-                 early_access=early_access, used_once=used_once, owners=owners, do_not_email=do_not_email)
+                 early_access=early_access, used_once=used_once, owners=owners, do_not_email=do_not_email,
+                 screening=screening)

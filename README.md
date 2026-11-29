@@ -105,6 +105,8 @@ The check also requires the same sign (a loss stays a loss) and a written percen
 
 If you have your own Equanta site, your portfolio can live there instead of in `~/Equanta/`. The portfolio lives on your private site. Your local `portfolio.json` stays as it was when you uploaded it. Each time this Mac reads the online portfolio it saves the latest copy in `online-backup.json` in the same folder, and keeps the one before it in `online-backup.prev.json`. (If the site ever answers with no listings, the backup is not replaced.) Scores are worked out the same way, from the saved listing text and your current settings.
 
+The site runs without an Anthropic key. Leave `ANTHROPIC_API_KEY` unset (or empty) and screening on the site is off: the site says so, and you screen on your Mac with Claude Code (type `/equanta`) instead. Everything else works the same. A key that is set but malformed stops the site from starting.
+
 Connect this Mac once:
 
 ```sh
