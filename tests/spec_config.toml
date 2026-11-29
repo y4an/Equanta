@@ -221,6 +221,16 @@ early_access_page_rows = 1000  # rows asked for per call when the owner download
                           # per reply is 1000, so each call stays under it
 contact_email = "hello@equanta.example"  # shown on the privacy page as where to write.
                           # ASSUMPTION: a placeholder until the domain is bought
+postal_address = ""       # the physical postal address printed in every email's footer. The US
+                          # CAN-SPAM Act requires a valid physical postal address in every
+                          # commercial email. It stays blank until the owner supplies one, and
+                          # nothing can be sent while it is blank
+unsubscribe_max_per_window = 120  # most unsubscribe page views and clicks from one address in one
+                          # window. ASSUMPTION: generous on purpose, because a mail provider sends
+                          # one-click unsubscribes for many of its users from the same few
+                          # addresses, and a real unsubscribe must never be refused. The key is
+                          # 256 bits, so guessing one is hopeless; this only slows a script
+unsubscribe_window_seconds = 3600  # that window (an hour). ASSUMPTION: same as the sign-up window
 google_origin = "https://accounts.google.com"  # where Supabase sends the browser for
                           # Google sign-in. Chrome checks every redirect of a form post
                           # against the page's form-action, so it is allowed there

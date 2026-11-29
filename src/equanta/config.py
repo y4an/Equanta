@@ -207,6 +207,9 @@ class SiteSettings:
     early_access_email_max_chars: int  # longest email accepted on the early-access form
     early_access_page_rows: int  # rows asked for per call when the early-access list is downloaded
     contact_email: str  # where the privacy page says to write
+    postal_address: str  # physical address in every email footer; blank means nothing can be sent
+    unsubscribe_max_per_window: int  # unsubscribe page views and clicks per address in one window
+    unsubscribe_window_seconds: int  # that window
 
 
 @dataclass(frozen=True)
@@ -423,6 +426,10 @@ def _site(data: dict) -> SiteSettings:
         elif key == "contact_email":
             if not (isinstance(v, str) and _CONTACT.fullmatch(v)):
                 raise ConfigError("site.contact_email must be an email address like hello@example.com")
+        elif key == "postal_address":
+            if not isinstance(v, str):
+                raise ConfigError("site.postal_address must be text (blank until the owner supplies one)")
+            v = v.strip()
         elif key == "trusted_proxy_hops":
             if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
                 raise ConfigError("site.trusted_proxy_hops must be a whole number, 0 or more")
