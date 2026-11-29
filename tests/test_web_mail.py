@@ -9,7 +9,7 @@ import pytest
 
 import equanta.web.mail as mail
 from conftest import DEFAULT
-from equanta.web.early_access import MemoryEarlyAccess, unsubscribe_key
+from equanta.web.early_access import MemoryDoNotEmail, MemoryEarlyAccess, unsubscribe_key
 from equanta.web.mail import MailError, MemoryMailer, compose_early_access, send_early_access
 
 EMAIL = "a@example.com"
@@ -79,10 +79,10 @@ def test_the_sender_has_no_way_to_allow_http():
     store.add(EMAIL, "t", KEY)
     with pytest.raises(TypeError):
         send_early_access(store, MemoryMailer(), "s", "t", origin="http://localhost", postal_address=POSTAL,
-                          contact=CONTACT, allow_insecure_for_tests=True)
+                          contact=CONTACT, do_not_email=MemoryDoNotEmail(), allow_insecure_for_tests=True)
     with pytest.raises(MailError, match="origin"):
         send_early_access(store, MemoryMailer(), "s", "t", origin="http://localhost", postal_address=POSTAL,
-                          contact=CONTACT)
+                          contact=CONTACT, do_not_email=MemoryDoNotEmail())
 
 
 # --- what it refuses ---
@@ -138,7 +138,8 @@ def stored(*rows):
 
 
 def send(store, mailer, **over):
-    args = dict(subject="Equanta is open", text="Hello.\n", origin=ORIGIN, postal_address=POSTAL, contact=CONTACT)
+    args = dict(subject="Equanta is open", text="Hello.\n", origin=ORIGIN, postal_address=POSTAL, contact=CONTACT,
+                do_not_email=MemoryDoNotEmail())
     args.update(over)
     return send_early_access(store, mailer, **args)
 
@@ -226,3 +227,38 @@ def test_a_plain_or_accented_subject_is_fine():
 def test_a_non_text_subject_is_refused():
     with pytest.raises(MailError, match="subject"):
         compose(subject=None)
+
+
+# --- the do-not-email list, as a second lock ---
+
+def test_send_skips_anyone_on_the_do_not_email_list_and_counts_them_as_skipped():
+    other = unsubscribe_key(b"s" * 32, "b@example.com")
+    store = stored((EMAIL, KEY), ("b@example.com", other), ("old@example.com", ""))
+    dne = MemoryDoNotEmail()
+    dne.add(KEY, "t")  # a row that is still here but opted out (defence in depth)
+    mailer = MemoryMailer()
+    counts = send(store, mailer, do_not_email=dne)
+    assert tuple(counts) == (1, 2)
+    assert [m["To"] for m in mailer.sent] == ["b@example.com"]
+
+
+def test_send_cannot_be_called_without_the_do_not_email_list():
+    with pytest.raises(TypeError):
+        send_early_access(stored((EMAIL, KEY)), MemoryMailer(), "s", "t", origin=ORIGIN, postal_address=POSTAL,
+                          contact=CONTACT)
+
+
+def test_an_unreadable_do_not_email_list_stops_the_send_before_that_message():
+    class Down(MemoryDoNotEmail):
+        def has(self, key):
+            raise RuntimeError("down")
+
+    mailer = MemoryMailer()
+    with pytest.raises(RuntimeError):
+        send(stored((EMAIL, KEY)), mailer, do_not_email=Down())
+    assert mailer.sent == []  # never "not listed" by default
+
+
+def test_the_module_keeps_the_launch_todo():
+    assert "confirm by email before anyone is mailed" in " ".join(mail.__doc__.split())
+    assert "A confirmed sign-up is the only thing that may take a key off do_not_email." in " ".join(mail.__doc__.split())

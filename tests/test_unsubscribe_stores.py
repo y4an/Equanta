@@ -235,3 +235,20 @@ def test_dne_lives_apart_from_the_early_access_file(tmp_path):
     FileDoNotEmail(tmp_path).add(KEY, "t2")
     FileEarlyAccess(tmp_path, 10).remove_key(KEY)
     assert FileDoNotEmail(tmp_path).has(KEY) is True  # removing the row leaves the memory of the opt-out
+
+
+# --- notes that must stay true ---
+
+def test_the_secret_note_and_the_launch_todo_are_written_down():
+    from pathlib import Path
+    from equanta.web import early_access, live
+    root = Path(__file__).resolve().parent.parent
+    readme = " ".join((root / "README.md").read_text().split())
+    assert "Do not rotate `EQUANTA_SECRET` without a migration" in readme and "do_not_email" in readme
+    schema = " ".join((root / "src/equanta/web/schema.sql").read_text().split())
+    assert "never rotate the -- secret without a migration" in schema or "never rotate the secret without a migration" in schema.replace("-- ", "")
+    doc = " ".join(early_access.__doc__.split())
+    assert "never rotate the secret without moving the list first" in doc
+    assert "confirm by email before anyone is mailed" in doc
+    assert "A confirmed sign-up is the only thing that may take a key off do_not_email." in doc
+    assert "NEVER ROTATE" in live.__doc__

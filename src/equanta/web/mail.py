@@ -13,6 +13,9 @@ key, never the address, and nothing here logs an address.
 A row with no unsubscribe key is skipped, never mailed. The live list starts empty at go-live,
 so no row from before keys existed has to be backfilled.
 
+TODO at public launch: confirm by email before anyone is mailed. A confirmed sign-up is the only thing
+that may take a key off do_not_email.
+
 Any future cancel, refund or renewal page must say access continues until the end of the paid term and show the end date.
 """
 
@@ -22,7 +25,7 @@ from email.message import EmailMessage
 from typing import NamedTuple, Protocol
 
 from ..config import is_https_origin
-from .early_access import EarlyAccess, is_unsub_key
+from .early_access import DoNotEmail, EarlyAccess, is_unsub_key
 
 REASON = "You're getting this because you asked for Equanta early access."
 _LOCAL_HOSTS = ("127.0.0.1", "localhost")  # plain http is for tests against a local server only
@@ -104,8 +107,11 @@ def compose_early_access(email: str, key: str, subject: str, text: str, *,
 
 
 def send_early_access(store: EarlyAccess, mailer: Mailer, subject: str, text: str, *,
-                      origin: str, postal_address: str, contact: str) -> SendCounts:
+                      origin: str, postal_address: str, contact: str, do_not_email: DoNotEmail) -> SendCounts:
     """Send to every stored row that has a key; rows without one are skipped, never mailed.
+    A row whose key is on do_not_email is skipped too (a second lock: an unsubscribe deletes the row,
+    so this only matters if a row is somehow still there). Both kinds count as skipped. The list is
+    required, so a send can never forget it; if it cannot be read the send stops.
 
     Nothing calls this yet: no email goes out until the owner supplies a postal address
     and a provider is wired in. It refuses up front (raising MailError, sending nothing)
@@ -115,7 +121,7 @@ def send_early_access(store: EarlyAccess, mailer: Mailer, subject: str, text: st
     _check_sender(origin, postal_address, contact)
     sent = skipped = 0
     for email, key in store.recipients():
-        if not key:
+        if not key or do_not_email.has(key):
             skipped += 1
             continue
         mailer.send(compose_early_access(email, key, subject, text, origin=origin,
