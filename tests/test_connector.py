@@ -11,6 +11,7 @@ pytest.importorskip("mcp")
 
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
+from equanta.connection import keychain_account  # noqa: E402
 from equanta.connector import build_server  # noqa: E402
 from equanta.report import DISCLAIMER  # noqa: E402
 
@@ -256,20 +257,20 @@ class FakeKeychain:
     def __init__(self, keys=None, error=None):
         self.keys, self.error = keys or {}, error
 
-    def get(self, site):
+    def get(self, site, folder):
         if self.error:
             raise self.error
-        return self.keys.get(site)
+        return self.keys.get(keychain_account(site, folder))
 
 
 def online_server(tmp_path, key="unset", keychain_error=None):
     from equanta.config import load_config
-    from equanta.connection import save_connection
+    from equanta.connection import keychain_account, save_connection
     from test_remote import SITE, World
     world = World(tmp_path / "world", load_config(CONFIG))
     folder = tmp_path / "equanta"
     save_connection(folder, SITE)
-    keys = {} if key is None else {SITE: world.key if key == "unset" else key}
+    keys = {} if key is None else {keychain_account(SITE, folder): world.key if key == "unset" else key}
     server = build_server(CONFIG, folder, keychain=FakeKeychain(keys, keychain_error), opener=world.opener)
     return server, world, folder
 
@@ -318,7 +319,7 @@ def test_connector_online_server_down_is_a_plain_message(tmp_path):
         def open(self, req, timeout=None):
             raise OSError("boom")
     server, world, folder = online_server(tmp_path)
-    server = build_server(CONFIG, folder, keychain=FakeKeychain({"https://equanta.example": world.key}),
+    server = build_server(CONFIG, folder, keychain=FakeKeychain({keychain_account("https://equanta.example", folder): world.key}),
                           opener=Down())
     with pytest.raises(ToolError, match="not reachable"):
         asyncio.run(server.call_tool("show_portfolio", {}))
@@ -340,7 +341,7 @@ def test_portfolio_page_online_points_even_when_empty(tmp_path):
 
 def test_file_mode_unchanged_without_connection(tmp_path):
     class NoKeychain:
-        def get(self, site):
+        def get(self, site, folder):
             raise AssertionError("the Keychain must not be touched in file mode")
 
     class NoNetwork:

@@ -86,7 +86,7 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
             return Actions(FileStore(where), cfg)
         # online: a missing key never falls back to the local file
         try:
-            key = keychain.get(site)
+            key = keychain.get(site, where)
             if not key:
                 raise ToolError(SIGN_IN_AGAIN)
             client = ApiClient(site, key, cfg.online.client_timeout_seconds, opener)

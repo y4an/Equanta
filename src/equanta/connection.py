@@ -16,6 +16,10 @@ CONNECTION_FILE = "connection.json"
 KEYCHAIN_SERVICE = "equanta"
 KEYCHAIN_NOT_FOUND = 44  # the `security` tool's own exit code for "item not found"
 
+# protocol constant. Only https: the local preview (http) always keeps its port,
+# so a checked address is always accepted again.
+DEFAULT_PORTS = {"https": 443}
+
 _SITE_MESSAGE = "The site address must be a plain https address, like https://equanta.co."
 # https://host[:port], or the local preview http://127.0.0.1:port / http://localhost:port
 _SHAPE = re.compile(
@@ -41,6 +45,8 @@ def checked_site(url: str) -> str:
     if port == 0:
         raise ConnectionError_(_SITE_MESSAGE)
     host = parts.hostname or ""
+    if port == DEFAULT_PORTS.get(parts.scheme):
+        port = None  # the same site always gives the same string
     return f"{parts.scheme}://{host}" + (f":{port}" if port is not None else "")
 
 
@@ -78,8 +84,24 @@ def delete_connection(folder: Path) -> bool:
     return True
 
 
+def keychain_account(site: str, folder: Path) -> str:
+    """The Keychain account name: the site, a bar, then the resolved portfolio folder.
+
+    One entry per site and folder, so a scratch folder never shares the real Mac's key.
+    """
+    where = str(Path(folder).expanduser().resolve())
+    if any(c in where for c in "\r\n\x00"):
+        raise ConnectionError_("That portfolio folder name has characters the Keychain can't take.")
+    return f"{checked_site(site)}|{where}"
+
+
+def _quoted(text: str) -> str:
+    # `security -i` reads double quotes and backslash escapes
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 class Keychain:
-    """The macOS Keychain, through the `security` tool. One entry per site."""
+    """The macOS Keychain, through the `security` tool. One entry per site and folder."""
 
     def __init__(self, run=subprocess.run):
         self.run = run  # injected in tests; they never touch the real Keychain
@@ -90,10 +112,10 @@ class Keychain:
         except OSError:
             raise ConnectionError_("The macOS Keychain is not available on this computer.") from None
 
-    def get(self, site: str) -> str | None:
-        site = checked_site(site)
+    def get(self, site: str, folder: Path) -> str | None:
+        name = keychain_account(site, folder)
         done = self._call(
-            ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", site, "-w"]
+            ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", name, "-w"]
         )
         if done.returncode == KEYCHAIN_NOT_FOUND:
             return None
@@ -101,19 +123,24 @@ class Keychain:
             raise ConnectionError_("Could not read your key from the macOS Keychain.")
         return (done.stdout or "").strip() or None
 
-    def put(self, site: str, key: str) -> None:
-        site = checked_site(site)
+    def put(self, site: str, folder: Path, key: str) -> None:
+        name = keychain_account(site, folder)
         if not isinstance(key, str) or not _KEY_CHARS.fullmatch(key):
             raise ConnectionError_("That key has characters a personal key never has.")
-        # The key goes on stdin, so it never shows in the process list.
-        command = f"add-generic-password -U -s {KEYCHAIN_SERVICE} -a {site} -w {key}\n"
+        # The key goes on stdin, so it never shows in the process list. Known trade-off:
+        # an item made through `security` can be read without a prompt by any process
+        # running as the same user.
+        command = f"add-generic-password -U -s {KEYCHAIN_SERVICE} -a {_quoted(name)} -w {key}\n"
         done = self._call(["security", "-i"], stdin=command)
         if done.returncode != 0:
             raise ConnectionError_("Could not save your key in the macOS Keychain.")
+        # read it back: the tool can say ok and still not have stored what we sent
+        if self.get(site, folder) != key:
+            raise ConnectionError_("The macOS Keychain did not save your key correctly.")
 
-    def delete(self, site: str) -> bool:
-        site = checked_site(site)
-        done = self._call(["security", "delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", site])
+    def delete(self, site: str, folder: Path) -> bool:
+        name = keychain_account(site, folder)
+        done = self._call(["security", "delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", name])
         if done.returncode == KEYCHAIN_NOT_FOUND:
             return False
         if done.returncode != 0:

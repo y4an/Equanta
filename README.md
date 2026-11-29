@@ -101,6 +101,38 @@ Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_
 
 The check also requires the same sign (a loss stays a loss) and a written percentage for seller financing. One limit remains: a number can appear in the quote but mean something else, so each memo shows the quotes for you to check.
 
+## Online: keep your portfolio on your site
+
+If you have your own Equanta site, your portfolio can live there instead of in `~/Equanta/`. The portfolio lives on your private site, and this Mac keeps a backup copy in its local file. Scores are worked out the same way, from the saved listing text and your current settings.
+
+Connect this Mac once:
+
+```sh
+uv run equanta login --site <address> [--dir <folder>]
+```
+
+This opens the site's Connect this Mac page. Approve there once. Equanta checks the key with the site, then stores it in the macOS Keychain, one entry per site and folder. It is never written to a file or your shell history. Like any Keychain item made by the `security` tool, other programs running as you can read it without a prompt. If the login fails or is cancelled, the previous connection stays as it was.
+
+Copy your local portfolio up, one time:
+
+```sh
+uv run equanta upload
+```
+
+Upload needs a connection and refuses an empty local portfolio. The site takes it into an empty online portfolio. Your local file is left as it is, so keep it as a backup.
+
+While connected, these commands use the site: `list`, `status`, `gone`, `clear`, `remove`, `restore` and `open` (which opens your portfolio on the site). `add`, `import` and `report` are not available. Add listings with the Chrome extension or the Claude connector, and see the report on the site. `list --removed` also points you to the site.
+
+Disconnect:
+
+```sh
+uv run equanta logout
+```
+
+This removes this folder's key and connection. The Mac goes back to the local file, and the online portfolio is not changed.
+
+**Chrome extension.** In Chrome, open `chrome://extensions`, turn on Developer mode, click Load unpacked and choose `src/equanta/web/extension`. Open the extension's Options, enter your site address and a personal key (create one in the site's Settings), then save. Chrome asks permission to reach that site. On a listing page, click the Equanta icon and press **Screen this page**. It reads only the active tab, and only when you click.
+
 ## Input CSV
 
 | Column | Required | Notes |

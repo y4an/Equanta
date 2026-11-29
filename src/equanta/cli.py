@@ -2,16 +2,27 @@
 
 equanta <csv>          screen a CSV (as in v0.1)
 equanta add|import|list|remove|restore|status|gone|clear|report|open   work with your saved portfolio
+equanta login|logout|upload   use the online portfolio from this Mac
 """
 
 import argparse
 import datetime
 import re
+import secrets
 import sys
+import urllib.parse
 from pathlib import Path
 
+from .actions import ActionError
 from .changes import blank_words, cleared_list, summary
 from .config import Config, ConfigError, load_config
+from .connection import (
+    ConnectionError_,
+    checked_site,
+    delete_connection,
+    load_connection,
+    save_connection,
+)
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_MARKER, MEMO_NAME, memo_filename, render_memo
 from .models import FIELDS, ScoreResult
@@ -33,7 +44,9 @@ from .portfolio import (
     set_status,
     to_listings,
 )
+from .login import Listener, Services
 from .page import render_page, write_page
+from .remote import SIGN_IN_AGAIN, ApiClient, RemoteActions
 from .report import DISCLAIMER, ranked_table, score_summary
 from .scoring import score_all
 from .verdict import verdict
@@ -41,7 +54,20 @@ from .verdict import verdict
 # exit codes
 OK, EMPTY, BAD_INPUT = 0, 1, 2
 
-COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "clear", "report", "open")
+COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "clear", "report", "open",
+            "login", "logout", "upload")
+
+ONLINE_NOT_HERE = ("This Mac uses your online portfolio. Add listings with the Chrome extension "
+                   "or Claude on your Mac (the Equanta connector), and see the report on the website.")
+NOT_CONNECTED = "This Mac is not connected to an online portfolio. Run `equanta login --site <address>` first."
+# said after any login that did not finish: the Mac keeps whatever it had before
+UNCHANGED = ("Your previous connection is unchanged. If the site issued a new Mac key, "
+             "you can revoke it in Settings on the site.")
+TIMED_OUT = ("Timed out waiting for approval. Run `equanta login` again; if the browser showed a warning "
+             "about sending to this computer, allow it.")
+BACK_ON_FILE = "This Mac is back on the local portfolio file."
+KEY_LEFT_BEHIND = ("The key could not be removed from the macOS Keychain. "
+                   "Revoke it in Settings on the site, or delete the 'equanta' item in Keychain Access.")
 
 
 def _is_our_memo(path: Path) -> bool:
@@ -186,6 +212,21 @@ def portfolio_parser() -> argparse.ArgumentParser:
     c.add_argument("fields", nargs="+", metavar="FIELD", help=f"one or more of: {', '.join(FIELDS)}")
 
     sub.add_parser("report", parents=[common], help="write the ranked table and memos")
+
+    li = sub.add_parser("login", parents=[common], help="connect this Mac to your online portfolio",
+                        description="Opens your browser to approve this Mac, then keeps the key in the "
+                        "macOS Keychain. After this, list, status, gone, clear, remove, restore and open "
+                        "use your online portfolio. Undo with: equanta logout")
+    li.add_argument("--site", required=True, metavar="ADDRESS",
+                    help="your Equanta site, like https://equanta.co")
+
+    sub.add_parser("logout", parents=[common], help="take this Mac back to the local portfolio file",
+                   description="Removes this Mac's key from the Keychain and the connection. "
+                   "Your online portfolio is not changed.")
+
+    sub.add_parser("upload", parents=[common], help="move your local portfolio up to the online one, once",
+                   description="Sends the local portfolio file to your online portfolio, which must be "
+                   "empty. The local file is left as it is, as your backup.")
     return p
 
 
@@ -310,8 +351,192 @@ def _print_removed(data: dict) -> None:
               f"undo with: equanta restore {e['id']})")
 
 
-def portfolio_main(argv: list[str]) -> int:
+# --- online mode -----------------------------------------------------------
+
+def _terminal(text: str) -> str:
+    # text from the site goes to the terminal: no control characters, but keep line breaks
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]+", " ", str(text))
+
+
+def _login(args, cfg: Config, folder: Path, services: Services) -> int:
+    site = checked_site(args.site)
+    state = secrets.token_urlsafe(32)
+    listener = Listener(site, state)
+    try:
+        url = f"{site}/connect/mac?" + urllib.parse.urlencode({"port": listener.port, "state": state})
+        print(f"Opening your browser to connect this Mac to {site}.")
+        # after sign-in the site goes to Home, not back here, so the link may be needed again
+        print(f"If the browser asks you to sign in first, sign in, then open this link again: {url}")
+        print(f"Waiting up to {cfg.online.login_wait_seconds} seconds for you to approve (Ctrl+C to cancel).",
+              flush=True)
+        try:
+            opened = services.open_browser(url)
+        except Exception:  # a browser that can't open is not fatal; the link is printed
+            opened = False
+        if opened is False:
+            print("The browser did not open. Open the link above yourself.", flush=True)
+        try:
+            key = listener.wait(cfg.online.login_wait_seconds, services.clock)
+        except KeyboardInterrupt:
+            return _fail("cancelled. " + UNCHANGED)
+    finally:
+        listener.close()
+    if key is None:
+        return _fail(f"{TIMED_OUT} {UNCHANGED}")
+
+    # Check the key against the site while it is only in memory. A key that
+    # fails never touches the Keychain or the connection file.
+    try:
+        ApiClient(site, key, cfg.online.client_timeout_seconds, services.opener).get("/api/listings")
+    except ActionError as e:
+        return _fail(f"{e} {UNCHANGED}")
+    except KeyboardInterrupt:
+        return _fail("cancelled. " + UNCHANGED)
+    # It works: now store it. If that fails, put back what was there before.
+    old_site = _old_site(folder)
+    old_key = _old_key(services, site, folder)
+    try:
+        services.keychain.put(site, folder, key)
+        save_connection(folder, site)
+    except (PortfolioError, OSError, KeyboardInterrupt) as e:
+        if isinstance(e, KeyboardInterrupt):
+            problems = ["cancelled."]
+        elif isinstance(e, OSError):
+            problems = [f"can't save the connection ({e.strerror})."]
+        else:
+            problems = [str(e)]
+        try:
+            if old_key is UNKNOWN:
+                # the old entry could not be read, so it is not ours to delete or overwrite
+                problems.append("The Keychain entry could not be checked before saving, so it was left as it is.")
+            elif old_key:
+                services.keychain.put(site, folder, old_key)
+            else:
+                services.keychain.delete(site, folder)
+        except ConnectionError_ as k:
+            problems.append(str(k))
+        return _fail(" ".join(problems) + " " + UNCHANGED)
+    if old_site and old_site != site:
+        # this folder used to point at another site: its key is no longer needed
+        try:
+            services.keychain.delete(old_site, folder)
+        except ConnectionError_:
+            print(f"equanta: the key for {old_site} could not be removed from the Keychain. "
+                  "Revoke it in Settings on that site.", file=sys.stderr)
+    print(f"Connected to {site}. This Mac now uses your online portfolio.")
+    return OK
+
+
+UNKNOWN = object()  # "could not read the old key", as opposed to None ("there was none")
+
+
+def _old_site(folder: Path) -> str | None:
+    # the site this folder was connected to, if the file can be read
+    try:
+        return load_connection(folder)
+    except ConnectionError_:
+        return None
+
+
+def _old_key(services: Services, site: str, folder: Path):
+    # the key stored before this login: a string, None if none, or UNKNOWN if it can't be read
+    try:
+        return services.keychain.get(site, folder)
+    except ConnectionError_:
+        return UNKNOWN
+
+
+def _logout(folder: Path, services: Services) -> int:
+    # Works even when connection.json is damaged. Then the site is unknown, so
+    # the Keychain entry can't be named and is left alone.
+    site, readable = None, True
+    try:
+        site = load_connection(folder)
+    except ConnectionError_:
+        readable = False
+    stuck = False
+    if site is not None:
+        try:
+            services.keychain.delete(site, folder)
+        except ConnectionError_:
+            stuck = True
+    had = delete_connection(folder)
+    if site is None and readable and not had:
+        print("This Mac was not connected. It uses the local portfolio file.")
+        return OK
+    print(BACK_ON_FILE)
+    if not readable:
+        print("equanta: the connection file could not be read, so this Mac's key may still be in "
+              "the Keychain. Revoke it in Settings on the site.", file=sys.stderr)
+    if stuck:
+        print(f"equanta: {KEY_LEFT_BEHIND}", file=sys.stderr)
+        return BAD_INPUT
+    return OK
+
+
+def _upload(client: ApiClient, path: Path) -> int:
+    data = load(path)
+    if not data["listings"] and not data.get("archived"):
+        return _fail(f"the local portfolio is empty ({path}). Nothing to upload.", EMPTY)
+    reply = client.post("/api/import", {"portfolio": data})
+    message = reply.get("message")
+    print(_terminal(message) if isinstance(message, str) else "Uploaded.")
+    print(f"Your local file is unchanged ({path}); keep it as a backup.")
+    return OK
+
+
+def _online_main(args, cfg: Config, folder: Path, site: str, services: Services) -> int:
+    """Commands while this Mac is connected. Nothing here touches portfolio.json."""
+    if args.command in ("add", "import", "report"):
+        return _fail(ONLINE_NOT_HERE)
+    if args.command == "open":
+        url = f"{site}/portfolio"
+        print(f"Opening {url}")
+        services.open_browser(url)
+        return OK
+    if args.command == "list" and args.removed:
+        return _fail(f"removed listings are on the website: {site}/portfolio")
+    if args.command in ("remove", "restore", "status", "gone", "clear"):
+        try:
+            listing_id = int(args.id.lstrip("#"))
+        except ValueError:
+            return _fail(f'listing ID must be a number like 3, got "{args.id}"')
+
+    key = services.keychain.get(site, folder)
+    if not key:
+        return _fail(SIGN_IN_AGAIN)  # never falls back to the local file
+    client = ApiClient(site, key, cfg.online.client_timeout_seconds, services.opener)
+    if args.command == "upload":
+        return _upload(client, folder / FILE_NAME)
+    remote = RemoteActions(client, cfg, folder)
+
+    if args.command == "list":
+        results = remote.results()
+        if not results:
+            print(f"Your online portfolio is empty ({site}). Add listings with the Chrome extension or Claude on your Mac (the Equanta connector).")
+            return OK
+        print(ranked_table(results, cfg, source=remote.label, ids=[r.listing.row for r in results],
+                           show_status=True))
+        return OK
+    if args.command == "status":
+        done = remote.set_status(listing_id, args.status or "", args.note)
+    elif args.command == "gone":
+        done = remote.mark_gone(listing_id, not args.undo)
+    elif args.command == "clear":
+        done = remote.clear_fields(listing_id, args.fields)
+    elif args.command == "remove":
+        done = remote.remove(listing_id)
+    elif args.command == "restore":
+        done = remote.restore(listing_id)
+    else:
+        raise AssertionError(args.command)
+    print(_terminal(done))
+    return OK
+
+
+def portfolio_main(argv: list[str], services: Services | None = None) -> int:
     args = portfolio_parser().parse_args(argv)
+    services = services or Services()
     try:
         cfg = load_config(args.config)
     except ConfigError as e:
@@ -324,6 +549,15 @@ def portfolio_main(argv: list[str]) -> int:
         if folder.exists() and not is_private(folder):
             print(f"equanta: warning: other users can open {folder}. "
                   f"Run: chmod 700 {folder}", file=sys.stderr)
+        if args.command == "login":
+            return _login(args, cfg, folder, services)
+        if args.command == "logout":
+            return _logout(folder, services)
+        site = load_connection(folder)  # None = file mode; a damaged file is refused, not ignored
+        if site is not None:
+            return _online_main(args, cfg, folder, site, services)
+        if args.command == "upload":
+            return _fail(NOT_CONNECTED)
         if args.command in ("add", "import", "remove", "restore", "status", "gone", "clear"):
             with locked(folder):  # load, change and save as one step
                 return _change(args, cfg, path, today)
@@ -360,16 +594,16 @@ def portfolio_main(argv: list[str]) -> int:
         print(f"Open your portfolio: {page.resolve().as_uri()}")
         return OK
 
-    except PortfolioError as e:
+    except (PortfolioError, ActionError) as e:  # ConnectionError_ is a PortfolioError
         return _fail(str(e))
     except OSError as e:
         return _fail(f"can't use the portfolio at {path}: {e}")
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, services: Services | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] in COMMANDS:
-        return portfolio_main(argv)
+        return portfolio_main(argv, services)
     return csv_main(argv)
 
 

@@ -1,7 +1,9 @@
 """Mac online mode: the site address check, connection.json and the Keychain."""
 import json
 import os
+import shlex
 import stat
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -29,7 +31,7 @@ def test_constants_and_error_type():
     assert issubclass(ConnectionError_, PortfolioError)
 
 
-@pytest.mark.parametrize("url, site", [
+VALID_SITES = [
     ("https://equanta.co", "https://equanta.co"),
     ("https://equanta.co/", "https://equanta.co"),
     ("https://app.equanta.co:8443", "https://app.equanta.co:8443"),
@@ -37,9 +39,24 @@ def test_constants_and_error_type():
     ("http://127.0.0.1:8765/", "http://127.0.0.1:8765"),
     ("http://localhost:8765", "http://localhost:8765"),
     ("https://Equanta.CO", "https://equanta.co"),
-])
+    ("https://equanta.co:443", "https://equanta.co"),
+    ("https://equanta.co:443/", "https://equanta.co"),
+    ("https://equanta.co:0443", "https://equanta.co"),
+    ("http://127.0.0.1:80", "http://127.0.0.1:80"),  # the preview always keeps its port
+    ("http://localhost:80", "http://localhost:80"),
+    ("https://equanta.co:80", "https://equanta.co:80"),  # 80 is only the default for http
+]
+
+
+@pytest.mark.parametrize("url, site", VALID_SITES)
 def test_checked_site_accepts_https_and_local_preview(url, site):
     assert checked_site(url) == site
+
+
+@pytest.mark.parametrize("url, site", VALID_SITES)
+def test_checked_site_is_idempotent(url, site):
+    # a checked address is always accepted again, and comes back the same
+    assert checked_site(checked_site(url)) == checked_site(url)
 
 
 @pytest.mark.parametrize("url", [
@@ -132,84 +149,172 @@ KEY = "eq_AbCdEf0123456789-_xyzSECRET"
 SITE = "https://equanta.co"
 
 
-def test_keychain_put_sends_key_on_stdin_not_argv():
-    run = FakeRun()
-    Keychain(run).put(SITE, KEY)
-    (args, kw), = run.calls
+@pytest.fixture
+def folder(tmp_path):
+    return tmp_path / "mac"
+
+
+def account(folder, site=SITE):
+    return f"{site}|{folder.resolve()}"
+
+
+class StoreRun:
+    """A fake Keychain behind `security`: add, find and delete work on a dict."""
+
+    def __init__(self):
+        self.items, self.calls = {}, []
+
+    def __call__(self, args, input=None, **kw):
+        self.calls.append((list(args), input))
+        if args[:1] == ["security"] and args[1] == "-i":
+            parts = shlex.split(input)
+            self.items[parts[parts.index("-a") + 1]] = parts[parts.index("-w") + 1]
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        name = args[args.index("-a") + 1]
+        if name not in self.items:
+            return SimpleNamespace(returncode=44, stdout="", stderr="")
+        if args[1] == "delete-generic-password":
+            del self.items[name]
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout=self.items[name] + "\n", stderr="")
+
+
+def test_keychain_account_names_the_site_and_the_resolved_folder(tmp_path):
+    (tmp_path / "real").mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "real")
+    assert connection.keychain_account(SITE, tmp_path / "real") == f"{SITE}|{(tmp_path / 'real').resolve()}"
+    # a symlink and a ".." path name the same folder
+    assert connection.keychain_account(SITE, link) == connection.keychain_account(SITE, tmp_path / "real")
+    assert connection.keychain_account(SITE, tmp_path / "x" / ".." / "real") == connection.keychain_account(
+        SITE, tmp_path / "real")
+    assert connection.keychain_account("https://equanta.co/", tmp_path) == f"{SITE}|{tmp_path.resolve()}"
+
+
+def test_keychain_account_refuses_a_folder_with_a_line_break(tmp_path):
+    with pytest.raises(ConnectionError_):
+        connection.keychain_account(SITE, tmp_path / "a\nb")
+
+
+def test_keychain_put_sends_key_on_stdin_not_argv(folder):
+    run = StoreRun()
+    Keychain(run).put(SITE, folder, KEY)
+    (args, stdin) = run.calls[0]
     assert args == ["security", "-i"]
     assert not any(KEY in a for a in args)
-    assert KEY in kw["input"]
-    assert kw["input"].startswith("add-generic-password -U -s equanta -a ")
-    assert SITE in kw["input"] and kw["input"].endswith("\n")
-    assert kw["input"].count("\n") == 1  # one command only
-    assert kw.get("text") is True and kw.get("capture_output") is True
+    assert KEY in stdin
+    assert stdin.startswith("add-generic-password -U -s equanta -a ")
+    assert SITE in stdin and stdin.endswith("\n")
+    assert stdin.count("\n") == 1  # one command only
+    # every other call is the read-back, and the key is never in its arguments
+    assert all(KEY not in " ".join(a) for a, _ in run.calls[1:])
 
 
-@pytest.mark.parametrize("key", ["", "eq_ab cd", 'eq_a"b', "eq_a\nb", "eq_a;b", "eq_a\\b", "eq_é"])
-def test_keychain_put_refuses_keys_that_could_inject_a_command(key):
+def test_keychain_put_quotes_a_folder_with_spaces_and_quotes(tmp_path):
+    odd = tmp_path / 'my "mac" folder\\x'
+    run = StoreRun()
+    keychain = Keychain(run)
+    keychain.put(SITE, odd, KEY)
+    assert keychain.get(SITE, odd) == KEY
+    assert list(run.items) == [account(odd)]
+
+
+@pytest.mark.parametrize("key", ["", "eq_ab cd", 'eq_a"b', "eq_a\nb", "eq_a;b", "eq_a\\b", "eq_\u00e9"])
+def test_keychain_put_refuses_keys_that_could_inject_a_command(key, folder):
     run = FakeRun()
     with pytest.raises(ConnectionError_) as e:
-        Keychain(run).put(SITE, key)
+        Keychain(run).put(SITE, folder, key)
     assert run.calls == []
     assert key == "" or key not in str(e.value)
 
 
-def test_keychain_put_refuses_bad_site():
+def test_keychain_put_refuses_bad_site(folder):
     run = FakeRun()
     with pytest.raises(ConnectionError_):
-        Keychain(run).put("https://equanta.co/x", KEY)
+        Keychain(run).put("https://equanta.co/x", folder, KEY)
     assert run.calls == []
 
 
-def test_keychain_put_failure_never_shows_key():
+def test_keychain_put_failure_never_shows_key(folder):
     run = FakeRun(returncode=1)
     with pytest.raises(ConnectionError_) as e:
-        Keychain(run).put(SITE, KEY)
+        Keychain(run).put(SITE, folder, KEY)
     assert KEY not in str(e.value)
 
 
-def test_keychain_get_returns_key_from_stdout_and_key_not_in_argv():
+def test_keychain_put_reads_the_key_back_and_fails_if_it_differs(folder):
+    # `security` says ok, but what is stored is not the key we sent
+    run = FakeRun(stdout="eq_SomethingElse\n")
+    with pytest.raises(ConnectionError_) as e:
+        Keychain(run).put(SITE, folder, KEY)
+    assert "did not save" in str(e.value)
+    assert KEY not in str(e.value) and "SomethingElse" not in str(e.value)
+    assert [a[0] for a, _ in run.calls] == ["security", "security"]
+    assert run.calls[1][0][1] == "find-generic-password"
+
+
+def test_keychain_put_fails_if_nothing_reads_back(folder):
+    with pytest.raises(ConnectionError_):
+        Keychain(FakeRun(stdout="")).put(SITE, folder, KEY)
+
+
+def test_keychain_get_returns_key_from_stdout_and_key_not_in_argv(folder):
     run = FakeRun(stdout=KEY + "\n")
-    assert Keychain(run).get(SITE) == KEY
+    assert Keychain(run).get(SITE, folder) == KEY
     (args, kw), = run.calls
-    assert args == ["security", "find-generic-password", "-s", "equanta", "-a", SITE, "-w"]
+    assert args == ["security", "find-generic-password", "-s", "equanta", "-a", account(folder), "-w"]
     assert kw.get("capture_output") is True
 
 
-def test_keychain_get_missing_returns_none():
-    assert Keychain(FakeRun(returncode=44)).get(SITE) is None
+def test_keychain_get_missing_returns_none(folder):
+    assert Keychain(FakeRun(returncode=44)).get(SITE, folder) is None
 
 
-def test_keychain_get_other_failure_is_a_plain_error():
+def test_keychain_get_other_failure_is_a_plain_error(folder):
     with pytest.raises(ConnectionError_) as e:
-        Keychain(FakeRun(returncode=1, stdout="whatever")).get(SITE)
+        Keychain(FakeRun(returncode=1, stdout="whatever")).get(SITE, folder)
     assert "whatever" not in str(e.value)
 
 
-def test_keychain_get_empty_key_counts_as_missing():
-    assert Keychain(FakeRun(stdout="\n")).get(SITE) is None
+def test_keychain_get_empty_key_counts_as_missing(folder):
+    assert Keychain(FakeRun(stdout="\n")).get(SITE, folder) is None
 
 
-def test_keychain_delete():
+def test_keychain_delete(folder):
     run = FakeRun()
-    assert Keychain(run).delete(SITE) is True
-    assert run.calls[0][0] == ["security", "delete-generic-password", "-s", "equanta", "-a", SITE]
-    assert Keychain(FakeRun(returncode=44)).delete(SITE) is False
+    assert Keychain(run).delete(SITE, folder) is True
+    assert run.calls[0][0] == ["security", "delete-generic-password", "-s", "equanta", "-a", account(folder)]
+    assert Keychain(FakeRun(returncode=44)).delete(SITE, folder) is False
     with pytest.raises(ConnectionError_):
-        Keychain(FakeRun(returncode=1)).delete(SITE)
+        Keychain(FakeRun(returncode=1)).delete(SITE, folder)
 
 
-def test_keychain_account_is_the_checked_origin():
+def test_keychain_account_uses_the_checked_origin(folder):
     run = FakeRun(stdout=KEY)
-    Keychain(run).get("https://equanta.co/")
-    assert run.calls[0][0][5] == SITE
+    Keychain(run).get("https://equanta.co/", folder)
+    assert run.calls[0][0][5] == account(folder)
+
+
+def test_two_folders_on_one_site_never_share_a_keychain_entry(tmp_path):
+    real, scratch = tmp_path / "real", tmp_path / "scratch"
+    run = StoreRun()
+    keychain = Keychain(run)
+    keychain.put(SITE, real, KEY)
+    keychain.put(SITE, scratch, "eq_other")
+    assert keychain.get(SITE, real) == KEY and keychain.get(SITE, scratch) == "eq_other"
+    # logging out of one folder leaves the other's key alone
+    assert keychain.delete(SITE, scratch) is True
+    assert keychain.get(SITE, scratch) is None
+    assert keychain.get(SITE, real) == KEY
+    assert keychain.delete(SITE, scratch) is False
+    assert list(run.items) == [account(real)]
 
 
 def test_keychain_missing_security_tool_is_a_plain_error():
     def run(args, **kw):
         raise FileNotFoundError("security")
     with pytest.raises(ConnectionError_):
-        Keychain(run).get(SITE)
+        Keychain(run).get(SITE, Path("."))
 
 
 def test_default_runner_is_subprocess_run():
