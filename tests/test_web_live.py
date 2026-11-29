@@ -207,6 +207,24 @@ def test_the_reader_client_gets_its_timeout_and_retries_from_the_config(monkeypa
     assert seen["timeout"] == 17 and seen["max_retries"] == 1
 
 
+def test_the_reader_client_ignores_proxy_environment_variables(monkeypatch):
+    for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://proxy.invalid:3128")
+    made = []
+    real = live.anthropic.Anthropic
+
+    def spy(**kw):
+        made.append(real(**kw))
+        return made[-1]
+
+    monkeypatch.setattr(live.anthropic, "Anthropic", spy)
+    build_live_app(GOOD, DEFAULT, "")
+    http = made[0]._client
+    assert http.trust_env is False and not http._mounts  # no proxy transport was built from the environment
+    # control: the SDK's own default client would have picked the proxy up
+    assert live.anthropic.DefaultHttpxClient()._mounts
+
+
 def test_the_reader_does_not_retry_by_default(monkeypatch):
     seen, spy = _reader_client(DEFAULT)
     monkeypatch.setattr(live.anthropic, "Anthropic", spy)

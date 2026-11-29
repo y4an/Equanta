@@ -120,7 +120,9 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
     except ValueError:  # the messages never hold a value; the checks above make this unlikely
         raise LiveConfigError(["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) from None
     reader = anthropic.Anthropic(api_key=s["ANTHROPIC_API_KEY"], timeout=cfg.online.reader_timeout_seconds,
-                                 max_retries=cfg.online.reader_max_retries)
+                                 max_retries=cfg.online.reader_max_retries,
+                                 # like the other clients: no proxy settings from the environment
+                                 http_client=anthropic.DefaultHttpxClient(trust_env=False))
 
     def stores(user_id: str) -> Store:
         return SupabaseStore(rest, user_id)
