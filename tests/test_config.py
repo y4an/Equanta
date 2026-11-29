@@ -209,7 +209,8 @@ SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cac
                 "signin_max_failures", "signin_max_failures_per_email", "signin_lockout_seconds",
                 "signin_max_tracked", "signin_email_max_chars", "preview_session_seconds",
                 "early_access_max_per_window", "early_access_window_seconds", "early_access_email_max_chars",
-                "early_access_page_rows"]
+                "early_access_page_rows", "early_access_max_per_window_total", "early_access_max_rows",
+                "early_access_local_max_chars", "ipv6_prefix_bits"]
 
 
 def test_site_section_required():
@@ -230,7 +231,9 @@ def test_site_settings_loaded():
         assert (s.signin_max_failures_per_email, s.signin_max_tracked, s.signin_email_max_chars) == (50, 10000, 320)
         assert (s.trusted_proxy_hops, s.preview_session_seconds) == (0, 3600)
         assert s.google_origin == "https://accounts.google.com"
-        assert (s.early_access_max_per_window, s.early_access_window_seconds) == (3, 3600)
+        assert (s.early_access_max_per_window, s.early_access_window_seconds) == (5, 3600)
+        assert (s.early_access_max_per_window_total, s.early_access_max_rows) == (200, 20000)
+        assert (s.early_access_local_max_chars, s.ipv6_prefix_bits) == (64, 64)
         assert (s.early_access_email_max_chars, s.early_access_page_rows) == (254, 1000)
         assert s.contact_email == "hello@equanta.example"
 
@@ -262,6 +265,21 @@ def test_site_email_limit_must_not_be_below_the_pair_limit():
     data = base_data()
     data["site"]["signin_max_failures_per_email"] = data["site"]["signin_max_failures"] - 1
     with pytest.raises(ConfigError, match="signin_max_failures_per_email"):
+        parse_config(data)
+
+
+def test_site_early_access_total_must_not_be_below_the_per_address_limit():
+    data = base_data()
+    data["site"]["early_access_max_per_window_total"] = data["site"]["early_access_max_per_window"] - 1
+    with pytest.raises(ConfigError, match="early_access_max_per_window_total"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("bits", [129, 1000])
+def test_site_ipv6_prefix_is_at_most_the_address_length(bits):
+    data = base_data()
+    data["site"]["ipv6_prefix_bits"] = bits
+    with pytest.raises(ConfigError, match="ipv6_prefix_bits"):
         parse_config(data)
 
 

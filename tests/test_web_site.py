@@ -18,6 +18,7 @@ from equanta import portfolio
 from equanta.report import DISCLAIMER
 from equanta.store import MemoryStore
 from equanta.web.auth import AuthError, MemoryAuth
+from equanta.web.early_access import MemoryEarlyAccess
 from equanta.web.keys import MemoryKeyStore, authenticate, hash_key
 from equanta.web.site import make_site
 from equanta.web.supabase import RestError
@@ -241,6 +242,7 @@ class Env:
         if secure:  # a live site needs both
             kw.setdefault("public_origin", "https://site.test")
             kw.setdefault("allowed_users", [EMAIL])
+            kw.setdefault("early_access", MemoryEarlyAccess(DEFAULT.site.early_access_max_rows))
         self.cfg = kw.pop("cfg", DEFAULT)
         self.app = make_site(self.cfg, self.store_for, self.auth, self.keys, secret=SECRET,
                              secure_cookies=secure, views=self.views, today=lambda: "2026-11-27",
@@ -1602,6 +1604,8 @@ def test_head_is_like_get_without_a_body(env):
 
 def _site_args(**kw):
     base = dict(secret=SECRET)
+    if kw.get("secure_cookies"):  # a live site must say where early-access emails are kept
+        base["early_access"] = MemoryEarlyAccess(DEFAULT.site.early_access_max_rows)
     base.update(kw)
     return make_site(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100),
                      MemoryKeyStore(), **base)

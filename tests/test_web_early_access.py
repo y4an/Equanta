@@ -3,6 +3,7 @@
 The pages are fakes here; the real ones are written separately.
 """
 
+import dataclasses
 import logging
 import os
 import stat
@@ -14,13 +15,16 @@ import pytest
 import equanta.web.site as site_mod
 from conftest import DEFAULT
 from equanta.web.auth import AuthError, MemoryAuth
-from equanta.web.early_access import FILE_NAME, FileEarlyAccess, MemoryEarlyAccess
+from equanta.web.early_access import FILE_NAME, EarlyAccessFull, FileEarlyAccess, MemoryEarlyAccess
+from equanta.web.supabase import RestError
 from test_web_site import EMAIL, FORM, PASSWORD, Env, fake_views
 
 WHO = "Visitor.Name+tag@Example.COM"  # as typed; stored as visitor.name+tag@example.com
 STORED = "visitor.name+tag@example.com"
 LIMIT = DEFAULT.site.early_access_max_per_window
 WINDOW = DEFAULT.site.early_access_window_seconds
+ROWS = DEFAULT.site.early_access_max_rows
+LOCAL_MAX = DEFAULT.site.early_access_local_max_chars
 SEEN: list[dict] = []
 
 
@@ -48,7 +52,7 @@ class Down:
 
 def make(**kw):
     SEEN.clear()
-    store = kw.pop("early_access", None) or MemoryEarlyAccess()
+    store = kw.pop("early_access", None) or MemoryEarlyAccess(ROWS)
     env = Env(views=fake_views(marketing=_marketing, privacy=_privacy), early_access=store, **kw)
     return env, store
 
@@ -277,9 +281,10 @@ def test_ordinary_addresses_are_accepted(good):
 def test_an_address_over_the_limit_is_refused_and_one_at_it_is_not():
     env, store = make()
     most = DEFAULT.site.early_access_email_max_chars
-    domain = "@" + ("d" * 50 + ".") * 3 + "com"
-    at = "a" * (most - len(domain)) + domain
-    over = "a" * (most - len(domain) + 1) + domain
+    local = "a" * LOCAL_MAX
+    tail = ("d" * 60 + ".") * 3
+    at = f"{local}@{tail}{'c' * (most - len(local) - len(tail) - 5)}.com"
+    over = at.replace(".com", "c.com")
     assert len(at) == most and len(over) == most + 1
     b = env.browser()
     r = send(b, {"email": over})
@@ -339,9 +344,234 @@ def test_a_failing_store_shows_a_plain_error_and_does_not_use_up_a_try(caplog):
             assert r.status == 502 and SEEN[-1]["error"] == site_mod.EARLY_DOWN
             assert "SECRET" not in r.body and "RuntimeError" not in r.body and STORED not in r.body
     assert "SECRET" not in caplog.text and STORED not in caplog.text
+    lines = [r for r in caplog.records if r.name == "equanta.web.site"]
+    assert len(lines) == LIMIT + 2  # one fixed line per failure
+    assert lines[0].getMessage() == "early access store failed: RuntimeError"
 
 
-def test_the_form_must_be_urlencoded():
+class Rejects:
+    def __init__(self, error):
+        self.error = error
+
+    def add(self, email, when):
+        raise self.error
+
+    def all(self):
+        return []
+
+
+def test_a_database_failure_logs_its_status_and_code_but_no_email(caplog):
+    env, _ = make(early_access=Rejects(RestError(503, "PGRST301")))
+    with caplog.at_level(logging.DEBUG):
+        r = send(env.browser(), {"email": WHO})
+    assert r.status == 502
+    assert [x.getMessage() for x in caplog.records if x.name == "equanta.web.site"] == [
+        "early access store failed: RestError status 503 code PGRST301"]
+    assert STORED not in caplog.text
+
+
+def test_a_full_list_shows_try_again_and_stores_nothing(caplog):
+    store = MemoryEarlyAccess(2)
+    env, _ = make(early_access=store)
+    b = env.browser()
+    for i in range(2):
+        assert send(b, {"email": f"p{i}@example.com"}).status == 303
+    with caplog.at_level(logging.DEBUG):
+        r = send(b, {"email": "extra@example.com"})
+    assert r.status == 503 and SEEN[-1]["error"] == site_mod.EARLY_DOWN and "<h1>marketing</h1>" in r.body
+    assert len(store.all()) == 2
+    assert [x.getMessage() for x in caplog.records if x.name == "equanta.web.site"] == ["early access list is full"]
+    assert "extra@example.com" not in caplog.text
+    assert send(b, {"email": "P0@example.com"}).status == 303  # someone already on the list still sees success
+
+
+def test_a_flood_from_many_addresses_hits_the_total_limit_and_it_frees_up():
+    site = dataclasses.replace(DEFAULT.site, early_access_max_per_window_total=LIMIT + 1)
+    env, store = make(cfg=dataclasses.replace(DEFAULT, site=site))
+    for i in range(LIMIT + 1):
+        b = env.browser()
+        b.addr = f"198.51.100.{i + 1}"
+        assert send(b, {"email": f"p{i}@example.com"}).status == 303
+    b = env.browser()
+    b.addr = "198.51.100.250"
+    r = send(b, {"email": "late@example.com"})
+    assert r.status == 429 and int(r.header("Retry-After")) >= 1
+    assert len(store.all()) == LIMIT + 1
+    env.clock.now += WINDOW + 1
+    assert send(b, {"email": "late@example.com"}).status == 303
+
+
+def test_a_store_failure_gives_the_total_try_back_too():
+    site = dataclasses.replace(DEFAULT.site, early_access_max_per_window_total=LIMIT)
+    env, _ = make(early_access=Down(), cfg=dataclasses.replace(DEFAULT, site=site))
+    for i in range(LIMIT + 3):
+        b = env.browser()
+        b.addr = f"198.51.100.{i + 1}"
+        assert send(b, {"email": f"p{i}@example.com"}).status == 502  # never 429
+
+
+# --- who is asking: IPv6, proxies ---
+
+def _fill(env, address, headers=None, n=LIMIT, start=0):
+    b = env.browser()
+    b.addr = address
+    for i in range(n):
+        assert send(b, {"email": f"u{start + i}@example.com"}, headers=headers).status == 303
+    return b
+
+
+def test_one_ipv6_network_shares_one_budget():
+    env, store = make()
+    _fill(env, "2001:db8:1:2::1")
+    for other in ("2001:db8:1:2:ffff:ffff:ffff:ffff", "2001:0db8:0001:0002:0:0:0:99", "2001:DB8:1:2:abcd::5"):
+        b = env.browser()
+        b.addr = other
+        assert send(b, {"email": "z@example.com"}).status == 429, other
+    nearby = env.browser()
+    nearby.addr = "2001:db8:1:3::1"  # the next /64 is another visitor
+    assert send(nearby, {"email": "z@example.com"}).status == 303
+
+
+def test_the_ipv6_prefix_comes_from_config():
+    site = dataclasses.replace(DEFAULT.site, ipv6_prefix_bits=48)
+    env, _ = make(cfg=dataclasses.replace(DEFAULT, site=site))
+    _fill(env, "2001:db8:1:2::1")
+    b = env.browser()
+    b.addr = "2001:db8:1:9::1"  # same /48
+    assert send(b, {"email": "z@example.com"}).status == 429
+
+
+def test_an_ipv4_mapped_ipv6_address_is_the_ipv4_address():
+    env, _ = make()
+    _fill(env, "203.0.113.7")
+    for mapped in ("::ffff:203.0.113.7", "::FFFF:203.0.113.7", "0:0:0:0:0:ffff:cb00:7107"):
+        b = env.browser()
+        b.addr = mapped
+        assert send(b, {"email": "z@example.com"}).status == 429, mapped
+
+
+def test_other_ipv4_addresses_are_separate():
+    env, _ = make()
+    _fill(env, "203.0.113.7")
+    b = env.browser()
+    b.addr = "203.0.113.8"
+    assert send(b, {"email": "z@example.com"}).status == 303
+
+
+def test_an_odd_remote_address_still_gets_a_budget():
+    env, _ = make()
+    b = _fill(env, "not-an-address")
+    assert send(b, {"email": "z@example.com"}).status == 429
+
+
+def _behind_a_proxy(hops):
+    site = dataclasses.replace(DEFAULT.site, trusted_proxy_hops=hops)
+    return make(cfg=dataclasses.replace(DEFAULT, site=site))[0]
+
+
+def test_a_trusted_proxy_gives_the_client_and_a_spoofed_first_entry_changes_nothing():
+    env = _behind_a_proxy(1)
+    _fill(env, "10.0.0.1", {"X-Forwarded-For": "1.1.1.1, 203.0.113.9"})
+    b = env.browser()
+    b.addr = "10.0.0.1"  # the proxy's own address
+    spoof = {"X-Forwarded-For": "6.6.6.6, 203.0.113.9"}
+    assert send(b, {"email": "z@example.com"}, headers=spoof).status == 429
+    other = {"X-Forwarded-For": "1.1.1.1, 203.0.113.10"}  # a different real client behind the same proxy
+    assert send(b, {"email": "z@example.com"}, headers=other).status == 303
+
+
+def test_two_trusted_proxies_use_the_second_from_the_end():
+    env = _behind_a_proxy(2)
+    _fill(env, "10.0.0.1", {"X-Forwarded-For": "9.9.9.9, 203.0.113.9, 10.0.0.2"})
+    b = env.browser()
+    b.addr = "10.0.0.1"
+    assert send(b, {"email": "z@example.com"}, headers={"X-Forwarded-For": "8.8.8.8, 203.0.113.9, 10.0.0.2"}
+                ).status == 429
+
+
+def test_with_no_trusted_proxy_the_header_is_ignored():
+    env, _ = make()  # trusted_proxy_hops is 0
+    _fill(env, "203.0.113.5", {"X-Forwarded-For": "1.1.1.1"})
+    b = env.browser()
+    b.addr = "203.0.113.5"
+    assert send(b, {"email": "z@example.com"}, headers={"X-Forwarded-For": "2.2.2.2"}).status == 429
+
+
+def test_a_proxy_header_that_is_not_an_address_falls_back_to_the_connection():
+    env = _behind_a_proxy(1)
+    _fill(env, "10.0.0.1", {"X-Forwarded-For": "junk, <script>"})
+    b = env.browser()
+    b.addr = "10.0.0.1"
+    assert send(b, {"email": "z@example.com"}, headers={"X-Forwarded-For": "also junk"}).status == 429
+
+
+def test_the_proxy_header_also_gets_ipv6_treatment():
+    env = _behind_a_proxy(1)
+    _fill(env, "10.0.0.1", {"X-Forwarded-For": "1.1.1.1, 2001:db8:1:2::1"})
+    b = env.browser()
+    b.addr = "10.0.0.1"
+    assert send(b, {"email": "z@example.com"}, headers={"X-Forwarded-For": "1.1.1.1, 2001:db8:1:2::77"}
+                ).status == 429
+
+
+# --- the address itself ---
+
+def test_an_equals_sign_inside_the_name_is_kept_as_typed():
+    env, store = make()
+    assert send(env.browser(), {"email": "a=b@c.com"}).status == 303
+    assert [e for e, _ in store.all()] == ["a=b@c.com"]
+
+
+@pytest.mark.parametrize("bad", [
+    "K@example.com",  # the Kelvin sign: lower-cases to a plain k
+    "a@Kexample.com", "a@example.cKm", "İ@example.com", "Ａ@example.com", "a@example.ｃom",
+    "a @example.com", " a@example.com x", "a​@example.com", "a@examıple.com",
+])
+def test_unusual_letters_are_refused_before_lower_casing(bad):
+    env, store = make()
+    assert send(env.browser(), {"email": bad}).status == 400
+    assert store.all() == []
+
+
+def test_the_part_before_the_at_is_capped():
+    env, store = make()
+    b = env.browser()
+    at = "a" * LOCAL_MAX + "@example.com"
+    over = "a" * (LOCAL_MAX + 1) + "@example.com"
+    assert send(b, {"email": over}).status == 400
+    assert send(b, {"email": at}).status == 303
+    assert [e for e, _ in store.all()] == [at]
+
+
+@pytest.mark.parametrize("text,ok", [("a" * 64 + "@x.com", True), ("a" * 65 + "@x.com", False),
+                                     ("a.b" * 21 + "c@x.com", True), ("a.b" * 22 + "@x.com", False)])
+def test_local_part_boundary_cases(text, ok):
+    env, store = make()
+    assert (send(env.browser(), {"email": text}).status == 303) is ok
+
+
+# --- a secure site must say where requests are kept ---
+
+def test_a_live_site_needs_an_early_access_store():
+    from test_web_site import SECRET
+    from equanta.store import MemoryStore
+    from equanta.web.keys import MemoryKeyStore
+    from equanta.web.site import make_site
+    args = dict(secret=SECRET, secure_cookies=True, public_origin="https://site.test", allowed_users=[EMAIL])
+    auth = MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100)
+    with pytest.raises(ValueError, match="early_access"):
+        make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args)
+    make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), **args, early_access=MemoryEarlyAccess(ROWS))
+    make_site(DEFAULT, lambda u: MemoryStore(), auth, MemoryKeyStore(), secret=SECRET, secure_cookies=False)  # local is fine
+
+
+def test_the_row_cap_is_refused_by_every_store(tmp_path):
+    for store in (MemoryEarlyAccess(2), FileEarlyAccess(tmp_path, 2)):
+        assert store.add("a@x.com", "t") and store.add("b@x.com", "t")
+        with pytest.raises(EarlyAccessFull):
+            store.add("c@x.com", "t")
+        assert store.add("a@x.com", "t") is False  # a repeat is not a new row, so it is not refused
+        assert [e for e, _ in store.all()] == ["a@x.com", "b@x.com"]
     env, _ = make()
     b = env.browser()
     b.get("/")
@@ -474,7 +704,7 @@ def files(monkeypatch):
 @pytest.mark.parametrize("name,ctype", [
     ("mk-main.css", "text/css; charset=utf-8"), ("mk-main.js", "text/javascript; charset=utf-8"),
     ("mk-logo-2.svg", "image/svg+xml"), ("mk-shot.png", "image/png"), ("mk-photo.jpg", "image/jpeg"),
-    ("mk-photo-1.webp", "image/webp"), ("mk-font-sans.woff2", "font/woff2"),
+    ("mk-photo-1.webp", "image/webp"),
 ])
 def test_mk_files_are_served_with_their_type(files, name, ctype):
     files[name] = b"BYTES"
@@ -489,7 +719,7 @@ def test_mk_files_are_served_with_their_type(files, name, ctype):
 
 @pytest.mark.parametrize("name", [
     "mk-a.exe", "mk-a.html", "mk-a.htm", "mk-a.css.map", "mk-a.CSS", "mk-a", "mk-.png.exe", "mk-a.b.css", "mk-a_b.css",
-    "MK-a.css", "mk.css", "mk-.css", "xmk-a.css", "mk-a.css.html", "mk-a.json", "mk-a.txt", "mk-a.svgz", "mk-a.css\n",
+    "MK-a.css", "mk.css", "mk-.css", "xmk-a.css", "mk-a.css.html", "mk-a.json", "mk-a.txt", "mk-font.woff2", "mk-font.woff", "mk-a.svgz", "mk-a.css\n",
     "mk-a.css ", " mk-a.css", "mk-A.css", "mk-a.css%00.png", "mk-é.css", "..", ".", "mk-..css", "mk-a..css",
 ])
 def test_odd_names_are_refused_even_when_a_file_exists(files, name):
@@ -545,7 +775,7 @@ def test_the_real_static_folder_is_read_for_an_mk_file():
 # --- the stores ---
 
 def test_memory_store_keeps_order_and_refuses_repeats():
-    s = MemoryEarlyAccess()
+    s = MemoryEarlyAccess(ROWS)
     assert s.add("a@x.com", "t1") is True
     assert s.add("b@x.com", "t2") is True
     assert s.add("a@x.com", "t3") is False
@@ -553,19 +783,19 @@ def test_memory_store_keeps_order_and_refuses_repeats():
 
 
 def test_file_store_round_trip_and_privacy(tmp_path):
-    s = FileEarlyAccess(tmp_path)
+    s = FileEarlyAccess(tmp_path, ROWS)
     assert s.all() == []
     assert s.add("a@x.com", "t1") is True and s.add("a@x.com", "t2") is False and s.add("é@x.com", "t3") is True
     path = tmp_path / FILE_NAME
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert FileEarlyAccess(tmp_path).all() == [("a@x.com", "t1"), ("é@x.com", "t3")]  # a fresh object sees the same
+    assert FileEarlyAccess(tmp_path, ROWS).all() == [("a@x.com", "t1"), ("é@x.com", "t3")]  # a fresh object sees the same
     assert sorted(p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")) == []  # no half-written leftovers
 
 
 def test_file_store_never_overwrites_a_file_it_cannot_read(tmp_path):
     path = tmp_path / FILE_NAME
     path.write_text("not json at all")
-    s = FileEarlyAccess(tmp_path)
+    s = FileEarlyAccess(tmp_path, ROWS)
     with pytest.raises(ValueError):
         s.add("a@x.com", "t")
     assert path.read_text() == "not json at all"
@@ -575,7 +805,7 @@ def test_file_store_never_overwrites_a_file_it_cannot_read(tmp_path):
 
 
 def test_file_store_failed_write_leaves_the_old_file(tmp_path, monkeypatch):
-    s = FileEarlyAccess(tmp_path)
+    s = FileEarlyAccess(tmp_path, ROWS)
     s.add("a@x.com", "t1")
 
     def boom(*a):
@@ -590,7 +820,7 @@ def test_file_store_failed_write_leaves_the_old_file(tmp_path, monkeypatch):
 
 
 def test_file_store_takes_many_writers_at_once(tmp_path):
-    s = FileEarlyAccess(tmp_path)
+    s = FileEarlyAccess(tmp_path, ROWS)
     threads = [threading.Thread(target=s.add, args=(f"p{i}@x.com", "t")) for i in range(20)]
     [t.start() for t in threads]
     [t.join() for t in threads]
@@ -604,7 +834,7 @@ def test_the_whole_app_passes_the_store_through():
     from equanta.web.keys import MemoryKeyStore
     from equanta.web.server import make_server_app
     from equanta.web.usage import MemoryUsage
-    store = MemoryEarlyAccess()
+    store = MemoryEarlyAccess(ROWS)
     app = make_server_app(DEFAULT, lambda u: MemoryStore(), MemoryAuth(EMAIL, PASSWORD, ttl_seconds=100),
                           MemoryKeyStore(), MemoryUsage(), None, secret=b"s" * 32, secure_cookies=False,
                           views=fake_views(marketing=_marketing, privacy=_privacy), early_access=store)
@@ -626,5 +856,5 @@ def test_the_preview_keeps_requests_in_its_own_folder(tmp_path):
     token = b.get("/signin").csrf()
     r = b.request("POST", "/early-access", raw=urllib.parse.urlencode({"email": WHO, "csrf": token}).encode())
     assert r.status == 303
-    assert FileEarlyAccess(folder).all()[0][0] == STORED
+    assert FileEarlyAccess(folder, ROWS).all()[0][0] == STORED
     assert stat.S_IMODE((folder / FILE_NAME).stat().st_mode) == 0o600

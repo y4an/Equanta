@@ -199,6 +199,10 @@ class SiteSettings:
     preview_session_seconds: int  # how long a local preview sign-in lasts
     google_origin: str  # where Supabase sends the browser for Google sign-in
     early_access_max_per_window: int  # early-access requests per address, and per email, in one window
+    early_access_max_per_window_total: int  # early-access requests from everyone together in one window
+    early_access_max_rows: int  # most emails the early-access list holds
+    early_access_local_max_chars: int  # longest part before the @ on the early-access form
+    ipv6_prefix_bits: int  # leading bits that count as one IPv6 visitor
     early_access_window_seconds: int  # that window
     early_access_email_max_chars: int  # longest email accepted on the early-access form
     early_access_page_rows: int  # rows asked for per call when the early-access list is downloaded
@@ -404,6 +408,7 @@ def is_https_origin(v) -> bool:
     return v == f"https://{shown}" + (f":{port}" if port is not None else "")
 
 
+IPV6_BITS = 128  # an IPv6 address is 128 bits long (RFC 4291)
 _CONTACT = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+")  # one plain address, nothing to break out of HTML
 
 
@@ -425,7 +430,11 @@ def _site(data: dict) -> SiteSettings:
             raise ConfigError(f"site.{key} must be a whole number above 0")
         elif key == "preview_port" and v > 65535:
             raise ConfigError("site.preview_port must be a port number (1 to 65535)")
+        elif key == "ipv6_prefix_bits" and v > IPV6_BITS:
+            raise ConfigError(f"site.ipv6_prefix_bits must be 1 to {IPV6_BITS}")
         vals[key] = v
+    if vals["early_access_max_per_window_total"] < vals["early_access_max_per_window"]:
+        raise ConfigError("site.early_access_max_per_window_total must be at least site.early_access_max_per_window")
     if vals["signin_max_failures_per_email"] < vals["signin_max_failures"]:
         raise ConfigError("site.signin_max_failures_per_email must be at least site.signin_max_failures")
     return SiteSettings(**vals)

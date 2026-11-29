@@ -16,16 +16,22 @@ from typing import Protocol
 FILE_NAME = "early_access.json"
 
 
+class EarlyAccessFull(Exception):
+    """The list is at its size cap, so a new email was not kept."""
+
+
 class EarlyAccess(Protocol):
     def add(self, email: str, when: str) -> bool:
-        """Keep this email. False if it was already there (the visitor still sees success)."""
+        """Keep this email. False if it was already there (the visitor still sees success).
+        Raises EarlyAccessFull when a new email would pass the size cap."""
 
     def all(self) -> list[tuple[str, str]]:
         """Every (email, requested_at), oldest first."""
 
 
 class MemoryEarlyAccess:
-    def __init__(self) -> None:
+    def __init__(self, max_rows: int) -> None:
+        self._max = max_rows
         self._rows: dict[str, str] = {}  # email -> when, in the order added
         self._lock = threading.Lock()
 
@@ -33,6 +39,8 @@ class MemoryEarlyAccess:
         with self._lock:
             if email in self._rows:
                 return False
+            if len(self._rows) >= self._max:
+                raise EarlyAccessFull()
             self._rows[email] = when
             return True
 
@@ -44,7 +52,8 @@ class MemoryEarlyAccess:
 class FileEarlyAccess:
     """A JSON file in the preview folder, written atomically and readable only by you."""
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, max_rows: int):
+        self._max = max_rows
         self.folder = Path(folder)
         self.path = self.folder / FILE_NAME
 
@@ -74,6 +83,8 @@ class FileEarlyAccess:
             rows = self._read()
             if any(r[0] == email for r in rows):
                 return False
+            if len(rows) >= self._max:
+                raise EarlyAccessFull()
             self._write(rows + [[email, when]])
             return True
 

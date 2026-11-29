@@ -2,7 +2,8 @@
 
 Pages are pure functions in `views/`; this file does the plumbing: sign-in
 sessions, CSRF checks, security headers, forms, and the same Actions the API
-and the connector use. It logs nothing, and it never puts a token, a password,
+and the connector use. It logs one fixed line when the early-access list can't be written
+(never an email), and it never puts a token, a password,
 page text or an internal error in a reply or a link.
 """
 
@@ -14,7 +15,9 @@ import importlib
 import importlib.resources
 import csv
 import io
+import ipaddress
 import json
+import logging
 import re
 import math
 import secrets
@@ -33,7 +36,7 @@ from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
 from .views.common import plural
-from .early_access import EarlyAccess, MemoryEarlyAccess
+from .early_access import EarlyAccess, EarlyAccessFull, MemoryEarlyAccess
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
 from .views.layout import MARK, STATEMENT, bare
 
@@ -50,6 +53,7 @@ _PORT = re.compile(r"[0-9]{1,5}")  # ASCII digits only
 _STATE = re.compile(r"[A-Za-z0-9_-]{32,64}")  # the Mac's random handoff value (token_urlsafe(32) is 43)
 _LOOPBACK = "http://127.0.0.1"  # where the Mac's login listener runs
 _FORM_TYPE = "application/x-www-form-urlencoded"
+_LOG = logging.getLogger(__name__)
 _HTML = "text/html; charset=utf-8"
 
 _STATIC = {  # the app's own files in web/static/
@@ -57,14 +61,13 @@ _STATIC = {  # the app's own files in web/static/
     "app.js": "text/javascript; charset=utf-8",
     "favicon.svg": "image/svg+xml",
 }
-_MK_TYPES = {  # the public page's files: mk-<letters, digits, dashes>.<one of these>
+_MK_TYPES = {  # the public page's files: mk-<letters, digits, dashes>.<one of these> (no web fonts)
     "css": "text/css; charset=utf-8",
     "js": "text/javascript; charset=utf-8",
     "svg": "image/svg+xml",
     "png": "image/png",
     "jpg": "image/jpeg",
     "webp": "image/webp",
-    "woff2": "font/woff2",
 }
 _MK_FILE = re.compile(rf"mk-[a-z0-9-]+\.({'|'.join(_MK_TYPES)})")
 # a plain address: no quotes or comments, and no leading symbol (a spreadsheet reads =, +, - or @ as a formula)
@@ -195,6 +198,17 @@ class _RealViews:
         return importlib.import_module(f"equanta.web.views.{name}")
 
 
+def _failure(exc: BaseException) -> str:
+    # what may be logged about a store error: its type, and a database status and code (never its text)
+    parts = [type(exc).__name__]
+    status, code = getattr(exc, "status", None), getattr(exc, "code", None)
+    if isinstance(status, int) and not isinstance(status, bool):
+        parts.append(f"status {status}")
+    if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_]{1,20}", code):
+        parts.append(f"code {code}")
+    return " ".join(parts)
+
+
 def _stamp(seconds: float) -> str:
     # when a request came in: UTC, to the second
     moment = datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
@@ -319,6 +333,10 @@ class _Site:
         self._notes = None
         self.limiter = _Limiter(cfg.site.signin_lockout_seconds, cfg.site.signin_max_tracked, clock)
         self.clock = clock
+        if early_access is None:
+            if secure_cookies:  # a live site must say where requests are kept, or a restart loses them
+                raise ValueError("A live site (secure_cookies) needs early_access, where early-access emails are kept.")
+            early_access = MemoryEarlyAccess(cfg.site.early_access_max_rows)
         self.early_access = early_access
         self.early_limiter = _Limiter(cfg.site.early_access_window_seconds, cfg.site.signin_max_tracked, clock)
         self._used: dict[bytes, float] = {}  # approved (user, state) pair -> when it may be forgotten, oldest first
@@ -777,10 +795,15 @@ class _Site:
 
     def _valid_email(self, text: str) -> str:
         """The email, trimmed and lower-cased, or "" when it is not a plain address."""
-        email = text.strip().lower()
+        email = text.strip()
+        # plain ASCII is checked before lower-casing, which turns some other letters (the Kelvin sign) into ASCII
         if (not email or len(email) > self.cfg.site.early_access_email_max_chars
-                or not all(c.isprintable() and c.isascii() and not c.isspace() for c in email)
-                or ".." in email or not _EMAIL.fullmatch(email) or email.partition("@")[0].endswith(".")):
+                or not all(c.isprintable() and c.isascii() and not c.isspace() for c in email)):
+            return ""
+        email = email.lower()
+        local = email.partition("@")[0]
+        if (".." in email or not _EMAIL.fullmatch(email) or local.endswith(".")
+                or len(local) > self.cfg.site.early_access_local_max_chars):
             return ""
         return email
 
@@ -791,16 +814,22 @@ class _Site:
         email = self._valid_email(form.get("email", ""))
         if not email:
             return self._marketing(req, error=BAD_EMAIL, status=400)
-        limit = self.cfg.site.early_access_max_per_window
-        keys = [_digest("early-address", self._client_address(req)), _digest("early-email", email)]
-        wait, stamp = self.early_limiter.attempt([(k, limit) for k in keys])
+        site = self.cfg.site
+        keys = [_digest("early-address", self._client_address(req)), _digest("early-email", email), _digest("early-all")]
+        limits = [site.early_access_max_per_window, site.early_access_max_per_window, site.early_access_max_per_window_total]
+        wait, stamp = self.early_limiter.attempt(list(zip(keys, limits)))
         if wait:
             out = self._marketing(req, error=EMAIL_BUSY, status=429)
             out.headers.append(("Retry-After", str(wait)))
             return out
         try:
             self.early_access.add(email, _stamp(self.clock()))  # a repeat is quietly a success
-        except Exception:  # the store's error text is not shown, and nothing is logged
+        except EarlyAccessFull:  # at the size cap: nothing is stored
+            _LOG.warning("early access list is full")
+            self.early_limiter.refund(keys, stamp)
+            return self._marketing(req, error=EARLY_DOWN, status=503)
+        except Exception as exc:  # shown to nobody; the log line has the type, status and code only
+            _LOG.warning("early access store failed: %s", _failure(exc))
             self.early_limiter.refund(keys, stamp)
             return self._marketing(req, error=EARLY_DOWN, status=502)
         return self.redirect("/?requested=1")
@@ -844,8 +873,21 @@ class _Site:
         if hops:  # each trusted proxy appends the address it saw; earlier entries can be faked
             entries = [e.strip() for e in req.environ.get("HTTP_X_FORWARDED_FOR", "").split(",")]
             if len(entries) >= hops and _ADDRESS.fullmatch(entries[-hops]):
-                return entries[-hops]
-        return direct
+                direct = entries[-hops]
+        return self._visitor(direct)
+
+    def _visitor(self, text: str) -> str:
+        """One visitor's key: an IPv4 address as is, an IPv4-mapped IPv6 address as its IPv4 address, and
+        any other IPv6 address as its leading network (a single connection owns a whole /64)."""
+        try:
+            addr = ipaddress.ip_address(text)
+        except ValueError:
+            return text
+        if addr.version == 6:
+            if addr.ipv4_mapped is not None:
+                return str(addr.ipv4_mapped)
+            return str(ipaddress.IPv6Network((int(addr), self.cfg.site.ipv6_prefix_bits), strict=False))
+        return str(addr)
 
     def signin(self, req: _Req) -> _Out:
         form = req.form()
@@ -938,9 +980,10 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     (for example "https://equanta.example"), is the site's own address for the
     Google return link and the Origin check; otherwise the Host header is used.
     `clock` gives the time in seconds, for the sign-in lockout and the early-access
-    limit. `early_access` keeps the emails from the public page (in memory by default).
+    limit. `early_access` keeps the emails from the public page; it is in memory by
+    default, and a live site (secure_cookies) must pass one.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
-                 early_access=early_access if early_access is not None else MemoryEarlyAccess())
+                 early_access=early_access)

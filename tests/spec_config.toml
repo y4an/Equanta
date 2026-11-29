@@ -197,9 +197,20 @@ trusted_proxy_hops = 0    # proxies in front of the site that add to X-Forwarded
                           # it saw and only the entries it added can be trusted
 preview_session_seconds = 3600  # how long a local preview sign-in lasts (an hour).
                           # ASSUMPTION: matches the usual hosted sign-in length
-early_access_max_per_window = 3  # most early-access requests from one address, and for one
-                          # email, in one window. ASSUMPTION: a person retries once or twice;
-                          # a script cannot fill the list quickly
+early_access_max_per_window = 5  # most early-access requests from one address, and for one
+                          # email, in one window. ASSUMPTION: a few people can share one
+                          # address (an office or home network); a script cannot fill the list quickly
+early_access_max_per_window_total = 200  # most requests from everyone together in one window.
+                          # ASSUMPTION: far above real interest in a small launch, so a flood
+                          # from many addresses stops, at the price of a pause for real visitors
+early_access_max_rows = 20000  # most emails the list holds; once full, nothing more is stored.
+                          # ASSUMPTION: far above any real list, small enough that a flood
+                          # cannot fill the database
+early_access_local_max_chars = 64  # longest part before the @. RFC 5321 section 4.5.3.1.1
+ipv6_prefix_bits = 64     # an IPv6 visitor is counted by this many leading bits, because one
+                          # home or phone connection gets a whole /64 to itself (RFC 4291
+                          # section 2.5.4). ASSUMPTION: a single visitor cannot dodge the limit by changing
+                          # the last half of their address
 early_access_window_seconds = 3600  # that window (an hour). ASSUMPTION: long enough to slow
                           # a script, short enough that a real visitor can try again soon
 early_access_email_max_chars = 254  # longest email accepted on the early-access form.
