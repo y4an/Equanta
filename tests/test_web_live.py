@@ -115,6 +115,10 @@ def test_a_blank_variable_counts_as_missing(name):
 @pytest.mark.parametrize("origin", [
     "http://equanta.example", "https://equanta.example/", "https://equanta.example/app",
     "https://equanta.example?x=1", "https://equanta.example#top", "equanta.example", "https://user@equanta.example",
+    # browsers send the Origin header without the default port, so a site address with :443 would never match
+    "https://equanta.example:443",
+    # a non-ASCII host must be written in its ASCII (punycode) form
+    "https://équanta.example", "https://equanta.examplе", "https://equanta.example：8443",
 ])
 def test_the_origin_must_be_a_plain_https_origin(origin):
     err = problem_names({**GOOD, "EQUANTA_PUBLIC_ORIGIN": origin})

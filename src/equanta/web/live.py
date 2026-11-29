@@ -8,7 +8,8 @@ Settings, all read from the environment and never from a file:
   EQUANTA_SECRET             the signing secret, written as hex (for example from
                              `python -c "import secrets; print(secrets.token_hex(32))"`);
                              at least [site].secret_min_bytes bytes once decoded
-  EQUANTA_PUBLIC_ORIGIN      the site's own address: https://host, no path or query
+  EQUANTA_PUBLIC_ORIGIN      the site's own address: https://host[:port], ASCII only (punycode for
+                             other letters), no path or query, and no :443
   EQUANTA_ALLOWED_USERS      emails that may sign in, comma separated
   EQUANTA_OWNER_EMAILS       emails that may download the early-access list (other people's
                              emails), comma separated; each must also be in EQUANTA_ALLOWED_USERS
@@ -18,11 +19,13 @@ Settings, all read from the environment and never from a file:
 request. Standard library plus the existing anthropic package only.
 """
 
+import http.client
 import os
 import re
 import sys
 import threading
 import time
+import urllib.parse
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -62,6 +65,13 @@ def _secret(text: str, min_bytes: int) -> bytes | None:
     return raw if len(raw) >= min_bytes else None
 
 
+def _origin(text: str) -> str | None:
+    """https://host[:port], ASCII only, and no explicit default port (browsers leave it out of the Origin header)."""
+    if not text.isascii() or not is_https_origin(text):
+        return None
+    return None if urllib.parse.urlsplit(text).port == http.client.HTTPS_PORT else text
+
+
 def _users(text: str) -> list[str] | None:
     names = [u.strip() for u in text.split(",") if u.strip()]
     return names if names and all(_EMAIL.fullmatch(u) for u in names) else None
@@ -87,7 +97,7 @@ def _settings(env: Mapping[str, str], cfg: Config) -> dict:
     need("SUPABASE_SERVICE_ROLE_KEY", token)
     need("ANTHROPIC_API_KEY", token)
     need("EQUANTA_SECRET", lambda v: _secret(v, cfg.site.secret_min_bytes))
-    need("EQUANTA_PUBLIC_ORIGIN", lambda v: v if is_https_origin(v) else None)
+    need("EQUANTA_PUBLIC_ORIGIN", _origin)
     need("EQUANTA_ALLOWED_USERS", _users)
     need("EQUANTA_OWNER_EMAILS", _users)
     allowed = {u.casefold() for u in got.get("EQUANTA_ALLOWED_USERS", [])}
