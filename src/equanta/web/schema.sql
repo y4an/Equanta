@@ -38,6 +38,8 @@ create table if not exists early_access (
 );
 alter table early_access enable row level security;
 -- For a table made by an earlier version of this file (safe to run again).
+-- A row made before keys existed has no key, so the sender skips it. The live list starts empty at
+-- go-live, so there is nothing to backfill; a repeat sign-up would give such a row its key anyway.
 alter table early_access add column if not exists unsub_key text unique;
 alter table early_access alter column requested_at set default now();
 update early_access set requested_at = now() where requested_at is null;

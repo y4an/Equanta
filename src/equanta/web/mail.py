@@ -10,6 +10,9 @@ List-Unsubscribe link and the one-click header (RFC 8058), and its footer has th
 link, the postal address and why the person is getting it. Links hold only the
 key, never the address, and nothing here logs an address.
 
+A row with no unsubscribe key is skipped, never mailed. The live list starts empty at go-live,
+so no row from before keys existed has to be backfilled.
+
 Any future cancel, refund or renewal page must say access continues until the end of the paid term and show the end date.
 """
 

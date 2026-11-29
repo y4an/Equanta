@@ -144,3 +144,10 @@ def test_an_odd_file_is_refused_and_left_alone(tmp_path, rows):
     with pytest.raises(ValueError):
         FileEarlyAccess(tmp_path, 10).add("c@example.com", "t", KEY)
     assert (tmp_path / FILE_NAME).read_text() == before
+
+
+def test_a_repeat_gives_a_keyless_row_its_key_even_when_the_list_is_full(tmp_path):
+    for store in (MemoryEarlyAccess(1), FileEarlyAccess(tmp_path, 1)):
+        store.add(EMAIL, "t1", "")
+        assert store.add(EMAIL, "t2", KEY) is False  # a stored email is not a new row
+        assert store.recipients() == [(EMAIL, KEY)]

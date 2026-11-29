@@ -271,9 +271,15 @@ class SupabaseEarlyAccess:
         return bool(rows)
 
     def add(self, email: str, when: str, key: str) -> bool:
-        # checked first, so a repeat of a stored email is also refused when full: harmless, and one call fewer
         if self._full():
-            raise EarlyAccessFull()
+            # a stored email is not a new row: it is never refused, and a row with no key still gets one
+            rows = self._rest.request("GET", "early_access",
+                                      {"select": "unsub_key", "email": f"eq.{email}", "limit": "1"})
+            if not rows:
+                raise EarlyAccessFull()
+            if not rows[0].get("unsub_key"):
+                self._give_key(email, key)
+            return False
         # ignore-duplicates answers with no row when the email was already there
         rows = self._rest.request(
             "POST", "early_access", {"on_conflict": "email"},
@@ -281,9 +287,13 @@ class SupabaseEarlyAccess:
             prefer="resolution=ignore-duplicates,return=representation",
         )
         if not rows:  # a repeat keeps its key; one from before keys existed gets this one
-            self._rest.request("PATCH", "early_access", {"email": f"eq.{email}", "unsub_key": "is.null"},
-                               body={"unsub_key": key})
+            self._give_key(email, key)
         return bool(rows)
+
+    def _give_key(self, email: str, key: str) -> None:
+        # only a row with no key is touched; a key already there is never replaced
+        self._rest.request("PATCH", "early_access", {"email": f"eq.{email}", "unsub_key": "is.null"},
+                           body={"unsub_key": key})
 
     def remove_key(self, key: str) -> bool:
         if not is_unsub_key(key):  # nothing odd goes into the query

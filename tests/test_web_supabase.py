@@ -623,10 +623,31 @@ def test_early_access_add_is_refused_once_the_list_is_full():
     rest.calls.clear()
     with pytest.raises(EarlyAccessFull):
         ea.add("c@x.com", "3", K1)
-    assert [c[0] for c in rest.calls] == ["GET"]  # only the check ran: nothing was written
+    assert [c[0] for c in rest.calls] == ["GET", "GET"]  # the check, then "is it already stored?": nothing written
     method, table, query, _, _ = rest.calls[0]
     assert table == "early_access" and query["limit"] == "1" and query["offset"] == "1"  # is there a row 2?
+    assert rest.calls[1][2]["email"] == "eq.c@x.com"
     assert len(rest.tables["early_access"]) == 2
+
+
+def test_a_stored_email_is_not_a_new_row_so_a_full_list_still_gives_a_keyless_row_its_key():
+    rest = FakeRest()
+    rest.tables["early_access"] += [{"email": "a@x.com", "requested_at": "1", "unsub_key": None},
+                                    {"email": "b@x.com", "requested_at": "2", "unsub_key": K2}]
+    ea = SupabaseEarlyAccess(rest, 10, 2)  # full
+    assert ea.add("a@x.com", "3", K1) is False  # not refused, not added
+    assert [r["unsub_key"] for r in rest.tables["early_access"]] == [K1, K2]
+    assert not [c for c in rest.calls if c[0] == "POST"]
+
+
+def test_a_full_list_leaves_a_stored_key_alone_on_a_repeat():
+    rest = FakeRest()
+    rest.tables["early_access"] += [{"email": "a@x.com", "requested_at": "1", "unsub_key": K2},
+                                    {"email": "b@x.com", "requested_at": "2", "unsub_key": K2}]
+    ea = SupabaseEarlyAccess(rest, 10, 2)
+    assert ea.add("a@x.com", "3", K1) is False
+    assert rest.tables["early_access"][0]["unsub_key"] == K2
+    assert not [c for c in rest.calls if c[0] == "PATCH"]
 
 
 def test_early_access_below_the_cap_is_added():
