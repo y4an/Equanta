@@ -1,0 +1,63 @@
+"""Connect this Mac: the question page and the handoff page.
+
+Pure functions. `port` and `state` arrive already checked by the server; they
+are escaped here as well. The handoff page holds the new key in one hidden
+input, and nowhere else.
+"""
+
+from ...report import DISCLAIMER
+from .common import e
+from .layout import MARK, STATEMENT, bare
+
+
+def _legal() -> str:
+    return f"""<div class="signin__legal">
+      <p class="big">{STATEMENT}</p>
+      <p class="small">{e(DISCLAIMER)}</p>
+    </div>"""
+
+
+def ask(*, port: int, state: str, label: str, account: str, csrf: str, nonce: str) -> str:
+    """"Connect this Mac to Equanta?" with an Approve button (a normal post form)."""
+    token = f'<input type="hidden" name="csrf" value="{e(csrf)}">'
+    body = f"""<main id="top" class="signin ground-blue on-blue">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
+    <h1>Connect this Mac to Equanta?</h1>
+    <div class="win signin__card">
+      <p>You are signed in as {e(account)}. Approving makes a key named <strong>{e(label)}</strong> and hands it to
+      Equanta running on this Mac, which then uses your online portfolio. Only do this if you just ran
+      <code>equanta login</code> yourself. You can revoke the key in Settings at any time.</p>
+      <form method="post" action="/connect/mac">
+        {token}
+        <input type="hidden" name="port" value="{port}">
+        <input type="hidden" name="state" value="{e(state)}">
+        <button class="btn" type="submit">Approve</button>
+      </form>
+      <p><a class="btn btn--line" href="/">Cancel</a></p>
+    </div>
+    {_legal()}
+  </div>
+</main>"""
+    return bare("Connect this Mac", body, nonce=nonce, csrf=csrf)
+
+
+def handoff(*, port: int, state: str, key: str, csrf: str, nonce: str) -> str:
+    """The page that posts the key to the listener on this Mac. app.js submits it;
+    the button is the fallback. No csrf value goes in the form: the Mac never sees it."""
+    body = f"""<main id="top" class="signin ground-blue on-blue">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
+    <h1>Finishing the connection.</h1>
+    <div class="win signin__card">
+      <p>Sending the key to Equanta on this Mac. If nothing happens in a moment, press the button.</p>
+      <form method="post" action="http://127.0.0.1:{port}/callback" data-autosubmit>
+        <input type="hidden" name="key" value="{e(key)}">
+        <input type="hidden" name="state" value="{e(state)}">
+        <button class="btn" type="submit">Finish connecting</button>
+      </form>
+    </div>
+    {_legal()}
+  </div>
+</main>"""
+    return bare("Connect this Mac", body, nonce=nonce, csrf=csrf)
