@@ -197,6 +197,7 @@ class SiteSettings:
     signin_email_max_chars: int  # longest email accepted at sign-in
     trusted_proxy_hops: int  # proxies adding to X-Forwarded-For; 0 uses the connection address
     preview_session_seconds: int  # how long a local preview sign-in lasts
+    live_retry_seconds: int  # wait before the live site tries again after a failed build
     secret_min_bytes: int  # shortest signing secret the live site accepts, after decoding
     google_origin: str  # where Supabase sends the browser for Google sign-in
     early_access_max_per_window: int  # early-access requests per address, and per email, in one window

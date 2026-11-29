@@ -280,13 +280,84 @@ def test_the_lazy_app_builds_on_the_first_request_and_keeps_the_app():
     assert call(app)[0].startswith("200") and app._app is built
 
 
-def test_a_failed_build_is_retried_on_the_next_request(capsys):
-    env = {}
-    app = LiveApp(env=env, config_path=None)
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+WAIT = DEFAULT.site.live_retry_seconds
+
+
+def test_a_failed_build_waits_for_the_cooldown_then_is_retried(capsys):
+    env, clock = {}, Clock()
+    app = LiveApp(env=env, config_path=None, clock=clock)
     assert call(app)[0].startswith("500")
     env.update(GOOD)  # the host fixed its settings
+    clock.now += WAIT - 1
+    status, _, body = call(app)
+    assert status.startswith("500") and body == FIXED_REPLY  # still cooling down: no rebuild
+    assert app._app is None
+    clock.now += 1
     assert call(app)[0].startswith("200")
     capsys.readouterr()
+
+
+def test_nothing_is_rebuilt_during_the_cooldown(monkeypatch, capsys):
+    builds = []
+
+    def failing(*a, **k):
+        builds.append(1)
+        raise LiveConfigError(["EQUANTA_SECRET"])
+
+    monkeypatch.setattr(live, "build_live_app", failing)
+    clock = Clock()
+    app = LiveApp(env=GOOD, config_path=None, clock=clock)
+    for _ in range(5):
+        assert call(app)[0].startswith("500")
+    assert len(builds) == 1
+    clock.now += WAIT
+    call(app)
+    assert len(builds) == 2  # one new try after the wait
+    capsys.readouterr()
+
+
+def test_only_the_first_failure_in_each_cooldown_is_logged(capsys):
+    clock = Clock()
+    app = LiveApp(env={}, config_path=None, clock=clock)
+    for _ in range(4):
+        call(app)
+    first = capsys.readouterr().err
+    assert first.count("site not set up") == 1
+    clock.now += WAIT
+    for _ in range(3):
+        call(app)
+    assert capsys.readouterr().err.count("site not set up") == 1  # one more, for the next cooldown
+
+
+def test_a_good_build_is_not_slowed_by_an_old_failure(capsys):
+    env, clock = {}, Clock()
+    app = LiveApp(env=env, config_path=None, clock=clock)
+    call(app)
+    env.update(GOOD)
+    clock.now += WAIT
+    assert call(app)[0].startswith("200")
+    clock.now += 1
+    assert call(app)[0].startswith("200")  # built once and kept
+    capsys.readouterr()
+
+
+def test_a_bad_config_file_is_retried_without_a_wait_and_logged_once(tmp_path, capsys):
+    path = tmp_path / "config.toml"
+    path.write_text("not = [valid")
+    app = LiveApp(env=GOOD, config_path=path, clock=Clock())
+    for _ in range(3):
+        assert call(app)[0].startswith("500")
+    assert capsys.readouterr().err.count("EQUANTA_CONFIG") == 1
+    path.write_text(live.REPO_CONFIG.read_text())  # the file is fixed
+    assert call(app)[0].startswith("200")
 
 
 def test_the_build_is_thread_safe(monkeypatch):

@@ -22,7 +22,8 @@ import os
 import re
 import sys
 import threading
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import anthropic
@@ -132,21 +133,53 @@ def _load(env: Mapping[str, str], config_path: Path | None) -> tuple[Config, str
         raise LiveConfigError(["EQUANTA_CONFIG"]) from None  # the path and the file's text stay out of the log
 
 
-class LiveApp:
-    """The WSGI app a host imports. It builds on the first request, and tries again after a failure."""
+class _Cooling(Exception):
+    """A build failed a moment ago, so there is no new try yet."""
 
-    def __init__(self, env: Mapping[str, str] | None = None, config_path: Path | None = None):
+
+class LiveApp:
+    """The WSGI app a host imports. It builds on the first request. After a failed build it answers
+    the fixed 500 until [site].live_retry_seconds have passed, then tries again."""
+
+    def __init__(self, env: Mapping[str, str] | None = None, config_path: Path | None = None,
+                 clock: Callable[[], float] = time.monotonic):
         self._env = env  # None means os.environ, read when the build runs
         self._config_path = config_path
+        self._clock = clock
         self._app = None
-        self._lock = threading.Lock()
+        self._cfg: Config | None = None  # kept once it loads, for the retry wait
+        self._text = ""
+        self._failed_at: float | None = None
+        self._config_failed = False  # the last try failed on the config file itself
+        self._lock = threading.Lock()  # one build at a time; a request that waited finds the app ready
 
     def _build(self):
-        with self._lock:  # one build at a time; a request that waited finds the app ready
-            if self._app is None:
-                env = os.environ if self._env is None else self._env
-                cfg, text = _load(env, self._config_path)
-                self._app = build_live_app(env, cfg, text)
+        with self._lock:
+            if self._app is not None:
+                return self._app
+            now = self._clock()
+            if self._cfg is not None and self._failed_at is not None and \
+                    now - self._failed_at < self._cfg.site.live_retry_seconds:
+                raise _Cooling()
+            env = os.environ if self._env is None else self._env
+            try:
+                if self._cfg is None:
+                    try:
+                        self._cfg, self._text = _load(env, self._config_path)
+                    except LiveConfigError:
+                        # no retry wait is known without the config; the file read is cheap, so try again
+                        # next time, but say it only once
+                        if not self._config_failed:
+                            self._config_failed = True
+                            raise
+                        raise _Cooling() from None
+                    self._config_failed = False
+                self._app = build_live_app(env, self._cfg, self._text)
+            except _Cooling:
+                raise
+            except BaseException:
+                self._failed_at = now  # the next try waits; only this first failure is logged
+                raise
             return self._app
 
     def __call__(self, environ, start_response):
@@ -154,6 +187,8 @@ class LiveApp:
         if app is None:
             try:
                 app = self._build()
+            except _Cooling:
+                return self._not_ready(start_response)
             except LiveConfigError as e:
                 print(f"equanta: site not set up. {e}", file=sys.stderr, flush=True)
                 return self._not_ready(start_response)

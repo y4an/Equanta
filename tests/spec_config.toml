@@ -232,6 +232,10 @@ early_access_page_rows = 1000  # rows asked for per call when the owner download
 secret_min_bytes = 32     # shortest signing secret the live site accepts, after decoding.
                           # RFC 2104 section 3: an HMAC key should be at least as long as
                           # the hash output; HMAC-SHA256 gives 32 bytes
+live_retry_seconds = 30   # after the live site fails to build (a missing setting), how long
+                          # it answers "not set up" without trying again. ASSUMPTION: short
+                          # enough that a fixed setting shows within a minute, long enough
+                          # that a broken site is not rebuilt on every request
 contact_email = "hello@equanta.example"  # shown on the privacy page as where to write.
                           # ASSUMPTION: a placeholder until the domain is bought
 google_origin = "https://accounts.google.com"  # where Supabase sends the browser for

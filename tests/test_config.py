@@ -225,7 +225,7 @@ SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cac
                 "signin_max_failures", "signin_max_failures_per_email", "signin_lockout_seconds",
                 "signin_max_tracked", "signin_email_max_chars", "preview_session_seconds",
                 "early_access_max_per_window", "early_access_window_seconds", "early_access_email_max_chars",
-                "early_access_page_rows", "secret_min_bytes", "early_access_max_per_window_total", "early_access_max_rows",
+                "early_access_page_rows", "secret_min_bytes", "live_retry_seconds", "early_access_max_per_window_total", "early_access_max_rows",
                 "early_access_local_max_chars", "ipv6_prefix_bits"]
 
 
