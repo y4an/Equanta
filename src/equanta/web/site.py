@@ -44,6 +44,7 @@ from .failure import failure_text
 from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
+from .views import seo
 from .views.marketing import ANALYTICS_STUB, analytics_html
 
 _NONCE_BYTES = 16  # a fresh page nonce: 128 random bits
@@ -72,7 +73,6 @@ _MK_TYPES = {  # the public page's files: mk-<letters, digits, dashes>.<one of t
     "js": "text/javascript; charset=utf-8",
     "svg": "image/svg+xml",
     "png": "image/png",
-    "jpg": "image/jpeg",
     "webp": "image/webp",
 }
 _MK_FILE = re.compile(rf"mk-[a-z0-9-]+\.({'|'.join(_MK_TYPES)})")
@@ -430,6 +430,10 @@ class _Site:
             (re.compile(r"/auth/callback"), {"GET": self.google_callback}, False),
             (re.compile(r"/signout"), {"POST": self.signout}, False),
             (re.compile(r"/static/([^/]+)"), {"GET": self.static}, False),
+            (re.compile(r"/robots\.txt"), {"GET": self.robots}, False),
+            (re.compile(r"/sitemap\.xml"), {"GET": self.sitemap}, False),
+            (re.compile(re.escape(seo.MANIFEST_PATH)), {"GET": self.manifest}, False),
+            (re.compile("|".join(re.escape(p) for p in seo.ICON_FILES)), {"GET": self.icon}, False),
         ]
 
     # --- small helpers ---
@@ -456,7 +460,7 @@ class _Site:
         # form_to is only ever set by the Mac handoff page; every other page gets the plain policy
         form_action = f"'self' {form_to}" if form_to else self.form_action
         return (f"default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; img-src 'self'; "
-                f"connect-src 'self'; form-action {form_action}; base-uri 'none'; frame-ancestors 'none'")
+                f"connect-src 'self'; manifest-src 'self'; form-action {form_action}; base-uri 'none'; frame-ancestors 'none'")
 
     def _analytics(self) -> dict:
         # given to the public pages only when analytics is on, so they are unchanged when it is off
@@ -641,6 +645,8 @@ class _Site:
                 out = self._error(req, exc)
         except Exception:  # even the error page failed
             out = _Out(500, SERVER_ERROR.encode(), "text/plain; charset=utf-8")
+        if out.ctype == _HTML:  # the browser-bar colour comes from the settings, never from a page
+            out.body = seo.theme(out.body.decode("utf-8"), self.cfg.site.theme_color).encode("utf-8")
         if out.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             self.counters.add("error_5xx")
         if req.path in _QUERY_SECRET_PATHS and req.environ.get("QUERY_STRING") and not out.referrer:
@@ -703,11 +709,11 @@ class _Site:
         # only fixed words reach the page; nothing the visitor typed does
         page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error,
                                            **self._analytics(), **self._screening())
-        return self.html(page, status)
+        return self.html(seo.decorate(page, self.cfg.site.base_url, "/"), status)
 
     def privacy_page(self, req: _Req) -> _Out:
-        return self.html(self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email,
-                                                  **self._analytics()))
+        page = self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email, **self._analytics())
+        return self.html(seo.decorate(page, self.cfg.site.base_url, "/privacy"))
 
     def home(self, req: _Req) -> _Out:
         results, _ = self._snapshot(req)
@@ -1243,8 +1249,33 @@ class _Site:
         return _Out(200, data, ctype, cache=f"public, max-age={self.cfg.site.static_cache_seconds}")
 
 
+    # --- robots, sitemap, manifest, icons: found at the root, public, cached ---
+
+    def _discovery(self, body: str | bytes, ctype: str) -> _Out:
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        return _Out(200, data, ctype, cache=f"public, max-age={self.cfg.site.discovery_cache_seconds}")
+
+    def robots(self, req: _Req) -> _Out:
+        return self._discovery(seo.robots(self.cfg.site.base_url), seo.ROBOTS_TYPE)
+
+    def sitemap(self, req: _Req) -> _Out:
+        return self._discovery(seo.sitemap(self.cfg.site.base_url, self.cfg.site.sitemap_paths), seo.SITEMAP_TYPE)
+
+    def manifest(self, req: _Req) -> _Out:
+        s = self.cfg.site
+        return self._discovery(seo.manifest(s.theme_color, s.background_color), seo.MANIFEST_TYPE)
+
+    def icon(self, req: _Req) -> _Out:
+        name, ctype = seo.ICON_FILES[req.path]
+        try:
+            data = _static_bytes(f"icons/{name}")
+        except OSError:
+            return self.not_found(req)
+        return self._discovery(data, ctype)
+
+
 def _static_bytes(name: str) -> bytes:
-    return (importlib.resources.files("equanta.web") / "static" / name).read_bytes()
+    return importlib.resources.files("equanta.web").joinpath("static", *name.split("/")).read_bytes()
 
 
 def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,

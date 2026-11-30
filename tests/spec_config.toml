@@ -179,6 +179,13 @@ timeout_seconds = 2       # wait for one counter database call. ASSUMPTION: coun
                           # must not wait a second long timeout just to count itself
 
 [site]                    # the hosted pages (sign-in, cookies, Settings keys)
+base_url = "https://equanta.example"  # the site's public address: canonical links, share-card image and
+                          # sitemap use it. No path or trailing slash. A test placeholder, not a real site
+theme_color = "#0a0a0a"   # browser bar and install colour. The site's ink colour (--ink in mk-site.css)
+background_color = "#0a0a0a"  # install splash background. Same as the theme colour
+discovery_cache_seconds = 3600  # how long a browser or crawler may keep robots.txt, sitemap.xml, the
+                          # manifest and the icons. ASSUMPTION: an hour; they change only on a deploy
+sitemap_paths = ["/", "/privacy"]  # the public pages listed in sitemap.xml. Signed-in pages never go here
 cookie_max_age_seconds = 2592000  # how long a sign-in cookie lasts (30 days).
                           # ASSUMPTION: a personal tool; you stay signed in for a
                           # month on one browser, then sign in again
