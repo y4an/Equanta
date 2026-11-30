@@ -12,7 +12,7 @@ from ...changes import nice_date
 from ...config import Config
 from ...ratings import FACTOR_LABELS, RATED_FACTORS
 from ...report import money
-from .common import e, icon, notice as notice_html, plural
+from .common import DELETE_ACCOUNT_PHRASE, e, icon, notice as notice_html, plural
 from .layout import page
 
 DELETE_WORD = "delete"  # typed to confirm Delete all data; the server checks the same word
@@ -336,23 +336,31 @@ def _data(csrf: str, cfg: Config, owner: bool) -> str:
         <p class="lead">Everything saved lives in your account: listings, quotes, notes, ratings and research.</p>
         <div>
           <div class="data-row"><div><h3>Download everything</h3><p class="muted">One file with every saved listing, note, rating and research finding.</p></div><a class="btn" href="/export">{icon("dl")}Download everything</a></div>{early}
-          <div class="data-row data-row--stack"><div class="data-row__head"><div><h3 class="danger-h">Delete all data</h3><p class="muted">Removes every saved listing and its history from your account. This cannot be undone. The copy on your Mac stays as it is.</p></div><button class="btn btn--danger" type="button" data-confirm="del">{icon("trash")}Delete all data</button></div>
+          <div class="data-row data-row--stack"><div class="data-row__head"><div><h3 class="danger-h">Delete all data</h3><p class="muted">Removes every saved listing and its history from your online portfolio. This cannot be undone. Your account, keys and sign-in stay, and the copy on your Mac stays as it is. To remove the account itself, use Delete my account below.</p></div><button class="btn btn--danger" type="button" data-confirm="del">{icon("trash")}Delete all data</button></div>
             <form class="confirm confirm--danger" id="del" data-confirm-seconds="{cfg.app.confirm_seconds}" method="post" action="/settings/delete-all">
               <input type="hidden" name="csrf" value="{e(csrf)}">
-              <p><strong>Delete everything you saved online?</strong> This cannot be undone. Download everything first if you want a copy. The copy on your Mac is not touched.</p>
+              <p><strong>Delete every listing you saved online?</strong> This cannot be undone. Your account stays. Download everything first if you want a copy. The copy on your Mac is not touched.</p>
               <div class="field"><label for="del-word">Type {DELETE_WORD} to confirm</label><input class="txt" id="del-word" name="confirm" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required pattern="{DELETE_WORD}" data-word="{DELETE_WORD}"></div>
-              <div class="btn-row"><button class="btn btn--danger" type="submit" data-yes>Yes, delete everything</button><button class="btn btn--secondary" type="button" data-no>Keep my data</button></div>
+              <div class="btn-row"><button class="btn btn--danger" type="submit" data-yes>Yes, delete my listings</button><button class="btn btn--secondary" type="button" data-no>Keep my data</button></div>
             </form>
           </div>
         </div>
       </section>"""
 
 
-def _account(account: str, csrf: str) -> str:
+def _account(account: str, csrf: str, cfg: Config) -> str:
     return f"""<section class="block block--last" id="account" aria-labelledby="ac-h">
         <h2 id="ac-h">Account.</h2>
         <div class="data-row mt-24"><div><h3>Sign out</h3><p class="muted">Signed in as {e(account)}. You will need your sign-in details to come back.</p></div>
           <form method="post" action="/signout"><input type="hidden" name="csrf" value="{e(csrf)}"><button class="btn btn--line" type="submit">{icon("out")}Sign out</button></form></div>
+        <div class="data-row data-row--stack"><div class="data-row__head"><div><h3 class="danger-h">Delete my account</h3><p class="muted">Deletes your account and everything online that belongs to it: your saved listings, every key (including ones you revoked), your usage counts and your sign-in. You are signed out. Signing in again later starts a new, empty account. This cannot be undone. The copy on your Mac is not touched.</p></div><button class="btn btn--danger" type="button" data-confirm="delacct">{icon("trash")}Delete my account</button></div>
+          <form class="confirm confirm--danger" id="delacct" data-confirm-seconds="{cfg.app.confirm_seconds}" method="post" action="/settings/delete-account">
+            <input type="hidden" name="csrf" value="{e(csrf)}">
+            <p><strong>Delete your account?</strong> This cannot be undone. Download everything first if you want a copy. The Equanta folder on your Mac is not touched; it is your own files.</p>
+            <div class="field"><label for="delacct-word">Type {DELETE_ACCOUNT_PHRASE} to confirm</label><input class="txt" id="delacct-word" name="confirm" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required pattern="{DELETE_ACCOUNT_PHRASE}" data-word="{DELETE_ACCOUNT_PHRASE}"></div>
+            <div class="btn-row"><button class="btn btn--danger" type="submit" data-yes>Yes, delete my account</button><button class="btn btn--secondary" type="button" data-no>Keep my account</button></div>
+          </form>
+        </div>
       </section>"""
 
 
@@ -376,7 +384,7 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
       {_assumptions(cfg, notes)}
       {_connect(keys, new_key, csrf, screening)}
       {_data(csrf, cfg, owner)}
-      {_account(account, csrf)}
+      {_account(account, csrf, cfg)}
     </div>
   </div>
 </section>"""

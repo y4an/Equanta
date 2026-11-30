@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import datetime
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -31,6 +32,10 @@ class Store(Protocol):
         else saved in between."""
         ...
 
+    def delete(self) -> None:
+        """Remove this portfolio altogether (not just empty it). Safe to repeat."""
+        ...
+
 
 class FileStore:
     """The portfolio file in a folder. The folder lock rules out conflicts."""
@@ -51,6 +56,18 @@ class FileStore:
             yield data
             if _dump(data) != before:
                 portfolio.save(self.path, data)
+
+    def delete(self) -> None:
+        # moved aside, never removed: it is the user's own file. An older backup is never overwritten.
+        with portfolio.locked(self.folder):
+            if not self.path.exists():
+                return
+            stem = f"portfolio.deleted-{datetime.date.today().isoformat()}"
+            target, n = self.folder / f"{stem}.json", 1
+            while target.exists():
+                n += 1
+                target = self.folder / f"{stem}-{n}.json"
+            self.path.rename(target)
 
 
 class MemoryStore:
@@ -76,4 +93,8 @@ class MemoryStore:
         if self.version != started:
             raise ConflictError()
         self.doc = copy.deepcopy(data)
+        self.version += 1
+
+    def delete(self) -> None:
+        self.doc = portfolio.empty()
         self.version += 1

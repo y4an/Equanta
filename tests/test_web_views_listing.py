@@ -618,7 +618,7 @@ def test_every_page_has_the_disclaimer_and_no_inline_style_or_script(results):
 
 
 def test_every_form_has_csrf_and_a_known_action(results):
-    ok = re.compile(r"^/(listing/\d+/(status|remove|restore)|settings/keys|settings/keys/[^/]+/revoke|settings/delete-all|signout)$")
+    ok = re.compile(r"^/(listing/\d+/(status|remove|restore)|settings/keys|settings/keys/[^/]+/revoke|settings/delete-all|settings/delete-account|signout)$")
     for name, out in all_pages(results).items():
         for attrs, body in forms(out):
             assert 'method="post"' in attrs, (name, attrs)

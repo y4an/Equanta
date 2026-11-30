@@ -35,10 +35,11 @@ from ..report import DISCLAIMER
 from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
-from .views.common import plural
-from .early_access import (UNSUB_KEY, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail, MemoryEarlyAccess,
-                           unsubscribe_key)
+from .views.common import DELETE_ACCOUNT_PHRASE, plural
+from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
+                           MemoryEarlyAccess, tag_ok, unsubscribe_key)
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
+from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
 
@@ -108,8 +109,19 @@ CONNECT_DOWN = "Connecting is unavailable right now. Nothing was approved. Try a
 SETTINGS_DONE = {
     "revoked": "Key revoked. Anything using it stops working.",
     "mac": "This Mac is connected.",
-    "deleted": f"Your online portfolio is now empty. {MAC_COPY}",
+    "deleted": f"Your saved listings are deleted and your online portfolio is now empty. Your account, keys and sign-in are still here. {MAC_COPY}",
 }
+ACCOUNT_DELETE_DOWN = ("We couldn't finish deleting your account just now. Some of your data may already be gone. "
+                       "It is safe to try again, and the second try picks up where this one stopped.")
+ACCOUNT_DELETE_OFF = "Deleting an account is not set up on this site, so nothing was deleted."
+ACCOUNT_GONE_TITLE = "Your account is deleted"
+ACCOUNT_GONE = ("We deleted your account: your saved listings, your keys, your usage counts and your sign-in. "
+                "You are signed out. The Equanta folder on your Mac (~/Equanta, or the folder you chose with --dir) "
+                "was not touched. Those are your own files, including online-backup.json if you connected this Mac. "
+                "To remove them, drag that folder to the Bin, or run rm -r ~/Equanta in Terminal. "
+                "The key stored in your Mac's Keychain no longer works; equanta logout removes it. "
+                "The early-access list is separate and was not changed. "
+                "To leave that list, use the unsubscribe link in any email from us.")
 
 
 class _Out:
@@ -331,7 +343,7 @@ class _Site:
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
                  early_access: EarlyAccess, used_once: UsedOnce, owners, do_not_email: DoNotEmail,
-                 screening: bool = True):
+                 screening: bool = True, usage: Usage | None = None, account_remover=None):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -370,6 +382,15 @@ class _Site:
                 raise ValueError("A live site (secure_cookies) needs do_not_email, where unsubscribed keys are kept.")
             do_not_email = MemoryDoNotEmail()
         self.do_not_email = do_not_email
+        # what "Delete my account" needs besides the stores and keys: the usage counts, and a way to remove the
+        # sign-in user. A live site must have both; a local one without them refuses the route and deletes nothing.
+        self.usage = usage
+        self.account_remover = account_remover if account_remover is not None else (
+            auth if callable(getattr(auth, "delete_user", None)) else None)
+        if secure_cookies and self.usage is None:  # a live site must be able to clear usage counts on Delete my account
+            raise ValueError("A live site (secure_cookies) needs usage, where monthly screen counts are kept.")
+        if secure_cookies and self.account_remover is None:  # ... and remove the sign-in user
+            raise ValueError("A live site (secure_cookies) needs account_remover, which deletes the sign-in user.")
         # Chrome checks form-action on every redirect of the Google sign-in post
         sources = ["'self'"]
         if auth.google_enabled:
@@ -381,7 +402,7 @@ class _Site:
             (re.compile(r"/"), {"GET": self.root}, False),
             (re.compile(r"/early-access"), {"POST": self.request_access}, False),
             (re.compile(r"/privacy"), {"GET": self.privacy_page}, False),
-            (re.compile(rf"/unsubscribe/({UNSUB_KEY.pattern})"),
+            (re.compile(rf"/unsubscribe/({UNSUB_KEY.pattern})/({UNSUB_TAG.pattern})"),
              {"GET": self.unsubscribe_page, "POST": self.unsubscribe_now}, False),
             (re.compile(r"/portfolio"), {"GET": self.portfolio_page}, True),
             (re.compile(rf"/listing/{ints}"), {"GET": self.listing_page}, True),
@@ -392,6 +413,8 @@ class _Site:
             (re.compile(r"/settings/keys"), {"POST": self.create_key}, True),
             (re.compile(r"/settings/keys/([0-9a-f]{16})/revoke"), {"POST": self.revoke_key}, True),
             (re.compile(r"/settings/delete-all"), {"POST": self.delete_all}, True),
+            (re.compile(r"/settings/delete-account"), {"POST": self.delete_account}, True),
+            (re.compile(r"/account-deleted"), {"GET": self.account_deleted}, False),
             (re.compile(r"/connect/mac"), {"GET": self.connect_page, "POST": self.connect_approve}, True),
             (re.compile(r"/export"), {"GET": self.export}, True),
             (re.compile(r"/settings/early-access\.csv"), {"GET": self.early_access_csv}, True),
@@ -842,6 +865,39 @@ class _Site:
             return self._settings_out(req, notice=str(e), status=409)
         return self.redirect("/settings?done=deleted")
 
+    def delete_account(self, req: _Req) -> _Out:
+        """Delete this user's own data and account. The sign-in user goes last, so a failure in between
+        leaves an account that can still sign in and try again; every step is safe to repeat."""
+        if req.form().get("confirm", "") != DELETE_ACCOUNT_PHRASE:
+            return self._settings_out(req, notice=f'Type "{DELETE_ACCOUNT_PHRASE}" to confirm. Nothing was deleted.',
+                                      status=400)
+        if self.usage is None or self.account_remover is None:
+            return self.message(req, 501, "Not available", ACCOUNT_DELETE_OFF, ("/settings", "Settings"))
+        uid = req.user[0]
+        try:
+            self.keys.delete_user(uid)  # first, so no key can add data back
+            self.stores(uid).delete()
+            self.usage.delete_user(uid)
+            self.account_remover.delete_user(uid)
+        except Exception as exc:  # the log line has the type, status and code only: never an email or a key
+            _LOG.warning("account deletion failed: %s", _failure(exc))
+            return self.message(req, 502, "Please try again", ACCOUNT_DELETE_DOWN, ("/settings", "Settings"))
+        # A key or portfolio saved in the moment before the user was removed would be left behind, so sweep once
+        # more. The account is already gone, so a failure here is only logged.
+        try:
+            self.keys.delete_user(uid)
+            self.stores(uid).delete()
+            self.usage.delete_user(uid)
+        except Exception as exc:
+            _LOG.warning("account deletion sweep failed: %s", _failure(exc))
+        self._clear_session(req)
+        return self.redirect("/account-deleted")
+
+    def account_deleted(self, req: _Req) -> _Out:
+        # no cookie, no cache, no referrer: the page is the same for anyone
+        return self._unsub_out(req, 200, ACCOUNT_GONE_TITLE, ACCOUNT_GONE,
+                               '<p><a class="btn" href="/">Back to Equanta</a></p>')
+
     def export(self, req: _Req) -> _Out:
         try:
             data = self.stores(req.user[0]).read()
@@ -885,9 +941,7 @@ class _Site:
             return out
         key = self.unsub_key(email)
         try:
-            if self.do_not_email.has(key):  # unsubscribed before: keep nothing, and look like any other sign-up
-                return self.redirect("/?requested=1")
-            self.early_access.add(email, _stamp(self.clock()), key)  # a repeat is quietly a success
+            self._keep_sign_up(email, key)
         except EarlyAccessFull:  # at the size cap: nothing is stored
             _LOG.warning("early access list is full")
             self.early_limiter.refund(keys, stamp)
@@ -898,13 +952,37 @@ class _Site:
             return self._marketing(req, error=EARLY_DOWN, status=502)
         return self.redirect("/?requested=1")
 
+    def _keep_sign_up(self, email: str, key: str) -> None:
+        """Store the sign-up unless this key is on do_not_email. The visitor sees the same page either way.
+
+        A listed address keeps nothing, but it does real store work of the same kinds as a new one (on
+        Supabase, three reads and a write each), so the reply time does not say who unsubscribed: look
+        for a stray row and remove it, write the key again (a repeat is ignored, the first date stays),
+        and check the size cap, because at the cap a new address is refused and a listed one must be too.
+
+        A sign-up can race an unsubscribe: it finds the key not listed, the unsubscribe lists the key and
+        deletes the row, and then the sign-up adds the row again. So after adding, the list is read again
+        and a row whose key is now listed is removed."""
+        when = _stamp(self.clock())
+        if self.do_not_email.has(key):
+            stray = self.early_access.has_key(key)
+            self.do_not_email.add(key, when)
+            if stray:
+                self.early_access.remove_key(key)
+            if self.early_access.full():
+                raise EarlyAccessFull()
+            return
+        self.early_access.add(email, when, key)  # a repeat is quietly a success
+        if self.do_not_email.has(key):
+            self.early_access.remove_key(key)
+
     def unsub_key(self, email: str) -> str:
         return unsubscribe_key(self.secret, email)
 
     # --- unsubscribe (no sign-in; the key in the link is the authority) ---
 
     def _unsub_out(self, req: _Req, status: int, title: str, text: str, buttons: str = "") -> _Out:
-        """A small page for the unsubscribe routes. No cookie is set, nothing is cached, no referrer is sent."""
+        """A small page with no cookie, no cache and no referrer (the unsubscribe routes, the account-deleted page)."""
         body = f"""<main id="top" class="signin ground-blue on-blue">
   <div class="wrap">
     <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
@@ -933,28 +1011,44 @@ class _Site:
         out.headers.append(("Retry-After", str(wait)))
         return out
 
-    def unsubscribe_page(self, req: _Req, key: str) -> _Out:
-        """The link in an email: asks once, removes nothing (mail scanners and previews fetch GET links)."""
+    def _bad_link(self, req: _Req) -> _Out:
+        """The page for a link whose tag does not belong to its key. Whether a tag is real depends only on
+        the secret, so saying so leaks nothing about who is listed. No store is read, and the log line holds
+        no key, tag or address."""
+        _LOG.warning("unsubscribe tag mismatch")
+        return self._unsub_out(req, 400, "This link isn't valid",
+                               f"This link isn't valid. Email {self.cfg.site.contact_email} and we'll remove you.")
+
+    def unsubscribe_page(self, req: _Req, key: str, tag: str) -> _Out:
+        """The link in an email: asks once, removes nothing (mail scanners and previews fetch GET links).
+        The page never reads a store. A link with a wrong tag was not made by us and gets the plain 400 page."""
         busy = self._unsub_busy(req)
         if busy:
             return busy
-        buttons = (f'<div class="btn-row"><form method="post" action="/unsubscribe/{key}">'
+        if not tag_ok(self.secret, key, tag):
+            return self._bad_link(req)
+        buttons = (f'<div class="btn-row"><form method="post" action="/unsubscribe/{key}/{tag}">'
                    f'<button class="btn" type="submit">Yes, unsubscribe</button></form>'
                    f'<a class="btn" href="/">Keep me on the list</a></div>')
         return self._unsub_out(req, 200, "Are you sure?", UNSUB_ASK, buttons)
 
-    def unsubscribe_now(self, req: _Req, key: str) -> _Out:
+    def unsubscribe_now(self, req: _Req, key: str, tag: str) -> _Out:
         """Removes the row at once. Same page whether the key was on the list, used already, or never there.
         Never rate-limited (see _unsub_busy).
 
-        Order matters. If a row holds this key, the key goes on do_not_email first and the row is deleted
-        second: a failure in between leaves the person on both lists, so they are never mailed, and we say
-        "try again" (a retry is safe). Deleting first could lose the key and let anyone add them back. A key
-        that matches no row is not stored, so forged keys cannot fill the list; the page is the same."""
+        A link whose tag does not belong to its key was not made by us: it gets a plain 400 page and no store
+        call, so forged POSTs (which are never limited) cost no lookups. The check is constant-time.
+
+        Order matters. The key goes on do_not_email first and the row is deleted second: a failure in
+        between leaves the person on both lists, so they are never mailed, and we say "try again" (a retry
+        is safe). Deleting first could lose the key and let anyone add them back. A valid tag proves we made
+        this key, so it is listed even when no row holds it now (a row removed by hand, say). Forged keys
+        cannot fill the list: without the secret nobody can make a valid tag."""
+        if not tag_ok(self.secret, key, tag):
+            return self._bad_link(req)
         try:
-            if self.early_access.has_key(key):
-                self.do_not_email.add(key, _stamp(self.clock()))
-                self.early_access.remove_key(key)
+            self.do_not_email.add(key, _stamp(self.clock()))
+            self.early_access.remove_key(key)
         except Exception as exc:  # the log line has the type, status and code only: never the key or an address
             _LOG.warning("early access removal failed: %s", _failure(exc))
             return self._unsub_out(req, 502, "Please try again", UNSUB_DOWN)
@@ -1101,7 +1195,8 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               config_text: str = "", today: Callable[[], str] = _today, views=None,
               public_origin: str = "", clock: Callable[[], float] = time.time,
               early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None,
-              owners=None, do_not_email: DoNotEmail | None = None, screening: bool = True):
+              owners=None, do_not_email: DoNotEmail | None = None, screening: bool = True,
+              usage: Usage | None = None, account_remover=None):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings, signin, connect, marketing and
@@ -1116,9 +1211,12 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     them, and without any nobody can. `do_not_email` keeps the keys of people who unsubscribed (never
     an address); in memory by default, and a live site must pass one. `screening` says whether the site
     has a field reader; when false the pages say screening on the site is off (make_server_app sets it).
+    `usage` and `account_remover`
+    (an object with delete_user(user_id); the auth object itself when it has one) let a signed-in user delete their
+    account; without them that route refuses and deletes nothing.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
                  early_access=early_access, used_once=used_once, owners=owners, do_not_email=do_not_email,
-                 screening=screening)
+                 screening=screening, usage=usage, account_remover=account_remover)

@@ -201,6 +201,13 @@ def test_privacy_contact_is_an_escaped_mailto():
     assert "and we'll remove your address" in text(doc)
 
 
+def test_privacy_says_a_hand_removal_keeps_only_a_scrambled_code():
+    doc = text(privacy.render(nonce=NONCE, contact="me@x.example"))
+    assert ("and we'll remove your address. We keep only a scrambled code, as when you unsubscribe, "
+            "so you won't be added back.") in doc
+    assert "and we'll remove your address" not in text(privacy.render(nonce=NONCE, contact=""))  # no contact, no line
+
+
 def test_privacy_contact_cannot_add_mail_headers():
     doc = privacy.render(nonce=NONCE, contact="me@x.example?bcc=you@y.example")
     href = re.search(r'href="(mailto:[^"]*)"', doc).group(1)

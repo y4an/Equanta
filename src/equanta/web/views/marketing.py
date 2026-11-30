@@ -459,7 +459,7 @@ def _data(screening: bool = True) -> str:
           <li>Industry, years in business, reason for sale, seller financing %</li>
         </ul>
         <p>It stores the listing's text, your status and your notes. It never fetches listing sites or sells your data.</p>
-        <p>Delete your online data from Settings; the copy on your Mac stays until you delete it.</p>
+        <p>Delete your online data, or your whole account, from Settings; the copy on your Mac stays until you delete it.</p>
       </div>
       <div class="split__visual mlit lit frame">
       <div class="app-frame app-frame--data" data-ui role="img" aria-label="Equanta settings: Your data, with Download everything and Delete all data">
@@ -467,7 +467,7 @@ def _data(screening: bool = True) -> str:
         <div class="ui-card">
           <p class="ui-card__h ui-card__h--lg">Your data.</p>
           <div class="ui-row"><div><p class="ui-row__h">Download everything</p><p class="ui-row__p">One file with every saved listing, note, rating and research finding.</p></div><span class="ui-btn">Download everything</span></div>
-          <div class="ui-row"><div><p class="ui-row__h ui-row__h--red">Delete all data</p><p class="ui-row__p">Removes every saved listing and its history from your account. This cannot be undone. The copy on your Mac stays as it is.</p></div><span class="ui-btn ui-btn--danger">Delete all data</span></div>
+          <div class="ui-row"><div><p class="ui-row__h ui-row__h--red">Delete all data</p><p class="ui-row__p">Removes every saved listing and its history from your online portfolio. This cannot be undone. Your account stays, and so does the copy on your Mac.</p></div><span class="ui-btn ui-btn--danger">Delete all data</span></div>
         </div>
       </div>
       </div>
