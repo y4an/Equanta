@@ -24,7 +24,8 @@ class FakeRest:
     """In-memory stand-in for the PostgREST calls the three classes make."""
 
     PRIMARY = {"portfolios": ("user_id",), "api_keys": ("key_hash",), "usage": ("user_id", "month"),
-               "early_access": ("email",), "connect_used": ("pair",), "do_not_email": ("unsub_key",)}
+               "early_access": ("email",), "connect_used": ("pair",), "do_not_email": ("unsub_key",),
+               "site_counters": ("day", "kind")}
 
     def __init__(self):
         self.tables = {name: [] for name in self.PRIMARY}
@@ -43,6 +44,8 @@ class FakeRest:
                 return False
             if op == "lt" and not str(row.get(col)) < val:
                 return False
+            if op == "gte" and not str(row.get(col)) >= val:
+                return False
             if op == "like" and not str(row.get(col)).startswith(val.rstrip("*")):
                 return False
         return True
@@ -58,6 +61,15 @@ class FakeRest:
                 return [hit[0]["screens"]]
             rows.append({**key, "screens": 1})
             return [1]
+        if table == "rpc/bump_counter":  # like the SQL function: add one, and drop rows older than p_oldest
+            rows = self.tables["site_counters"]
+            hit = [r for r in rows if (r["day"], r["kind"]) == (body["p_day"], body["p_kind"])]
+            if hit:
+                hit[0]["count"] += 1
+            else:
+                rows.append({"day": body["p_day"], "kind": body["p_kind"], "count": 1})
+                self.tables["site_counters"] = [r for r in rows if r["day"] >= body["p_oldest"]]
+            return []
         rows = self.tables[table]
         if method == "GET":
             hit = [copy.deepcopy(r) for r in rows if self._match(r, query)]
@@ -494,7 +506,8 @@ def _schema():
 def test_schema_locks_tables():
     sql = _schema().lower()
     tables = re.findall(r"create table (?:if not exists )?(?:public\.)?(\w+)", sql)
-    assert sorted(tables) == ["api_keys", "connect_used", "do_not_email", "early_access", "portfolios", "usage"]
+    assert sorted(tables) == ["api_keys", "connect_used", "do_not_email", "early_access", "portfolios", "site_counters",
+                              "usage"]
     for t in tables:
         assert re.search(rf"alter table (?:public\.)?{t} enable row level security", sql), t
     assert "create policy" not in sql
@@ -859,7 +872,9 @@ def test_schema_text_has_the_delete_trigger_the_truncate_guard_and_a_locked_sear
     assert "drop trigger if exists early_access_remember_unsub on early_access" in sql
     # the function names the schema, has an empty search_path and is deliberately not security definer
     assert "set search_path = '' as" in sql and "insert into public.do_not_email" in sql
-    assert "security definer" not in sql  # comments are stripped by _schema: this is the code only
+    # comments are stripped by _schema: this is the code only. The one definer function is the counter bump.
+    assert sql.count("security definer") == 1 and "security definer" in sql.split("function bump_counter")[1]
+    assert "security definer" not in sql.split("function bump_counter")[0]
     assert "deliberately not security definer" in re.sub(r"\s+", " ", re.sub(r"\n--", "", SCHEMA.read_text().lower()))
     # truncate skips row triggers, so it is refused before it runs; safe to run again
     assert "create or replace function early_access_no_truncate() returns trigger" in sql

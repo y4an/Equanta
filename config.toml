@@ -278,6 +278,12 @@ client_timeout_seconds = 20  # wait for one API call from the Mac. ASSUMPTION: a
 login_wait_seconds = 300  # how long `equanta login` waits for you to sign in and
                           # click Approve. ASSUMPTION: five minutes is plenty
 
+[usage]                   # site-wide daily counters and the owner's Usage page. No listing text,
+                          # names, emails, addresses or user ids are ever counted
+keep_months = 13          # whole months of counts kept; older rows are deleted. ASSUMPTION: 13 lets a
+                          # month be compared with the same month a year earlier
+recent_days = 30          # days shown in the Usage page's daily table. ASSUMPTION: about a month
+
 [site]                    # the hosted pages (sign-in, cookies, Settings keys)
 cookie_max_age_seconds = 2592000  # how long a sign-in cookie lasts (30 days).
                           # ASSUMPTION: a personal tool; you stay signed in for a

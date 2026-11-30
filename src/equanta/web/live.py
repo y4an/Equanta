@@ -43,9 +43,10 @@ except ImportError:  # only the `web` extra has it; the site must still start, a
 from ..config import Config, ConfigError, is_https_origin, load_config
 from ..store import Store
 from .auth import _TOKEN, SupabaseAdmin, SupabaseAuth
+from .counters import SiteCounters
 from .keys import KeyStore
 from .server import make_server_app
-from .supabase import (Rest, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore, SupabaseUsage,
+from .supabase import (Rest, SupabaseCounters, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore, SupabaseUsage,
                        SupabaseUsedOnce)
 
 REPO_CONFIG = Path(__file__).resolve().parents[3] / "config.toml"
@@ -160,6 +161,7 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
         used_once=SupabaseUsedOnce(rest),
         account_remover=admin,  # deletes the sign-in user last, with the service key
         do_not_email=SupabaseDoNotEmail(rest),  # keys of people who unsubscribed; see the secret note above
+        counters=SiteCounters(SupabaseCounters(rest), cfg.usage.keep_months),  # daily numbers for the Usage page
     )
 
 

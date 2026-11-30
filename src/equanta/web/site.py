@@ -39,6 +39,7 @@ from .views.common import DELETE_ACCOUNT_PHRASE, plural
 from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
                            MemoryEarlyAccess, tag_ok, unsubscribe_key)
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
+from .counters import MemoryCounterStore, SiteCounters
 from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
@@ -343,7 +344,8 @@ class _Site:
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
                  early_access: EarlyAccess, used_once: UsedOnce, owners, do_not_email: DoNotEmail,
-                 screening: bool = True, usage: Usage | None = None, account_remover=None):
+                 screening: bool = True, usage: Usage | None = None, account_remover=None,
+                 counters: SiteCounters | None = None):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -385,6 +387,8 @@ class _Site:
         # what "Delete my account" needs besides the stores and keys: the usage counts, and a way to remove the
         # sign-in user. A live site must have both; a local one without them refuses the route and deletes nothing.
         self.usage = usage
+        # daily site counters (numbers only); a site without a store keeps them in memory, so a test can look
+        self.counters = counters or SiteCounters(MemoryCounterStore(), cfg.usage.keep_months, clock)
         self.account_remover = account_remover if account_remover is not None else (
             auth if callable(getattr(auth, "delete_user", None)) else None)
         if secure_cookies and self.usage is None:  # a live site must be able to clear usage counts on Delete my account
@@ -621,6 +625,8 @@ class _Site:
                 out = self._error(req, exc)
         except Exception:  # even the error page failed
             out = _Out(500, SERVER_ERROR.encode(), "text/plain; charset=utf-8")
+        if out.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
+            self.counters.add("error_5xx")
         body = b"" if req.method == "HEAD" else out.body
         headers = [
             ("Content-Type", out.ctype),
@@ -890,6 +896,7 @@ class _Site:
             self.usage.delete_user(uid)
         except Exception as exc:
             _LOG.warning("account deletion sweep failed: %s", _failure(exc))
+        self.counters.add("account_deleted")
         self._clear_session(req)
         return self.redirect("/account-deleted")
 
@@ -950,6 +957,7 @@ class _Site:
             _LOG.warning("early access store failed: %s", _failure(exc))
             self.early_limiter.refund(keys, stamp)
             return self._marketing(req, error=EARLY_DOWN, status=502)
+        self.counters.add("early_access_signup")
         return self.redirect("/?requested=1")
 
     def _keep_sign_up(self, email: str, key: str) -> None:
@@ -1082,10 +1090,13 @@ class _Site:
 
     def _finish_signin(self, req: _Req, s: Session | None, error: str) -> _Out:
         if s is None:
+            self.counters.add("sign_in_failed")
             return self._signin_out(req, error, 401)
         if not self.is_allowed(s.user_id, s.email):
+            self.counters.add("sign_in_failed")
             self.auth.sign_out(s.access_token)
             return self._signin_out(req, NOT_ALLOWED, 403)
+        self.counters.add("sign_in_ok")
         self._set_session(req, s, login=True)
         return self.redirect("/")
 
@@ -1196,7 +1207,7 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               public_origin: str = "", clock: Callable[[], float] = time.time,
               early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None,
               owners=None, do_not_email: DoNotEmail | None = None, screening: bool = True,
-              usage: Usage | None = None, account_remover=None):
+              usage: Usage | None = None, account_remover=None, counters: SiteCounters | None = None):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings, signin, connect, marketing and
@@ -1213,10 +1224,11 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     has a field reader; when false the pages say screening on the site is off (make_server_app sets it).
     `usage` and `account_remover`
     (an object with delete_user(user_id); the auth object itself when it has one) let a signed-in user delete their
-    account; without them that route refuses and deletes nothing.
+    account; without them that route refuses and deletes nothing. `counters` keeps the site-wide daily counts
+    (numbers only, shown on the owner's Usage page); in memory when not given.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
                  early_access=early_access, used_once=used_once, owners=owners, do_not_email=do_not_email,
-                 screening=screening, usage=usage, account_remover=account_remover)
+                 screening=screening, usage=usage, account_remover=account_remover, counters=counters)

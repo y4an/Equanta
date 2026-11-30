@@ -101,9 +101,21 @@ drop trigger if exists early_access_no_truncate on early_access;
 create trigger early_access_no_truncate before truncate on early_access
     for each statement execute function early_access_no_truncate();
 
+-- Site-wide daily counters for the owner's Usage page. One row per day and kind: only a number. No listing
+-- text, name, email, address or user id is ever stored here, and the table refuses any kind not on the list.
+-- Only the server touches this.
+create table if not exists site_counters (
+    day   date not null,
+    kind  text not null check (kind in ('screen', 'sign_in_ok', 'sign_in_failed', 'early_access_signup',
+                                        'account_deleted', 'error_5xx')),
+    count int not null default 0,
+    primary key (day, kind)
+);
+alter table site_counters enable row level security;
+
 -- Supabase grants new public tables to anon and authenticated by default.
 -- Take that away, so row level security is not the only lock.
-revoke all on table portfolios, api_keys, usage, early_access, connect_used, do_not_email from anon, authenticated;
+revoke all on table portfolios, api_keys, usage, early_access, connect_used, do_not_email, site_counters from anon, authenticated;
 -- Tables made later start locked too.
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 
@@ -115,3 +127,21 @@ language sql set search_path = public as $$
     returning screens;
 $$;
 revoke all on function bump_usage(text, text) from public, anon, authenticated;
+
+-- Add one to a day's counter in a single atomic statement. When the day's row is brand new (a few times a day
+-- at most), rows older than p_oldest are deleted; the server sends the first day of the month 13 months back
+-- ([usage].keep_months), so 13 months are kept. (xmax = 0 is true only for a row this statement inserted.)
+create or replace function bump_counter(p_day date, p_kind text, p_oldest date) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+    made boolean;
+begin
+    insert into site_counters (day, kind, count) values (p_day, p_kind, 1)
+    on conflict (day, kind) do update set count = site_counters.count + 1
+    returning (xmax = 0) into made;
+    if made then
+        delete from site_counters where day < p_oldest;
+    end if;
+end;
+$$;
+revoke all on function bump_counter(date, text, date) from public, anon, authenticated;

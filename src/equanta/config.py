@@ -176,6 +176,15 @@ class Config:
     stress: StressSettings
     online: "OnlineSettings"
     site: "SiteSettings"
+    usage: "UsageSettings"
+
+
+@dataclass(frozen=True)
+class UsageSettings:
+    """Site-wide daily counters (never per person) and the owner's Usage page."""
+
+    keep_months: int  # whole months of counts kept; older rows are deleted
+    recent_days: int  # days in the Usage page's daily table
 
 
 @dataclass(frozen=True)
@@ -387,8 +396,17 @@ def parse_config(data: dict) -> Config:
     return Config(
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
-        _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data),
+        _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
     )
+
+
+def _usage(data: dict) -> UsageSettings:
+    u = _section(data, "usage", UsageSettings)
+    for key in UsageSettings.__dataclass_fields__:
+        v = getattr(u, key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"usage.{key} must be a whole number above 0")
+    return u
 
 
 def _online(data: dict) -> OnlineSettings:
