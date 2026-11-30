@@ -137,6 +137,9 @@ This removes this folder's key and connection. The Mac goes back to the local fi
 
 **Do not rotate `EQUANTA_SECRET` without a migration.** Besides signing cookies, the secret makes the unsubscribe key in every early-access email (an HMAC of the address). When someone unsubscribes, their row is deleted and only that key (no address) goes on the `do_not_email` table, so they are never mailed or added back. A new secret changes every key, so that table would stop matching and unsubscribed people could sign up again. Each unsubscribe link also carries a tag made with the secret, so after a rotation every link already mailed would stop working, and moving the table would not fix that. Once any email has gone out, do not rotate.
 
+**Deploy on Vercel.** Deploy only by importing the GitHub repo as a new Vercel project (the free Hobby plan works). Never run the `vercel` CLI from a working folder. Vercel finds the root `app.py` by itself, so leave the build command empty, and set the environment variables listed at the top of `src/equanta/web/live.py` (`SUPABASE_URL`, `EQUANTA_SECRET` and so on).
+The `anthropic` package is only needed once `ANTHROPIC_API_KEY` is set. Adding the key later also means adding the package to the install (exact step to be decided then). Until then visitors see "The site is not set up yet."
+
 **Chrome extension.** In Chrome, open `chrome://extensions`, turn on Developer mode, click Load unpacked and choose `src/equanta/web/extension`. Open the extension's Options, enter your site address and a personal key (create one in the site's Settings), then save. Chrome asks permission to reach that site. On a listing page, click the Equanta icon and press **Screen this page** (needs screening on the site; see above). It reads only the active tab, and only when you click.
 
 ## Input CSV

@@ -9,7 +9,10 @@ The page text is untrusted: it is never logged and never put in an error.
 import json
 import re
 
-import anthropic
+try:
+    import anthropic
+except ImportError:  # optional `web` extra; nothing here runs a model call without a client
+    anthropic = None
 
 from ..config import OnlineSettings
 from ..models import FIELDS
@@ -22,6 +25,11 @@ UNAVAILABLE = (
 _BAD_REPLY = "The field reader gave an answer that could not be used. Try again."
 _TOO_LONG = "The page was too long for the field reader to finish. Try again."
 _REFUSED = "The field reader declined to read this page."
+
+
+def _api_errors() -> tuple:
+    # what a failed call raises; nothing if the package is missing (then no real client exists)
+    return (anthropic.APIError,) if anthropic is not None else ()
 
 
 class ReaderError(Exception):
@@ -164,7 +172,7 @@ def read_fields(
             messages=[{"role": "user", "content": content}],
             output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
         )
-    except anthropic.APIError:
+    except _api_errors():
         raise ReaderError(UNAVAILABLE) from None
 
     data = _parse(_text_of(response))

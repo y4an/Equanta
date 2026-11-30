@@ -21,7 +21,8 @@ Settings, all read from the environment and never from a file:
   EQUANTA_CONFIG             optional: another config.toml than the repo's own
 
 `app` is the module-level WSGI entry a host imports. It builds on the first
-request. Standard library plus the existing anthropic package only.
+request. Standard library plus the optional anthropic package only (the site starts without it,
+but a build with a key set then fails with a clear message).
 """
 
 import http.client
@@ -34,7 +35,10 @@ import urllib.parse
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-import anthropic
+try:
+    import anthropic
+except ImportError:  # only the `web` extra has it; the site must still start, and say so when a key needs it
+    anthropic = None
 
 from ..config import Config, ConfigError, is_https_origin, load_config
 from ..store import Store
@@ -46,6 +50,7 @@ from .supabase import (Rest, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKe
 
 REPO_CONFIG = Path(__file__).resolve().parents[3] / "config.toml"
 FIXED_REPLY = "The site is not set up yet."  # the only thing a visitor sees when the build fails
+PACKAGE_MISSING = "The anthropic package is not installed (install the web extra)."
 _EMAIL = re.compile(r"[^@\s,]+@[^@\s,]+")
 
 
@@ -55,6 +60,13 @@ class LiveConfigError(ValueError):
     def __init__(self, names: list[str]):
         self.names = list(names)
         super().__init__("Missing or invalid settings: " + ", ".join(self.names) + ".")
+
+
+class MissingPackageError(Exception):
+    """The anthropic package is not installed (it comes with the `web` extra). Holds no value."""
+
+    def __init__(self):
+        super().__init__(PACKAGE_MISSING)
 
 
 def _text(env: Mapping[str, str], name: str) -> str:
@@ -128,7 +140,9 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
     except ValueError:  # the messages never hold a value; the checks above make this unlikely
         raise LiveConfigError(["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) from None
     reader = None  # no key: no reader, and /api/screen says screening on the site is off
-    if "ANTHROPIC_API_KEY" in s:
+    if s.get("ANTHROPIC_API_KEY"):
+        if anthropic is None:  # the package is only needed once a key is set
+            raise MissingPackageError()
         reader = anthropic.Anthropic(api_key=s["ANTHROPIC_API_KEY"], timeout=cfg.online.reader_timeout_seconds,
                                      max_retries=cfg.online.reader_max_retries,
                                      # like the other clients: no proxy settings from the environment
@@ -214,6 +228,9 @@ class LiveApp:
             except _Cooling:
                 return self._not_ready(start_response)
             except LiveConfigError as e:
+                print(f"equanta: site not set up. {e}", file=sys.stderr, flush=True)
+                return self._not_ready(start_response)
+            except MissingPackageError as e:
                 print(f"equanta: site not set up. {e}", file=sys.stderr, flush=True)
                 return self._not_ready(start_response)
             except Exception as e:  # the type only: the text could hold a value
