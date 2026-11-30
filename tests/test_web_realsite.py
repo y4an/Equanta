@@ -454,13 +454,39 @@ def test_every_page_has_a_link_home_and_a_footer():
             assert "<footer" in r.body, name
 
 
-def test_privacy_names_the_page_memory_cookie():
-    body = real_env().browser().get("/privacy").body
-    assert "__Host-eq_next" in body
-
-
 def test_error_pages_have_the_icons_and_are_not_indexed():
     for who in (real_env().browser(), real_env().signed_in()):
         head = who.get("/nope").body.split("</head>")[0]
         assert '<link rel="icon" href="/favicon.ico"' in head and 'name="robots" content="noindex"' in head
         assert "canonical" not in head
+
+
+# ---------- review follow-ups
+
+def test_privacy_is_never_refused_to_a_user_removed_from_the_allow_list():
+    e = real_env()
+    b = e.signed_in()
+    e.app.allowed = {"someone-else@mail.test"}  # the account is no longer allowed in
+    r = b.get("/privacy")
+    assert r.status == 200 and "Request early access" in header_of(r.body)
+    assert "eq_at" not in b.jar and "eq_rt" not in b.jar  # the stale cookies are cleared
+
+
+def test_signed_in_pages_that_show_the_account_are_never_cached_and_vary_on_cookie():
+    b = real_env().signed_in()
+    for path in ("/nope", "/privacy"):
+        assert b.get(path).header("Cache-Control") == "no-store", path
+    assert "Cookie" in b.get("/privacy").header("Vary")
+
+
+def test_a_non_owner_never_sees_usage_on_an_error_page():
+    b = real_env(owners=["bob@mail.test"]).signed_in()
+    body = b.get("/nope").body
+    assert 'id="usermenu"' in body and "/settings/usage" not in body
+
+
+def test_privacy_names_every_cookie_it_sets():
+    body = real_env().browser().get("/privacy").body
+    for name in ("eq_at", "eq_rt", "eq_ses", "eq_pkce", "eq_pkeep", "eq_next", "eq_csrf"):
+        assert name in body, name
+    assert "two more cookies" not in body

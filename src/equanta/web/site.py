@@ -829,8 +829,8 @@ class _Site:
         try:
             if req.cookie("at") or req.cookie("rt"):
                 self.session(req)
-        except AuthError:  # the page must not depend on sign-in being up
-            pass
+        except (AuthError, _Stop):  # the policy page is never refused: sign-in down, or an account no longer allowed
+            pass  # (the refusal page is dropped; the stale cookies are already cleared)
         page = self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email, **self._analytics())
         out = self.html(seo.decorate(page, self.cfg.site.base_url, "/privacy"))
         out.headers.append(("Vary", "Cookie"))
