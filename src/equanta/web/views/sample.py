@@ -97,7 +97,8 @@ def _table(caption: str, head: list[str], rows: list[str], foot: str = "", words
     so nothing scrolls sideways."""
     cols = "".join(f'<th scope="col"{NUM if i > 0 and i not in words else ""}>{h}</th>' for i, h in enumerate(head))
     tfoot = f"<tfoot>{foot}</tfoot>" if foot else ""
-    return (f'<div class="sx-wrap">'
+    label = e(f"{caption} table, scrolls sideways")
+    return (f'<div class="sx-wrap" tabindex="0" role="region" aria-label="{label}">'
             f'<table class="sx{" sx--" + kind if kind else ""}"><caption class="sx-cap">{e(caption)}</caption>'
             f"<thead><tr>{cols}</tr></thead><tbody>{''.join(rows)}</tbody>{tfoot}</table></div>")
 

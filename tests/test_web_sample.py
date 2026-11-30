@@ -268,8 +268,8 @@ def test_tables_have_captions_and_headers_and_nothing_to_scroll(doc):
     assert len(tables) >= 5
     for t in tables:
         assert "<caption" in t and '<th scope="col"' in t and '<th scope="row">' in t
-    # rows stack on a phone, so no box scrolls sideways and none needs a keyboard stop
-    assert "tabindex" not in doc and 'role="region"' not in doc
+    # only the table wrappers, which can scroll sideways on mid-size screens, are keyboard stops
+    assert doc.count('tabindex="0"') == doc.count('role="region"') == doc.count('<div class="sx-wrap"')
     assert "<th>" not in doc  # every header cell says what it heads
 
 
@@ -373,3 +373,13 @@ def test_phone_rules_for_the_totals_rule_and_the_button_order():
     assert ".sx tfoot th, .sx tfoot td { border-top: 0; }" in phone  # one rule on the totals row, not two
     assert ".sx-top > .sx-intro, .sx-top > .sx-head { order: 1; }" in phone  # the button sits above them
     assert ".sx--cuts td[data-label]::before" in phone
+
+
+def test_scrolling_tables_are_labelled_keyboard_regions(doc):
+    wraps = re.findall(r'<div class="sx-wrap"[^>]*>', doc)
+    assert wraps
+    for w in wraps:
+        assert 'tabindex="0"' in w and 'role="region"' in w
+        label = re.search(r'aria-label="([^"]*)"', w)
+        assert label and label.group(1).strip()
+    assert 'aria-label="Earnings cut by each step table, scrolls sideways"' in doc
