@@ -111,7 +111,7 @@ def test_the_screening_flag_picks_how_the_preview_runs(folder, monkeypatch, flag
     monkeypatch.setattr(preview, "serve", lambda app, port, cfg: started.update(app=app) or 0)
     assert preview.main(["--dir", str(folder), *flag]) == 0
     home = call(started["app"], "GET", "/")[2]
-    assert ("through Anthropic" in home) is claims and ("isn't switched on yet" in home) is not claims
+    assert ("through Anthropic" in home) is claims and ("tab's text goes" in home) is claims
 
 
 def test_only_local_hosts_are_answered(folder):

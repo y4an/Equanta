@@ -30,8 +30,7 @@ NOT_AFFILIATED = "Claude and Anthropic are not affiliated with Equanta and do no
 COPYRIGHT = "© 2026 Equanta"
 DONE_HEAD = "You're on the list."
 DONE_LINE = "We'll only email you about Equanta's early access and launch."
-FORM_NOTE = ("We'll email only about early access and launch, with an unsubscribe link in every email. "
-             "We never sell your email. The product's price isn't set yet.")
+FORM_NOTE = "We'll email only about early access and launch, with an unsubscribe link in every email."
 PLACEHOLDER = "Your email address"
 
 # The taste-skill deal for this page, kept in a comment at the top of <body>.
@@ -50,8 +49,7 @@ BOOT = (
 
 
 # the bar's words, in page order; each matches its section's heading
-NAV_WORDS = (("lender", "How it checks"), ("verdicts", "What you get"), ("limits", "What it can't do"),
-             ("math", "How scoring works"))
+NAV_WORDS = (("lender", "How it checks"), ("verdicts", "What you get"), ("math", "How scoring works"))
 
 
 def _head(*, nonce: str, title: str, description: str, og_title: str, og_description: str) -> str:
@@ -206,7 +204,7 @@ def _hero_window() -> str:
 
 AVAILABLE_ON = "Runs in Chrome, or through the Claude AI assistant on your Mac."
 AVAILABLE_OFF = ("Runs through the Claude AI assistant on your Mac, with your own Claude account. Every number is "
-                 "checked against the listing's own words. Chrome extension in testing.")
+                 "checked against the listing's own words.")
 
 
 def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:
@@ -217,7 +215,7 @@ def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:
       <p class="pill">Early access · For people buying a small business</p>
       <h1 id="hero-h">Is this business worth a call?</h1>
       <p class="hero__lead">Equanta checks a business-for-sale listing: price against earnings, whether earnings after a manager's pay cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.</p>
-      <p class="hero__lead">No listings to sell. It takes the seller's numbers as stated and can't see the real books.</p>
+      <p class="hero__lead">Built for the buyer: Equanta has no listings to sell.</p>
       <div class="hero__form">
         {form}
         <p class="hero__statement">{STATEMENT} <a class="link hero__math" href="#math">See how the score works</a></p>
@@ -236,9 +234,9 @@ def _lender() -> str:
     <div class="grid split">
       <div class="split__text">
         <p class="lender__lead">A listing can look fine until you take out a manager's pay and the loan.</p>
-        <p class="t-lead">This made-up plumbing listing shows $160,000 in the owner's yearly earnings (SDE): the seller's figure, before tax and before any loan payment. It's the seller's number, not cash in your pocket. Equanta takes it as stated and doesn't check add-backs (costs the seller says won't continue).</p>
+        <p class="t-lead">This made-up plumbing listing shows $160,000 in the owner's yearly earnings (SDE): the seller's figure, before tax and before any loan payment.</p>
         <p class="t-lead">Equanta takes out a manager's pay and the yearly loan payments, using 20% down over 10 years at the bank base rate (prime) plus the highest spread that variable-rate, government-backed small-business loans (SBA 7(a)) allow (10.00% here). What's left covers the payments 1.54 times.</p>
-        <p class="t-lead">Below 1.25 times, Equanta raises a red flag. That's our default, not a lender's rule. Ask your lender what theirs is.</p>
+        <p class="t-lead">Below 1.25 times, Equanta raises a red flag. Lenders commonly look for 1.25 or more.</p>
       </div>
       <ol class="numline split__visual">
         <li class="numline__row"><span class="numline__k">Owner's yearly earnings (SDE), as listed</span> <span class="numline__v">$160,000</span></li>
@@ -296,7 +294,7 @@ def _verdicts() -> str:
       <h2 id="verdicts-h">Earnings that look too high get flagged.</h2>
       <div class="grid cols2 vhead">
         <p class="cols2__a">This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, we flag anything over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 and shows the 90 it would have had. First thing to ask the seller for: the tax returns.</p>
-        <p class="cols2__b">Every listing also gets one plain label, so you can see at a glance where to spend your time. Labels sort listings. They don't tell you to buy. Each one comes with a short memo: the numbers, the red flags and what to ask the seller.</p>
+        <p class="cols2__b">Every listing also gets one plain label, so you can see at a glance where to spend your time. Each one comes with a short memo: the numbers, the red flags and what to ask the seller.</p>
       </div>
       <ul class="vlabels mo-lt__type" data-moment="liquid-type" data-moment-opts='{{"strength": 0.8}}'>{rows}</ul>
       <p class="vnote">Cut-offs are our defaults. A saved listing needs most of its buyer factors rated before it can be "Strong on paper".</p>
@@ -328,7 +326,7 @@ def _verdicts() -> str:
               </div>
               <div class="flagbox flagbox--none">
                 <p class="flagbox__h"><span>Red flags</span></p>
-                <p class="flagbox__sub">No red flags found by screening. That does not mean there are none.</p>
+                <p class="flagbox__sub">No red flags found by screening.</p>
               </div>
             </div>
           </div>
@@ -391,7 +389,7 @@ def _math() -> str:
       <div class="grid split">
         <div class="split__text">
           <p class="t-lead"><b>Full picture</b> adds what matters if you won't run it yourself. How hands-off is it? How risky? Will the sales last? Do the claims hold up? Claude rates these only when you ask, and every rating cites a source. Until then, each counts as a cautious 40.</p>
-          <p>Every assumption is listed on the Settings page, read-only for now. Sourced ones name the source; the rest are marked as assumptions.</p>
+          <p>Every assumption is listed on the Settings page. Sourced ones name the source; the rest are marked as assumptions.</p>
         </div>
         <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, Full picture: 61 from On paper and five buyer factors">
           {bar}
@@ -464,7 +462,7 @@ def _connector_card() -> str:
 
 def _where(screening: bool = True) -> str:
     first = (("Screen the page you're on.",
-              "Click Screen this page in Chrome. The beta extension is installed by hand for now. Equanta reads only that tab, only when you click.")
+              "Click Screen this page in Chrome. Equanta reads the tab you're on when you click.")
              if screening else
              ("Add a listing.",
               "Give Claude on your Mac the listing page. Claude copies out each number with the exact words it came from, and Equanta checks every one."))
@@ -500,8 +498,7 @@ SCREEN_ON = ("Equanta uses eight numbers and facts from each listing: name, aski
              "industry, years in business, reason for sale and seller financing. When you click Screen this page, "
              "that tab's text goes to your Equanta site, where Claude, through Anthropic's API, copies out those eight fields.")
 SCREEN_OFF = ("Equanta uses eight numbers and facts from each listing: name, asking price, sales, owner's earnings, "
-              "industry, years in business, reason for sale and seller financing. Screening on the site isn't "
-              "switched on yet, so no page text goes to any AI model from the site. When you add a listing through "
+              "industry, years in business, reason for sale and seller financing. When you add a listing through "
               "Claude on your Mac, Claude reads that page under your own Claude account.")
 
 
@@ -516,7 +513,7 @@ def _data(screening: bool = True) -> str:
           <li>Name, asking price, sales, owner's earnings (SDE)</li>
           <li>Industry, years in business, reason for sale, seller financing %</li>
         </ul>
-        <p>Equanta stores the listing text, your status and your notes. It never visits listing sites on its own and never sells your data.</p>
+        <p>Equanta stores the listing text, your status and your notes. Your listings and notes stay private to you.</p>
         <p>Download everything, or delete it all, from Settings. The copy on your Mac stays until you delete it.</p>
       </div>
       <div class="split__visual mlit lit frame">
@@ -526,56 +523,6 @@ def _data(screening: bool = True) -> str:
           <p class="ui-card__h ui-card__h--lg">Your data.</p>
           <div class="ui-row"><div><p class="ui-row__h">Download everything</p><p class="ui-row__p">One file with every saved listing, note, rating and research finding.</p></div><span class="ui-btn">Download everything</span></div>
           <div class="ui-row"><div><p class="ui-row__h ui-row__h--red">Delete all data</p><p class="ui-row__p">Removes every saved listing and its history from your online portfolio. This cannot be undone. Your account stays, and so does the copy on your Mac.</p></div><span class="ui-btn ui-btn--danger">Delete all data</span></div>
-        </div>
-      </div>
-      </div>
-    </div>
-  </div>
-</section>"""
-
-
-def _limits() -> str:
-    tiers = "".join(
-        f'<tr><th scope="row">{size}</th><td>{spread}</td><td>{rate}</td></tr>'
-        for size, spread, rate in (
-            ("Bank loan up to $50,000", "+6.50%", "13.50%"),
-            ("Bank loan up to $250,000", "+6.00%", "13.00%"),
-            ("Bank loan up to $350,000", "+4.50%", "11.50%"),
-            ("Above $350,000", "+3.00%", "10.00%"),
-        )
-    )
-    kv = "".join(
-        f'<div class="kv__row"><dt>{k}</dt><dd class="kv__v">{v}</dd><dd class="kv__n">{n}</dd></div>'
-        for k, v, n in (
-            ("Cash down", "20%", "Share of the price paid in cash."),
-            ("Loan term", "10 years", "Years the bank loan is paid over."),
-            ("Loan cover floor (DSCR)", "1.25×", "A red flag below this. Our default, not a lender's rule."),
-            ("Interest rate", "Prime + spread", "Prime plus the highest SBA 7(a) variable spread for the loan size (below)."),
-            ("Prime rate", "7.00%", "Last checked 26 Nov 2026; every memo shows that date."),
-        )
-    )
-    return f"""<section class="section hm2" id="limits" aria-labelledby="limits-h">
-  <div class="wrap">
-    <h2 id="limits-h">What Equanta can't do</h2>
-    <div class="grid split">
-      <ul class="limits split__text">
-        <li>It doesn't approve loans or value businesses. It shows the math so you know what to ask.</li>
-        <li>It takes the seller's numbers as stated. It can't see the real books and doesn't check add-backs (costs the seller says won't continue).</li>
-        <li>Rates use prime plus the highest SBA 7(a) variable-rate spread. Your lender's quote may be lower or higher, and variable rates can rise.</li>
-        <li>Use it on listing pages only.</li>
-        <li>Not affiliated with the SBA.</li>
-      </ul>
-      <div class="split__visual mlit lit frame">
-      <div class="app-frame app-frame--set" data-ui role="img" aria-label="Equanta settings: the Bank loan assumptions, 20% down over 10 years at prime plus the SBA 7(a) maximum spread">
-        {_bar()}
-        <div class="ui-card">
-          <p class="ui-card__h ui-set__h"><span>Bank loan</span><span class="ui-set__sum">20% down · 10 years · cover 1.25×</span></p>
-          <dl class="kv">{kv}</dl>
-          <table class="tiers"><thead><tr><th>Bank loan size</th><th>Spread over prime</th><th>Rate used</th></tr></thead><tbody>{tiers}</tbody></table>
-          <dl class="kv kv--foot">
-            <div class="kv__row"><dt>Seller note</dt><dd class="kv__v">7% · 7 years · 2 years standby</dd></div>
-            <div class="kv__row"><dt>Replacement manager</dt><dd class="kv__v">8% of revenue · $50,000 to $105,770</dd></div>
-          </dl>
         </div>
       </div>
       </div>
@@ -618,7 +565,7 @@ def _close(*, csrf: str, state: str, error: str) -> str:
     return f"""<div class="closing__close" id="access">
       <div class="closing__head">
         <h2 id="access-h">The listing broker is often paid by the seller. Equanta isn't.</h2>
-        <p class="t-lead">Join the early-access list. The product's price isn't set yet.</p>
+        <p class="t-lead">Join the early-access list.</p>
       </div>
       {_form(key="close", csrf=csrf, state=state, error=error)}
     </div>"""
@@ -679,7 +626,6 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics
 {_lender()}
 {_break_even()}
 {_verdicts()}
-{_limits()}
 {_math()}
 {_where(screening)}
 {_data(screening)}

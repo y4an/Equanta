@@ -103,7 +103,7 @@ def test_no_key_and_no_anthropic_package_builds_the_site_and_screen_says_503(tmp
 def test_no_key_and_no_package_serves_the_public_page(tmp_path):
     env = {k: v for k, v in GOOD_ENV.items() if k != "ANTHROPIC_API_KEY"}
     out, err = run(tmp_path, env)
-    assert out["status"].startswith("200") and "isn't switched on yet" in out["body"]
+    assert out["status"].startswith("200") and "tab's text goes" not in out["body"]
     assert "anthropic package" not in err
 
 
