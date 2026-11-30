@@ -63,7 +63,7 @@ def test_shipped_base_url_and_colours():
     s = load_config(ROOT / "config.toml").site
     assert s.base_url == "https://equanta.co"
     assert s.theme_color == "#0a0a0a" and s.background_color == "#0a0a0a"
-    assert s.sitemap_paths == ("/", "/privacy")
+    assert s.sitemap_paths == ("/", "/privacy", "/sample")
     assert SPEC.site.base_url == "https://equanta.example"  # the frozen spec has its own placeholder
 
 
@@ -344,7 +344,7 @@ def test_sitemap(site):
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     root = ET.fromstring(r.raw)
     urls = [u.text for u in root.findall("s:url/s:loc", ns)]
-    assert urls == [BASE + "/", BASE + "/privacy"]
+    assert urls == [BASE + p for p in ("/", "/privacy", "/sample")]
     assert r.raw.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')
 
 

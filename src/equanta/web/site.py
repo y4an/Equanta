@@ -456,6 +456,7 @@ class _Site:
             (re.compile(r"/"), {"GET": self.root}, False),
             (re.compile(r"/early-access"), {"POST": self.request_access}, False),
             (re.compile(r"/privacy"), {"GET": self.privacy_page}, False),
+            (re.compile(r"/sample"), {"GET": self.sample_page}, False),
             (re.compile(rf"/unsubscribe/({UNSUB_KEY.pattern})/({UNSUB_TAG.pattern})"),
              {"GET": self.unsubscribe_page, "POST": self.unsubscribe_now}, False),
             (re.compile(r"/portfolio"), {"GET": self.portfolio_page}, True),
@@ -839,6 +840,20 @@ class _Site:
             pass  # (the refusal page is dropped; the stale cookies are already cleared)
         page = self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email, **self._analytics())
         out = self.html(seo.decorate(page, self.cfg.site.base_url, "/privacy"))
+        out.headers.append(("Vary", "Cookie"))
+        return out
+
+    def sample_page(self, req: _Req) -> _Out:
+        """The made-up sample memo: public, no sign-in. A signed-in visitor sees the signed-in bar, so the reply
+        depends on the cookies."""
+        try:
+            if req.cookie("at") or req.cookie("rt"):
+                self.session(req)
+        except (AuthError, _Stop):  # never refused: sign-in down, or an account no longer allowed
+            pass
+        page = self.views.sample.render(nonce=req.nonce, cfg=self.cfg, contact=self.cfg.site.contact_email,
+                                        **self._analytics())
+        out = self.html(seo.decorate(page, self.cfg.site.base_url, "/sample"))
         out.headers.append(("Vary", "Cookie"))
         return out
 

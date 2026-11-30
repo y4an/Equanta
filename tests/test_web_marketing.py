@@ -270,10 +270,11 @@ def test_privacy_says_exactly_how_unsubscribing_works(priv):
 def test_the_data_section_claims_site_screening_only_when_the_site_has_a_reader():
     on, off = text(page()), text(page(screening=False))
     assert "that tab's text goes to your Equanta site" in on and "through Anthropic's API" in on
-    assert "Screening on the site isn't switched on yet" in off and "no page text goes to any AI model" in off
+    assert "isn't switched on" not in off and "no page text goes" not in off
     assert "Claude reads that page under your own Claude account" in off
     assert "through Anthropic" not in off and "tab's text goes" not in off
-    assert "Click Screen this page in Chrome" in on and "Click Screen this page in Chrome" not in off
+    assert "Click Screen this page in Chrome once the Equanta extension is added." in on
+    assert "Click Screen this page in Chrome" not in off
 
 
 def test_when_off_the_page_shows_no_extension_popup_and_no_chrome_promise():
@@ -282,7 +283,7 @@ def test_when_off_the_page_shows_no_extension_popup_and_no_chrome_promise():
     assert "popup__btn" in on and "after screening Sample Co B" in on
     assert "popup__btn" not in off_html and "extension popup" not in off_html  # no picture of it working
     assert "Runs in Chrome, or through the Claude AI assistant on your Mac." in text(on)
-    assert "Runs in Chrome" not in off and "Chrome extension in testing." in off
+    assert "Runs in Chrome" not in off and "in testing" not in off
     assert 'aria-label="Equanta connector: adding a listing from Claude on your Mac"' in off_html
 
 
@@ -416,12 +417,11 @@ def test_final_hero_text(home):
         "Is this business worth a call?",
         "Equanta checks a business-for-sale listing: price against earnings, whether earnings after a manager's pay "
         "cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.",
-        "No listings to sell. It takes the seller's numbers as stated and can't see the real books.",
+        "Built for the buyer: Equanta works for you, never the seller.",
         "Runs through the Claude AI assistant on your Mac, with your own Claude account. Every number is checked "
-        "against the listing's own words. Chrome extension in testing.",
+        "against the listing's own words.",
         "Join the early-access list",
-        "We'll email only about early access and launch, with an unsubscribe link in every email. "
-        "We never sell your email. The product's price isn't set yet.",
+        "We'll email only about early access and launch, with an unsubscribe link in every email.",
         "Screening only, not financial advice. See how the score works",
     ):
         assert line in hero, line
@@ -455,20 +455,21 @@ def test_claims_the_critics_ruled_out_are_gone(home):
                  "Spend your weekends", "Listing screener", "Is the price fair", "Can it pay the loan",
                  "real quotes are often lower", "Break-even SDE"):
         assert gone not in t, gone
-    # no price promise, but the honest "price isn't set yet" stays, in plain words
+    # no price promise, and no talk of the price not being set
     assert "before we charge" not in t and "we'll tell you" not in t.lower()
-    assert "No price yet" not in t
-    assert t.count("The product's price isn't set yet.") >= 2
+    assert "No price yet" not in t and "price isn't set yet" not in t
 
 
 def test_the_lender_section_is_the_lenders_first_question(home):
     t = text(section(home, "lender"))
     assert "The lender's first question, in four lines." in t
     assert "A listing can look fine until you take out a manager's pay and the loan." in t
-    assert "the owner's yearly earnings (SDE)" in t and "not cash in your pocket" in t
-    assert "doesn't check add-backs" in t
+    assert "the owner's yearly earnings (SDE)" in t and "the seller's figure, before tax and before any loan payment." in t
+    assert "not cash in your pocket" not in t and "add-backs" not in t
     assert "variable-rate" in t and "(10.00% here)" in t
-    assert "That's our default, not a lender's rule. Ask your lender what theirs is." in t
+    assert "Below 1.25 times, Equanta raises a red flag. Many lenders look for 1.25 or more." in t
+    assert "Not affiliated with the SBA." in t
+    assert "not a lender's rule" not in t
     assert "Owner's yearly earnings (SDE), as listed" in t
 
 
@@ -478,25 +479,25 @@ def test_verdicts_lead_with_the_gift_shop_flag(home):
     assert ("This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, "
             "we flag anything over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 "
             "and shows the 90 it would have had. First thing to ask the seller for: the tax returns.") in t
-    assert "Labels sort listings. They don't tell you to buy." in t
-    assert "(business only; lenders also look at you)" in t
+    assert "They don't tell you to buy" not in t
+    assert "(business only; lenders also look at you)" not in t
+    assert "75 or more, no red flags, and the listing's stated earnings cover the loan at least 1.25 times." in t
+    assert ("Rate most of a saved listing's buyer factors and it can reach \"Strong on paper\"." in t
+            and "Cut-offs are our defaults" not in t)
     assert DISCLAIMER in t
 
 
 def test_sections_run_in_the_final_order(home):
     ids = re.findall(r'<section[^>]*\bid="([^"]+)"', home)
-    assert ids == ["hero", "lender", "break-even", "verdicts", "limits", "math", "where", "data"]
+    assert ids == ["hero", "lender", "break-even", "verdicts", "math", "where", "data"]
 
 
-def test_limits_come_right_after_the_verdicts_and_lead_with_the_loan_line(home):
-    block = section(home, "limits")
-    ul = re.search(r'<ul class="limits[^>]*>.*?</ul>', block, flags=re.S).group(0)
-    items = [text(i).strip() for i in re.findall(r"<li>(.*?)</li>", ul, flags=re.S)]
-    assert items[0].startswith("It doesn't approve loans or value businesses.")
-    assert any("doesn't check add-backs (costs the seller says won't continue)" in i for i in items)
-    assert any("Your lender's quote may be lower or higher, and variable rates can rise." in i for i in items)
-    assert "Not affiliated with the SBA." in items
-    assert "What Equanta can't do" in text(block)
+def test_no_what_equanta_cant_do_section(home):
+    # the page sells what the product does: no limits section, nav word or link to it
+    assert "What Equanta can't do" not in home and "What it can't do" not in home
+    assert 'id="limits' not in home and "#limits" not in home and 'class="limits' not in home
+    for served in (home, page(screening=False)):
+        assert "can't do" not in text(served) and "can't see the real books" not in text(served)
 
 
 def test_the_score_section_shows_the_formulas(home):
@@ -505,7 +506,9 @@ def test_the_score_section_shows_the_formulas(home):
     assert "multiple = price ÷ SDE" in t
     assert "DSCR = (SDE − manager's pay) ÷ (bank + seller-note payments)" in t
     assert "payment = L × r ÷ (1 − (1 + r)^−n)" in t
-    assert "Every assumption is listed on the Settings page, read-only for now." in t
+    assert "Every assumption is listed on the Settings page. Sourced ones name the source" in t and "read-only" not in t
+    assert ("Ask Claude to rate these and every rating cites a source. Until you do, each counts as a cautious 40."
+            in text(home) and "only when you ask" not in text(home))
     assert "Where we have a sourced industry median, we score against that instead." in t
     assert "before taxes and other costs (made-up example)" in t
 
@@ -556,25 +559,12 @@ def test_copy_numbers_come_from_the_settings():
         (50000, 0.065), (250000, 0.06), (350000, 0.045), (float("inf"), 0.03)]
     retail = d.industries.get("retail")
     assert retail is None or retail.sde_margin_typical is None  # the page says the gift shop has no benchmark
-    t = text(page())
-    for line in ("20% down · 10 years · cover 1.25×", "7% · 7 years · 2 years standby",
-                 "8% of revenue · $50,000 to $105,770", "Last checked 26 Nov 2026"):
-        assert line in t, line
-    for pct, spread in (("13.50%", "+6.50%"), ("13.00%", "+6.00%"), ("11.50%", "+4.50%"), ("10.00%", "+3.00%")):
-        assert pct in t and spread in t
-
-
-def test_the_settings_panel_says_plainly_what_it_is(home):
-    t = text(section(home, "limits"))
-    assert "Loan cover floor (DSCR)" in t and "A red flag below this. Our default, not a lender's rule." in t
-    assert "Cash down" in t and "Loan term" in t and "Replacement manager" in t
-    assert "you can change it" not in t
 
 
 def test_the_closing_band_says_who_pays_the_broker(home):
     t = text(home)
     assert "The listing broker is often paid by the seller. Equanta isn't." in t
-    assert "Join the early-access list. The product's price isn't set yet." in t
+    assert "Join the early-access list." in t and "price isn't set" not in t
 
 
 def test_how_it_works_steps_and_data_section(home):
@@ -594,7 +584,7 @@ def test_mock_panels_show_the_apps_own_words(results, home):
     t = text(home)
     plumb, gift = results["Sample Co B - Residential Plumbing"], results["Sample Co G - Gift Shop"]
     assert t.count(stress_sentence(plumb.metrics, DEFAULT)) == 3  # hero peek, gauge card, glance row
-    assert NO_FLAGS in t
+    assert NO_FLAGS.split(". ")[0] + "." in t and "does not mean there are none" not in t
     assert "Check each one with the seller before going further." in t
     for p in plumb.parts:  # the part names the score table prints
         assert p.name in t, p.name
@@ -615,7 +605,7 @@ def test_nav_words_follow_the_section_order(home):
     nav = re.search(r'<nav class="nav__links".*?</nav>', home, flags=re.S).group(0)
     keys = [k for k in re.findall(r'href="#([a-z-]+)"', nav) if k != "access-hero"]
     ids = re.findall(r'<section[^>]*\bid="([^"]+)"', home)
-    assert keys == ["lender", "verdicts", "limits", "math"]
+    assert keys == ["lender", "verdicts", "math"]
     assert [ids.index(k) for k in keys] == sorted(ids.index(k) for k in keys)
 
 
