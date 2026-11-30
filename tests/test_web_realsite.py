@@ -190,12 +190,12 @@ def test_privacy_shows_the_signed_in_nav_when_signed_in():
     assert 'id="usermenu"' in head
     for h in ("/portfolio", "/settings"):
         assert h in hrefs(head)
-    assert "Request early access" not in head and 'href="/signin"' not in head
+    assert "Join the early-access list" not in head and 'href="/signin"' not in head
 
 
 def test_privacy_signed_out_keeps_the_public_nav():
     head = header_of(real_env().browser().get("/privacy").body)
-    assert "Request early access" in head and "/signin" in head and "usermenu" not in head
+    assert "Join the early-access list" in head and "/signin" in head and "usermenu" not in head
 
 
 def test_privacy_with_a_dead_session_is_still_public():
@@ -203,7 +203,7 @@ def test_privacy_with_a_dead_session_is_still_public():
     b = e.signed_in()
     e.auth.sign_out(b.jar["eq_at"])
     r = b.get("/privacy")
-    assert r.status == 200 and "Request early access" in r.body
+    assert r.status == 200 and "Join the early-access list" in r.body
 
 
 # ---------- 4. 404 and 500
@@ -215,7 +215,8 @@ def test_404_has_nav_footer_and_two_ways_out_signed_out():
     assert STATEMENT in footer_of(r.body)
     main = main_of(r.body)
     assert "/" in hrefs(main) and f"mailto:{CONTACT}" in main
-    assert "There is nothing at that address." in main
+    assert "There&#x27;s nothing here." in main and "The link may be old or mistyped." in main
+    assert "<title>Page not found · Equanta</title>" in r.body
 
 
 def test_404_signed_in_has_the_app_nav():
@@ -260,7 +261,7 @@ def test_open_menu_has_request_early_access_and_sign_in_on_a_phone():
     nav = sheet_of(real_env().browser().get("/").body)
     cta = [a for h, a in Links(nav).links if "nav__sheet-cta" in (a.get("class") or "")]
     assert cta and cta[0]["href"] == "#access-hero" and "data-access-link" in cta[0]
-    assert "Request early access" in nav
+    assert "Join the early-access list" in nav
     assert "/signin" in hrefs(nav)
 
 
@@ -468,7 +469,7 @@ def test_privacy_is_never_refused_to_a_user_removed_from_the_allow_list():
     b = e.signed_in()
     e.app.allowed = {"someone-else@mail.test"}  # the account is no longer allowed in
     r = b.get("/privacy")
-    assert r.status == 200 and "Request early access" in header_of(r.body)
+    assert r.status == 200 and "Join the early-access list" in header_of(r.body)
     assert "eq_at" not in b.jar and "eq_rt" not in b.jar  # the stale cookies are cleared
 
 

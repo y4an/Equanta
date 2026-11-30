@@ -95,9 +95,9 @@ CSRF_FAILED = "That request could not be checked. Reload the page and try again.
 SERVER_ERROR = "Something went wrong on our side. Nothing was shown or changed that you did not ask for."
 UNAVAILABLE = "The portfolio can't be reached right now. Try again in a moment."
 SIGNIN_DOWN = "Sign-in is unavailable right now. Try again in a moment."
-BAD_EMAIL = "That doesn't look like an email address. Check it and try again."
-EMAIL_BUSY = "Too many requests. Please try again later."
-EARLY_DOWN = "We couldn't save that just now. Please try again in a moment."
+BAD_EMAIL = "That email address doesn't look right. Check it and try again."
+EMAIL_BUSY = "Too many tries. Please wait a few minutes and try again."
+EARLY_DOWN = "We couldn't save that just now. Please try again in a minute."
 UNSUB_DOWN = "We couldn't remove your address just now. Please try again in a moment."
 UNSUB_BUSY = "Too many requests from your connection. Please try again later."
 UNSUB_ASK = ("Your email address and the date you asked will be deleted from the early-access list. "
@@ -571,7 +571,8 @@ class _Site:
         except Exception:  # sign-in down, or an account that may not enter: the page is drawn signed out
             pass
 
-    def message(self, req: _Req, status: int, title: str, text: str, link: tuple[str, str] = ("/", "Back to Equanta")) -> _Out:
+    def message(self, req: _Req, status: int, title: str, text: str, link: tuple[str, str] = ("/", "Back to Equanta"),
+                heading: str = "") -> _Out:
         """A small plain page for errors and refusals: the full bar and footer, a sentence, and the ways
         out (the page asked for, home, and the contact address)."""
         self._known_user(req, status)
@@ -582,16 +583,17 @@ class _Site:
         if mailto(self.cfg.site.contact_email):
             links.append((mailto(self.cfg.site.contact_email), "Contact"))
         if req.user:
-            body = notice_body(title, text, links)
+            body = notice_body(heading or title, text, links)
             page = shell_page(title, "", body, nonce=req.nonce, csrf=csrf, account=req.user[1], tag=self.tag)
         else:
-            page = notice_page(nonce=req.nonce, title=title, text=text, links=links)
+            page = notice_page(nonce=req.nonce, title=title, text=text, links=links, heading=heading)
         return self.html(page, status)
 
     def not_found(self, req: _Req) -> _Out:
         if _unsub_path(req.path):  # a wrong key page sends no referrer and sets no cookie either
             return self._unsub_out(req, 404, "Not found", "There is nothing at that address.")
-        return self.message(req, 404, "Not found", "There is nothing at that address.", ("/", "Back to Equanta"))
+        return self.message(req, 404, "Page not found", "The link may be old or mistyped.", ("/", "Back to Equanta"),
+                            heading="There's nothing here.")
 
     def shown(self, req: _Req) -> dict:
         """The keyword arguments every signed-in page takes."""

@@ -765,7 +765,7 @@ def test_traversal_attempts_are_refused(files, path):
 def test_a_missing_mk_file_is_a_plain_404(files):
     env, _ = make()
     r = env.browser().get("/static/mk-nothing.css")
-    assert r.status == 404 and "Not found" in r.body
+    assert r.status == 404 and "Page not found" in r.body
 
 
 def test_a_directory_named_like_an_mk_file_is_a_404(monkeypatch):
