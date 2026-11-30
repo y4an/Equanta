@@ -1,5 +1,6 @@
 """The Vercel entry (root app.py): it starts without the anthropic package, and finds its files from anywhere."""
 
+import fnmatch
 import json
 import subprocess
 import sys
@@ -85,9 +86,50 @@ def test_config_and_static_files_resolve_when_cwd_is_elsewhere(tmp_path):
     assert proc.stdout.strip() == "ok", proc.stderr
 
 
-def test_vercelignore_keeps_what_the_live_path_needs():
-    lines = {ln.strip() for ln in (ROOT / ".vercelignore").read_text().splitlines()}
-    for needed in ("src", "src/", "config.toml", "pyproject.toml", "uv.lock", "app.py", "README.md"):
-        assert needed not in lines
-    for dropped in ("tests/", "fixtures/", "output/", ".reports/", ".claude/"):
-        assert dropped in lines
+def ignored(path, patterns):
+    """Gitignore-style check for plain patterns: a trailing / means a folder, no / means any level,
+    a leading ! puts the file back, and the last matching line wins."""
+    parts = path.split("/")
+    result = False
+    for line in patterns:
+        negate = line.startswith("!")
+        pat = line[1:] if negate else line
+        folder = pat.endswith("/")
+        pat = pat.rstrip("/")
+        if "/" in pat:
+            hit = fnmatch.fnmatchcase(path, pat) or any(
+                fnmatch.fnmatchcase("/".join(parts[:n]), pat) for n in range(1, len(parts)))
+        elif folder:
+            hit = any(fnmatch.fnmatchcase(p, pat) for p in parts[:-1])
+        else:
+            hit = any(fnmatch.fnmatchcase(p, pat) for p in parts)
+        if hit:
+            result = not negate
+    return result
+
+
+def test_vercelignore_keeps_every_file_the_live_path_needs():
+    lines = [ln.strip() for ln in (ROOT / ".vercelignore").read_text().splitlines()
+             if ln.strip() and not ln.startswith("#")]
+    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    needed = [f for f in tracked if f in ("app.py", "config.toml", "pyproject.toml", "uv.lock", "README.md")
+              or f.startswith("src/")]
+    assert "src/equanta/web/static/style.css" in needed and "app.py" in needed
+    wrongly = [f for f in needed if ignored(f, lines)]
+    assert wrongly == []
+
+
+def test_vercelignore_drops_the_product_extras_and_names_no_internal_folder():
+    text = (ROOT / ".vercelignore").read_text()
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+    for path in ("tests/test_app.py", "fixtures/sample_listings.csv", "output/x.md", ".github/workflows/t.yml",
+                 ".venv/lib/x.py", ".env", ".env.local", "CLAUDE.md", "docs/notes.md"):
+        assert ignored(path, lines), path
+    assert not ignored("README.md", lines)
+    for internal in (".reports", ".claude", ".internal.git"):
+        assert internal not in text  # deploy is by Git import, so internal files are never uploaded
+
+
+def test_missing_package_is_its_own_error_not_a_settings_error():
+    assert not issubclass(live.MissingPackageError, live.LiveConfigError)
+    assert str(live.MissingPackageError()) == live.PACKAGE_MISSING

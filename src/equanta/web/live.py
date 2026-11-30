@@ -48,6 +48,7 @@ from .supabase import (Rest, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKe
 
 REPO_CONFIG = Path(__file__).resolve().parents[3] / "config.toml"
 FIXED_REPLY = "The site is not set up yet."  # the only thing a visitor sees when the build fails
+PACKAGE_MISSING = "The anthropic package is not installed (install the web extra)."
 _EMAIL = re.compile(r"[^@\s,]+@[^@\s,]+")
 
 
@@ -57,6 +58,13 @@ class LiveConfigError(ValueError):
     def __init__(self, names: list[str]):
         self.names = list(names)
         super().__init__("Missing or invalid settings: " + ", ".join(self.names) + ".")
+
+
+class MissingPackageError(Exception):
+    """The anthropic package is not installed (it comes with the `web` extra). Holds no value."""
+
+    def __init__(self):
+        super().__init__(PACKAGE_MISSING)
 
 
 def _text(env: Mapping[str, str], name: str) -> str:
@@ -129,7 +137,7 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
     except ValueError:  # the messages never hold a value; the checks above make this unlikely
         raise LiveConfigError(["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) from None
     if anthropic is None:
-        raise LiveConfigError(["the anthropic package is not installed (install the web extra)"])
+        raise MissingPackageError()
     reader = anthropic.Anthropic(api_key=s["ANTHROPIC_API_KEY"], timeout=cfg.online.reader_timeout_seconds,
                                  max_retries=cfg.online.reader_max_retries,
                                  # like the other clients: no proxy settings from the environment
@@ -215,6 +223,9 @@ class LiveApp:
             except _Cooling:
                 return self._not_ready(start_response)
             except LiveConfigError as e:
+                print(f"equanta: site not set up. {e}", file=sys.stderr, flush=True)
+                return self._not_ready(start_response)
+            except MissingPackageError as e:
                 print(f"equanta: site not set up. {e}", file=sys.stderr, flush=True)
                 return self._not_ready(start_response)
             except Exception as e:  # the type only: the text could hold a value

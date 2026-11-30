@@ -1,9 +1,11 @@
+# Deploy is by Git import only, so Vercel sees tracked files only and internal files never upload.
 tests/
 fixtures/
 output/
-.reports/
-.claude/
 .github/
 .venv/
+__pycache__/
+.pytest_cache/
+.env*
 *.md
 !README.md
