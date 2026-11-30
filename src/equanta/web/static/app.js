@@ -297,6 +297,14 @@
     if (box.classList.contains('toast')) box.classList.remove('is-on'); else box.remove();
   }));
 
+  /* ---- one send: a form in the sign-in card turns its buttons off after the first submit, so a double click sends once.
+          The delay lets the browser read which button was pressed first. A page restored from cache is reset. ---- */
+  $$('.signin__card form:not([data-autosubmit])').forEach((f) => {
+    const buttons = () => $$('button[type="submit"]', f);
+    f.addEventListener('submit', () => setTimeout(() => buttons().forEach((b) => { b.disabled = true; b.setAttribute('aria-busy', 'true'); }), 0));
+    addEventListener('pageshow', (e) => { if (e.persisted) buttons().forEach((b) => { b.disabled = false; b.removeAttribute('aria-busy'); }); });
+  });
+
   /* ---- connect handoff: the form with data-autosubmit posts itself once; its button is the fallback ---- */
   $$('[data-autosubmit]').forEach((f) => { if (f.tagName === 'FORM') f.submit(); });
 
