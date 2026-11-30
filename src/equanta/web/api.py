@@ -20,7 +20,7 @@ from ..report import DISCLAIMER
 from ..store import ConflictError, Store
 from ..verdict import verdict
 from .auth import AuthError
-from .keys import KeyStore, authenticate
+from .keys import KeyStore, authenticate, key_in
 from .reader import ReaderError, read_fields
 from .counters import MemoryCounterStore, SiteCounters
 from .usage import Usage
@@ -28,6 +28,7 @@ from .usage import Usage
 AUTH_ERROR = "Sign in again: the key is missing or not valid."
 NOT_ALLOWED = "This account is not set up to use Equanta yet."
 SIGNIN_BUSY = "Sign-in is busy right now. Try again shortly."
+TOO_MANY = "Too many requests from your connection just now. Try again shortly."
 SCREEN_OFF = ("Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead "
               "(the Equanta connector).")
 LIMIT_ERROR = "Monthly limit reached. Screen with Claude on your Mac (the Equanta connector)."
@@ -197,7 +198,15 @@ class _App:
                 if e.status == 405:
                     extra.append(("Allow", self._allow(environ.get("PATH_INFO", ""))))
                 raise
-            user = authenticate(environ.get("HTTP_AUTHORIZATION"), self.keys)
+            header = environ.get("HTTP_AUTHORIZATION")
+            user = None
+            if key_in(header, self.cfg.site.token_max_chars):  # junk is refused with no lookup
+                if self.guard is not None:
+                    wait = self.guard.api_throttle(environ)
+                    if wait:
+                        extra.append(("Retry-After", str(wait)))
+                        raise _Refuse(429, TOO_MANY)
+                user = authenticate(header, self.keys)
             if user is None:
                 raise _Refuse(401, AUTH_ERROR)
             self._check_owner(user)
@@ -362,6 +371,7 @@ class _App:
 def make_app(cfg: Config, stores: Callable[[str], Store], keys: KeyStore, usage: Usage,
              reader_client, month: Callable[[], str] = _this_month, counters: SiteCounters | None = None, guard=None):
     """The WSGI app. stores(user_id) gives that user's own store. `counters` gets the daily site counts.
-    `guard` (the site) has api_allows(user_id), which checks the allow-list for a key's owner."""
+    `guard` (the site) has api_allows(user_id), which checks the allow-list for a key's owner, and
+    api_throttle(environ), the seconds a caller must wait before another key lookup (0: go on)."""
     counters = counters or SiteCounters(MemoryCounterStore(), cfg.usage.keep_months)
     return _App(cfg, stores, keys, usage, reader_client, month, counters, guard)

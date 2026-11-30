@@ -36,7 +36,7 @@ from ..report import DISCLAIMER
 from ..scoring import score_all
 from ..store import ConflictError, Store
 from .allowed import AllowedUsers
-from .auth import Auth, AuthError, Session
+from .auth import _TOKEN, Auth, AuthError, Session
 from .nextpath import decode_cookie, encode_cookie
 from .views.common import DELETE_ACCOUNT_PHRASE, mailto, plural, reset_chrome, use_chrome
 from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
@@ -88,6 +88,8 @@ _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 BAD_SIGNIN = "That email and password do not match. Check them and try again."
 EMAIL_TOO_LONG = "That email address is too long."
 NOT_ALLOWED = "This account is not set up to use Equanta yet."
+AUTH_BUSY = "Too many requests from your connection just now. Please try again shortly."
+SIGNIN_BUSY = "Sign-in is busy right now. Please try again shortly."
 GOOGLE_OFF = "Google sign-in is not set up."
 GOOGLE_STALE = "That Google sign-in link expired or was already used. Choose Continue with Google to start again."
 GOOGLE_CANCELLED = "Google sign-in was cancelled. You can try again, or sign in with your email and password."
@@ -153,6 +155,10 @@ class _Stop(Exception):
     def __init__(self, out: _Out):
         super().__init__()
         self.out = out
+
+
+class _Busy(_Stop):
+    """Too many sign-in checks from one address: the 'try again' reply."""
 
 
 class _Limiter:
@@ -419,6 +425,7 @@ class _Site:
         self._notes = None
         self.limiter = _Limiter(cfg.site.signin_lockout_seconds, cfg.site.signin_max_tracked, clock)
         self.clock = clock
+        self.auth_limiter = _Limiter(cfg.site.auth_window_seconds, cfg.site.signin_max_tracked, clock)
         if early_access is None:
             if secure_cookies:  # a live site must say where requests are kept, or a restart loses them
                 raise ValueError("A live site (secure_cookies) needs early_access, where early-access emails are kept.")
@@ -642,9 +649,12 @@ class _Site:
         if req._checked:
             return req.user
         at, rt = req.cookie("at"), req.cookie("rt")
-        user = self.auth.user(at) if at else None
+        at_ok, rt_ok = self._shaped(at), self._shaped(rt)  # a cookie that cannot be a token costs no call
+        if at_ok or rt_ok:
+            self._auth_budget(req)
+        user = self.auth.user(at) if at_ok else None
         token = at
-        if user is None and rt:
+        if user is None and rt_ok:
             fresh = self.auth.refresh(rt)
             if fresh is not None:
                 self._set_session(req, fresh)
@@ -661,6 +671,27 @@ class _Site:
             return None
         req.user, req.access, req._checked = user, token, True
         return user
+
+    def _shaped(self, token: str | None) -> bool:
+        return bool(token) and len(token) <= self.cfg.site.token_max_chars and _TOKEN.fullmatch(token) is not None
+
+    def _auth_budget(self, req: _Req) -> None:
+        """Count one sign-in check against this address. Over the limit: a 'try again' page, no call made."""
+        key = _digest("auth-address", self._client_address(req))
+        wait, _ = self.auth_limiter.attempt([(key, self.cfg.site.auth_max_per_window)])
+        if wait:
+            raise _Busy(self._busy(req, AUTH_BUSY, wait))
+
+    def _busy(self, req: _Req, text: str, wait: int) -> _Out:
+        req._checked = True  # the page is drawn signed out, with no further sign-in call
+        out = self.message(req, 429, "Try again shortly", text)
+        out.headers.append(("Retry-After", str(wait)))
+        return out
+
+    def api_throttle(self, environ) -> int:
+        """For the API: count one key lookup against the caller's address. Seconds to wait; 0 means go on."""
+        key = _digest("key-address", self._address(environ))
+        return self.auth_limiter.attempt([(key, self.cfg.site.auth_max_per_window)])[0]
 
     # --- the request ---
 
@@ -750,6 +781,8 @@ class _Site:
         if isinstance(exc, _Stop):
             return exc.out
         if isinstance(exc, AuthError):
+            if exc.status == http.HTTPStatus.TOO_MANY_REQUESTS:  # Supabase is rate-limiting us: wait, not an outage
+                return self._busy(req, SIGNIN_BUSY, self.cfg.site.auth_window_seconds)
             return self.message(req, 502, "Sign-in is unavailable", SIGNIN_DOWN)
         if isinstance(exc, ActionError):
             if exc.unavailable:
@@ -829,7 +862,7 @@ class _Site:
         """Home when signed in, else the public page. The reply depends on the cookies."""
         try:
             user = self.session(req) if (req.cookie("at") or req.cookie("rt")) else None
-        except AuthError:  # the public page must not depend on sign-in being up
+        except (AuthError, _Busy):  # the public page must not depend on sign-in being up, or on the limit
             user = None
         out = self.home(req) if user is not None else self._marketing(
             req, state="done" if req.query().get("requested") == "1" else "")
@@ -1277,7 +1310,7 @@ class _Site:
         try:
             if (req.cookie("at") or req.cookie("rt")) and self.session(req) is not None:
                 return self.redirect(self._landing(req))
-        except AuthError:  # the form still shows; submitting it reports the outage
+        except (AuthError, _Busy):  # the form still shows; submitting it reports the outage
             pass
         # fixed words only: the flag picks a message, nothing from the address reaches the page
         return self._signin_out(req, SESSION_ENDED if req.query().get("expired") == "1" else "")

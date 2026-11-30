@@ -210,6 +210,9 @@ class SiteSettings:
     trusted_proxy_hops: int  # proxies adding to X-Forwarded-For; 0 uses the connection address
     trusted_proxy_hops_vercel: int  # the same, when the site runs on Vercel
     allow_check_seconds: int  # how long a key owner's allow-list check is kept
+    auth_max_per_window: int  # sign-in or key checks per address in one window
+    auth_window_seconds: int  # that window
+    token_max_chars: int  # longest cookie or key that is looked at
     preview_session_seconds: int  # how long a local preview sign-in lasts
     live_retry_seconds: int  # wait before the live site tries again after a failed build
     secret_min_bytes: int  # shortest signing secret the live site accepts, after decoding

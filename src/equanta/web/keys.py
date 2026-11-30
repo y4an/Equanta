@@ -89,6 +89,20 @@ class MemoryKeyStore:
         return True
 
 
+_KEY_CHARS = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def key_in(header: str | None, max_chars: int) -> str | None:
+    """The key in an 'Authorization: Bearer eq_...' header if it could be a key at all (right shape and
+    size), else None. A cheap check, so junk never costs a database call."""
+    if not header:
+        return None
+    scheme, _, token = header.partition(" ")
+    if scheme != "Bearer" or not token.startswith(PREFIX) or len(token) > max_chars:
+        return None
+    return token if _KEY_CHARS.fullmatch(token[len(PREFIX):]) else None
+
+
 def authenticate(header: str | None, keys: KeyStore) -> str | None:
     """Return the user for an 'Authorization: Bearer eq_...' header, else None."""
     if not header:

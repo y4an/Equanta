@@ -346,6 +346,15 @@ trusted_proxy_hops_vercel = 1  # the same, used when the site runs on Vercel (en
 allow_check_seconds = 60   # how long a personal key's owner stays "checked" against the allow-list
                           # before the sign-in service is asked again (a removed user's keys stop within
                           # this time). ASSUMPTION: a minute keeps those calls rare and a removal quick
+auth_max_per_window = 120  # sign-in or key checks (each costs a call to Supabase) allowed per address in one
+                          # window, only for cookies and keys that are well formed. ASSUMPTION: a signed-in
+                          # page view makes one check, so this is two pages a second, far above one person
+                          # (or an office behind one address), yet a script cannot hammer Supabase through us
+auth_window_seconds = 60  # that window (a minute). ASSUMPTION: short, so a real person who hits the limit
+                          # is back within a minute
+token_max_chars = 4096    # longest sign-in cookie or personal key that is even looked at; longer is junk.
+                          # RFC 6265 section 6.1: a browser must hold at least 4096 bytes per cookie, so no
+                          # real cookie is longer (a Supabase access token is about 1000)
 preview_session_seconds = 3600  # how long a local preview sign-in lasts (an hour).
                           # ASSUMPTION: matches the usual hosted sign-in length
 early_access_max_per_window = 5  # most early-access requests from one address, and for one
