@@ -8,6 +8,8 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
+from .web.views.seo import DISALLOWED  # plain strings; the web package is not loaded by this import
+
 
 class ConfigError(ValueError):
     """Bad or missing config value."""
@@ -489,6 +491,11 @@ def _site(data: dict) -> SiteSettings:
         elif key == "sitemap_paths":
             if not (isinstance(v, list) and v and all(isinstance(p, str) and _SITE_PATH.fullmatch(p) for p in v)):
                 raise ConfigError("site.sitemap_paths must be a list of site paths like [\"/\", \"/privacy\"]")
+            if any(seg in (".", "..") for p in v for seg in p.split("/")):
+                raise ConfigError("site.sitemap_paths must not contain . or .. segments")
+            blocked = [p for p in v if p.startswith(DISALLOWED)]
+            if blocked:  # robots.txt keeps crawlers out of these, so listing them would contradict it
+                raise ConfigError(f"site.sitemap_paths lists {blocked[0]}, which robots.txt disallows")
             v = tuple(v)
         elif key == "trusted_proxy_hops":
             if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):

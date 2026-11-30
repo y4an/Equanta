@@ -88,6 +88,19 @@ def decorate(page: str, base_url: str, path: str) -> str:
     return page[:start] + head + "\n" + "\n".join(tags) + "\n" + page[end:]
 
 
+_THEME = re.compile(r'<meta\s+name="theme-color"[^>]*>\s*')
+
+
+def theme(page: str, color: str) -> str:
+    """Put the browser-bar colour (from the settings) in a page's head, replacing any the page had.
+    A page without a <head> is returned unchanged."""
+    end = page.find("</head>")
+    if end < 0:
+        return page
+    head = _THEME.sub("", page[:end]).rstrip("\n")
+    return f'{head}\n<meta name="theme-color" content="{escape(color, quote=True)}">\n{page[end:]}'
+
+
 def robots(base_url: str) -> str:
     rules = "\n".join(f"Disallow: {p}" for p in DISALLOWED)
     return f"User-agent: *\n{rules}\n\nSitemap: {base_url}/sitemap.xml\n"

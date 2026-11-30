@@ -20,7 +20,7 @@ FIXTURE = ROOT / "fixtures" / "sample_listings.csv"
 STATIC = ROOT / "src" / "equanta" / "web" / "static"
 NONCE = "n0nce-abc123"
 CSRF = "csrf-token-xyz"
-MK_NAME = re.compile(r"mk-[a-z0-9-]+\.(css|js|svg|png|jpg|webp|woff2)")  # what the server serves
+MK_NAME = re.compile(r"mk-[a-z0-9-]+\.(css|js|svg|png|webp|woff2)")  # what the server serves
 
 
 def page(**kw) -> str:

@@ -50,7 +50,6 @@ def _head(title: str, *, nonce: str, csrf: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Equanta: {e(title)}</title>
 <meta name="csrf" content="{e(csrf)}">
-<meta name="theme-color" content="#0a0a0a">
 <meta name="robots" content="noindex">
 {ICON_LINKS}
 <link rel="stylesheet" href="/static/style.css">

@@ -92,6 +92,28 @@ def test_sitemap_paths_must_be_plain_site_paths(bad):
         parse_config(data)
 
 
+@pytest.mark.parametrize("bad", [["/.."], ["/a/../b"], ["/./x"], ["/", "/a/.."]])
+def test_sitemap_paths_refuse_dot_segments(bad):
+    data = _data()
+    data["site"]["sitemap_paths"] = bad
+    with pytest.raises(ConfigError, match=r"site.sitemap_paths must not contain"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("prefix", seo.DISALLOWED)
+def test_sitemap_paths_refuse_anything_robots_disallows(prefix):
+    data = _data()
+    data["site"]["sitemap_paths"] = ["/", prefix.rstrip("/") + ("/x" if prefix.endswith("/") else "")]
+    with pytest.raises(ConfigError, match="robots.txt disallows"):
+        parse_config(data)
+
+
+def test_the_shipped_sitemap_paths_pass_the_robots_check():
+    data = _data()
+    data["site"]["sitemap_paths"] = ["/", "/privacy", "/signin", "/terms"]  # /signin is crawlable
+    assert parse_config(data).site.sitemap_paths == ("/", "/privacy", "/signin", "/terms")
+
+
 @pytest.mark.parametrize("bad", [0, -1, 1.5, True, "60"])
 def test_discovery_cache_must_be_a_positive_whole_number(bad):
     data = _data()
@@ -170,7 +192,8 @@ def test_decorate_does_nothing_to_a_page_without_a_head():
 
 
 def test_decorate_twice_gives_the_same_page(home):
-    assert seo.decorate(home, BASE, "/") == home
+    # the site puts the theme colour last, after the other tags
+    assert seo.theme(seo.decorate(home, BASE, "/"), DEFAULT.site.theme_color) == home
 
 
 # ---------------------------------------------------------------- icons and manifest
@@ -230,6 +253,28 @@ def test_the_theme_colour_in_the_page_matches_the_manifest(home):
     assert meta(home, "theme-color", "name") == DEFAULT.site.theme_color
 
 
+def test_the_theme_colour_comes_from_the_settings_on_every_page():
+    cfg = replace(DEFAULT, site=replace(DEFAULT.site, theme_color="#112233"))
+    env = Env(views=_RealViews(), cfg=cfg)
+    me = env.signed_in()
+    pages = [env.browser().get("/"), env.browser().get("/privacy"), env.browser().get("/signin"),
+             env.browser().get("/nowhere"), me.get("/"), me.get("/portfolio"), me.get("/settings")]
+    for r in pages:
+        assert r.status in (200, 404), r.status
+        assert meta(r.body, "theme-color", "name") == "#112233"
+        assert "#0a0a0a" not in re.findall(r'<meta name="theme-color" content="([^"]*)"', r.body)
+
+
+def test_no_view_hardcodes_the_theme_colour():
+    for name in ("layout.py", "marketing.py", "privacy.py", "signin.py"):
+        assert 'name="theme-color"' not in (ROOT / "src/equanta/web/views" / name).read_text(), name
+
+
+def test_theme_leaves_a_page_without_a_head_alone():
+    assert seo.theme("<p>x</p>", "#112233") == "<p>x</p>"
+    assert seo.theme("<head></head>", "#112233").count("theme-color") == 1
+
+
 EXPECTED_LINKS = [
     '<link rel="icon" href="/favicon.ico" sizes="48x48">',
     '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">',
@@ -271,9 +316,12 @@ def test_robots(site):
     disallowed = {ln.split(": ", 1)[1] for ln in lines if ln.startswith("Disallow: ")}
     for path in ("/api/", "/portfolio", "/listing/", "/settings", "/connect/", "/export", "/signout", "/unsubscribe/"):
         assert path in disallowed, path
-    # public pages and the files they need stay open
-    for path in ("/", "/privacy", "/static/", "/sitemap.xml", "/robots.txt"):
-        assert path not in disallowed, path
+    # no rule may cover a public page or file (a rule blocks every address that starts with it);
+    # /signin stays crawlable so its noindex is seen, and only /signin/ (the Google start) is blocked
+    for path in ("/", "/privacy", "/signin", "/static/mk-share-card.png", "/static/mk-site.css", "/sitemap.xml",
+                 "/robots.txt", "/favicon.ico", "/site.webmanifest"):
+        assert not any(path.startswith(d) for d in disallowed), path
+    assert "/signin/" in disallowed
     assert "Disallow: /" not in lines
 
 

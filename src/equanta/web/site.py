@@ -73,7 +73,6 @@ _MK_TYPES = {  # the public page's files: mk-<letters, digits, dashes>.<one of t
     "js": "text/javascript; charset=utf-8",
     "svg": "image/svg+xml",
     "png": "image/png",
-    "jpg": "image/jpeg",
     "webp": "image/webp",
 }
 _MK_FILE = re.compile(rf"mk-[a-z0-9-]+\.({'|'.join(_MK_TYPES)})")
@@ -646,6 +645,8 @@ class _Site:
                 out = self._error(req, exc)
         except Exception:  # even the error page failed
             out = _Out(500, SERVER_ERROR.encode(), "text/plain; charset=utf-8")
+        if out.ctype == _HTML:  # the browser-bar colour comes from the settings, never from a page
+            out.body = seo.theme(out.body.decode("utf-8"), self.cfg.site.theme_color).encode("utf-8")
         if out.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             self.counters.add("error_5xx")
         if req.path in _QUERY_SECRET_PATHS and req.environ.get("QUERY_STRING") and not out.referrer:
