@@ -1,11 +1,14 @@
-# Deploy is by Git import only, so Vercel sees tracked files only and internal files never upload.
-tests/
-fixtures/
-output/
-.github/
-.venv/
-__pycache__/
-.pytest_cache/
-.env*
-*.md
-!README.md
+# Allow-list: ignore everything, then let back in only what the live site needs to run and build.
+# Anything new (docs, notes, tests, fixtures, other folders) stays out until it is listed here.
+# Deploy is by Git import only, so Vercel sees tracked files only; this is a second lock.
+*
+# the entry, the settings, and the package's build files (LICENSE is named in pyproject.toml, so the build needs it)
+!app.py
+!config.toml
+!pyproject.toml
+!uv.lock
+!LICENSE
+!.python-version
+# the package: code and static files
+!src/
+!src/**

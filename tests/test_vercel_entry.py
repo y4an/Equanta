@@ -150,26 +150,60 @@ def ignored(path, patterns):
     return result
 
 
-def test_vercelignore_keeps_every_file_the_live_path_needs():
-    lines = [ln.strip() for ln in (ROOT / ".vercelignore").read_text().splitlines()
-             if ln.strip() and not ln.startswith("#")]
-    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
-    needed = [f for f in tracked if f in ("app.py", "config.toml", "pyproject.toml", "uv.lock", "README.md")
-              or f.startswith("src/")]
-    assert "src/equanta/web/static/style.css" in needed and "app.py" in needed
-    wrongly = [f for f in needed if ignored(f, lines)]
-    assert wrongly == []
+# what the live site needs on the host: the entry, the settings, the package and its build files
+DEPLOY_FILES = {"app.py", "config.toml", "pyproject.toml", "uv.lock", "LICENSE", ".python-version"}
 
 
-def test_vercelignore_drops_the_product_extras_and_names_no_internal_folder():
+def _vercelignore_lines():
+    return [ln.strip() for ln in (ROOT / ".vercelignore").read_text().splitlines()
+            if ln.strip() and not ln.startswith("#")]
+
+
+def _tracked():
+    return subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
+
+
+def would_deploy(tmp_path, files):
+    """The files that survive .vercelignore. Git reads the same pattern syntax, so a scratch repo
+    with the file as its .gitignore lists exactly what is left."""
+    repo = tmp_path / "deploy"
+    for f in files:
+        (repo / f).parent.mkdir(parents=True, exist_ok=True)
+        (repo / f).write_text("x")
+    (repo / ".gitignore").write_text((ROOT / ".vercelignore").read_text())
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    out = subprocess.run(["git", "ls-files", "-o", "--exclude-standard"], cwd=repo, capture_output=True,
+                         text=True, check=True).stdout.splitlines()
+    return sorted(out)
+
+
+def test_vercelignore_is_an_allow_list_that_keeps_every_file_the_live_path_needs():
+    lines = _vercelignore_lines()
+    assert lines[0] == "*"  # everything is ignored first, then the needed files are let back in
+    tracked = _tracked()
+    needed = [f for f in tracked if f in DEPLOY_FILES or f.startswith("src/")]
+    assert "src/equanta/web/static/style.css" in needed and "app.py" in needed and "LICENSE" in needed
+    assert [f for f in needed if ignored(f, lines)] == []
+
+
+def test_what_would_deploy_is_exactly_the_allow_list(tmp_path):
+    # run on the tracked files plus every kind of file that must never ship
+    never = [".reports/STATUS.md", ".claude/settings.json", "CLAUDE.md", ".internal.git/HEAD", ".env", ".env.local",
+             "docs/notes.md", "output/01-x.md", "tests/test_app.py", "fixtures/sample_listings.csv", "README.md",
+             ".github/workflows/tests.yml", ".vscode/settings.json", "notes.txt", ".reports/a/b.md"]
+    tracked = _tracked()
+    got = would_deploy(tmp_path, sorted(set(tracked) | set(never)))
+    assert got == sorted(f for f in tracked if f in DEPLOY_FILES or f.startswith("src/"))
+    for f in never:
+        assert f not in got
+    for prefix in (".reports", ".claude", "CLAUDE.md", ".internal.git", "tests/", "fixtures/", "README"):
+        assert not [f for f in got if f.startswith(prefix)], prefix
+
+
+def test_vercelignore_names_no_internal_folder():
     text = (ROOT / ".vercelignore").read_text()
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
-    for path in ("tests/test_app.py", "fixtures/sample_listings.csv", "output/x.md", ".github/workflows/t.yml",
-                 ".venv/lib/x.py", ".env", ".env.local", "CLAUDE.md", "docs/notes.md"):
-        assert ignored(path, lines), path
-    assert not ignored("README.md", lines)
-    for internal in (".reports", ".claude", ".internal.git"):
-        assert internal not in text  # deploy is by Git import, so internal files are never uploaded
+    for internal in (".reports", ".claude", ".internal.git", "CLAUDE"):
+        assert internal not in text  # the allow-list never mentions them: anything not listed is dropped
 
 
 def test_missing_package_is_its_own_error_not_a_settings_error():
