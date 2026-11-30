@@ -9,7 +9,10 @@ from .models import ScoreResult, pct_text
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
+from .haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from .ratings import footnote
+from .sba import sba_footer, sba_notes
+from .seller_email import HEADING as ASK_HEADING, email_body
 from .stress import stress_cell, stress_sentence
 from .verdict import verdict, verdict_sources
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
@@ -113,6 +116,32 @@ def _stress_line(result: ScoreResult, cfg: Config) -> list[str]:
     # plain-words line under the metrics table (SDE cushion, display only)
     s = stress_sentence(result.metrics, cfg)
     return ["", f"{s} (SDE cushion; display only, not scored)"] if s else []
+
+
+def _haircut_lines(result: ScoreResult, cfg: Config) -> list[str]:
+    # the SDE haircut table (display only, not scored)
+    t = haircut_table(result, cfg)
+    lines = ["", f"## {HAIRCUT_HEADING}", "", HAIRCUT_EXPLAIN, ""]
+    if not t.rows:
+        return lines + [f"n/a: {t.reason}"]
+    lines += [f"| {' | '.join(headers(cfg))} |", "|---|---:|---:|---:|---:|---|"]
+    lines += [f"| {' | '.join(cells(r))} |" for r in t.rows]
+    return lines + (["", f"{t.debt_note}."] if t.debt_note else [])
+
+
+def _seller_lines(result: ScoreResult) -> list[str]:
+    # the same email text the website copies, as a quote
+    body = [("> " + md(x) + "  ") if x else ">" for x in email_body(result).split("\n")]
+    return ["", f"## {ASK_HEADING}", "", "A plain email you can edit and send. It uses only the red flags above.", "", *body]
+
+
+def _sba_lines(result: ScoreResult, cfg: Config) -> list[str]:
+    # display only: plain checks against SBA 7(a) rules, never scored
+    marks = {"ok": "✓ ", "check": "! ", "info": ""}
+    lines = ["", "## SBA 7(a) notes", "",
+             "If you finance this with an SBA 7(a) loan. Display only; it never changes a score.", ""]
+    lines += [f"- {marks[n.kind]}{md(n.text)}" for n in sba_notes(result, cfg)]
+    return [*lines, "", f"_{md(sba_footer(cfg))}_"]
 
 
 def _score_rows(result: ScoreResult) -> list[str]:
@@ -272,11 +301,13 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         "",
         *_metric_rows(result, cfg),
         *_stress_line(result, cfg),
+        *_haircut_lines(result, cfg),
         "",
         "## Score breakdown" if not result.factors else "## Score breakdown: On paper",
         "",
         *_score_rows(result),
         *factor_part,
+        *_sba_lines(result, cfg),
         "",
         "## Red flags to verify",
         "",
@@ -286,6 +317,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         lines += [f"- {md(f)}" for f in shown]
     else:
         lines.append("- None found by screening. That does not mean there are none.")
+    lines += _seller_lines(result)
     lines += _changes_lines(l)
     lines += _research_lines(l)
     lines += ["", "---", "", DISCLAIMER, ""]

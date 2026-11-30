@@ -125,6 +125,8 @@ def footer_links(signed_in: bool, contact: str) -> list[tuple[str, str]]:
     """(address, words) for the footer links; Contact only when there is an address to write to."""
     # TODO: add a Terms link here once the Terms are published (they need a lawyer's review first).
     links = [("/", "Home"), ("/portfolio", "Portfolio"), ("/settings", "Settings")] if signed_in else [("/signin", "Sign in")]
+    if not signed_in:  # the app pages carry no sample data
+        links.append(("/sample", "Sample memo"))
     links.append(("/privacy", "Privacy"))
     if mailto(contact):
         links.append((mailto(contact), "Contact"))

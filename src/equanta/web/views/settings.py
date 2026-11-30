@@ -29,7 +29,8 @@ PLAIN = (
     (re.compile(r'"scaled" or "fixed"\.?\s*'), ""),
     (re.compile(r"Tiers are checked in order; the first with loan <= up_to wins\."),
      "A loan gets the first tier it fits, working up from the smallest (loans up to the amount shown)."),
-    (re.compile(r"\(SOP 50 10 8\)"), "(in the SBA's lending rulebook)"),
+    (re.compile(r"\(SOP 50 10 8(?:\.1)?(?:,[^)]*)?\)"), "(in the SBA's lending rulebook)"),
+    (re.compile(r"(?:SBA )?SOP 50 10 8(?:\.1)?(?:, Appendix \d+(?: \([^)]*\))?)?"), "the SBA's lending rulebook"),
     (re.compile(r"The v0\.1 spec left the note out \(false\); v0\.2 counts it\. true: DSCR counts the note's payments "
                 r"\(after standby\)\. Memo also shows bank-only DSCR\."),
      "The original spec left the note out."),  # the rest of the sentence follows the real setting (_seller_note)

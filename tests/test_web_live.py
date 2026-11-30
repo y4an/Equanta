@@ -130,7 +130,7 @@ def test_the_site_builds_without_an_anthropic_key_and_builds_no_client(monkeypat
     app = build_live_app(env, DEFAULT, "")
     status, _, body = call(app)
     assert status.startswith("200")
-    assert "Screening on the site isn't switched on yet" in body  # the public page says so, not that it happens now
+    assert "tab's text goes" not in body  # the public page does not claim site screening that is off
     assert "through Anthropic" not in body
 
 

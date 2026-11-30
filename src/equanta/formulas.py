@@ -78,6 +78,11 @@ def cash_return(cash_flow: float, debt_service: float, equity: float) -> float |
     return (cash_flow - debt_service) / equity
 
 
+def cash_in(asking_price: float, down_payment: float, total_debt: float) -> float:
+    # the down payment; with no debt at all the whole price is paid in cash
+    return asking_price * down_payment if total_debt else asking_price
+
+
 def bank_rate(loan_amount: float, lr: LoanRate) -> float:
     # fixed rate, or prime + the spread for this loan size
     if lr.mode == "fixed":
@@ -198,7 +203,7 @@ def compute_metrics(listing: Listing, cfg: Config) -> Metrics:
         m.notes["cash_return"] = "needs cash flow and debt service, see above"
     else:
         all_debt = m.annual_debt_service + m.seller_annual_debt_service
-        equity = price * a.down_payment if all_debt else price  # no debt: all cash
+        equity = cash_in(price, a.down_payment, all_debt)
         m.cash_return = cash_return(m.cash_flow_for_debt, all_debt, equity)
         if m.cash_return is None:
             m.notes["cash_return"] = "no money put in (price or down payment is 0), nothing to earn a return on"

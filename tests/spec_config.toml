@@ -95,6 +95,27 @@ max_points = 5            # most points per list
 concern_below = 0.15      # a cushion under 15% is worth checking: a small
                           # miss in the seller's SDE would break the loan
 good_at = 0.30            # a cushion of 30% or more is a plus
+haircuts = [0.10, 0.20, 0.30]   # "If earnings are lower" steps. ASSUMPTION; shown only
+
+[sba]                     # SBA 7(a) rules behind the "SBA 7(a) notes" in each memo and listing page.
+                          # Shown only; they never change a score or add a red flag. Source: SBA SOP
+                          # 50 10 8.1, "Lender and Development Company Loan Programs", checked
+                          # 2026-11-30. Appendix 15 ("7(a) Changes of Ownership") governs a purchase
+sop = "50 10 8.1"         # the SBA rulebook edition these notes follow (SBA SOP numbering)
+effective = 2026-10-01    # SBA SOP 50 10 8.1 effective date (from its summary page)
+min_equity_injection = 0.10  # SBA: 10% of total project cost, cannot be reduced for an initial
+                          # acquisition (SOP 50 10 8.1, Appendix 15, Equity Requirements)
+min_dscr = 1.25           # SBA: historical DSCR of 1.25 for an Initial Acquisition or Owner Buyout
+                          # (SOP 50 10 8.1, Appendix 15, Credit Standards, Underwriting)
+qoe_price_threshold = 3000000  # SBA: a quality of earnings report is required at a business price of
+                          # $3 million or more (SOP 50 10 8.1, Appendix 15, Financial Due Diligence)
+appraisal_price_threshold = 350000  # SBA: above a $350,000 business price an independent valuation is
+                          # required; at or below it the lender may do its own (SOP 50 10 8.1,
+                          # Appendix 15, Business Valuation Requirements)
+max_term_years_business = 10  # SBA: a change of ownership must not amortize over 10 years, except the
+                          # real estate part (SOP 50 10 8.1, Appendix 15, Loan Maturities)
+seller_consultant_max_months = 24  # SBA: an outgoing seller may consult for up to 24 months in total
+                          # (SOP 50 10 8.1, Appendix 15, A.1)
 
 [verdict]                 # the action label on each listing. All ASSUMPTION
 move_at = 75              # Strong on paper: score at or above this (and clean)
