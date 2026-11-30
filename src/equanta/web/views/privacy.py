@@ -62,7 +62,7 @@ def render(*, nonce: str, contact: str, analytics: str = "") -> str:
       <p>Your email address and the time you asked. Nothing else from this form.</p>
       <p>To limit abuse, the server uses your connection's IP address for about an hour. It keeps only a hashed (scrambled) form, in memory, and never writes it to our database. Restarting the server clears it. Our hosting provider may keep its own request logs, which can include IP addresses.</p>
       <h2>Cookies</h2>
-      <p>Most pages on this site that have a form, and its short error pages, set one cookie, called __Host-eq_csrf. It checks that a form was sent from this site. It holds a random value and no personal data, and it lasts 30 days. {cookie_claim} Signing in to the private site sets two more cookies to keep you signed in; using the early-access form does not.</p>
+      <p>Most pages on this site that have a form, and its short error pages, set one cookie, called __Host-eq_csrf. It checks that a form was sent from this site. It holds a random value and no personal data, and it lasts 30 days. {cookie_claim} On the live site every cookie name starts with __Host-. Signing in to the private site sets eq_at and eq_rt, which keep you signed in, and eq_ses, which remembers your "Keep me signed in" choice. Google sign-in briefly adds eq_pkce and eq_pkeep while you are away at Google. If you open a private page while signed out, eq_next keeps that page's address for a few minutes so signing in can take you back to it, and is deleted once used. None of these hold personal data. Using the early-access form sets none of them.</p>
       <h2>Why we keep your email</h2>
       <p>We'll only email you about Equanta's early access and launch. We haven't sent any emails yet. Every email we send will have an unsubscribe link and a one-click unsubscribe header. The link asks you to confirm once; the one-click header removes your address at once. Either way works with no sign-in needed. When you unsubscribe, we delete your email address. We keep only a scrambled code made from it, which can't be turned back into your address without our secret key, so nobody can add you back and we never email you again. Copies the owner already downloaded as a CSV export aren't touched by the link.</p>
       <h2>Where your email is stored</h2>
@@ -75,4 +75,4 @@ def render(*, nonce: str, contact: str, analytics: str = "") -> str:
   </section>
 </main>"""
     return document(nonce=nonce, title=TITLE, description=DESCRIPTION, og_title=TITLE,
-                    og_description=DESCRIPTION, page="privacy", main=main, foot=footer(), analytics=analytics)
+                    og_description=DESCRIPTION, page="privacy", main=main, foot=footer(contact=contact), analytics=analytics)

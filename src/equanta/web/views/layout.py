@@ -6,7 +6,7 @@ Content-Security-Policy with a per-request nonce, so the one inline script
 """
 
 from ...report import DISCLAIMER
-from .common import e
+from .common import chrome, e, mailto
 from .seo import ICON_LINKS
 
 NAV = (("home", "/", "Home"), ("portfolio", "/portfolio", "Portfolio"), ("settings", "/settings", "Settings"))
@@ -56,44 +56,82 @@ def _head(title: str, *, nonce: str, csrf: str) -> str:
 <meta name="robots" content="noindex">
 {ICON_LINKS}
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/mk-usermenu.css">
 <script nonce="{e(nonce)}">{BOOT}</script>
 </head>"""
 
 
 def _script(nonce: str) -> str:
-    return f'<script src="/static/app.js" defer nonce="{e(nonce)}"></script>'
+    n = e(nonce)
+    return (f'<script src="/static/app.js" defer nonce="{n}"></script>\n'
+            f'<script type="module" src="/static/mk-usermenu.js" nonce="{n}"></script>')
 
 
-def _nav(current: str, account: str, tag: str) -> str:
+def account_menu(account: str, csrf: str, owner: bool) -> str:
+    """The avatar and its small menu. Without script the avatar is a plain link to Settings and the menu
+    stays hidden; mk-usermenu.js turns it into a button that opens the menu. Shared with the public pages'
+    signed-in bar (views/marketing.py)."""
+    initial = (account.strip()[:1] or "?").upper()
+    usage = '<a role="menuitem" href="/settings/usage">Usage</a>' if owner else ""
+    return f"""<div class="usermenu" data-usermenu-root>
+        <a class="me" href="/settings" data-usermenu aria-label="Account: {e(account)}" aria-controls="usermenu" aria-expanded="false">{e(initial)}</a>
+        <div class="usermenu__pop" id="usermenu" role="menu" aria-label="Account" hidden>
+          <p class="usermenu__who">{e(account)}</p>
+          <a role="menuitem" href="/settings">Settings</a>
+          {usage}
+          <form method="post" action="/signout"><input type="hidden" name="csrf" value="{e(csrf)}"><button role="menuitem" type="submit">Sign out</button></form>
+        </div>
+      </div>"""
+
+
+def sheet_sign_out(csrf: str) -> str:
+    """Sign out inside the phone menu (the avatar is hidden there)."""
+    return (f'<form class="nav__sheet-out" method="post" action="/signout"><input type="hidden" name="csrf" value="{e(csrf)}">'
+            '<button type="submit">Sign out</button></form>')
+
+
+def _nav(current: str, account: str, tag: str, csrf: str) -> str:
     links = "".join(
         f'<a href="{href}"{" aria-current=\"page\"" if key == current else ""}>{label}</a>'
         for key, href, label in NAV
     )
     pill = f'<span class="tagpill">{e(tag)}</span>' if tag else ""
     sheet_pill = f'<span class="tagpill nav__sheet-tag">{e(tag)}</span>' if tag else ""
-    initial = (account.strip()[:1] or "?").upper()
+    owner = chrome().owner
     return f"""<header class="nav">
   <div class="wrap">
     <a class="brand" href="/" aria-label="Equanta, home">{MARK}Equanta</a>
     <nav class="nav__links" id="menu" aria-label="Main">
       {links}
       {sheet_pill}
+      {sheet_sign_out(csrf)}
     </nav>
     <div class="nav__right">
       {pill}
-      <a class="me" href="/settings" aria-label="Account: {e(account)}">{e(initial)}</a>
+      {account_menu(account, csrf, owner)}
       <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Menu"><svg class="i bars" aria-hidden="true"><use href="#i-menu"/></svg><svg class="i x" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
   </div>
 </header>"""
 
 
+def footer_links(signed_in: bool, contact: str) -> list[tuple[str, str]]:
+    """(address, words) for the footer links; Contact only when there is an address to write to."""
+    # TODO: add a Terms link here once the Terms are published (they need a lawyer's review first).
+    links = [("/", "Home"), ("/portfolio", "Portfolio"), ("/settings", "Settings")] if signed_in else [("/signin", "Sign in")]
+    links.append(("/privacy", "Privacy"))
+    if mailto(contact):
+        links.append((mailto(contact), "Contact"))
+    return links
+
+
 def _footer(big: bool) -> str:
+    links = "".join(f'<a href="{href}">{label}</a>' for href, label in footer_links(True, chrome().contact))
     return f"""<footer class="foot{' foot--big' if big else ''} on-blue">
   <div class="wrap">
     <div class="foot__top">
       <div class="foot__word" aria-hidden="true">Equanta</div>
-      <nav class="foot__links" aria-label="Footer"><a href="/">Home</a><a href="/portfolio">Portfolio</a><a href="/settings">Settings</a></nav>
+      <nav class="foot__links" aria-label="Footer">{links}</nav>
     </div>
     <div class="foot__legal">
       <p class="big">{STATEMENT}</p>
@@ -101,6 +139,18 @@ def _footer(big: bool) -> str:
     </div>
   </div>
 </footer>"""
+
+
+def notice_body(title: str, text: str, links: list[tuple[str, str]]) -> str:
+    """The inside of a short page (an error or a refusal) in the signed-in shell: a heading, one plain
+    sentence and the ways out. `links` are (escaped address, words); the first is the main button."""
+    buttons = "".join(
+        f'<a class="btn{"" if i == 0 else " btn--line"}" href="{href}">{e(label)}</a>' for i, (href, label) in enumerate(links))
+    return f"""<section class="errpage wrap">
+  <h1>{e(title)}</h1>
+  <p class="lead">{e(text)}</p>
+  <p class="btn-row">{buttons}</p>
+</section>"""
 
 
 def page(title: str, current: str, body: str, *, nonce: str, csrf: str, account: str, tag: str = "") -> str:
@@ -112,7 +162,7 @@ def page(title: str, current: str, body: str, *, nonce: str, csrf: str, account:
 <body>
 {SPRITE}
 <a class="skip" href="#top">Skip to content</a>
-{_nav(current, account, tag)}
+{_nav(current, account, tag, csrf)}
 <main id="top">
 {body}
 </main>

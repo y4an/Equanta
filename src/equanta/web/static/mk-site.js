@@ -112,3 +112,17 @@ for (const form of document.querySelectorAll('form[data-access]')) {
     input.focus();
   });
 }
+
+// ---- coming back from the early-access form: land on that form's confirmation (and say it to a screen reader),
+// or, after a refusal, on the field that has the reason under it
+const landed = location.hash.startsWith('#access-') ? document.getElementById(location.hash.slice(1)) : null;
+if (landed && landed.classList.contains('access--done')) {
+  landed.setAttribute('tabindex', '-1');
+  landed.focus({ preventScroll: true });
+  landed.scrollIntoView({ block: 'center', behavior: 'auto' });
+}
+const refused = document.querySelector('form[data-access] input[aria-invalid="true"]');
+if (refused) {
+  refused.focus({ preventScroll: true });
+  refused.scrollIntoView({ block: 'center', behavior: 'auto' });
+}

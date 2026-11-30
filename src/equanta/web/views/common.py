@@ -4,8 +4,11 @@ Everything here returns HTML that is already escaped, or plain text meant to
 be escaped by the caller (named in each docstring).
 """
 
+import contextvars
 import datetime
+from dataclasses import dataclass
 from html import escape
+from urllib.parse import quote
 
 from ...changes import Badge, badges
 from ...config import Config
@@ -19,6 +22,42 @@ DELETE_ACCOUNT_PHRASE = "delete my account"
 NEXT_STEP = "Screen a listing from the extension or with Claude on your Mac (the Equanta connector)."
 # when the site has no field reader the extension cannot screen, so only the Mac route is offered
 NEXT_STEP_MAC = "Screen a listing with Claude on your Mac (the Equanta connector)."
+
+
+@dataclass(frozen=True)
+class Chrome:
+    """What the page shell (nav and footer) needs besides a page's own arguments: the contact address,
+    whether the visitor is signed in (account, the form token for Sign out) and whether they own the site.
+    The site sets it for each request; a renderer called on its own gets the signed-out default."""
+
+    contact: str = ""
+    account: str = ""
+    csrf: str = ""
+    owner: bool = False
+
+
+_CHROME: contextvars.ContextVar = contextvars.ContextVar("equanta_chrome", default=Chrome())
+
+
+def chrome() -> Chrome:
+    """The shell facts for the page being drawn now (an object with the fields of Chrome)."""
+    return _CHROME.get()
+
+
+def use_chrome(value):
+    """Set the shell facts for this request; give the returned token to reset_chrome when done."""
+    return _CHROME.set(value)
+
+
+def reset_chrome(token) -> None:
+    _CHROME.reset(token)
+
+
+def mailto(address: str) -> str:
+    """An escaped mailto link target for a plain address, or "" when there is none. quote() keeps it one
+    target (no extra headers or recipients); escape() makes it safe in an attribute."""
+    address = address.strip()
+    return escape("mailto:" + quote(address, safe="@.+-_"), quote=True) if address else ""
 
 
 def next_step(screening: bool = True) -> str:

@@ -35,7 +35,8 @@ from ..report import DISCLAIMER
 from ..scoring import score_all
 from ..store import ConflictError, Store
 from .auth import Auth, AuthError, Session
-from .views.common import DELETE_ACCOUNT_PHRASE, plural
+from .nextpath import decode_cookie, encode_cookie
+from .views.common import DELETE_ACCOUNT_PHRASE, mailto, plural, reset_chrome, use_chrome
 from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
                            MemoryEarlyAccess, tag_ok, unsubscribe_key)
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
@@ -43,9 +44,9 @@ from .counters import MemoryCounterStore, SiteCounters, since_day, summarize
 from .failure import failure_text
 from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
-from .views.layout import BACK, MARK, STATEMENT, bare
+from .views.layout import BACK, MARK, STATEMENT, bare, notice_body, page as shell_page
 from .views import seo
-from .views.marketing import ANALYTICS_STUB, analytics_html
+from .views.marketing import ANALYTICS_STUB, analytics_html, notice_page
 
 _NONCE_BYTES = 16  # a fresh page nonce: 128 random bits
 _CSRF_BYTES = 16  # the random half of a CSRF pair: 128 random bits
@@ -88,6 +89,7 @@ NOT_ALLOWED = "This account is not set up to use Equanta yet."
 GOOGLE_OFF = "Google sign-in is not set up."
 GOOGLE_STALE = "That Google sign-in link expired or was already used. Choose Continue with Google to start again."
 GOOGLE_CANCELLED = "Google sign-in was cancelled. You can try again, or sign in with your email and password."
+SESSION_ENDED = "Your session ended, sign in again."
 FORM_BAD = "That form could not be read. Reload the page and try again."
 CSRF_FAILED = "That request could not be checked. Reload the page and try again."
 SERVER_ERROR = "Something went wrong on our side. Nothing was shown or changed that you did not ask for."
@@ -105,6 +107,7 @@ UNSUB_DONE = ("We've deleted your email address from the early-access list. "
               "We keep only a scrambled code made from it, so you won't be emailed again. "
               "A copy the owner already downloaded as a CSV export isn't affected.")
 SECONDS_PER_MINUTE = 60
+ACCESS_FORMS = ("hero", "close")  # the two early-access forms on the public page; the first is the default
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
 BAD_CONNECT = "This connect link is not valid. Run `equanta login` again."
@@ -361,6 +364,31 @@ class _Req:
         return values is None or "1" in values
 
 
+class _Shell:
+    """What the page shell asks for (views/common.py Chrome), read from the request when a page is drawn,
+    so it is right after the session was checked. The form token is read only for a signed-in visitor:
+    reading it sets the CSRF cookie."""
+
+    def __init__(self, site: "_Site", req: "_Req"):
+        self._site, self._req = site, req
+
+    @property
+    def contact(self) -> str:
+        return self._site.cfg.site.contact_email
+
+    @property
+    def account(self) -> str:
+        return self._req.user[1] if self._req.user else ""
+
+    @property
+    def owner(self) -> bool:
+        return bool(self._req.user) and self._site.is_owner(*self._req.user)
+
+    @property
+    def csrf(self) -> str:
+        return self._req.csrf if self._req.user else ""
+
+
 class _Site:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
@@ -532,23 +560,34 @@ class _Site:
     def redirect(self, location: str) -> _Out:
         return _Out(303, b"", headers=[("Location", location)])
 
+    def _known_user(self, req: _Req, status: int) -> None:
+        """Find out who is signed in, so an error page can draw the right bar. Never raises, and never
+        calls the sign-in service for a server error (it may be the thing that is down)."""
+        if req._checked or status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
+            return
+        if not (req.cookie("at") or req.cookie("rt")):
+            return
+        try:
+            self.session(req)
+        except Exception:  # sign-in down, or an account that may not enter: the page is drawn signed out
+            pass
+
     def message(self, req: _Req, status: int, title: str, text: str, link: tuple[str, str] = ("/", "Back to Equanta")) -> _Out:
-        """A small plain page for errors and refusals."""
-        back = "" if link[0] == "/" else BACK  # the button already goes home
-        body = f"""<main id="top" class="signin ground-blue on-blue">
-  <div class="wrap">
-    {back}
-    <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
-    <h1>{escape(title)}</h1>
-    <p class="lead">{escape(text)}</p>
-    <p><a class="btn" href="{escape(link[0], quote=True)}">{escape(link[1])}</a></p>
-    <div class="signin__legal">
-      <p class="big">{STATEMENT}</p>
-      <p class="small">{escape(DISCLAIMER)}</p>
-    </div>
-  </div>
-</main>"""
-        return self.html(bare(title, body, nonce=req.nonce, csrf=req.csrf), status)
+        """A small plain page for errors and refusals: the full bar and footer, a sentence, and the ways
+        out (the page asked for, home, and the contact address)."""
+        self._known_user(req, status)
+        csrf = req.csrf  # the page sets the CSRF cookie, as the privacy page says
+        links = [(escape(link[0], quote=True), link[1])]
+        if link[0] != "/":
+            links.append(("/", "Home"))
+        if mailto(self.cfg.site.contact_email):
+            links.append((mailto(self.cfg.site.contact_email), "Contact"))
+        if req.user:
+            body = notice_body(title, text, links)
+            page = shell_page(title, "", body, nonce=req.nonce, csrf=csrf, account=req.user[1], tag=self.tag)
+        else:
+            page = notice_page(nonce=req.nonce, title=title, text=text, links=links)
+        return self.html(page, status)
 
     def not_found(self, req: _Req) -> _Out:
         if _unsub_path(req.path):  # a wrong key page sends no referrer and sets no cookie either
@@ -651,8 +690,46 @@ class _Site:
             if not req.csrf_ok():
                 raise _Stop(self.message(req, 403, "Request refused", CSRF_FAILED))
         if needs_session and self.session(req) is None:
-            return self.redirect("/signin")
+            return self._to_signin(req, method)
         return handlers(req, *args)
+
+    # --- coming back to the page that was asked for ---
+
+    def _wish_limit(self) -> int:
+        return self.cfg.site.next_path_max_chars
+
+    def _session_page(self, path: str) -> bool:
+        """True for a page that needs sign-in and answers GET: the only kind a sign-in may return to."""
+        return any(pattern.fullmatch(path) and "GET" in table and needs
+                   for pattern, table, needs in self.routes)
+
+    def _remember(self, req: _Req) -> None:
+        """Keep the page just asked for in a short cookie (a safe path only, never from a link or a form)."""
+        query = req.environ.get("QUERY_STRING", "")
+        value = encode_cookie(req.path + (f"?{query}" if query else ""), self._wish_limit())
+        if value:
+            self.add_cookie(req, "next", value, self.cfg.site.signin_next_seconds)
+        elif req.cookie("next"):
+            self.clear_cookie(req, "next")
+
+    def _landing(self, req: _Req) -> str:
+        """Where to go after signing in: the remembered page if it is a safe path to a sign-in page, else
+        home. The cookie is used up."""
+        stored = req.cookie("next")
+        if not stored:
+            return "/"
+        self.clear_cookie(req, "next")
+        target = decode_cookie(stored, self._wish_limit())
+        if target and self._session_page(urllib.parse.urlsplit(target).path):
+            return target
+        return "/"
+
+    def _to_signin(self, req: _Req, method: str) -> _Out:
+        # a page asked for with a sign-in that has ended says so; one asked for with none just goes on
+        ended = bool(req.cookie("at") or req.cookie("rt"))
+        if method == "GET":
+            self._remember(req)
+        return self.redirect("/signin?expired=1" if ended else "/signin")
 
     def _error(self, req: _Req, exc: BaseException) -> _Out:
         if isinstance(exc, _Stop):
@@ -671,6 +748,7 @@ class _Site:
 
     def __call__(self, environ, start_response):
         req = _Req(self, environ)
+        token = use_chrome(_Shell(self, req))
         try:
             try:
                 out = self.handle(req)
@@ -678,6 +756,8 @@ class _Site:
                 out = self._error(req, exc)
         except Exception:  # even the error page failed
             out = _Out(500, SERVER_ERROR.encode(), "text/plain; charset=utf-8")
+        finally:
+            reset_chrome(token)
         if out.ctype == _HTML:  # the browser-bar colour comes from the settings, never from a page
             out.body = seo.theme(out.body.decode("utf-8"), self.cfg.site.theme_color).encode("utf-8")
         if out.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
@@ -741,15 +821,24 @@ class _Site:
         out.headers.append(("Vary", "Cookie"))
         return out
 
-    def _marketing(self, req: _Req, state: str = "", error: str = "", status: int = 200) -> _Out:
+    def _marketing(self, req: _Req, state: str = "", error: str = "", status: int = 200, where: str = "") -> _Out:
         # only fixed words reach the page; nothing the visitor typed does
+        extra = {"where": where} if where == "close" else {}  # "hero" is the page's own default
         page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error,
-                                           **self._analytics(), **self._screening())
+                                           **self._analytics(), **self._screening(), **extra)
         return self.html(seo.decorate(page, self.cfg.site.base_url, "/"), status)
 
     def privacy_page(self, req: _Req) -> _Out:
+        """Public, but a signed-in visitor sees the signed-in bar. The reply depends on the cookies."""
+        try:
+            if req.cookie("at") or req.cookie("rt"):
+                self.session(req)
+        except (AuthError, _Stop):  # the policy page is never refused: sign-in down, or an account no longer allowed
+            pass  # (the refusal page is dropped; the stale cookies are already cleared)
         page = self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email, **self._analytics())
-        return self.html(seo.decorate(page, self.cfg.site.base_url, "/privacy"))
+        out = self.html(seo.decorate(page, self.cfg.site.base_url, "/privacy"))
+        out.headers.append(("Vary", "Cookie"))
+        return out
 
     def home(self, req: _Req) -> _Out:
         results, _ = self._snapshot(req)
@@ -999,18 +1088,21 @@ class _Site:
 
     def request_access(self, req: _Req) -> _Out:
         form = req.form()
+        # which of the page's two forms was used; only a fixed word is ever used, so the redirect lands on its confirmation
+        where = form.get("where", "") if form.get("where", "") in ACCESS_FORMS else ACCESS_FORMS[0]
+        done = f"/?requested=1#access-{where}"
         if form.get("company", "").strip():  # only a script fills the hidden field: look like success, keep nothing
-            return self.redirect("/?requested=1")
+            return self.redirect(done)
         email = self._valid_email(form.get("email", ""))
         if not email:
             spaced = any(c.isspace() for c in form.get("email", "").strip())  # same test as the page script (/\s/)
-            return self._marketing(req, error=EMAIL_SPACES if spaced else BAD_EMAIL, status=400)
+            return self._marketing(req, error=EMAIL_SPACES if spaced else BAD_EMAIL, status=400, where=where)
         site = self.cfg.site
         keys = [_digest("early-address", self._client_address(req)), _digest("early-email", email), _digest("early-all")]
         limits = [site.early_access_max_per_window, site.early_access_max_per_window, site.early_access_max_per_window_total]
         wait, stamp = self.early_limiter.attempt(list(zip(keys, limits)))
         if wait:
-            out = self._marketing(req, error=EMAIL_BUSY, status=429)
+            out = self._marketing(req, error=EMAIL_BUSY, status=429, where=where)
             out.headers.append(("Retry-After", str(wait)))
             return out
         key = self.unsub_key(email)
@@ -1019,14 +1111,14 @@ class _Site:
         except EarlyAccessFull:  # at the size cap: nothing is stored
             _LOG.warning("early access list is full")
             self.early_limiter.refund(keys, stamp)
-            return self._marketing(req, error=EARLY_DOWN, status=503)
+            return self._marketing(req, error=EARLY_DOWN, status=503, where=where)
         except Exception as exc:  # shown to nobody; the log line has the type, status and code only
             _LOG.warning("early access store failed: %s", _failure(exc))
             self.early_limiter.refund(keys, stamp)
-            return self._marketing(req, error=EARLY_DOWN, status=502)
+            return self._marketing(req, error=EARLY_DOWN, status=502, where=where)
         if stored:  # a repeat address or an unsubscribed one is not a new sign-up
             self.counters.add("early_access_signup")
-        return self.redirect("/?requested=1")
+        return self.redirect(done)
 
     def _keep_sign_up(self, email: str, key: str) -> bool:
         """Store the sign-up unless this key is on do_not_email. The visitor sees the same page either way.
@@ -1169,10 +1261,11 @@ class _Site:
     def signin_page(self, req: _Req) -> _Out:
         try:
             if (req.cookie("at") or req.cookie("rt")) and self.session(req) is not None:
-                return self.redirect("/")
+                return self.redirect(self._landing(req))
         except AuthError:  # the form still shows; submitting it reports the outage
             pass
-        return self._signin_out(req)
+        # fixed words only: the flag picks a message, nothing from the address reaches the page
+        return self._signin_out(req, SESSION_ENDED if req.query().get("expired") == "1" else "")
 
     def _finish_signin(self, req: _Req, s: Session | None, error: str, keep: bool) -> _Out:
         # Counted as sign_in_failed: a wrong password or a Google code that did not work (401), and an account
@@ -1188,7 +1281,7 @@ class _Site:
             return self._signin_out(req, NOT_ALLOWED, 403)
         self.counters.add("sign_in_ok")
         self._set_session(req, s, login=True, keep=keep)
-        return self.redirect("/")
+        return self.redirect(self._landing(req))
 
     def _client_address(self, req: _Req) -> str:
         direct = req.environ.get("REMOTE_ADDR", "") or ""
