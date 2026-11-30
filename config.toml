@@ -144,6 +144,9 @@ max_points = 5            # most points per list
 concern_below = 0.15      # a cushion under 15% is worth checking: a small
                           # miss in the seller's SDE would break the loan
 good_at = 0.30            # a cushion of 30% or more is a plus
+haircuts = [0.10, 0.20, 0.30]   # "If earnings are lower" table: SDE cut by each step.
+                          # ASSUMPTION: sellers often add back costs a new owner
+                          # still pays, so test 10, 20 and 30 percent less. Shown only
 
 [verdict]                 # the action label on each listing. All ASSUMPTION
 move_at = 75              # Strong on paper: score at or above this (and clean)
