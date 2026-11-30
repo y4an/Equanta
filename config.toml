@@ -22,10 +22,10 @@ prime_rate = 0.07         # WSJ prime, 7.00% since 2026-09-17. Verify often.
 prime_checked = 2026-11-26  # when prime_rate was last verified; shown in
                             # every memo so a stale rate is easy to spot
 
-# Spread over prime by bank loan size. These are SBA 7(a) variable-rate
-# MAXIMUMS (worst case); real quotes are often lower. Checked 2026-11-26
-# via NerdWallet / Lendio summaries of SBA caps. Tiers are checked in
-# order; the first with loan <= up_to wins.
+# Spread over prime by bank loan size. These are prime plus the highest SBA 7(a)
+# variable-rate spreads; a lender's quote may be lower or higher. Checked
+# 2026-11-26 via NerdWallet / Lendio summaries of SBA caps. Tiers are
+# checked in order; the first with loan <= up_to wins.
 [[loan_rate.tiers]]
 up_to = 50000
 spread = 0.065

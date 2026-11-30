@@ -140,7 +140,7 @@ def _hero_window() -> str:
   <div class="app-frame app-frame--hero" data-ui role="img" aria-label="Made-up example in Equanta: Sample Co B - Residential Plumbing, Worth a call, Full picture 61, On paper 79">
     {_bar()}
     <div class="ui-split">
-      <div class="ui-list"><p class="ui-list__head"><span>Saved listings</span><span>Score</span></p><ol>{items}</ol></div>
+      <div class="ui-list"><p class="ui-list__head"><span>Portfolio</span><span>Full picture</span></p><ol>{items}</ol></div>
       <div class="ui-listing">
         <div class="ui-top"><p class="ui-back">‹ Portfolio</p><p class="ui-meta">Ranked 1 of 10 · Plumbing · First saved 29 Nov 2026</p><p class="ui-chips"><span class="ui-chip ui-chip--status">Contacted</span><span class="ui-chip ui-chip--new">New</span></p></div>
         <div class="ui-head">
@@ -153,7 +153,7 @@ def _hero_window() -> str:
             <p class="ui-score ui-score--paper"><b>79</b><span>On paper</span></p>
           </div>
         </div>
-        <p class="ui-why">Promising, a few things to check first. No red flags in the listing's own numbers. No research yet.</p>
+        <p class="ui-why">Promising, a few things to check first. No risk flags from the listing's own numbers. No sources yet.</p>
         <div class="ui-bars">
           <div class="ui-line" aria-hidden="true">
             <span class="ui-line__pt ui-line__pt--full">Full picture <b>61</b></span>
@@ -163,8 +163,8 @@ def _hero_window() -> str:
           </div>
         </div>
         <div class="ui-peek">
-          <p class="ui-peek__h">Room to fall</p>
-          <p>Earnings can drop 10%, to $143,361, before the loan gets tight (below 1.25×, our default).</p>
+          <p class="ui-peek__h">Earnings cushion (room to fall)</p>
+          <p>Earnings can fall 10% (to $143,361) before the loan payments are no longer covered 1.25×.</p>
         </div>
       </div>
     </div>
@@ -184,7 +184,7 @@ def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:
     <div class="hero__c">
       <p class="pill">Early access · For people buying a small business</p>
       <h1 id="hero-h">Is this business worth a call?</h1>
-      <p class="hero__lead">Equanta checks a listing's stated numbers: the price against its earnings, whether what's left after a manager's pay covers the payments on a small-business bank loan, and what doesn't add up. You get a score with every formula shown, and a one-page memo of what to ask the seller.</p>
+      <p class="hero__lead">Equanta checks a listing's stated numbers: price against earnings, whether earnings after a manager's pay cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.</p>
       <p class="hero__lead">No listings to sell. No seller pays us. It takes the seller's numbers as stated and can't see the real books.</p>
       <p class="hero__lead hero__for">{AVAILABLE_ON if screening else AVAILABLE_OFF}</p>
       <div class="hero__form">
@@ -231,17 +231,17 @@ def _break_even() -> str:
       <div class="app-frame app-frame--gauge" data-ui role="img" aria-label="Made-up example: earnings can drop 10%, to $143,361, before the loan gets tight">
         """ + _bar() + """
         <div class="ui-card ui-cushion">
-          <p class="ui-card__h">Room to fall</p>
-          <p class="ui-cushion__line">Earnings can drop 10%, to $143,361, before the loan gets tight (below 1.25×).</p>
+          <p class="ui-card__h">Earnings cushion (room to fall)</p>
+          <p class="ui-cushion__line">Earnings can fall 10% (to $143,361) before the loan payments are no longer covered 1.25×.</p>
           <div class="gauge" data-m-loop>
             <span class="gauge__rail"></span>
             <span class="gauge__fill"></span>
             <span class="gauge__cushion"></span>
-            <span class="gauge__mark"><span class="gauge__lbl">Loan gets tight: $143,361</span></span>
-            <span class="gauge__listed">Listed earnings: $160,000</span>
+            <span class="gauge__mark"><span class="gauge__lbl">Break-even $143,361</span></span>
+            <span class="gauge__listed">Listed $160,000</span>
             <span class="gauge__zero">$0</span>
           </div>
-          <p class="ui-cushion__foot">Loan payments about $57,089 a year. Assumed manager $72,000. Earnings cover the payments 1.54 times.</p>
+          <p class="ui-cushion__foot">Loan payments are $57,089 a year; a replacement manager costs $72,000. DSCR 1.54 (earnings cover the payments 1.54 times).</p>
         </div>
       </div>
     </div>
@@ -281,10 +281,10 @@ def _verdicts() -> str:
               <div class="memo__scores"><p><b>45</b>Full picture</p><p class="is-grey"><b>50*</b>On paper</p><p class="memo__was">90 before the cap</p></div>
               <div class="flagbox">
                 <p class="flagbox__h"><span>Red flags</span><span class="flagbox__n">2 flags</span></p>
-                <p class="flagbox__sub">Ask the seller about each one before going further.</p>
+                <p class="flagbox__sub">Check each one with the seller before going further.</p>
                 <ul>
-                  <li><span class="flagbox__ic">⚠</span>Earnings are 57% of sales. Our limit is 50%, so they may be overstated. Scores capped at 50.</li>
-                  <li><span class="flagbox__ic">⚠</span>Only 2 years in business (we flag under 3).</li>
+                  <li><span class="flagbox__ic">⚠</span>SDE (the owner's earnings) is 57% of revenue (over 50%; default limit), so multiple and DSCR (loan cover) may be inflated; scores capped at 50</li>
+                  <li><span class="flagbox__ic">⚠</span>Only 2 years in business (under 3)</li>
                 </ul>
               </div>
             </div>
@@ -292,11 +292,11 @@ def _verdicts() -> str:
               <p class="memo__name">Sample Co B - Residential Plumbing</p>
               <div class="glance">
                 <p class="glance__h">At a glance: Worth checking</p>
-                <p class="glance__row"><span class="glance__ic">!</span>Earnings can drop only 10% before the loan gets tight.</p>
+                <p class="glance__row"><span class="glance__ic">!</span>Earnings can fall 10% (to $143,361) before the loan payments are no longer covered 1.25×.</p>
               </div>
               <div class="flagbox flagbox--none">
                 <p class="flagbox__h"><span>Red flags</span></p>
-                <p class="flagbox__sub">No red flags found. That doesn't mean there are none.</p>
+                <p class="flagbox__sub">No red flags found by screening. That does not mean there are none.</p>
               </div>
             </div>
           </div>
@@ -316,21 +316,21 @@ def _sc_rows(rows: tuple[tuple[str, str, str, str, str], ...]) -> str:
 
 def _math() -> str:
     paper = _sc_rows((
-        ("Price vs earnings", "25%", "80", "20", "2.81× SDE. Scores 100 at 2×, 0 at 6×. Where we have a sourced industry median, we score against that instead."),
-        ("Cash return", "25%", "81", "20", "34% a year on your down payment, before taxes and other costs (made-up example)"),
-        ("Covers the loan (DSCR)", "25%", "54", "14", "1.54 times"),
-        ("Red flags", "15%", "100", "15", "None"),
-        ("Complete data", "10%", "100", "10", "8 of 8 fields"),
+        ("Price vs market (price ÷ yearly earnings)", "25%", "80", "20", "2.81x (default range: 100 at 2.00x, 0 at 6.00x). Where we have a sourced industry median, we score against that instead."),
+        ("Cash return", "25%", "81", "20", "34% a year (cash after manager and all loan payments ÷ down payment), before taxes and other costs (made-up example)"),
+        ("Debt safety (loan cover)", "25%", "54", "14", "1.54 (DSCR: earnings cover the payments 1.54 times)"),
+        ("Risk flags", "15%", "100", "15", "0 flags"),
+        ("Data completeness", "10%", "100", "10", "8/8 fields"),
     ))
     full = _sc_rows((
         ("On paper", "50%", "79", "39", ""),
-        ("Hands-off", "15%", "40", "6", "Not rated yet, counts as 40"),
-        ("Risk exposure", "15%", "40", "6", "Not rated yet, counts as 40"),
-        ("Revenue durability", "10%", "40", "4", "Not rated yet, counts as 40"),
-        ("Claims hold up", "5%", "40", "2", "Not rated yet, counts as 40"),
-        ("Industry fit", "5%", "75", "4", "Your setting for plumbing: 75"),
+        ("Hands-off", "15%", "40", "6", "Unrated, counted as 40"),
+        ("Risk exposure", "15%", "40", "6", "Unrated, counted as 40"),
+        ("Revenue durability", "10%", "40", "4", "Unrated, counted as 40"),
+        ("Claims hold up", "5%", "40", "2", "Unrated, counted as 40"),
+        ("Industry fit", "5%", "75", "4", "Industry fit 75, your setting for Plumbing"),
     ))
-    bar = _bar('<span class="ui-bar__title">Why this score: <b>61 and 79</b></span>')
+    bar = _bar('<span class="ui-bar__title">Why this score <b>61 and 79</b></span>')
     return f"""<section class="section g2 ground-surface" id="math" aria-labelledby="math-h">
   <div class="wrap">
     <div class="group">
@@ -515,11 +515,11 @@ def _limits() -> str:
     kv = "".join(
         f'<div class="kv__row"><dt>{k}</dt><dd class="kv__v">{v}</dd><dd class="kv__n">{n}</dd></div>'
         for k, v, n in (
-            ("Cash down", "20%", "Share of the price you pay in cash."),
-            ("Loan length", "10 years", "Years the bank loan is paid over."),
-            ("Coverage line (DSCR)", "1.25×", "A red flag below this. Our default, not a lender's rule."),
-            ("Interest rate", "Prime + spread", "Prime + the SBA 7(a) maximum spread"),
-            ("Prime rate", "7.00%", "Checked 26 Nov 2026. Every memo shows the date."),
+            ("Cash down", "20%", "Share of the price paid in cash."),
+            ("Loan term", "10 years", "Years the bank loan is paid over."),
+            ("Loan cover floor (DSCR)", "1.25×", "A red flag below this. Our default, not a lender's rule."),
+            ("Interest rate", "Prime + spread", "Prime plus the highest SBA 7(a) variable spread for the loan size (below)."),
+            ("Prime rate", "7.00%", "Last checked 26 Nov 2026; every memo shows that date."),
         )
     )
     return f"""<section class="section hm2" id="limits" aria-labelledby="limits-h">
@@ -537,12 +537,12 @@ def _limits() -> str:
       <div class="app-frame app-frame--set" data-ui role="img" aria-label="Equanta settings: the Bank loan assumptions, 20% down over 10 years at prime plus the SBA 7(a) maximum spread">
         {_bar()}
         <div class="ui-card">
-          <p class="ui-card__h ui-set__h"><span>Bank loan</span><span class="ui-set__sum">20% down · 10 years · flag under 1.25×</span></p>
+          <p class="ui-card__h ui-set__h"><span>Bank loan</span><span class="ui-set__sum">20% down · 10 years · cover 1.25×</span></p>
           <dl class="kv">{kv}</dl>
           <table class="tiers"><thead><tr><th>Bank loan size</th><th>Spread over prime</th><th>Rate used</th></tr></thead><tbody>{tiers}</tbody></table>
           <dl class="kv kv--foot">
-            <div class="kv__row"><dt>Seller note</dt><dd class="kv__v">7% · 7 years · no payments for the first 2</dd></div>
-            <div class="kv__row"><dt>Manager's pay</dt><dd class="kv__v">8% of sales · $50,000 to $105,770</dd></div>
+            <div class="kv__row"><dt>Seller note</dt><dd class="kv__v">7% · 7 years · 2 years standby</dd></div>
+            <div class="kv__row"><dt>Replacement manager</dt><dd class="kv__v">8% of revenue · $50,000 to $105,770</dd></div>
           </dl>
         </div>
       </div>

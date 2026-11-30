@@ -69,11 +69,10 @@ def test_disclaimer_verbatim(home, priv):
 
 
 def test_mock_labels_tidied():
-    # the mocks no longer say "Display only" and name the score "Covers the loan (DSCR)"
+    # the mocks no longer say "Display only"; they use the app's own labels, with a plain gloss after
     doc = marketing.render(csrf="x", nonce="n")
     assert "Display only" not in doc
-    assert "Debt safety" not in doc
-    assert "Covers the loan (DSCR)" in doc
+    assert "Debt safety (loan cover)" in doc and "Earnings cushion (room to fall)" in doc
 
 
 # ---------------------------------------------------------------- the form contract (brief section 7)
@@ -330,9 +329,9 @@ def test_gift_shop_figures_match_the_pipeline(results, home):
     r = results["Sample Co G - Gift Shop"]
     assert r.capped and f"{r.total:.1f}" == "50.0" and f"{r.raw_total:.1f}" == "90.0"
     assert "<b>45</b>" in home and "50*" in home and "90 before the cap" in home
-    assert "Earnings are 57% of sales. Our limit is 50%, so they may be overstated. Scores capped at 50." in text(home)
-    # the margin flag shows once on the page
-    assert text(home).count("Earnings are 57% of sales.") == 1
+    assert r.flags[0].replace("DSCR", "DSCR (loan cover)").replace("SDE is", "SDE (the owner's earnings) is") in text(home)
+    # the margin flag shows once on the page (the prose above it says it in plain words)
+    assert text(home).count("is 57% of revenue (over 50%; default limit)") == 1
 
 
 # ---- footer: the big name must never overrun the links under it
@@ -405,9 +404,8 @@ def test_final_hero_text(home):
     for line in (
         "Early access · For people buying a small business",
         "Is this business worth a call?",
-        "Equanta checks a listing's stated numbers: the price against its earnings, whether what's left after a "
-        "manager's pay covers the payments on a small-business bank loan, and what doesn't add up. You get a score "
-        "with every formula shown, and a one-page memo of what to ask the seller.",
+        "Equanta checks a listing's stated numbers: price against earnings, whether earnings after a manager's pay "
+        "cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.",
         "No listings to sell. No seller pays us. It takes the seller's numbers as stated and can't see the real books.",
         "Runs through the Claude AI assistant on your Mac, with your own Claude account. Every number is checked "
         "against the listing's own words. Chrome extension in testing.",
@@ -418,6 +416,8 @@ def test_final_hero_text(home):
     ):
         assert line in hero, line
     assert 'placeholder="Your email address"' in home
+    subhead = re.search(r'<p class="hero__lead">(Equanta checks.*?)</p>', section(page(screening=False), "hero")).group(1)
+    assert len(subhead.split()) <= 35  # short, so the sample window still peeks above the fold
     on = text(section(page(screening=True), "hero"))
     assert "Runs in Chrome, or through the Claude AI assistant on your Mac." in on
 
@@ -443,7 +443,7 @@ def test_claims_the_critics_ruled_out_are_gone(home):
     for gone in ("takes home", "Most listings fall apart", "similar businesses", "worst-case", "worst case",
                  "you can change it", "never sell or share", "Request early access", "second opinion",
                  "Spend your weekends", "Listing screener", "Is the price fair", "Can it pay the loan",
-                 "real quotes are often lower", "Break-even SDE", "Debt safety"):
+                 "real quotes are often lower", "Break-even SDE"):
         assert gone not in t, gone
     # no price promise, but the honest "No price yet." stays
     assert "before we charge" not in t and "we'll tell you" not in t.lower()
@@ -504,7 +504,7 @@ def test_scores_on_the_marketing_page_are_whole_numbers(results, home):
     full = sum(p.points for p in factor_parts(r.listing, r.total, DEFAULT))
     assert (whole(full), whole(r.total)) == ("61", "79")
     t = text(home)
-    assert "Full picture 61, On paper 79" in home and "Why this score: 61 and 79" in t
+    assert "Full picture 61, On paper 79" in home and "Why this score 61 and 79" in t
     for decimal_score in ("61.1", "78.7", "56.6", "47.1", "45.0", "50.0", "90.0", "40.8"):
         assert decimal_score not in t, decimal_score
     # each ranked row in the hero window is its pipeline score, rounded half up
@@ -546,8 +546,8 @@ def test_copy_numbers_come_from_the_settings():
     retail = d.industries.get("retail")
     assert retail is None or retail.sde_margin_typical is None  # the page says the gift shop has no benchmark
     t = text(page())
-    for line in ("20% down · 10 years · flag under 1.25×", "7% · 7 years · no payments for the first 2",
-                 "8% of sales · $50,000 to $105,770", "Checked 26 Nov 2026"):
+    for line in ("20% down · 10 years · cover 1.25×", "7% · 7 years · 2 years standby",
+                 "8% of revenue · $50,000 to $105,770", "Last checked 26 Nov 2026"):
         assert line in t, line
     for pct, spread in (("13.50%", "+6.50%"), ("13.00%", "+6.00%"), ("11.50%", "+4.50%"), ("10.00%", "+3.00%")):
         assert pct in t and spread in t
@@ -555,8 +555,8 @@ def test_copy_numbers_come_from_the_settings():
 
 def test_the_settings_panel_says_plainly_what_it_is(home):
     t = text(section(home, "limits"))
-    assert "Coverage line (DSCR)" in t and "A red flag below this. Our default, not a lender's rule." in t
-    assert "Cash down" in t and "Loan length" in t and "Manager's pay" in t
+    assert "Loan cover floor (DSCR)" in t and "A red flag below this. Our default, not a lender's rule." in t
+    assert "Cash down" in t and "Loan term" in t and "Replacement manager" in t
     assert "you can change it" not in t
 
 
@@ -574,3 +574,20 @@ def test_how_it_works_steps_and_data_section(home):
     d = text(section(home, "data"))
     assert "What happens to your data" in d and "Equanta uses eight numbers and facts from each listing" in d
     assert "Name, asking price, sales, owner's earnings (SDE)" in d
+
+
+def test_mock_panels_show_the_apps_own_words(results, home):
+    # a sample of the product should look like the product: the same labels and sentences it prints
+    from equanta.stress import stress_sentence
+    from equanta.web.views.listing import NO_FLAGS
+    t = text(home)
+    plumb, gift = results["Sample Co B - Residential Plumbing"], results["Sample Co G - Gift Shop"]
+    assert t.count(stress_sentence(plumb.metrics, DEFAULT)) == 3  # hero peek, gauge card, glance row
+    assert NO_FLAGS in t
+    assert "Check each one with the seller before going further." in t
+    for p in plumb.parts:  # the part names the score table prints
+        assert p.name in t, p.name
+    assert "Why this score" in t and "Earnings cushion (room to fall)" in t
+    assert "No risk flags from the listing's own numbers." in t and "No sources yet." in t
+    assert gift.flags[1] in t  # "Only 2 years in business (under 3)"
+    assert "Portfolio" in t and "Saved listings" not in t

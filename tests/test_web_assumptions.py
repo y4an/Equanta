@@ -48,7 +48,7 @@ def test_section_note_and_inheritance():
 
 def test_block_above_a_table_header_is_its_note():
     tag, text = REAL["loan_rate.tiers"]
-    assert tag == SOURCED and "SBA 7(a) variable-rate" in text and "worst case" in text
+    assert tag == SOURCED and "SBA 7(a) variable-rate" in text and "a lender's quote may be lower or higher" in text and "worst case" not in text
 
 
 def test_file_preface_is_not_a_note():
