@@ -43,7 +43,7 @@ from .counters import MemoryCounterStore, SiteCounters, since_day, summarize
 from .failure import failure_text
 from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
-from .views.layout import MARK, STATEMENT, bare
+from .views.layout import BACK, MARK, STATEMENT, bare
 from .views import seo
 from .views.marketing import ANALYTICS_STUB, analytics_html
 
@@ -82,11 +82,12 @@ _LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 _EMAIL = re.compile(rf"{_LOCAL}@(?:{_LABEL}\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?")
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
-BAD_SIGNIN = "That email and password do not match."
+BAD_SIGNIN = "That email and password do not match. Check them and try again."
 EMAIL_TOO_LONG = "That email address is too long."
 NOT_ALLOWED = "This account is not set up to use Equanta yet."
 GOOGLE_OFF = "Google sign-in is not set up."
-GOOGLE_STALE = "That Google sign-in did not finish. Please try again."
+GOOGLE_STALE = "That Google sign-in link expired or was already used. Choose Continue with Google to start again."
+GOOGLE_CANCELLED = "Google sign-in was cancelled. You can try again, or sign in with your email and password."
 FORM_BAD = "That form could not be read. Reload the page and try again."
 CSRF_FAILED = "That request could not be checked. Reload the page and try again."
 SERVER_ERROR = "Something went wrong on our side. Nothing was shown or changed that you did not ask for."
@@ -261,8 +262,18 @@ class _Req:
         self.nonce = secrets.token_urlsafe(_NONCE_BYTES)
         self.set_cookies: list[str] = []
         self.cookies = self._parse_cookies(environ.get("HTTP_COOKIE", ""))
+        # The sign-in choice "keep me signed in" lives in the eq_ses cookie: "0" kept (the length in
+        # [site].cookie_max_age_seconds), "1" browser-session cookies only. When a session refreshes, only an
+        # explicit "0" keeps the long life; a missing or odd value means session only. So no one can lengthen a
+        # session past what the person chose at sign-in, and no session ever lasts longer than the config value.
+        # A browser that restores session cookies when it reopens can keep an unticked session alive while it
+        # keeps refreshing. That is the browser's own setting, and no one else can lengthen it.
+        marker = self.cookies.get(site.cookie_name("ses"))
+        self.keep = marker == "0"
+        self.session_only = marker == "1"  # for the CSRF cookie only: a visitor with no marker keeps the long one
         self._csrf: str | None = None
         self._form: dict[str, str] | None = None
+        self._all: dict[str, list[str]] = {}  # every value of every field, in the order sent
         self.user: tuple[str, str] | None = None
         self.access: str | None = None  # the access token this request ended up with
         self._checked = False
@@ -301,7 +312,7 @@ class _Req:
 
     def new_csrf(self) -> None:
         self._csrf = secrets.token_hex(_CSRF_BYTES)
-        self.site.add_cookie(self, "csrf", self._csrf, self.site.cfg.site.cookie_max_age_seconds)
+        self.site.add_cookie(self, "csrf", self._csrf, self.site.lifetime(self.session_only))
 
     @property
     def csrf(self) -> str:
@@ -338,7 +349,15 @@ class _Req:
         except (ValueError, UnicodeDecodeError):
             raise _Stop(site.message(self, 400, "That form was not understood", FORM_BAD)) from None
         self._form = {k: v[0] for k, v in pairs.items()}
+        self._all = pairs
         return self._form
+
+    def keep_choice(self) -> bool:
+        """The sign-in box: kept if any `keep` value is "1". A ticked box sends keep=1 then the hidden keep=0;
+        an unticked box sends only keep=0. No field at all (an older client) is kept, as sign-in always was."""
+        self.form()
+        values = self._all.get("keep")
+        return values is None or "1" in values
 
 
 class _Site:
@@ -453,6 +472,10 @@ class _Site:
             parts.append(f"Max-Age={max_age}")
         req.set_cookies.append("; ".join(parts))
 
+    def lifetime(self, session_only: bool) -> int | None:
+        """Max-Age for a sign-in cookie: None (gone when the browser closes) or the configured length."""
+        return None if session_only else self.cfg.site.cookie_max_age_seconds
+
     def clear_cookie(self, req: _Req, base: str) -> None:
         self.add_cookie(req, base, "", 0)
 
@@ -510,8 +533,10 @@ class _Site:
 
     def message(self, req: _Req, status: int, title: str, text: str, link: tuple[str, str] = ("/", "Back to Equanta")) -> _Out:
         """A small plain page for errors and refusals."""
+        back = "" if link[0] == "/" else BACK  # the button already goes home
         body = f"""<main id="top" class="signin ground-blue on-blue">
   <div class="wrap">
+    {back}
     <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
     <h1>{escape(title)}</h1>
     <p class="lead">{escape(text)}</p>
@@ -535,11 +560,17 @@ class _Site:
 
     # --- sessions ---
 
-    def _set_session(self, req: _Req, s: Session, login: bool = False) -> None:
+    def _set_session(self, req: _Req, s: Session, login: bool = False, keep: bool = True) -> None:
+        """Send the session cookies. A new login says whether to keep it (`keep`); a refresh keeps the
+        choice the browser already holds (the eq_ses cookie)."""
         for token in (s.access_token, s.refresh_token):
             if not _TOKEN.fullmatch(token):  # would not survive a cookie
                 raise AuthError(None, reason="odd token")
-        age = self.cfg.site.cookie_max_age_seconds
+        if login:
+            req.keep, req.session_only = keep, not keep
+        age = self.lifetime(not req.keep)  # a refresh follows the marker; no marker is session only
+        # the marker is sent every time, so it lives exactly as long as the cookies it describes
+        self.add_cookie(req, "ses", "0" if req.keep else "1", age)
         self.add_cookie(req, "at", s.access_token, age)
         self.add_cookie(req, "rt", s.refresh_token, age)
         if login:
@@ -549,6 +580,7 @@ class _Site:
     def _clear_session(self, req: _Req) -> None:
         self.clear_cookie(req, "at")
         self.clear_cookie(req, "rt")
+        self.clear_cookie(req, "ses")
         req.user, req.access, req._checked = None, None, True
 
     def session(self, req: _Req) -> tuple[str, str] | None:
@@ -1027,6 +1059,7 @@ class _Site:
         """A small page with no cookie, no cache and no referrer (the unsubscribe routes, the account-deleted page)."""
         body = f"""<main id="top" class="signin ground-blue on-blue">
   <div class="wrap">
+    {BACK}
     <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
     <h1>{escape(title)}</h1>
     <p class="lead">{escape(text)}</p>
@@ -1136,7 +1169,7 @@ class _Site:
             pass
         return self._signin_out(req)
 
-    def _finish_signin(self, req: _Req, s: Session | None, error: str) -> _Out:
+    def _finish_signin(self, req: _Req, s: Session | None, error: str, keep: bool) -> _Out:
         # Counted as sign_in_failed: a wrong password or a Google code that did not work (401), and an account
         # that may not use the site (403). Not counted: a lockout (429), bad input (400: an over-long email, a
         # callback with no code or no verifier cookie) and a CSRF refusal (403 before this runs). Those are not
@@ -1149,7 +1182,7 @@ class _Site:
             self.auth.sign_out(s.access_token)
             return self._signin_out(req, NOT_ALLOWED, 403)
         self.counters.add("sign_in_ok")
-        self._set_session(req, s, login=True)
+        self._set_session(req, s, login=True, keep=keep)
         return self.redirect("/")
 
     def _client_address(self, req: _Req) -> str:
@@ -1198,7 +1231,7 @@ class _Site:
         if s is not None:  # right: the try does not count, and the owner's own typos are forgiven
             self.limiter.refund([pair, by_address, by_email], stamp)
             self.limiter.cleared(pair)
-        return self._finish_signin(req, s, BAD_SIGNIN)
+        return self._finish_signin(req, s, BAD_SIGNIN, req.keep_choice())
 
     def google_start(self, req: _Req) -> _Out:
         try:
@@ -1209,15 +1242,27 @@ class _Site:
             raise AuthError(None, reason="odd google start")
         # the verifier waits in a short-lived cookie until Google sends the browser back
         self.add_cookie(req, "pkce", verifier, self.cfg.site.google_verifier_seconds)
+        # the sign-in choice waits beside it, as short-lived, and is read back in the callback
+        # only the choice is read from the form: any password sent along is ignored, never checked or counted
+        keep = "1" if req.keep_choice() else "0"
+        self.add_cookie(req, "pkeep", keep, self.cfg.site.google_verifier_seconds)
         return self.redirect(url)
 
     def google_callback(self, req: _Req) -> _Out:
         query, verifier = req.query(), req.cookie("pkce")
+        # The choice comes only from our own cookie, never from the address. If it is missing (it lives as long
+        # as the verifier, so that is odd), the shorter, browser-session lifetime is used.
+        keep = req.cookie("pkeep") == "1"
         self.clear_cookie(req, "pkce")  # a verifier works once
+        self.clear_cookie(req, "pkeep")
+        if query.get("error_code") == "signup_disabled":  # a Google account the site has no user for
+            return self._signin_out(req, NOT_ALLOWED, 403)
+        if query.get("error") == "access_denied" and not query.get("error_code"):  # the person backed out
+            return self._signin_out(req, GOOGLE_CANCELLED, 400)
         code = query.get("code", "")
         if not verifier or not _CODE.fullmatch(code):
             return self._signin_out(req, GOOGLE_STALE, 400)
-        return self._finish_signin(req, self.auth.google_finish(code, verifier), GOOGLE_STALE)
+        return self._finish_signin(req, self.auth.google_finish(code, verifier), GOOGLE_STALE, keep)
 
     def signout(self, req: _Req) -> _Out:
         at, rt = req.cookie("at"), req.cookie("rt")

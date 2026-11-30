@@ -43,6 +43,9 @@ MARK = ('<svg class="mark" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13
 
 STATEMENT = "Screening only, not financial advice."
 
+# the way home at the top of the sign-in style pages (sign-in, connect, error pages)
+BACK = '<a class="back" href="/">Back to Equanta</a>'
+
 
 def _head(title: str, *, nonce: str, csrf: str) -> str:
     return f"""<head>
