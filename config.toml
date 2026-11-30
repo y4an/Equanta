@@ -55,9 +55,9 @@ spread = 0.03
 annual_rate = 0.07        # OWNER'S CHOICE (2026-11-26). Seller notes are
                           # negotiated; use the real terms per deal
 term_years = 7            # OWNER'S CHOICE (2026-11-26)
-standby_years = 2         # ASSUMPTION: a lender practice, not an SBA rule. SOP 50 10 8.1
-                          # (Appendix 15, Source of Equity Injections) counts a seller
-                          # note as equity only on full standby for the term of the
+standby_years = 2         # ASSUMPTION: a lender practice, not an SBA rule. SBA rules
+                          # (SOP 50 10 8.1, Appendix 15, Source of Equity Injections) count a
+                          # seller note as equity only on full standby for the term of the
                           # 7(a) loan, so a 2-year standby does not make it equity
 include_in_dscr = true    # OWNER'S CHOICE (2026-11-26): the v0.1 spec left the note out
                           # (false); v0.2 counts it. true: DSCR counts the note's

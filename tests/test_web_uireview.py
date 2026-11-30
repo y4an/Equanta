@@ -145,6 +145,8 @@ def test_the_real_settings_page_shows_no_raw_file_text():
     notes = assumptions.notes_from_toml(config_text)
     out = settings.render(DEFAULT, [], None, notes=notes, nonce=NONCE, csrf=CSRF, account="a@b.test")
     t = text(out)
+    for raw in (out, t):  # the markup too, not just the visible text
+        assert "SOP 50" not in raw and "Appendix" not in raw
     for token in ("prime_plus", "up_to", "SOP 50", "mode =", '"fixed"', '"scaled"', "true:", "<=", "v0.1", "v0.2"):
         assert token not in t, token
     assert "Prime plus a spread" in t

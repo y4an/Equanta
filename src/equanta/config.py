@@ -159,7 +159,7 @@ class SbaSettings:
     min_equity_injection: float  # least cash the buyer puts in, share of project cost
     min_dscr: float  # least historical debt coverage for buying a business
     qoe_price_threshold: float  # price at or above which a quality of earnings report is required
-    appraisal_price_threshold: float  # price above which an independent appraisal is required
+    appraisal_price_threshold: float  # price above which an independent valuation is required
     max_term_years_business: float  # longest loan term for the business part of a purchase
     seller_consultant_max_months: int  # longest the seller may consult after the sale
 

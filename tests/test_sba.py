@@ -99,9 +99,10 @@ def test_quality_of_earnings_at_exactly_three_million():
 
 def test_appraisal_at_exactly_350k():
     assert "SBA requires an independent business valuation above $350,000." in find(texts(350_001), "business valuation")
-    at = find(texts(350_000), "appraisal")
-    assert "SBA requires" not in at and "own valuation" in at
-    assert "SBA requires" not in find(texts(100_000), "appraisal")
+    at = find(texts(350_000), "own valuation")
+    assert "SBA requires" not in at and at.endswith("instead of an independent valuation.")
+    assert "SBA requires" not in find(texts(100_000), "own valuation")
+    assert "appraisal" not in " ".join(texts(350_000) + texts(None)).lower()
 
 
 def test_thresholds_come_from_config():

@@ -59,7 +59,7 @@ def _dscr(r: ScoreResult, cfg: Config) -> SbaNote:
 def _price_notes(r: ScoreResult, cfg: Config) -> list[SbaNote]:
     price, s = r.listing.asking_price, cfg.sba
     if price is None:
-        return [SbaNote("info", "The price is missing, so the quality of earnings and appraisal rules can't be checked.")]
+        return [SbaNote("info", "The price is missing, so the quality of earnings and valuation rules can't be checked.")]
     qoe, ap = s.qoe_price_threshold, s.appraisal_price_threshold
     land = " If the price includes real estate, that part doesn't count toward this."
     out = []
@@ -70,7 +70,7 @@ def _price_notes(r: ScoreResult, cfg: Config) -> list[SbaNote]:
     if price > ap:
         out.append(SbaNote("check", f"SBA requires an independent business valuation above {_money(ap)}." + land))
     else:
-        out.append(SbaNote("ok", f"At {_money(ap)} or less the lender may do its own valuation instead of an independent appraisal."))
+        out.append(SbaNote("ok", f"At {_money(ap)} or less the lender may do its own valuation instead of an independent valuation."))
     return out
 
 
