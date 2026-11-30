@@ -83,6 +83,19 @@ def test_a_store_that_throws_anything_is_carried_past(caplog):
     assert "SECRET-DETAIL" not in caplog.text
 
 
+# --- one way to write an error into a log ---
+
+def test_the_site_and_the_counters_share_one_log_helper():
+    from equanta.web import site as site_mod
+    from equanta.web.failure import failure_text
+    assert site_mod._failure is failure_text
+    assert failure_text(RestError(503, "PGRST000")) == "RestError status 503 code PGRST000"
+    assert failure_text(RuntimeError("SECRET-DETAIL")) == "RuntimeError"
+    odd = RuntimeError("x")
+    odd.status, odd.code = True, "bad code!"  # a bool is not a status; a code with odd characters is dropped
+    assert failure_text(odd) == "RuntimeError"
+
+
 # --- keeping 13 months ---
 
 @pytest.mark.parametrize("today, months, want", [
@@ -147,15 +160,25 @@ def test_schema_has_the_counter_table_locked_down():
         assert f"'{kind}'" in sql.split("create table if not exists site_counters")[1].split(";")[0]
 
 
-def test_schema_bump_function_is_atomic_definer_and_locked():
+def test_schema_bump_function_is_atomic_not_definer_and_locked():
     sql = re.sub(r"\s+", " ", _sql().lower())
+    assert "security definer" not in sql  # no definer function anywhere: the server's own rights do the work
     fn = sql[sql.index("create or replace function bump_counter"):]
     fn = fn[:fn.index("revoke all on function bump_counter")]
-    assert "security definer" in fn and "set search_path = public" in fn
+    assert "set search_path = '' as" in fn  # empty, so every name must name its schema
     assert "p_day date, p_kind text, p_oldest date" in fn
-    assert "on conflict (day, kind) do update set count = site_counters.count + 1" in fn
-    assert "delete from site_counters where day < p_oldest" in fn
+    assert "insert into public.site_counters as c (day, kind, count) values (p_day, p_kind, 1)" in fn
+    assert "on conflict (day, kind) do update set count = c.count + 1" in fn
+    assert "delete from public.site_counters where day < p_oldest" in fn
+    assert not re.search(r"(?:from|into|update) site_counters", fn)  # never the bare name
+    assert "deliberately not security definer" in re.sub(r"\s+", " ", re.sub(r"\n--", "", SCHEMA.read_text().lower()))
     assert re.search(r"revoke all on function (?:public\.)?bump_counter\(date, text, date\) from public, anon, authenticated", sql)
+
+
+def test_schema_says_how_to_add_a_kind_to_an_existing_database():
+    raw = re.sub(r"\s+", " ", re.sub(r"\n--", "", SCHEMA.read_text()))
+    assert "alter table site_counters drop constraint site_counters_kind_check" in raw
+    assert "alter table site_counters add constraint site_counters_kind_check" in raw
 
 
 def test_schema_stores_nothing_personal():

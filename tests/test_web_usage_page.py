@@ -47,6 +47,10 @@ def test_screens_context_names_the_per_person_cap():
     assert f"{DEFAULT.online.monthly_screens_max:,}" in t and "Each person can run up to" in t
 
 
+def test_says_the_hosting_logs_are_the_full_error_record():
+    assert "only a count" in text(render()) and "logs are the full record" in text(render())
+
+
 def test_screens_line_reads_plainly():
     assert "1 screen run this month" in text(render([("2026-11-02", "screen", 1)]))
     assert "0 screens run this month" in text(render([]))

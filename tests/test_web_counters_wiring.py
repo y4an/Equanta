@@ -69,6 +69,9 @@ def test_the_live_site_counts_in_the_database(monkeypatch):
     live.build_live_app(GOOD, DEFAULT, "")
     assert isinstance(seen["counters"], SiteCounters) and isinstance(seen["counters"].store, SupabaseCounters)
     assert seen["counters"].keep_months == KEEP
+    # its own short wait, not the 10-second one the portfolio uses
+    assert seen["counters"].store._rest._timeout == DEFAULT.usage.timeout_seconds
+    assert DEFAULT.usage.timeout_seconds < DEFAULT.online.db_timeout_seconds
 
 
 def test_the_preview_counts_in_memory(monkeypatch, tmp_path):

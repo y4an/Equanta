@@ -43,7 +43,8 @@ def render(summary: Summary | None, cfg: Config, *, nonce: str, csrf: str, accou
       <h2 id="d-h" class="mt-24">Last {cfg.usage.recent_days} days.</h2>
       <p class="lead">One row a day, newest first. Days run on UTC.</p>
       {_days(summary)}
-      <p class="small muted mt-16">Counts only: no listing text, names, emails, addresses or account ids are stored. Rows older than {plural(cfg.usage.keep_months, "month")} are deleted.</p>"""
+      <p class="small muted mt-16">Counts only: no listing text, names, emails, addresses or account ids are stored. Rows older than {plural(cfg.usage.keep_months, "month")} are deleted.</p>
+      <p class="small muted mt-8">The server errors above are only a count. The hosting provider's logs are the full record of what went wrong.</p>"""
     body = f"""<section class="phead" data-enter aria-labelledby="u-h">
   <div class="wrap">
     <span class="label fade">Settings</span>

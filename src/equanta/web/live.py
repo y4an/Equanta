@@ -161,7 +161,9 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
         used_once=SupabaseUsedOnce(rest),
         account_remover=admin,  # deletes the sign-in user last, with the service key
         do_not_email=SupabaseDoNotEmail(rest),  # keys of people who unsubscribed; see the secret note above
-        counters=SiteCounters(SupabaseCounters(rest), cfg.usage.keep_months),  # daily numbers for the Usage page
+        # daily numbers for the Usage page, over their own short-timeout connection
+        counters=SiteCounters(SupabaseCounters(Rest(s["SUPABASE_URL"], s["SUPABASE_SERVICE_ROLE_KEY"],
+                                                    cfg.usage.timeout_seconds)), cfg.usage.keep_months),
     )
 
 

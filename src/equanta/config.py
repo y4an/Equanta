@@ -185,6 +185,7 @@ class UsageSettings:
 
     keep_months: int  # whole months of counts kept; older rows are deleted
     recent_days: int  # days in the Usage page's daily table
+    timeout_seconds: int  # wait for one counter database call
 
 
 @dataclass(frozen=True)
@@ -402,7 +403,7 @@ def parse_config(data: dict) -> Config:
 
 def _usage(data: dict) -> UsageSettings:
     u = _section(data, "usage", UsageSettings)
-    for key in UsageSettings.__dataclass_fields__:
+    for key in ("keep_months", "recent_days", "timeout_seconds"):
         v = getattr(u, key)
         if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
             raise ConfigError(f"usage.{key} must be a whole number above 0")

@@ -12,6 +12,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+from .failure import failure_text
+
 _LOG = logging.getLogger(__name__)
 
 KINDS = ("screen", "sign_in_ok", "sign_in_failed", "early_access_signup", "account_deleted", "error_5xx")
@@ -76,13 +78,7 @@ class SiteCounters:
         try:
             self.store.bump(today.isoformat(), kind, oldest_day(today, self.keep_months).isoformat())
         except Exception as exc:  # type, status and code only: never a message that could hold a value
-            parts = [type(exc).__name__]
-            status, code = getattr(exc, "status", None), getattr(exc, "code", None)
-            if isinstance(status, int) and not isinstance(status, bool):
-                parts.append(f"status {status}")
-            if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_]{1,20}", code):
-                parts.append(f"code {code}")
-            _LOG.warning("counter failed: %s", " ".join(parts))
+            _LOG.warning("counter failed: %s", failure_text(exc))
 
     def rows(self, since: str) -> list[tuple[str, str, int]]:
         return self.store.rows(since)
