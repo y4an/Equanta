@@ -991,8 +991,8 @@ def test_listing_page_has_sba_notes():
     r = build([(fields, {})])[0]
     html = listing.render(1, 1, r, DEFAULT, TODAY, **KW)
     sec = text(section(html, "SBA 7(a) notes"))
-    assert "A quality of earnings report will be required" in sec
-    assert "An independent appraisal will be required" in sec
+    assert "SBA requires a quality of earnings report when a new owner buys at" in sec
+    assert "SBA requires an independent business valuation above" in sec
     assert sba_footer(DEFAULT) in sec
     for n in sba_notes(r, DEFAULT):
         assert n.text in sec

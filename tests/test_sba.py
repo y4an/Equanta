@@ -91,49 +91,67 @@ def test_appraisal_threshold_must_be_below_qoe_threshold():
 # --- thresholds ---
 
 def test_quality_of_earnings_at_exactly_three_million():
-    assert "A quality of earnings report will be required" in find(texts(3_000_000), "quality of earnings")
-    assert "will be required" not in find(texts(2_999_999), "quality of earnings")
-    assert "will be required" in find(texts(3_000_001), "quality of earnings")
+    assert ("SBA requires a quality of earnings report when a new owner buys at $3,000,000 or more."
+            in find(texts(3_000_000), "quality of earnings"))
+    assert "SBA requires" not in find(texts(2_999_999), "quality of earnings")
+    assert "SBA requires" in find(texts(3_000_001), "quality of earnings")
 
 
 def test_appraisal_at_exactly_350k():
-    assert "An independent appraisal will be required" in find(texts(350_001), "appraisal")
+    assert "SBA requires an independent business valuation above $350,000." in find(texts(350_001), "business valuation")
     at = find(texts(350_000), "appraisal")
-    assert "will be required" not in at and "own valuation" in at
-    assert "will be required" not in find(texts(100_000), "appraisal")
+    assert "SBA requires" not in at and "own valuation" in at
+    assert "SBA requires" not in find(texts(100_000), "appraisal")
 
 
 def test_thresholds_come_from_config():
     cfg = replace(SPEC, sba=replace(SPEC.sba, qoe_price_threshold=500_000, appraisal_price_threshold=100_000))
-    assert "will be required" in find(texts(500_000, cfg), "quality of earnings")
-    assert "will be required" not in find(texts(499_999, cfg), "quality of earnings")
-    assert "will be required" in find(texts(100_001, cfg), "appraisal")
+    assert "SBA requires" in find(texts(500_000, cfg), "quality of earnings")
+    assert "SBA requires" not in find(texts(499_999, cfg), "quality of earnings")
+    assert "SBA requires" in find(texts(100_001, cfg), "business valuation")
     assert "$500,000" in find(texts(499_999, cfg), "quality of earnings")
 
 
 def test_n_a_price_gets_one_plain_line_and_no_threshold_claims():
     t = texts(None)
     assert find(t, "price is missing")
-    assert not any("will be required" in x for x in t)
+    assert not any("SBA requires" in x for x in t)
 
 
 # --- the other checks ---
 
 def test_down_payment_against_the_minimum():
-    ok = find(texts(), "down payment of")
-    assert "20%" in ok and "10%" in ok and "meets" in ok
+    assert find(texts(), "down payment") == (
+        "Your down payment is 20% of the price. SBA wants at least 10% of the total project cost "
+        "(price plus working capital and fees) as equity, so check the full amount with your lender.")
     low = replace(SPEC, assumptions=replace(SPEC.assumptions, down_payment=0.05))
-    t = find(texts(600_000, low), "down payment of")
-    assert "5%" in t and "below" in t
+    t = find(texts(600_000, low), "down payment")
+    assert "5%" in t and "below" in t and "as equity" in t and "in cash" not in t
     exact = replace(SPEC, assumptions=replace(SPEC.assumptions, down_payment=0.10))
-    assert "meets" in find(texts(600_000, exact), "down payment of")
+    assert "10% of the price" in find(texts(600_000, exact), "down payment")
 
 
 def test_dscr_against_the_minimum():
     t = find(texts(), "DSCR")
-    assert "1.58" in t and "1.25" in t and "meets" in t and "historical" in t
+    assert t.startswith("Equanta's DSCR here is 1.58 (SDE minus a manager's salary, over debt service). ")
+    assert "at least 1.25 when buying a business" in t and "(EBITDA)" in t and "the lender's figure can differ" in t
+    assert "a seller note counts too unless it takes no payments for the life of the SBA loan." in t
     weak = find(texts(sde=90_000), "DSCR")  # 0.13 under the spec formulas
-    assert "0.13" in weak and "below" in weak and "historical" in weak
+    assert "is 0.13 (" in weak and "meets" not in weak and "below" not in weak
+
+
+def test_dscr_line_is_always_info_and_never_pass_or_fail():
+    for kw in ({}, {"sde": 90_000}):
+        r = score_listing(listing(**kw), SPEC)
+        assert [n.kind for n in sba_notes(r, SPEC) if "DSCR" in n.text] == ["info"]
+    assert all(n.kind == "info" for n in sba_notes(score_listing(listing(), SPEC), SPEC)[:2])
+
+
+def test_dscr_line_says_when_the_seller_note_is_left_out():
+    left_out = "This DSCR leaves out the seller note's payments."
+    assert SPEC.seller_note.include_in_dscr is False and left_out in find(texts(), "DSCR")
+    cfg = replace(SPEC, seller_note=replace(SPEC.seller_note, include_in_dscr=True))
+    assert left_out not in find(texts(cfg=cfg), "DSCR")
 
 
 def test_dscr_unknown_or_no_debt():
@@ -144,9 +162,14 @@ def test_dscr_unknown_or_no_debt():
 
 def test_seller_and_seller_note_lines():
     t = texts()
-    assert find(t, "employee") == "The seller can't stay on as an employee; consulting is capped at 24 months."
-    assert find(t, "seller note") == (
-        "A seller note counts toward your down payment only if it takes no payments for the life of the SBA loan.")
+    assert find(t, "consult") == (
+        "On a full sale to a new owner, the seller can't stay on as an owner, officer, director or employee; "
+        "they may consult for up to 24 months in total. A partial buyout follows different rules.")
+    assert find(t, "required equity") == (
+        "A seller note counts toward SBA's required equity only if it takes no payments for the life of the SBA loan, "
+        "and then for no more than half of it. Equanta models a 2-year standby, which doesn't qualify.")
+    cfg = replace(SPEC, seller_note=replace(SPEC.seller_note, standby_years=3))
+    assert "a 3-year standby" in find(texts(cfg=cfg), "required equity")
 
 
 def test_term_against_the_cap():
@@ -174,8 +197,8 @@ def test_memo_has_the_section_before_the_red_flags():
     cfg = SPEC
     memo = render_memo(1, 1, score_listing(listing(asking_price=3_500_000, sde=1_200_000, revenue=4_000_000), cfg), cfg)
     assert "## SBA 7(a) notes" in memo
-    assert "A quality of earnings report will be required" in memo
-    assert "An independent appraisal will be required" in memo
+    assert "SBA requires a quality of earnings report when a new owner buys at" in memo
+    assert "SBA requires an independent business valuation above" in memo
     assert sba_footer(cfg) in memo
     assert memo.index("## Score breakdown") < memo.index("## SBA 7(a) notes") < memo.index("## Red flags to verify")
 

@@ -32,23 +32,28 @@ def sba_footer(cfg: Config) -> str:
 
 def _down_payment(cfg: Config) -> SbaNote:
     have, need = cfg.assumptions.down_payment, cfg.sba.min_equity_injection
-    base = f"SBA wants at least {need:.0%} of the total project cost in cash, which can be more than the price"
+    base = f"SBA wants at least {need:.0%} of the total project cost as equity, which can be more than the price"
     if have >= need:
-        return SbaNote("ok", f"Your down payment of {have:.0%} meets the {need:.0%} minimum. {base}.")
+        return SbaNote("info", f"Your down payment is {have:.0%} of the price. SBA wants at least {need:.0%} of the total "
+                               "project cost (price plus working capital and fees) as equity, so check the full amount with your lender.")
     return SbaNote("check", f"Your down payment of {have:.0%} is below the {need:.0%} minimum. {base}, "
                             "and an outside buyer can't have it reduced.")
 
 
 def _dscr(r: ScoreResult, cfg: Config) -> SbaNote:
     m, need = r.metrics, cfg.sba.min_dscr
-    tail = "SBA looks at past earnings, not projections, and counts all the loan payments for the purchase."
     if m.dscr is None:
         if m.notes.get("dscr") == "no debt":
             return SbaNote("info", f"No loan is modelled, so there is no DSCR to check against SBA's {need:g} minimum.")
         return SbaNote("info", f"DSCR can't be checked against SBA's {need:g} minimum because it can't be worked out here.")
-    if m.dscr >= need:
-        return SbaNote("ok", f"DSCR {m.dscr:.2f} meets the {need:g} minimum SBA uses for buying a business (historical). {tail}")
-    return SbaNote("check", f"DSCR {m.dscr:.2f} is below the {need:g} minimum SBA uses for buying a business (historical). {tail}")
+    text = (f"Equanta's DSCR here is {m.dscr:.2f} (SDE minus a manager's salary, over debt service). "
+            f"SBA asks the lender for at least {need:g} when buying a business, worked out from the business's past "
+            "earnings (EBITDA) after the lender's own adjustments, so the lender's figure can differ. "
+            "SBA counts all the loan payments for the purchase, and a seller note counts too unless it takes no "
+            "payments for the life of the SBA loan.")
+    if not cfg.seller_note.include_in_dscr:
+        text += " This DSCR leaves out the seller note's payments."
+    return SbaNote("info", text)
 
 
 def _price_notes(r: ScoreResult, cfg: Config) -> list[SbaNote]:
@@ -59,11 +64,11 @@ def _price_notes(r: ScoreResult, cfg: Config) -> list[SbaNote]:
     land = " If the price includes real estate, that part doesn't count toward this."
     out = []
     if price >= qoe:
-        out.append(SbaNote("check", f"A quality of earnings report will be required (price of {_money(qoe)} or more)." + land))
+        out.append(SbaNote("check", f"SBA requires a quality of earnings report when a new owner buys at {_money(qoe)} or more." + land))
     else:
         out.append(SbaNote("ok", f"SBA doesn't require a quality of earnings report below {_money(qoe)}."))
     if price > ap:
-        out.append(SbaNote("check", f"An independent appraisal will be required (price above {_money(ap)})." + land))
+        out.append(SbaNote("check", f"SBA requires an independent business valuation above {_money(ap)}." + land))
     else:
         out.append(SbaNote("ok", f"At {_money(ap)} or less the lender may do its own valuation instead of an independent appraisal."))
     return out
@@ -84,7 +89,11 @@ def sba_notes(r: ScoreResult, cfg: Config) -> list[SbaNote]:
         _down_payment(cfg),
         _dscr(r, cfg),
         *_price_notes(r, cfg),
-        SbaNote("info", f"The seller can't stay on as an employee; consulting is capped at {_months(s.seller_consultant_max_months)}."),
-        SbaNote("info", "A seller note counts toward your down payment only if it takes no payments for the life of the SBA loan."),
+        SbaNote("info", "On a full sale to a new owner, the seller can't stay on as an owner, officer, director or employee; "
+                        f"they may consult for up to {_months(s.seller_consultant_max_months)} in total. "
+                        "A partial buyout follows different rules."),
+        SbaNote("info", "A seller note counts toward SBA's required equity only if it takes no payments for the life of the "
+                        "SBA loan, and then for no more than half of it. "
+                        f"Equanta models a {cfg.seller_note.standby_years}-year standby, which doesn't qualify."),
         _term(cfg),
     ]
