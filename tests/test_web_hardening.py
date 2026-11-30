@@ -48,6 +48,12 @@ def test_permissions_denied_must_be_feature_names(bad):
         parse_config(data)
 
 
+def test_feature_names_may_hold_digits():
+    data = _data()
+    data["site"]["permissions_denied"] = ["camera", "ch-ua-model2", "web-share"]
+    assert parse_config(data).site.permissions_denied == ("camera", "ch-ua-model2", "web-share")
+
+
 def test_every_reply_has_the_extra_security_headers():
     b = Env(views=_RealViews()).browser()
     s = DEFAULT.site

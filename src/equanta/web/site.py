@@ -1003,7 +1003,7 @@ class _Site:
             return self.redirect("/?requested=1")
         email = self._valid_email(form.get("email", ""))
         if not email:
-            spaced = " " in form.get("email", "").strip()  # a typed space gets its own words
+            spaced = any(c.isspace() for c in form.get("email", "").strip())  # same test as the page script (/\s/)
             return self._marketing(req, error=EMAIL_SPACES if spaced else BAD_EMAIL, status=400)
         site = self.cfg.site
         keys = [_digest("early-address", self._client_address(req)), _digest("early-email", email), _digest("early-all")]

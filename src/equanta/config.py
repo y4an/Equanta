@@ -458,7 +458,7 @@ def analytics_path_ok(value) -> bool:
 
 _HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _SITE_PATH = re.compile(r"/(?:[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*)?")  # "/" or plain segments, nothing to break out of XML
-_FEATURE = re.compile(r"[a-z]+(?:-[a-z]+)*")  # a Permissions-Policy feature name: nothing to break out of a header
+_FEATURE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # a Permissions-Policy feature name: nothing to break out of a header
 _CONTACT = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+")  # one plain address, nothing to break out of HTML
 
 

@@ -263,9 +263,24 @@ def test_bad_addresses_are_refused_with_the_form_again(bad):
     b = env.browser()
     r = send(b, {"email": bad})
     assert r.status == 400 and "<h1>marketing</h1>" in r.body
-    why = site_mod.EMAIL_SPACES if " " in bad.strip() else site_mod.BAD_EMAIL  # a typed space gets its own words
+    why = site_mod.EMAIL_SPACES if any(c.isspace() for c in bad.strip()) else site_mod.BAD_EMAIL  # any space inside gets its own words, like the page script
     assert SEEN[-1]["error"] == why and SEEN[-1]["state"] == ""
     assert store.all() == []
+
+
+@pytest.mark.parametrize("spaced", ["a b@c.com", "a@b c.com", " a b@c.com ", "a\tb@c.com", "a\nb@c.com"])
+def test_an_address_with_a_space_gets_the_no_spaces_message(spaced):
+    env, store = make()
+    r = send(env.browser(), {"email": spaced})
+    assert r.status == 400 and SEEN[-1]["error"] == site_mod.EMAIL_SPACES == "Enter an email address without spaces."
+    assert store.all() == []
+
+
+@pytest.mark.parametrize("plain", ["", "   ", "plain", "a@b"])
+def test_an_address_without_a_space_keeps_the_general_message(plain):
+    env, store = make()
+    assert send(env.browser(), {"email": plain}).status == 400
+    assert SEEN[-1]["error"] == site_mod.BAD_EMAIL
 
 
 def test_a_missing_email_field_is_refused():
