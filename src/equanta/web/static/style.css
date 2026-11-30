@@ -467,6 +467,8 @@ textarea.txt { padding: 12px; min-height: 108px; width: 100%; resize: vertical; 
   .row .scores { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .row .scores > * { display: grid; gap: 6px; }
 }
+/* phones: the verdict drops under the name so the name gets the row */
+@media (max-width: 639px) { .row { grid-template-columns: 28px 1fr; grid-template-areas: "rank main" ". c-verdict" ". scores" ". nums"; padding: 16px 12px; } .row .c-verdict { grid-area: c-verdict; justify-self: start; } }
 @media (min-width: 1024px) { .row .scores, .row .nums { display: contents; } }
 
 /* ---------- Listing ---------- */
@@ -650,6 +652,7 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .tbl th { font-size: .8125rem; font-weight: 500; color: var(--g600); }
 .tbl td.num, .tbl th.r { text-align: right; }
 .tblwrap { overflow-x: auto; }
+.tblwrap:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .setcards { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 @media (max-width: 1023px) { .setcards { grid-template-columns: 1fr; } }
 .setcard { border: 1px solid var(--ink); border-radius: var(--r-lg); padding: 24px; display: grid; gap: 16px; align-content: start; background: #fff; }
