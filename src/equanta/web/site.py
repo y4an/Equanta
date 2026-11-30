@@ -39,7 +39,7 @@ from .views.common import DELETE_ACCOUNT_PHRASE, plural
 from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
                            MemoryEarlyAccess, tag_ok, unsubscribe_key)
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
-from .counters import MemoryCounterStore, SiteCounters
+from .counters import MemoryCounterStore, SiteCounters, since_day, summarize
 from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
@@ -422,6 +422,7 @@ class _Site:
             (re.compile(r"/connect/mac"), {"GET": self.connect_page, "POST": self.connect_approve}, True),
             (re.compile(r"/export"), {"GET": self.export}, True),
             (re.compile(r"/settings/early-access\.csv"), {"GET": self.early_access_csv}, True),
+            (re.compile(r"/settings/usage"), {"GET": self.usage_page}, True),
             (re.compile(r"/signin"), {"GET": self.signin_page, "POST": self.signin}, False),
             (re.compile(r"/signin/google"), {"POST": self.google_start}, False),
             (re.compile(r"/auth/callback"), {"GET": self.google_callback}, False),
@@ -1073,6 +1074,20 @@ class _Site:
         name = f"equanta-early-access-{self.today()}.csv"
         return _Out(200, out.getvalue().encode("utf-8"), "text/csv; charset=utf-8",
                     headers=[("Content-Disposition", f'attachment; filename="{name}"')])
+
+    def usage_page(self, req: _Req) -> _Out:
+        if not self.is_owner(*req.user):  # the same page as an address that does not exist
+            return self.not_found(req)
+        today, recent = self.counters.today(), self.cfg.usage.recent_days
+        try:
+            summary = summarize(self.counters.rows(since_day(today, recent).isoformat()), today, recent)
+        except Exception as exc:  # the page says the counts can't be read; the log line has type, status and code only
+            _LOG.warning("usage counts unreadable: %s", _failure(exc))
+            summary, status = None, 502
+        else:
+            status = 200
+        page = self.views.usage.render(summary, self.cfg, nonce=req.nonce, csrf=req.csrf, account=req.user[1], tag=self.tag)
+        return self.html(page, status)
 
     # --- sign-in ---
 

@@ -70,6 +70,14 @@ def _settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account
                  + ('<a href="/settings/early-access.csv">list</a>' if owner else ""))
 
 
+USAGE_SEEN: list[dict] = []
+
+
+def _usage(summary, cfg, *, nonce, csrf, account, tag=""):
+    USAGE_SEEN.append({"summary": summary, "account": account})
+    return _page("usage", nonce, csrf, account)
+
+
 def _signin(*, error="", google=True, csrf, nonce):
     return _page("signin", nonce, csrf, "", f"<p>google={google}</p><p class='error'>{error}</p>")
 
@@ -86,7 +94,7 @@ def fake_views(**over):
     ns = dict(home=SimpleNamespace(render=_home), portfolio=SimpleNamespace(render=_portfolio),
               listing=SimpleNamespace(render=_listing), settings=SimpleNamespace(render=_settings),
               signin=SimpleNamespace(render=_signin), marketing=SimpleNamespace(render=_marketing),
-              privacy=SimpleNamespace(render=_privacy))
+              privacy=SimpleNamespace(render=_privacy), usage=SimpleNamespace(render=_usage))
     ns.update({k: SimpleNamespace(render=v) for k, v in over.items()})
     return SimpleNamespace(**ns)
 
