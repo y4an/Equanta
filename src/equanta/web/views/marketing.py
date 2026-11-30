@@ -76,7 +76,7 @@ def _nav(*, page: str) -> str:
         return _nav_signed_in(who)
     # On the home page the words go to its sections; on /privacy they go back to them.
     base = "" if page == "home" else "/"
-    words = (("lender", "Lender"), ("verdicts", "Verdicts"), ("math", "Score"), ("limits", "Limits"))
+    words = (("lender", "Lender"), ("verdicts", "Verdicts"), ("limits", "Limits"), ("math", "Score"))  # page order
     links = "".join(f'<a class="nav__link" href="{base}#{key}">{label}</a>' for key, label in words)
     action = "#access-hero" if page == "home" else "/#access-hero"
     return f"""<header class="nav nav--centre">
@@ -212,9 +212,9 @@ def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:
       <h1 id="hero-h">Is this business worth a call?</h1>
       <p class="hero__lead">Equanta checks a listing's stated numbers: price against earnings, whether earnings after a manager's pay cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.</p>
       <p class="hero__lead">No listings to sell. No seller pays us. It takes the seller's numbers as stated and can't see the real books.</p>
-      <p class="hero__lead hero__for">{AVAILABLE_ON if screening else AVAILABLE_OFF}</p>
       <div class="hero__form">
         {form}
+        <p class="hero__lead hero__for">{AVAILABLE_ON if screening else AVAILABLE_OFF}</p>
         <p class="hero__statement">{STATEMENT} <a class="link hero__math" href="#math">See how the score works</a></p>
       </div>
     </div>
@@ -683,9 +683,9 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics
                     foot=footer(close=_close(csrf=csrf, state=state, error=close_error)), analytics=analytics)
 
 
-def notice_page(*, nonce: str, title: str, text: str, links: list[tuple[str, str]]) -> str:
+def notice_page(*, nonce: str, title: str, text: str, links: list[tuple[str, str]], heading: str = "") -> str:
     """A short page (an error or a refusal) in the public shell: the same bar and footer as /privacy, a
-    heading, one plain sentence and the ways out. `links` are (escaped address, words); the first is the
+    heading (the title unless `heading` is given), one plain sentence and the ways out. `links` are (escaped address, words); the first is the
     main button."""
     buttons = "".join(
         f'<a class="btn{" btn--primary" if i == 0 else " btn--line"}" href="{href}">{e(label)}</a>'
@@ -693,7 +693,7 @@ def notice_page(*, nonce: str, title: str, text: str, links: list[tuple[str, str
     main = f"""<main id="top" class="doc">
   <section class="doc__page" aria-labelledby="notice-h">
     <div class="wrap doc__wrap">
-      <h1 id="notice-h">{e(title)}</h1>
+      <h1 id="notice-h">{e(heading or title)}</h1>
       <p class="t-lead">{e(text)}</p>
       <p class="doc__actions">{buttons}</p>
     </div>

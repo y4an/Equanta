@@ -591,3 +591,26 @@ def test_mock_panels_show_the_apps_own_words(results, home):
     assert "No risk flags from the listing's own numbers." in t and "No sources yet." in t
     assert gift.flags[1] in t  # "Only 2 years in business (under 3)"
     assert "Portfolio" in t and "Saved listings" not in t
+
+
+def test_early_access_error_lines_use_the_final_microcopy():
+    from equanta.web import site as site_mod
+    assert site_mod.BAD_EMAIL == "That email address doesn't look right. Check it and try again."
+    assert site_mod.EMAIL_BUSY == "Too many tries. Please wait a few minutes and try again."
+    assert site_mod.EARLY_DOWN == "We couldn't save that just now. Please try again in a minute."
+
+
+def test_nav_words_follow_the_section_order(home):
+    nav = re.search(r'<nav class="nav__links".*?</nav>', home, flags=re.S).group(0)
+    keys = [k for k in re.findall(r'href="#([a-z-]+)"', nav) if k != "access-hero"]
+    ids = re.findall(r'<section[^>]*\bid="([^"]+)"', home)
+    assert keys == ["lender", "verdicts", "limits", "math"]
+    assert [ids.index(k) for k in keys] == sorted(ids.index(k) for k in keys)
+
+
+def test_the_availability_line_sits_just_below_the_email_form(home):
+    for screening in (True, False):
+        hero = section(page(screening=screening), "hero")
+        line = marketing.AVAILABLE_ON if screening else marketing.AVAILABLE_OFF
+        assert hero.count(line) == 1
+        assert hero.index("</form>") < hero.index(line) < hero.index("hero__statement")
