@@ -51,7 +51,7 @@ def _head(title: str, *, nonce: str, csrf: str) -> str:
     return f"""<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Equanta: {e(title)}</title>
+<title>{e(title)} · Equanta</title>
 <meta name="csrf" content="{e(csrf)}">
 <meta name="robots" content="noindex">
 {ICON_LINKS}
@@ -84,6 +84,11 @@ def account_menu(account: str, csrf: str, owner: bool) -> str:
       </div>"""
 
 
+def sheet_usage(owner: bool) -> str:
+    """Usage in the phone menu for the owner (the avatar menu that holds it is hidden there)."""
+    return '<a class="nav__link nav__sheet-usage" href="/settings/usage">Usage</a>' if owner else ""
+
+
 def sheet_sign_out(csrf: str) -> str:
     """Sign out inside the phone menu (the avatar is hidden there)."""
     return (f'<form class="nav__sheet-out" method="post" action="/signout"><input type="hidden" name="csrf" value="{e(csrf)}">'
@@ -104,6 +109,7 @@ def _nav(current: str, account: str, tag: str, csrf: str) -> str:
     <nav class="nav__links" id="menu" aria-label="Main">
       {links}
       {sheet_pill}
+      {sheet_usage(owner)}
       {sheet_sign_out(csrf)}
     </nav>
     <div class="nav__right">

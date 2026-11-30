@@ -4,7 +4,7 @@ import logging
 
 import pytest
 
-from conftest import DEFAULT
+from conftest import DEFAULT, leaks_key
 from equanta.web.supabase import RestError, SupabaseUsedOnce
 from equanta.web.used_once import MemoryUsedOnce
 from test_site_connect import Env, approve
@@ -159,7 +159,7 @@ def test_a_failing_list_makes_no_key_and_shows_a_plain_error(caplog):
     with caplog.at_level(logging.WARNING):
         r = approve(me)
     assert r.status == 502 and "Connecting is unavailable" in r.body and "Nothing was approved" in r.body
-    assert 'name="key"' not in r.body and "eq_" not in r.body and "127.0.0.1" not in r.csp
+    assert 'name="key"' not in r.body and not leaks_key(r.body) and "127.0.0.1" not in r.csp
     assert env.keys.list("alice") == []
     assert "SECRET-DB-DETAIL" not in r.body and "SECRET-DB-DETAIL" not in caplog.text
     assert "RestError status 503 code PGRST000" in caplog.text
@@ -181,7 +181,7 @@ def test_a_list_that_cleans_up_but_cannot_insert_makes_no_key(caplog):
         r = approve(me)
     assert [c[0] for c in rest.calls] == ["DELETE"] and rest.tried_post  # the clean-up ran, then the insert failed
     assert r.status == 502 and "Connecting is unavailable" in r.body
-    assert 'name="key"' not in r.body and "eq_" not in r.body
+    assert 'name="key"' not in r.body and not leaks_key(r.body)
     assert env.keys.list("alice") == []
     assert "RestError status 500 code XX000" in caplog.text
 

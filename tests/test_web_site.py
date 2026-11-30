@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import DEFAULT
+from conftest import DEFAULT, leaks_key
 from equanta import portfolio
 from equanta.report import DISCLAIMER
 from equanta.store import MemoryStore
@@ -78,8 +78,8 @@ def _usage(summary, cfg, *, nonce, csrf, account, tag=""):
     return _page("usage", nonce, csrf, account)
 
 
-def _signin(*, error="", google=True, csrf, nonce):
-    return _page("signin", nonce, csrf, "", f"<p>google={google}</p><p class='error'>{error}</p>")
+def _signin(*, error="", google=True, email="", csrf, nonce):
+    return _page("signin", nonce, csrf, "", f"<p>google={google}</p><p class='error'>{error}</p><p class='typed'>{email}</p>")
 
 
 def _marketing(*, csrf, nonce, state="", error=""):
@@ -672,7 +672,7 @@ def test_a_key_that_fails_to_save_is_never_shown(env):
     e.keys.add = Down().add
     b = e.signed_in()
     r = b.post("/settings/keys", {"label": "x"})
-    assert r.status == 502 and "newkey=eq_" not in r.body and "eq_" not in r.body.replace("eq_csrf", "")
+    assert r.status == 502 and not leaks_key(r.body)
 
 
 def test_key_label_is_cleaned_and_capped(env, me):
@@ -1407,6 +1407,37 @@ def test_a_locked_signin_with_the_real_page_renders_the_message():
     assert r.status == 429 and "Too many tries." in r.body and 'name="password"' in r.body
 
 
+ODD_EMAIL = 'a"><b>x</b>@x.test'
+ODD_ESCAPED = "a&quot;&gt;&lt;b&gt;x&lt;/b&gt;@x.test"
+SECRET_PASSWORD = "Pw-never-echoed-4417"
+
+
+def _echo_is_safe(r):
+    assert f'value="{ODD_ESCAPED}"' in r.body and ODD_EMAIL not in r.body and "<b>x</b>" not in r.body
+    assert SECRET_PASSWORD not in r.body
+
+
+def test_a_refused_signin_403_echoes_the_email_escaped_and_never_the_password():
+    from equanta.web.site import _RealViews
+    auth = MemoryAuth(ODD_EMAIL, SECRET_PASSWORD, user_id="alice", ttl_seconds=100)
+    e = Env(auth=auth, views=_RealViews(), allowed_users={"someone-else@mail.test"})
+    r = e.browser().login(email=ODD_EMAIL, password=SECRET_PASSWORD)
+    assert r.status == 403
+    _echo_is_safe(r)
+
+
+def test_a_locked_signin_429_echoes_the_email_escaped_and_never_the_password():
+    from equanta.web.site import _RealViews
+    clock = Clock()
+    auth = CountingAuth(clock=clock)
+    e = Env(auth=auth, clock=clock, views=_RealViews())
+    b = e.browser()
+    wrong(b, MAX, email=ODD_EMAIL)
+    r = b.login(email=ODD_EMAIL, password=SECRET_PASSWORD)
+    assert r.status == 429 and "Too many tries." in r.body
+    _echo_is_safe(r)
+
+
 def test_google_sign_in_is_not_counted_as_a_password_try():
     e, auth = limited_env()
     b = e.browser()
@@ -1978,3 +2009,13 @@ def test_google_used_link_says_expired_or_used(goog):
 def test_signin_failure_page_keeps_the_form_and_the_way_back(env):
     r = env.browser().post("/signin", {"email": EMAIL, "password": "wrong", "keep": "0"})
     assert r.status == 401 and "do not match" in r.body and "eq_at" not in r.set_cookies.__str__()
+
+
+def test_a_wrong_password_hands_the_email_back_and_never_the_password(env):
+    r = env.browser().post("/signin", {"email": EMAIL, "password": "wrong-pass-9", "keep": "0"})
+    assert r.status == 401 and f"<p class='typed'>{EMAIL}</p>" in r.body
+    assert "wrong-pass-9" not in r.body and PASSWORD not in r.body
+
+
+def test_a_fresh_sign_in_page_has_no_email_to_hand_back(env):
+    assert "<p class='typed'></p>" in env.browser().get("/signin").body

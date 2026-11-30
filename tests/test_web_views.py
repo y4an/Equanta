@@ -116,7 +116,7 @@ def test_escape_helper():
 def test_layout_shell():
     out = layout.page("A <title>", "home", "<p>body</p>", nonce=NONCE, csrf=CSRF, account="you@mail.test", tag="Local preview")
     assert out.startswith("<!doctype html>")
-    assert "<title>Equanta: A &lt;title&gt;</title>" in out
+    assert "<title>A &lt;title&gt; · Equanta</title>" in out
     assert f'<meta name="csrf" content="{CSRF}">' in out
     assert '<link rel="stylesheet" href="/static/style.css">' in out
     assert f'<script src="/static/app.js" defer nonce="{NONCE}"></script>' in out

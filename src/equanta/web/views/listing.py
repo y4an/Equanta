@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from ...changes import nice_date, pieces
 from ...config import Config
 from ...glance import glance
+from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
 from ...models import FIELDS, Issue, ScoreResult
 from ...page import FIELD_NAMES
@@ -18,6 +19,7 @@ from ...portfolio import STATUSES, safe_url
 from ...ratings import NOT_RATED, footnote
 from ...report import dscr_text, money
 from ...research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
+from ...seller_email import HEADING as ASK_HEADING, email_body
 from ...stress import stress_cell, stress_sentence
 from ...verdict import verdict, verdict_sources
 from .common import (badge_chip, e, exact, icon, notice as notice_html, plural, recent_badges, score_text,
@@ -170,6 +172,36 @@ def _flags(r: ScoreResult) -> str:
     lis = "".join(f'<li>{icon("alert")}<span>{e(f)}</span></li>' for f in flags)
     return (f'<section class="flagbox" aria-labelledby="rf"><h2 id="rf">Red flags <span class="tag">{plural(len(flags), "flag")}</span></h2>'
             f'<p class="small">Check each one with the seller before going further.</p><ul>{lis}</ul></section>')
+
+
+def _haircut(r: ScoreResult, cfg: Config) -> str:
+    # SDE cut by each step; display only
+    t = haircut_table(r, cfg)
+    lead = f'<h2 id="hc">{e(HAIRCUT_HEADING)}</h2><p class="measure">{e(HAIRCUT_EXPLAIN)}</p>'
+    if not t.rows:
+        body = f'<p class="small muted mt-12">n/a: {e(t.reason)}.</p>'
+    else:
+        head = "".join(
+            f'<th scope="col" class="r">{e(h)}</th>' if i else f'<th scope="col">{e(h)}</th>'
+            for i, h in enumerate(headers(cfg)))
+        rows = "".join(
+            "<tr>" + "".join(f'<td class="num">{e(c)}</td>' if i else f"<td>{e(c)}</td>"
+                             for i, c in enumerate(cells(row))) + "</tr>"
+            for row in t.rows)
+        body = ('<div class="tblwrap mt-12" tabindex="0" role="region" aria-label="Earnings cut table, scrolls sideways">'
+                f'<table class="tbl"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
+                + (f'<p class="small muted mt-12">{e(t.debt_note)}.</p>' if t.debt_note else '')
+                + '<p class="small muted mt-12">Display only; it never changes a score.</p>')
+    return f'<section class="card mt-24" aria-labelledby="hc">{lead}{body}</section>'
+
+
+def _questions(r: ScoreResult) -> str:
+    # a plain email from the red flags; the copy button in app.js reads the element it names
+    return (f'<section class="card mt-24" aria-labelledby="sq"><h2 id="sq">{e(ASK_HEADING)}</h2>'
+            '<p class="measure">A plain email you can edit and send. It uses only the red flags above.</p>'
+            f'<pre id="seller-email" class="emailbox">{e(email_body(r))}</pre>'
+            '<div class="btn-row mt-12"><button class="btn btn--secondary" type="button" data-copy="seller-email">'
+            f'{icon("copy")}Copy as email</button></div></section>')
 
 
 # --- accordions -------------------------------------------------------------------------
@@ -419,7 +451,7 @@ def _cushion(r: ScoreResult, cfg: Config) -> str:
     facts = ""
     if gauge and m.total_debt_service is not None and m.manager_salary is not None:
         facts = (f'<p class="small muted mt-8">Loan payments are {money(m.total_debt_service)} a year; '
-                 f'a replacement manager costs {money(m.manager_salary)}. DSCR {e(dscr_text(r))}.</p>')
+                 f'a replacement manager costs {money(m.manager_salary)}. Loan cover (DSCR) {e(dscr_text(r))}.</p>')
     return (f'<section class="card" aria-labelledby="sx"><h2 id="sx">Earnings cushion</h2>'
             f'<p class="measure">{e(s)} Display only; it never changes a score.</p>{gauge}{facts}</section>')
 
@@ -473,6 +505,8 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
     <div>
       {glance_html}
       {_flags(r)}
+      {_haircut(r, cfg)}
+      {_questions(r)}
       {_numbers(r)}
       {_why(r, cfg, numbers)}
       {_research(r, numbers)}

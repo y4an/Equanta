@@ -58,4 +58,4 @@ def render(summary: Summary | None, cfg: Config, *, nonce: str, csrf: str, accou
     {inner}
   </div>
 </section>"""
-    return page("how the site is used", "settings", body, nonce=nonce, csrf=csrf, account=account, tag=tag)
+    return page("How the site is used", "settings", body, nonce=nonce, csrf=csrf, account=account, tag=tag)

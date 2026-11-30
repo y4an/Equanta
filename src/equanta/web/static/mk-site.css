@@ -296,6 +296,8 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
 .field__input:focus-visible { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-t2); }
 .field__input[aria-invalid="true"] { border-color: var(--red); }
 .access__btn { min-height: 48px; }
+/* a link to #access-hero or #access-close lands the form (or its thank-you) below the fixed bar */
+.access, .access--done { scroll-margin-top: calc(var(--nav) + 16px); }
 .field__error { font-size: 14px; font-weight: 500; color: var(--red); }
 .field__error:empty { display: none; }
 .access__note { font-size: 14px; color: var(--g700); }   /* body text, so 7:1 or more */
@@ -318,6 +320,25 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
   .hero .access__note { text-align: left; }
   .hero__statement { justify-content: flex-start; }
   .hero__form { justify-items: stretch; }
+  /* on a phone the hero is at least one screen but grows with its words, so on a short screen the last
+     lines (the disclaimer) are not pushed past the section's bottom edge into the next section */
+  main > .hero { height: auto; min-height: 100vh; min-height: 100svh; }
+  .hero > .wrap, .hero-text { height: auto; }
+  .hero-text { grid-template-rows: auto auto; }
+  .hero__window { max-height: 48px; overflow: hidden; } /* only a peek of the app window shows, as before */
+}
+
+
+/* small phones (320 to 400px wide, 640 to 670px tall): a tighter hero, so the form, its note and the
+   "Screening only, not financial advice." line all show without scrolling */
+@media (max-width: 400px) {
+  main > .hero { padding-top: calc(var(--nav) + 12px); }
+  .pill { margin-bottom: 12px; }
+  .hero h1 { font-size: 34px; }
+  .hero__lead { margin-top: 12px; font-size: 16px; line-height: 1.4; }
+  .hero__form { margin-top: 12px; gap: 6px; }
+  .hero .access__note { font-size: 13px; line-height: 1.4; }
+  .hero__statement { font-size: 13px; line-height: 1.35; }
 }
 
 /* ---------------------------------------------------------------- the lender's view: the number line, set large */
@@ -551,7 +572,7 @@ footer.closing > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto;
 /* wide, but never taller than the room left on one screen (370px = the close, links row and gaps) */
 .closing__word { font-size: min(31cqi, max(120px, calc((100svh - var(--padt) - var(--padb) - 370px) / .96))); font-weight: 500; letter-spacing: -.07em; line-height: .8; padding-bottom: .16em; white-space: nowrap; }
 .closing__row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gutter); row-gap: var(--s-5); padding-top: 20px; border-top: 1px solid rgba(255, 255, 255, .4); }
-.closing__nav { grid-column: 1 / span 4; display: flex; gap: 24px; align-items: start; }
+.closing__nav { grid-column: 1 / span 4; display: flex; flex-wrap: wrap; gap: 0 24px; align-items: start; } /* wraps: signed in there are five links */
 .closing__legal { grid-column: 7 / -1; display: grid; gap: 6px; font-size: 14px; color: #fff; }
 .closing__big { font-size: 18px; font-weight: 500; letter-spacing: -.02em; }
 .foot-link { position: relative; display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }
@@ -585,6 +606,9 @@ main.doc > .doc__page { height: auto; }
 .doc h1 { font-size: clamp(36px, 4.4vw, 64px); margin-bottom: var(--s-5); }
 .doc h2 { font-size: 24px; letter-spacing: -.025em; margin: var(--s-7) 0 var(--s-3); }
 .doc p + p { margin-top: var(--s-3); }
+.doc ul { display: grid; gap: var(--s-2); margin-top: var(--s-3); padding-left: 24px; list-style: disc; }
+.doc p + ul { margin-top: var(--s-3); }
+.doc ul + p { margin-top: var(--s-3); }
 .doc__meta { color: var(--g600); }
 .doc__back { margin-top: var(--s-7); }
 @media (max-width: 639px) { .doc__page { padding-top: calc(var(--nav) + var(--s-8)); } }

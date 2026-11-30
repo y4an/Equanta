@@ -16,7 +16,7 @@ shows its finished state, and nothing waits for a script.
 
 from ...report import DISCLAIMER
 from .common import chrome, e, mailto
-from .layout import MARK, STATEMENT, account_menu, footer_links, sheet_sign_out
+from .layout import MARK, STATEMENT, account_menu, footer_links, sheet_sign_out, sheet_usage
 from .seo import ICON_LINKS
 
 TITLE = "Equanta · Is this business worth a call?"
@@ -31,7 +31,7 @@ COPYRIGHT = "© 2026 Equanta"
 DONE_HEAD = "You're on the list."
 DONE_LINE = "We'll only email you about Equanta's early access and launch."
 FORM_NOTE = ("We'll email only about early access and launch, with an unsubscribe link in every email. "
-             "We never sell your email. No price yet.")
+             "We never sell your email. The product's price isn't set yet.")
 PLACEHOLDER = "Your email address"
 
 # The taste-skill deal for this page, kept in a comment at the top of <body>.
@@ -47,6 +47,11 @@ BOOT = (
     "d.classList.add('m-enter');setTimeout(function(){d.classList.add('m-enter-done')},700);"
     "d.classList.add('mo-js');setTimeout(function(){d.classList.add('mo-safe')},2500)"
 )
+
+
+# the bar's words, in page order; each matches its section's heading
+NAV_WORDS = (("lender", "How it checks"), ("verdicts", "What you get"), ("limits", "What it can't do"),
+             ("math", "How scoring works"))
 
 
 def _head(*, nonce: str, title: str, description: str, og_title: str, og_description: str) -> str:
@@ -76,7 +81,7 @@ def _nav(*, page: str) -> str:
         return _nav_signed_in(who)
     # On the home page the words go to its sections; on /privacy they go back to them.
     base = "" if page == "home" else "/"
-    words = (("lender", "Lender"), ("verdicts", "Verdicts"), ("limits", "Limits"), ("math", "Score"))  # page order
+    words = NAV_WORDS
     links = "".join(f'<a class="nav__link" href="{base}#{key}">{label}</a>' for key, label in words)
     action = "#access-hero" if page == "home" else "/#access-hero"
     return f"""<header class="nav nav--centre">
@@ -106,6 +111,7 @@ def _nav_signed_in(who) -> str:
     <a class="nav__logo" href="/" aria-label="Equanta, home">{MARK}<span>Equanta</span></a>
     <nav class="nav__links" id="menu" aria-label="Main">
       {links}
+      {sheet_usage(who.owner)}
       {sheet_sign_out(who.csrf)}
     </nav>
     <div class="nav__actions">
@@ -210,12 +216,12 @@ def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:
     <div class="hero__c">
       <p class="pill">Early access · For people buying a small business</p>
       <h1 id="hero-h">Is this business worth a call?</h1>
-      <p class="hero__lead">Equanta checks a listing's stated numbers: price against earnings, whether earnings after a manager's pay cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.</p>
+      <p class="hero__lead">Equanta checks a business-for-sale listing: price against earnings, whether earnings after a manager's pay cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.</p>
       <p class="hero__lead">No listings to sell. It takes the seller's numbers as stated and can't see the real books.</p>
       <div class="hero__form">
         {form}
-        <p class="hero__lead hero__for">{AVAILABLE_ON if screening else AVAILABLE_OFF}</p>
         <p class="hero__statement">{STATEMENT} <a class="link hero__math" href="#math">See how the score works</a></p>
+        <p class="hero__lead hero__for">{AVAILABLE_ON if screening else AVAILABLE_OFF}</p>
       </div>
     </div>
     {_hero_window()}
@@ -231,11 +237,11 @@ def _lender() -> str:
       <div class="split__text">
         <p class="lender__lead">A listing can look fine until you take out a manager's pay and the loan.</p>
         <p class="t-lead">This made-up plumbing listing shows $160,000 in the owner's yearly earnings (SDE): the seller's figure, before tax and before any loan payment. It's the seller's number, not cash in your pocket. Equanta takes it as stated and doesn't check add-backs (costs the seller says won't continue).</p>
-        <p class="t-lead">Equanta takes out a manager's pay and the yearly loan payments, using 20% down over 10 years at today's prime plus the highest spread that variable-rate, government-backed small-business loans (SBA 7(a)) allow (10.00% here). What's left covers the payments 1.54 times.</p>
+        <p class="t-lead">Equanta takes out a manager's pay and the yearly loan payments, using 20% down over 10 years at the bank base rate (prime) plus the highest spread that variable-rate, government-backed small-business loans (SBA 7(a)) allow (10.00% here). What's left covers the payments 1.54 times.</p>
         <p class="t-lead">Below 1.25 times, Equanta raises a red flag. That's our default, not a lender's rule. Ask your lender what theirs is.</p>
       </div>
       <ol class="numline split__visual">
-        <li class="numline__row"><span class="numline__k">SDE (owner's yearly earnings, as listed)</span> <span class="numline__v">$160,000</span></li>
+        <li class="numline__row"><span class="numline__k">Owner's yearly earnings (SDE), as listed</span> <span class="numline__v">$160,000</span></li>
         <li class="numline__row"><span class="numline__k">After paying a manager to run it ($72,000, assumed)</span> <span class="numline__v">$88,000</span></li>
         <li class="numline__row"><span class="numline__k">Yearly loan payments (estimated)</span> <span class="numline__v">$57,089 <small>a year</small></span></li>
         <li class="numline__row numline__row--end"><span class="numline__k">Earnings cover the payments (DSCR)</span> <span class="numline__v">1.54×</span></li>
@@ -289,7 +295,7 @@ def _verdicts() -> str:
     <div class="group">
       <h2 id="verdicts-h">Earnings that look too high get flagged.</h2>
       <div class="grid cols2 vhead">
-        <p class="cols2__a">This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, we flag anything over 50%, because the earnings may be overstated. Equanta holds both scores to 50 and shows the 90 it would have had. First thing to ask the seller for: the tax returns.</p>
+        <p class="cols2__a">This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, we flag anything over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 and shows the 90 it would have had. First thing to ask the seller for: the tax returns.</p>
         <p class="cols2__b">Every listing also gets one plain label, so you can see at a glance where to spend your time. Labels sort listings. They don't tell you to buy. Each one comes with a short memo: the numbers, the red flags and what to ask the seller.</p>
       </div>
       <ul class="vlabels mo-lt__type" data-moment="liquid-type" data-moment-opts='{{"strength": 0.8}}'>{rows}</ul>
@@ -309,7 +315,7 @@ def _verdicts() -> str:
                 <p class="flagbox__h"><span>Red flags</span><span class="flagbox__n">2 flags</span></p>
                 <p class="flagbox__sub">Check each one with the seller before going further.</p>
                 <ul>
-                  <li><span class="flagbox__ic">⚠</span>SDE (the owner's earnings) is 57% of revenue (over 50%; default limit), so multiple and DSCR (loan cover) may be inflated; scores capped at 50</li>
+                  <li><span class="flagbox__ic">⚠</span>The owner's earnings (SDE) are 57% of revenue (over 50%; default limit), so the price multiple and loan cover (DSCR) may be inflated; scores capped at 50</li>
                   <li><span class="flagbox__ic">⚠</span>Only 2 years in business (under 3)</li>
                 </ul>
               </div>
@@ -556,7 +562,7 @@ def _limits() -> str:
       <ul class="limits split__text">
         <li>It doesn't approve loans or value businesses. It shows the math so you know what to ask.</li>
         <li>It takes the seller's numbers as stated. It can't see the real books and doesn't check add-backs (costs the seller says won't continue).</li>
-        <li>Rates use today's prime plus the highest SBA 7(a) variable-rate spread. Your lender's quote may be lower or higher, and variable rates can rise.</li>
+        <li>Rates use prime plus the highest SBA 7(a) variable-rate spread. Your lender's quote may be lower or higher, and variable rates can rise.</li>
         <li>Use it on listing pages only.</li>
         <li>Not affiliated with the SBA.</li>
       </ul>
@@ -612,8 +618,8 @@ def footer(*, close: str = "", contact: str | None = None) -> str:
 def _close(*, csrf: str, state: str, error: str) -> str:
     return f"""<div class="closing__close" id="access">
       <div class="closing__head">
-        <h2 id="access-h">The listing broker is usually paid by the seller. Equanta isn't.</h2>
-        <p class="t-lead">Join the early-access list. No price yet.</p>
+        <h2 id="access-h">The listing broker is often paid by the seller. Equanta isn't.</h2>
+        <p class="t-lead">Join the early-access list. The product's price isn't set yet.</p>
       </div>
       {_form(key="close", csrf=csrf, state=state, error=error)}
     </div>"""

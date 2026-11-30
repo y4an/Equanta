@@ -14,7 +14,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-from conftest import DEFAULT
+from conftest import DEFAULT, leaks_key
 from equanta.login import DONE_PATH, Listener
 from equanta.web.auth import MemoryAuth
 from equanta.web.keys import MemoryKeyStore, authenticate, hash_key
@@ -177,7 +177,7 @@ def test_a_key_that_fails_to_save_is_never_shown(env, me):
         raise OSError("disk")
     env.keys.add = boom
     r = approve(me)
-    assert r.status == 500 and 'name="key"' not in r.body and "eq_" not in r.body
+    assert r.status == 500 and 'name="key"' not in r.body and not leaks_key(r.body)
     assert "127.0.0.1" not in r.csp  # the error page does not get the loopback allowance
 
 
@@ -221,7 +221,7 @@ def test_approving_twice_with_the_same_state_makes_one_key(env, me):
     assert first.status == 200 and KEY.search(first.body)
     again = approve(me)
     assert again.status == 409 and "Already approved. Run `equanta login` again." in again.body
-    assert 'name="key"' not in again.body and "eq_" not in again.body and "127.0.0.1" not in again.csp
+    assert 'name="key"' not in again.body and not leaks_key(again.body) and "127.0.0.1" not in again.csp
     assert len(env.keys.list("alice")) == 1
 
 
@@ -349,7 +349,7 @@ def test_two_approvals_at_the_same_moment_cannot_pass_the_key_limit(env, me):
 
     env.keys.add = racing_add
     r = approve(me)
-    assert r.status == 409 and "Too many keys" in r.body and 'name="key"' not in r.body and "eq_" not in r.body
+    assert r.status == 409 and "Too many keys" in r.body and 'name="key"' not in r.body and not leaks_key(r.body)
     assert "127.0.0.1" not in r.csp
     labels = [label for _, label, _ in env.keys.list("alice")]
     assert len(labels) == limit and "Mac (2026-11-27)" not in labels  # this request's key was revoked again
@@ -391,3 +391,9 @@ def test_a_key_under_the_limit_is_kept_after_the_second_check(env, me):
     r = approve(me)
     assert r.status == 200 and KEY.search(r.body)
     assert len(env.keys.list("alice")) == DEFAULT.site.keys_max
+
+
+def test_key_check_ignores_nonces_that_hold_eq_underscore_by_chance():
+    # page nonces are random base64 text: "eq_" inside one is not a key
+    assert not leaks_key('<script nonce="aaeq_bbbbbbbbbbbbbbbbbb">')
+    assert leaks_key('value="eq_' + "A" * 43 + '"')

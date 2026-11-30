@@ -1,8 +1,10 @@
 import asyncio
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,7 @@ from equanta.report import DISCLAIMER  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config.toml"
+HANDSHAKE_WAIT_SECONDS = 30  # test-only: how long a server reply may take on a busy machine
 
 LISTING = dict(
     name="Harbor Pest Control", asking_price="$1.1M", revenue="2.4 million", sde="380k",
@@ -124,18 +127,39 @@ def test_real_stdio_handshake(tmp_path):
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
     )
+    # Replies are read on a thread, so a stuck server fails the test after a wait instead of hanging it.
+    # Stderr is drained too, so it can be shown if the server dies early.
+    replies, errors = queue.Queue(), []
+    threading.Thread(target=lambda: [replies.put(line) for line in proc.stdout], daemon=True).start()
+    threading.Thread(target=lambda: errors.extend(proc.stderr), daemon=True).start()
+
     def send(msg):
         proc.stdin.write(json.dumps(msg) + "\n")
         proc.stdin.flush()
+
+    def reply_to(msg_id):
+        # skip anything that is not the reply we wait for (e.g. a server notification)
+        while True:
+            try:
+                line = replies.get(timeout=HANDSHAKE_WAIT_SECONDS)
+            except queue.Empty:
+                pytest.fail(f"no reply to request {msg_id}; exit={proc.poll()}; stderr={''.join(errors)[-500:]!r}")
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                pytest.fail(f"server wrote a non-JSON line to stdout: {line[:200]!r}; stderr={''.join(errors)[-500:]!r}")
+            if msg.get("id") == msg_id:
+                return msg
+
     try:
         send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-06-18", "capabilities": {},
             "clientInfo": {"name": "test", "version": "0"}}})
-        init = json.loads(proc.stdout.readline())
+        init = reply_to(1)
         assert init["result"]["serverInfo"]["name"] == "equanta"
         send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        tools = json.loads(proc.stdout.readline())
+        tools = reply_to(2)
         assert len(tools["result"]["tools"]) == 11
     finally:
         proc.stdin.close()

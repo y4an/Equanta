@@ -8,8 +8,12 @@ from .layout import BACK, MARK, STATEMENT, bare
 EARLY_ACCESS = "/#access-hero"
 
 
-def render(*, error: str = "", google: bool = True, csrf: str, nonce: str) -> str:
+def render(*, error: str = "", google: bool = True, email: str = "", csrf: str, nonce: str) -> str:
+    """The sign-in page. After a refused try, `email` fills the email field again (escaped) and the password field
+    takes focus. The password is never sent back to the page."""
     token = f'<input type="hidden" name="csrf" value="{e(csrf)}">'
+    value = f' value="{e(email)}"' if email else ""
+    focus = " autofocus" if email else ""
     alert = f'<div class="signin__error" role="alert">{e(error)}</div>' if error else ""
     # One form holds both buttons, so the "keep me signed in" choice reaches Google too. The Google button
     # posts to its own address (formaction) and skips the field checks. The box comes before the hidden 0:
@@ -30,14 +34,15 @@ def render(*, error: str = "", google: bool = True, csrf: str, nonce: str) -> st
       <form method="post" action="/signin">
         {token}
         {alert}
-        <div class="field"><label for="si-email">Email</label><input class="txt" id="si-email" name="email" type="email" autocomplete="username" required></div>
-        <div class="field"><label for="si-password">Password</label><input class="txt" id="si-password" name="password" type="password" autocomplete="current-password" required></div>
+        <div class="field"><label for="si-email">Email</label><input class="txt" id="si-email" name="email" type="email" autocomplete="username"{value} required></div>
+        <div class="field"><label for="si-password">Password</label><input class="txt" id="si-password" name="password" type="password" autocomplete="current-password"{focus} required></div>
         <div class="check"><input id="si-keep" name="keep" type="checkbox" value="1" checked><label for="si-keep">Keep me signed in on this computer</label></div>
         <input type="hidden" name="keep" value="0">
         <button class="btn" type="submit">Sign in</button>
         {google_button}
       </form>
     </div>
+    <p class="signin__privacy"><a class="link link--tap" href="/privacy">Privacy</a></p>
     <div class="signin__legal">
       <p class="big">{STATEMENT}</p>
       <p class="small">{e(DISCLAIMER)}</p>
