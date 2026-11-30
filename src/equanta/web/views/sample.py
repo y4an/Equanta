@@ -1,7 +1,7 @@
 """The public sample memo: one made-up listing, worked through the real pipeline.
 
 Open to everyone, no sign-in and no email. The listing is a made-up row (the same one as in
-fixtures/sample_listings.csv, which a test checks), read by ingest.parse_row, scored by
+fixtures/sample_listings.csv, which a test checks; it has a red flag and a seller note, so every section has content), read by ingest.parse_row, scored by
 scoring.score_listing and written up here. Nothing on the page is a typed-in result: every figure
 comes from those functions and from the settings (config.toml), so the page cannot drift from what
 the product shows.
@@ -12,6 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from ...config import Config
 from ...glance import glance
+from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import parse_row
 from ...models import Listing, Metrics, ScorePart, ScoreResult
 from ...ratings import NOT_RATED
@@ -20,6 +21,7 @@ from ...scoring import CASH, DEBT, PRICE, factor_parts, score_listing
 from ...stress import stress_cell, stress_sentence
 from ...verdict import verdict
 from .common import e
+from .layout import STATEMENT
 from .marketing import FORM_NOTE, document, footer
 
 TITLE = "Sample memo · Equanta"
@@ -28,14 +30,14 @@ DESCRIPTION = ("Read a whole Equanta memo on a made-up business: the numbers, th
 
 # The made-up listing, as the CSV row reads (tests/test_web_sample.py compares it with the fixture file).
 SAMPLE_ROW = {
-    "name": "Sample Co B - Residential Plumbing",
-    "asking_price": "450000",
-    "revenue": "900000",
-    "sde": "160000",
-    "industry": "Plumbing",
-    "years_in_business": "12",
-    "reason_for_sale": "Relocating out of state",
-    "seller_financing_pct": "",
+    "name": "Sample Co A - HVAC Service",
+    "asking_price": "$600,000",
+    "revenue": "$1,500,000",
+    "sde": "$200,000",
+    "industry": "HVAC",
+    "years_in_business": "18",
+    "reason_for_sale": "Owner retiring",
+    "seller_financing_pct": "10%",
 }
 
 PLAIN_NAMES = {  # the score's own part names, with the plain words first
@@ -45,6 +47,9 @@ PLAIN_NAMES = {  # the score's own part names, with the plain words first
 }
 
 LABELS = ("Weight", "Score", "Points")  # the score tables' figures, named when a row stacks
+OF_100 = "/100"  # shown after each part's score so a bare number is never ambiguous
+# The sign-up note on this page: the shared one, without its closing line about the price.
+SAMPLE_NOTE = FORM_NOTE.rsplit(" The product", 1)[0]
 SCORE_MEANS = {
     "Full picture": "The On paper score plus how well the business suits a hands-off, low-risk buyer.",
     "On paper": "The listing's own numbers only: price, cash return, loan cover, red flags and missing facts.",
@@ -122,7 +127,7 @@ def _inputs(s: Sample) -> str:
         ("Seller financing", "seller_financing_pct", pct),
     )
     bad = {i.field for i in l.issues}
-    rows = [_row(label, value, why="Check it" if field in bad else "Present and readable", words=(1,))
+    rows = [_row(label, value, why="Check it" if field in bad else "", words=(1,))
             for label, field, value in shown]
     return _table("The listing's eight facts, as it states them", ["Fact", "Listing says"], rows, words=(1,),
                   kind="facts")
@@ -176,7 +181,7 @@ def _metric_rows(m: Metrics, cfg: Config) -> list[str]:
         ("Earnings cushion (SDE cushion)", stress_cell(m),
          how("sde_cushion", f"(SDE − break-even SDE) ÷ SDE, where break-even SDE = {a.dscr_threshold:g} × "
                             "debt payments + manager's pay"),
-         "How far earnings can fall before the loan is no longer covered. Shown only; never scored."),
+         "How far earnings can fall before the loan is no longer covered. It sits beside the score."),
         ("Cash return per year", cash,
          how("cash_return", "(cash flow for debt − all loan payments) ÷ down payment"),
          "What you earn each year on the cash you put in, before taxes and other costs."),
@@ -203,7 +208,18 @@ def _stress(s: Sample, cfg: Config) -> str:
     ]
     return (f'<p class="t-lead">{e(sentence)}</p>'
             + _table("Earnings stress test", ["Measure", "Amount"], rows)
-            + '<p class="sx-note">Display only. The cushion never changes a score and is not a red flag.</p>')
+            + '<p class="sx-note">It sits beside the score.</p>')
+
+
+def _haircut(s: Sample, cfg: Config) -> str:
+    """The memo's 'If earnings are lower' table, from the same function the memo uses."""
+    t = haircut_table(s.result, cfg)
+    if not t.rows:
+        return f"<p>n/a: {e(t.reason)}.</p>"
+    head = headers(cfg)
+    rows = [_row(e(c[0]), *(e(x) for x in c[1:]), labels=tuple(head[1:])) for c in map(cells, t.rows)]
+    note = f'<p class="sx-note">{e(t.debt_note)}.</p>' if t.debt_note else ""
+    return (f"<p>{e(HAIRCUT_EXPLAIN)}</p>" + _table("Earnings cut by each step", head, rows, kind="cuts") + note)
 
 
 def _standby(s: Sample, cfg: Config) -> str:
@@ -246,14 +262,14 @@ def _score_rows(parts: list[ScorePart], cfg: Config, *, factor: bool) -> list[st
             why = e(_fit_words(p))
         else:
             why = e(p.raw) + (f" ({e(p.note)})" if p.note and p.note != p.raw else "")
-        rows.append(_row(e(PLAIN_NAMES.get(p.name, p.name)), f"{p.weight:.0%}", whole(p.score), whole(p.points),
+        rows.append(_row(e(PLAIN_NAMES.get(p.name, p.name)), f"{p.weight:.0%}", whole(p.score) + OF_100, whole(p.points),
                          why=why, labels=LABELS))
     return rows
 
 
 def _scores(s: Sample, cfg: Config) -> str:
     r = s.result
-    head = ["Part", "Weight", "Score (0 to 100)", "Points"]
+    head = ["Part", "Weight", "Score", "Points"]
 
     def foot(label: str, total: float) -> str:
         return (f'<tr><th scope="row">{label}</th><td class="sx-n"></td><td class="sx-n"></td>'
@@ -267,7 +283,7 @@ def _scores(s: Sample, cfg: Config) -> str:
       <p>Scores the listing on its own numbers. Each part gets 0 to 100, is multiplied by its weight, and the points add up to the total.</p>
       {paper}
       <h3>Full picture</h3>
-      <p>Adds what matters if you won't run the business yourself: how hands-off it is, how risky, whether the sales will last and whether the claims hold up. Claude rates those only when you ask, and every rating cites a source. Until then each counts as a cautious {cfg.factors.unrated_score:g}, as here.</p>
+      <p>Adds what matters if you won't run the business yourself: how hands-off it is, how risky, whether the sales will last and whether the claims hold up. Claude rates these on request, and every rating cites a source. Until then each counts as a cautious {cfg.factors.unrated_score:g}, as here.</p>
       {full}
       <p class="sx-note">Scores are rounded to whole numbers. The weights are in the settings.</p>"""
 
@@ -322,7 +338,7 @@ def questions(s: Sample, cfg: Config) -> list[tuple[str, str]]:
     for p in r.factors:
         if p.note == NOT_RATED and p.name in FACTOR_QUESTIONS:
             q, why = FACTOR_QUESTIONS[p.name]
-            out.append((q, f"{why} ({p.name} is unrated here.)"))
+            out.append((q, why))
     return out
 
 
@@ -339,19 +355,21 @@ def _top(s: Sample, cfg: Config) -> str:
         return (f'<div class="sx-score"><p class="sx-score__n"><b>{whole(total)}</b> out of 100</p>'
                 f'<p class="sx-score__k">{name}</p><p class="sx-note">{SCORE_MEANS[name]}</p></div>')
 
-    return f"""<p class="sx-badge">Made-up example</p>
-      <h1 id="sample-h">A whole Equanta memo, on a business that doesn't exist.</h1>
-      <p class="t-lead">This is what you get for every listing you screen. The business, its seller and its numbers are invented for this page. Nothing here is a real listing, and nothing is for sale.</p>
-      <p>Every figure below is worked out by the same calculations Equanta runs on a real listing, using Equanta's default settings. Plain words come first, with the usual term in brackets.</p>
+    return f"""<div class="sx-top">
+      <p class="sx-badge">Made-up example</p>
+      <h1 id="sample-h">See a full Equanta memo, start to finish.</h1>
+      <p class="t-lead">This is what you get for every listing you screen. The business, seller and numbers are made up for this page.</p>
+      <p class="sx-intro">Every figure below is worked out by the same calculations Equanta runs on a real listing, using Equanta's default settings. Plain words come first, with the usual term in brackets.</p>
       <div class="sx-head">
         <p class="sx-name">{e(s.listing.label)}</p>
         <p class="sx-verdict">Verdict: <b>{e(v.label)}</b>, {e(v.meaning)}.</p>
-        <p class="sx-note">A screening label, not a recommendation. {e(v.reason)}</p>
-        <div class="sx-scores">{score("Full picture", s.full_total)}{score("On paper", r.total)}</div>
+        <p class="sx-note">Your first read on whether it deserves a call. {e(v.reason)}</p>
+        <div class="sx-scores">{score("On paper", r.total)}{score("Full picture", s.full_total)}</div>
       </div>
       <p class="doc__actions sx-cta"><a class="btn btn--primary" href="/#access-hero">Join the early-access list</a></p>
-      <p class="sx-note">{FORM_NOTE} <a class="link" href="/privacy">Privacy</a></p>
-      <blockquote class="sx-disc">{e(DISCLAIMER)}</blockquote>"""
+      <p class="sx-note sx-ask">{STATEMENT} {e(SAMPLE_NOTE)} <a class="link" href="/privacy">Privacy</a></p>
+      <blockquote class="sx-disc">{e(DISCLAIMER)}</blockquote>
+    </div>"""
 
 
 def render(*, nonce: str, cfg: Config, contact: str, analytics: str = "") -> str:
@@ -368,6 +386,8 @@ def render(*, nonce: str, cfg: Config, contact: str, analytics: str = "") -> str
       {_metrics(s, cfg)}
       <h2>Can the business cover the loan?</h2>
       {_stress(s, cfg)}
+      <h2>{e(HAIRCUT_HEADING)}</h2>
+      {_haircut(s, cfg)}
       <h2>Seller note and bank-only cover</h2>
       {_standby(s, cfg)}
       <h2>The score, part by part</h2>

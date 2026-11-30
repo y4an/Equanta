@@ -20,7 +20,10 @@ from test_web_site import Env
 
 FIXTURE = ROOT / "fixtures" / "sample_listings.csv"
 CSS = ROOT / "src" / "equanta" / "web" / "static" / "mk-site.css"
-NAME = "Sample Co B - Residential Plumbing"
+NAME = "Sample Co A - HVAC Service"
+CLEAN_ROW = dict(  # a made-up row with no red flag and no seller note (fixture row B), to test the empty states
+    name="Sample Co B - Residential Plumbing", asking_price="450000", revenue="900000", sde="160000",
+    industry="Plumbing", years_in_business="12", reason_for_sale="Relocating out of state", seller_financing_pct="")
 
 
 def text(doc: str) -> str:
@@ -99,15 +102,17 @@ def test_has_the_exact_disclaimer(shown):
     assert shown.count(DISCLAIMER) >= 2  # top and bottom of the memo (the footer repeats it)
 
 
-def test_is_clearly_labelled_as_made_up(shown):
+def test_is_clearly_labelled_as_made_up(doc, shown):
     assert "Made-up example" in shown
-    assert "doesn't exist" in shown and "nothing is for sale" in shown
+    assert re.search(r"<h1[^>]*>See a full Equanta memo, start to finish\.</h1>", doc)
+    assert "The business, seller and numbers are made up for this page." in shown
+    assert "doesn't exist" not in shown and "nothing is for sale" not in shown
 
 
 def test_has_every_section_of_a_memo(doc):
     heads = re.findall(r"<h2>([^<]+)</h2>", doc)
     assert heads == ["The listing's numbers", "Every figure and its formula", "Can the business cover the loan?",
-                     "Seller note and bank-only cover", "The score, part by part", "At a glance",
+                     "If earnings are lower (add-back haircut)", "Seller note and bank-only cover", "The score, part by part", "At a glance",
                      "Red flags to verify", "What to ask the seller"]
 
 
@@ -134,14 +139,16 @@ def test_the_result_is_the_real_pipeline(built):
     assert built.full_total == sum(p.points for p in factor_parts(fixture, real.total, DEFAULT))
 
 
-def test_headline_scores_match_the_marketing_page(built, shown):
-    assert (sample.whole(built.full_total), sample.whole(built.result.total)) == ("61", "79")
+def test_headline_scores_come_from_the_pipeline_and_on_paper_is_first(built, shown):
+    assert (sample.whole(built.full_total), sample.whole(built.result.total)) == ("47", "51")
     assert f"{sample.whole(built.full_total)} out of 100 Full picture" in shown
     assert f"{sample.whole(built.result.total)} out of 100 On paper" in shown
+    assert shown.index("out of 100 On paper") < shown.index("out of 100 Full picture")
     for meaning in sample.SCORE_MEANS.values():
         assert meaning in shown  # a plain line says what each score is
-    assert "Verdict: Worth a call" in shown
-    assert "A screening label, not a recommendation." in shown
+    assert "Verdict: Keep watching" in shown
+    assert "Your first read on whether it deserves a call." in shown
+    assert "A screening label, not a recommendation." not in shown
 
 
 def test_every_metric_is_shown_with_its_pipeline_value(built, shown):
@@ -171,7 +178,9 @@ def test_changing_the_settings_changes_the_page():
 
 def test_the_stress_test_is_there_and_in_plain_words(built, shown):
     assert stress_sentence(built.result.metrics, DEFAULT) in shown
-    assert "never changes a score" in shown
+    assert "It sits beside the score." in shown
+    for gone in ("never changes a score", "not a red flag", "Display only", "never scored"):
+        assert gone not in shown, gone
 
 
 def test_both_score_tables_show_each_part_and_it_adds_up(built, doc, shown):
@@ -186,34 +195,60 @@ def test_both_score_tables_show_each_part_and_it_adds_up(built, doc, shown):
     assert f"Unrated, counted as {DEFAULT.factors.unrated_score:g}" in shown
 
 
-def test_standby_section_shows_bank_only_cover_as_listed(built, shown):
+def test_standby_section_shows_the_sample_listings_own_seller_note(built, shown):
     m = built.result.metrics
-    assert built.listing.seller_financing_pct is None and m.seller_financing == 0
-    assert "No seller note in this listing, so bank-only cover is the same." in shown
-    assert shown.count("No seller note in this listing") == 1  # said once
+    assert built.listing.seller_financing_pct == 0.10 and m.seller_financing > 0
+    assert "No seller note in this listing" not in shown
     assert "hypothetical" not in shown and "what if" not in shown.lower()
-    assert ratio(m.dscr_bank_only) == ratio(m.dscr)
-    for figure in (ratio(m.dscr_bank_only), ratio(m.dscr), money(m.loan), money(m.annual_debt_service)):
+    for figure in (ratio(m.dscr_bank_only), ratio(m.dscr), money(m.seller_financing), money(m.loan),
+                   money(m.annual_debt_service), money(m.seller_annual_debt_service)):
         assert figure in shown, figure
     assert f"{DEFAULT.seller_note.standby_years:g} years (a standby period)" in shown
 
 
-def test_a_listing_with_its_own_note_does_not_say_there_is_none(monkeypatch):
-    monkeypatch.setattr(sample, "SAMPLE_ROW", dict(sample.SAMPLE_ROW, seller_financing_pct="10%"))
+def test_a_listing_with_no_note_says_so_once(monkeypatch):
+    monkeypatch.setattr(sample, "SAMPLE_ROW", CLEAN_ROW)
     m = sample.build(DEFAULT).result.metrics
     page = text(sample.render(nonce="n", cfg=DEFAULT, contact="a@b.co"))
-    assert "No seller note in this listing" not in page
-    assert ratio(m.dscr_bank_only) in page and money(m.seller_financing) in page
+    assert m.seller_financing == 0 and page.count(sample.NO_NOTE) == 1
+    assert ratio(m.dscr_bank_only) == ratio(m.dscr)
+
+
+def test_the_sample_has_a_red_flag_and_a_seller_note_from_the_fixture(built, shown):
+    assert built.result.red_flags and built.listing.seller_financing_pct
+    assert not built.listing.issues  # not one of the messy rows
+    assert "No red flags found by screening" not in shown
+    for flag in built.result.red_flags:
+        assert flag in shown
 
 
 def test_red_flags_and_questions(built, doc, shown):
-    assert built.result.red_flags == []
-    assert "No red flags found by screening. That does not mean there are none" in shown
     qs = sample.questions(built, DEFAULT)
     assert len(qs) >= 4
     assert any("tax returns" in q for q, _ in qs)
     assert any(built.listing.reason_for_sale in q for q, _ in qs)
+    assert any(built.result.red_flags[0] in q for q, _ in qs)
     assert len(re.findall(r'<li><p class="sx-q">', doc)) == len(qs)
+    assert "is unrated here" not in shown
+
+
+def test_a_clean_listing_still_gets_a_plain_no_flags_line(monkeypatch):
+    monkeypatch.setattr(sample, "SAMPLE_ROW", CLEAN_ROW)
+    page = text(sample.render(nonce="n", cfg=DEFAULT, contact="a@b.co"))
+    assert "No red flags found by screening. That does not mean there are none" in page
+
+
+def test_the_earnings_cut_table_is_the_memos(built, doc, shown):
+    from equanta.haircut import EXPLAIN, haircut_table, cells, headers
+    t = haircut_table(built.result, DEFAULT)
+    assert t.rows and EXPLAIN in shown
+    section = doc[doc.index("<h2>If earnings are lower"):doc.index("<h2>Seller note and bank-only cover</h2>")]
+    assert "<table" in section
+    for row in t.rows:
+        for c in cells(row):
+            assert c in text(section), c
+    for h in headers(DEFAULT):
+        assert h in text(section), h
 
 
 def test_a_red_flag_becomes_a_question():
@@ -242,8 +277,10 @@ def test_tables_have_captions_and_headers_and_nothing_to_scroll(doc):
 
 
 def test_the_score_tables_name_each_figure_for_the_stacked_rows(doc):
-    cells = re.findall(r'<td class="sx-n" data-label="([^"]+)">', doc)
+    parts = "".join(re.findall(r'<table class="sx sx--parts".*?</table>', doc, flags=re.S))
+    cells = re.findall(r'<td class="sx-n" data-label="([^"]+)">', parts)
     assert set(cells) == {"Weight", "Score", "Points"}
+    assert "/100</td>" in parts  # each score reads as out of 100
 
 
 def test_headings_do_not_skip_a_level(doc):
@@ -286,8 +323,11 @@ def test_one_join_button_follows_the_header_block(doc):
     head_end = doc.index("</div>", doc.index('class="sx-head"'))
     cta = doc.index('<a class="btn btn--primary" href="/#access-hero">Join the early-access list</a>')
     assert head_end < cta < doc.index("<h2>")
+    assert doc.index('class="sx-intro"') < doc.index('class="sx-head"') < cta
     assert doc.count('<a class="btn btn--primary" href="/#access-hero">Join the early-access list</a>') == 2  # top and bottom
-    assert FORM_NOTE in text(doc)
+    near = text(doc[cta:doc.index("<h2>")])
+    assert "Screening only, not financial advice." in near and sample.SAMPLE_NOTE in near
+    assert sample.SAMPLE_NOTE in FORM_NOTE and "price" not in sample.SAMPLE_NOTE.lower()
 
 
 def test_no_price_claims_in_the_page_body(doc):
@@ -300,19 +340,19 @@ def test_plain_words_replace_the_jargon(shown):
     assert "the same calculations Equanta runs on a real listing" in shown
     assert "the same code that screens" not in shown
     assert "the bank's base rate (prime)" in shown
-    assert "Equanta's default view of plumbing: 75 of 100" in shown
+    assert "Equanta's default view of HVAC: " in shown
     assert "an industry you rate" not in shown
 
 
-def test_no_seller_note_is_one_sentence_and_no_table(doc):
-    section = doc[doc.index("<h2>Seller note and bank-only cover</h2>"):doc.index("<h2>The score, part by part</h2>")]
+def test_no_seller_note_is_one_sentence_and_no_table(monkeypatch):
+    monkeypatch.setattr(sample, "SAMPLE_ROW", CLEAN_ROW)
+    out = sample.render(nonce="n", cfg=DEFAULT, contact="a@b.co")
+    section = out[out.index("<h2>Seller note and bank-only cover</h2>"):out.index("<h2>The score, part by part</h2>")]
     assert "<table" not in section and section.count(sample.NO_NOTE) == 1
 
 
-def test_a_listing_with_a_note_keeps_the_standby_table(monkeypatch):
-    monkeypatch.setattr(sample, "SAMPLE_ROW", dict(sample.SAMPLE_ROW, seller_financing_pct="10%"))
-    out = sample.render(nonce="n", cfg=DEFAULT, contact="a@b.co")
-    section = out[out.index("<h2>Seller note and bank-only cover</h2>"):out.index("<h2>The score, part by part</h2>")]
+def test_a_listing_with_a_note_keeps_the_standby_table(doc):
+    section = doc[doc.index("<h2>Seller note and bank-only cover</h2>"):doc.index("<h2>The score, part by part</h2>")]
     assert "<table" in section and sample.NO_NOTE not in section
 
 
@@ -330,3 +370,21 @@ def test_footer_links_to_the_sample_memo_on_the_public_pages(site, doc):
     home = site.browser().get("/").body
     for page in (home, doc):
         assert '<a class="foot-link" href="/sample">Sample memo</a>' in page
+
+
+# ---------------------------------------------------------------- the 2026-11-30 UI review fixes
+
+def test_the_wording_the_review_asked_for(shown):
+    assert "Claude rates these on request, and every rating cites a source." in shown
+    assert "Claude rates those only when you ask" not in shown
+    assert "Present and readable" not in shown
+    assert "Check it" not in shown  # the sample's eight facts all read fine
+
+
+def test_phone_rules_for_the_totals_rule_and_the_button_order():
+    css = CSS.read_text()
+    phone = css[css.index("/sample: one made-up memo"):]
+    phone = phone[phone.index("@media (max-width: 639px)"):]
+    assert ".sx tfoot th, .sx tfoot td { border-top: 0; }" in phone  # one rule on the totals row, not two
+    assert ".sx-top > .sx-intro, .sx-top > .sx-head { order: 1; }" in phone  # the button sits above them
+    assert ".sx--cuts td[data-label]::before" in phone
