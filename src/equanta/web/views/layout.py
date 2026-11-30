@@ -7,6 +7,7 @@ Content-Security-Policy with a per-request nonce, so the one inline script
 
 from ...report import DISCLAIMER
 from .common import e
+from .seo import ICON_LINKS
 
 NAV = (("home", "/", "Home"), ("portfolio", "/portfolio", "Portfolio"), ("settings", "/settings", "Settings"))
 
@@ -49,9 +50,8 @@ def _head(title: str, *, nonce: str, csrf: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Equanta: {e(title)}</title>
 <meta name="csrf" content="{e(csrf)}">
-<meta name="theme-color" content="#0a0a0a">
 <meta name="robots" content="noindex">
-<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+{ICON_LINKS}
 <link rel="stylesheet" href="/static/style.css">
 <script nonce="{e(nonce)}">{BOOT}</script>
 </head>"""

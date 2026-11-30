@@ -113,7 +113,7 @@ class Resp:
     def __init__(self, status, headers, body):
         self.status = int(status.split()[0])
         self.headers = headers
-        self.body = body.decode("utf-8")
+        self.body = body.decode("utf-8", errors="replace")  # images are bytes: use .raw
         self.raw = body
 
     def header(self, name):

@@ -57,11 +57,9 @@ def _head(*, nonce: str, title: str, description: str, og_title: str, og_descrip
 <meta name="description" content="{e(description)}">
 <meta name="page-type" content="software">
 <meta name="site-kind" content="software">
-<meta name="theme-color" content="#0a0a0a">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{e(og_title)}">
 <meta property="og:description" content="{e(og_description)}">
-<meta property="og:image" content="/static/mk-share.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{e(og_title)}">
 <meta name="twitter:description" content="{e(og_description)}">
