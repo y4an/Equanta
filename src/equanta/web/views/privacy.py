@@ -28,7 +28,7 @@ OPT_OUT_SCRIPT = "/static/mk-analytics-optout.js"  # sets or clears localStorage
 
 def _statistics(nonce: str) -> str:
     # Only what Vercel's own pages say (vercel.com/docs/analytics/privacy-policy): page views are counted without
-    # cookies (the Chairman's wording), and a visit is a hash of the request, dropped after 24 hours, not tied to an
+    # cookies (the owner's wording), and a visit is a hash of the request, dropped after 24 hours, not tied to an
     # IP address. They do not say what goes into the hash, whether anything else is kept in the browser, or where
     # the data is kept, so this page says that too.
     n = e(nonce)
@@ -66,7 +66,7 @@ def render(*, nonce: str, contact: str, analytics: str = "") -> str:
       <h2>Why we keep your email</h2>
       <p>We'll only email you about Equanta's early access and launch. We haven't sent any emails yet. Every email we send will have an unsubscribe link and a one-click unsubscribe header. The link asks you to confirm once; the one-click header removes your address at once. Either way works with no sign-in needed. When you unsubscribe, we delete your email address. We keep only a scrambled code made from it, which can't be turned back into your address without our secret key, so nobody can add you back and we never email you again. Copies the owner already downloaded as a CSV export aren't touched by the link.</p>
       <h2>Where your email is stored</h2>
-      <p>With our hosting and database providers. We never sell or share your email.</p>
+      <p>With our hosting and database providers. We never sell your email.</p>
       {removal_block}
       {statistics}<h2>Screening only</h2>
       <p>Equanta screens business listings from the numbers they state. It is not financial advice.</p>
