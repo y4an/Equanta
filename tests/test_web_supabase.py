@@ -24,7 +24,8 @@ class FakeRest:
     """In-memory stand-in for the PostgREST calls the three classes make."""
 
     PRIMARY = {"portfolios": ("user_id",), "api_keys": ("key_hash",), "usage": ("user_id", "month"),
-               "early_access": ("email",), "connect_used": ("pair",), "do_not_email": ("unsub_key",)}
+               "early_access": ("email",), "connect_used": ("pair",), "do_not_email": ("unsub_key",),
+               "site_counters": ("day", "kind")}
 
     def __init__(self):
         self.tables = {name: [] for name in self.PRIMARY}
@@ -43,6 +44,8 @@ class FakeRest:
                 return False
             if op == "lt" and not str(row.get(col)) < val:
                 return False
+            if op == "gte" and not str(row.get(col)) >= val:
+                return False
             if op == "like" and not str(row.get(col)).startswith(val.rstrip("*")):
                 return False
         return True
@@ -58,6 +61,15 @@ class FakeRest:
                 return [hit[0]["screens"]]
             rows.append({**key, "screens": 1})
             return [1]
+        if table == "rpc/bump_counter":  # like the SQL function: add one, and drop rows older than p_oldest
+            rows = self.tables["site_counters"]
+            hit = [r for r in rows if (r["day"], r["kind"]) == (body["p_day"], body["p_kind"])]
+            if hit:
+                hit[0]["count"] += 1
+            else:
+                rows.append({"day": body["p_day"], "kind": body["p_kind"], "count": 1})
+                self.tables["site_counters"] = [r for r in rows if r["day"] >= body["p_oldest"]]
+            return []
         rows = self.tables[table]
         if method == "GET":
             hit = [copy.deepcopy(r) for r in rows if self._match(r, query)]
@@ -494,7 +506,8 @@ def _schema():
 def test_schema_locks_tables():
     sql = _schema().lower()
     tables = re.findall(r"create table (?:if not exists )?(?:public\.)?(\w+)", sql)
-    assert sorted(tables) == ["api_keys", "connect_used", "do_not_email", "early_access", "portfolios", "usage"]
+    assert sorted(tables) == ["api_keys", "connect_used", "do_not_email", "early_access", "portfolios", "site_counters",
+                              "usage"]
     for t in tables:
         assert re.search(rf"alter table (?:public\.)?{t} enable row level security", sql), t
     assert "create policy" not in sql

@@ -1,4 +1,4 @@
-"""Supabase versions of the portfolio store, key store, usage counter, early-access list and used-once list.
+"""Supabase versions of the portfolio store, key store, usage counter, site counters, early-access list and used-once list.
 
 They talk to PostgREST over plain urllib with the server's service key.
 Errors carry the status and PostgREST's error code only: never the key, the
@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterator
 from .. import portfolio
 from ..portfolio import PortfolioError
 from ..store import ConflictError, _dump
+from .counters import valid_row
 from .early_access import EarlyAccessFull, is_unsub_key
 from .keys import is_key_id, key_id
 
@@ -265,6 +266,22 @@ class SupabaseUsage:
 
     def delete_user(self, user_id: str) -> None:
         self._rest.request("DELETE", "usage", {"user_id": f"eq.{user_id}"}, prefer="return=minimal")
+
+
+class SupabaseCounters:
+    """Daily site counters in `site_counters`. bump is one atomic SQL call that also drops rows older than `oldest`."""
+
+    def __init__(self, rest: Rest):
+        self._rest = rest
+
+    def bump(self, day: str, kind: str, oldest: str) -> None:
+        self._rest.request("POST", "rpc/bump_counter", {}, body={"p_day": day, "p_kind": kind, "p_oldest": oldest})
+
+    def rows(self, since: str) -> list[tuple[str, str, int]]:
+        rows = self._rest.request(
+            "GET", "site_counters", {"select": "day,kind,count", "day": f"gte.{since}", "order": "day.asc"})
+        return [(r["day"], r["kind"], r["count"]) for r in rows
+                if isinstance(r, dict) and valid_row(r.get("day"), r.get("kind"), r.get("count"))]
 
 
 class SupabaseEarlyAccess:

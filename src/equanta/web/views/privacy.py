@@ -27,12 +27,14 @@ OPT_OUT_SCRIPT = "/static/mk-analytics-optout.js"  # sets or clears localStorage
 
 
 def _statistics(nonce: str) -> str:
-    # Only what Vercel's own pages say (vercel.com/docs/analytics/privacy-policy): no third-party cookies, and a
-    # visit is a hash of the request, dropped after 24 hours, not tied to an IP address. They do not say whether it
-    # uses first-party storage, what goes into the hash or where the data is kept, so this page says that too.
+    # Only what Vercel's own pages say (vercel.com/docs/analytics/privacy-policy): page views are counted without
+    # cookies (the Chairman's wording), and a visit is a hash of the request, dropped after 24 hours, not tied to an
+    # IP address. They do not say what goes into the hash, whether anything else is kept in the browser, or where
+    # the data is kept, so this page says that too.
     n = e(nonce)
     return f"""<h2>Visitor statistics</h2>
-      <p>We count visits to the public pages of this site (the home page and this one) with Vercel Web Analytics, to see which pages are read and roughly where visitors come from. Vercel says it does this without using any third-party cookies. It says a visit is a hash made from the incoming request, discarded after 24 hours, and that the data is not tied to an IP address.</p>
+      <p>We count page views on this site with Vercel Web Analytics, to see which pages are read and roughly where visitors come from. Vercel counts page views without cookies. For each view it records the page address, the referrer, the country, the browser and the device. It says a visit is a hash made from the incoming request, discarded after 24 hours, and that the data is not tied to an IP address.</p>
+      <p>The count covers every page of this site, signed-in pages too. It leaves out the unsubscribe and Mac-connect pages, whose addresses hold a private code.</p>
       <p>Vercel's documentation does not say what goes into that hash, whether it keeps anything in your browser, or where the data is stored, so we make no claim about those. Vercel uses the connection's IP address at least to work out the country, and does not say how long it holds it. Vercel may keep the counted data for longer than its reporting window.</p>
       <p>The button saves a small flag (va-disable) in this browser's storage; clearing this site's data undoes it.</p>
       <p id="optout-state" role="status">The opt-out needs JavaScript.</p>
@@ -48,7 +50,7 @@ def render(*, nonce: str, contact: str, analytics: str = "") -> str:
                     "We set no advertising cookies." if analytics
                     else "The unsubscribe page and this page set no cookies. There are no advertising or tracking cookies.")
     statistics = _statistics(nonce) if analytics else ""
-    covers = ("the early-access form and the visitor statistics on the home page and this page" if analytics
+    covers = ("the early-access form and the visitor statistics on every page of this site" if analytics
               else "the early-access form on the Equanta home page")
     removal_block = (f'<h2>Removing your email</h2>\n      {removal}' if removal else "")
     main = f"""<main id="top" class="doc">

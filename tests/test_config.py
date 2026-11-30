@@ -252,7 +252,8 @@ def test_site_settings_loaded():
         assert (s.early_access_max_per_window_total, s.early_access_max_rows) == (200, 20000)
         assert (s.early_access_local_max_chars, s.ipv6_prefix_bits) == (64, 64)
         assert (s.early_access_email_max_chars, s.early_access_page_rows) == (254, 1000)
-        assert s.contact_email == "hello@equanta.example"
+        # the shipped config has the owner's address; the frozen spec keeps its placeholder
+        assert s.contact_email == ("hello@equanta.example" if cfg is SPEC else "ayaan@equanta.co")
         assert (s.unsubscribe_max_per_window, s.unsubscribe_window_seconds) == (120, 3600)
         assert s.postal_address == ""  # blank until the owner supplies one: nothing can be sent
 
@@ -331,10 +332,11 @@ def test_site_contact_email_validated(bad):
         parse_config(data)
 
 
-def test_site_analytics_is_off_by_default():
+def test_site_analytics_is_on_in_the_shipped_config_and_off_in_the_frozen_spec():
     from conftest import SPEC
-    for cfg in (load_config(ROOT / "config.toml"), SPEC):
-        assert cfg.site.analytics_enabled is False and cfg.site.analytics_script_path == ""
+    shipped = load_config(ROOT / "config.toml")
+    assert shipped.site.analytics_enabled is True and shipped.site.analytics_script_path == "/_vercel/insights/script.js"
+    assert SPEC.site.analytics_enabled is False and SPEC.site.analytics_script_path == ""
 
 
 @pytest.mark.parametrize("path", ["/_vercel/insights/script.js", "/a1b2c3/script.js", "/va.js"])

@@ -70,6 +70,14 @@ def _settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account
                  + ('<a href="/settings/early-access.csv">list</a>' if owner else ""))
 
 
+USAGE_SEEN: list[dict] = []
+
+
+def _usage(summary, cfg, *, nonce, csrf, account, tag=""):
+    USAGE_SEEN.append({"summary": summary, "account": account})
+    return _page("usage", nonce, csrf, account)
+
+
 def _signin(*, error="", google=True, csrf, nonce):
     return _page("signin", nonce, csrf, "", f"<p>google={google}</p><p class='error'>{error}</p>")
 
@@ -86,7 +94,7 @@ def fake_views(**over):
     ns = dict(home=SimpleNamespace(render=_home), portfolio=SimpleNamespace(render=_portfolio),
               listing=SimpleNamespace(render=_listing), settings=SimpleNamespace(render=_settings),
               signin=SimpleNamespace(render=_signin), marketing=SimpleNamespace(render=_marketing),
-              privacy=SimpleNamespace(render=_privacy))
+              privacy=SimpleNamespace(render=_privacy), usage=SimpleNamespace(render=_usage))
     ns.update({k: SimpleNamespace(render=v) for k, v in over.items()})
     return SimpleNamespace(**ns)
 
@@ -151,6 +159,8 @@ class Browser:
         otherwise it sends the site's own origin. A test can set the header itself with `headers=`.
         """
         if self.page is not None and re.search(r'<meta\s+name="referrer"\s+content="no-referrer"', self.page.body):
+            return "null"
+        if self.page is not None and self.page.header("Referrer-Policy") == "no-referrer":  # the header does the same
             return "null"
         return self.origin
 

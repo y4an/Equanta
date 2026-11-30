@@ -9,6 +9,7 @@ import datetime
 import json
 import re
 from collections.abc import Callable
+from http import HTTPStatus
 
 from ..actions import MAYBE_SAVED, ActionError, Actions
 from ..config import Config
@@ -20,6 +21,7 @@ from ..store import ConflictError, Store
 from ..verdict import verdict
 from .keys import KeyStore, authenticate
 from .reader import ReaderError, read_fields
+from .counters import MemoryCounterStore, SiteCounters
 from .usage import Usage
 
 AUTH_ERROR = "Sign in again: the key is missing or not valid."
@@ -123,8 +125,9 @@ def _fields_and_quotes(body: dict) -> tuple[dict[str, str], dict[str, str], str]
 
 class _App:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], keys: KeyStore, usage: Usage,
-                 reader_client, month: Callable[[], str]):
+                 reader_client, month: Callable[[], str], counters: SiteCounters):
         self.cfg, self.stores, self.keys = cfg, stores, keys
+        self.counters = counters
         self.usage, self.client, self.month = usage, reader_client, month
         # (path pattern, {method: handler}); handlers take (actions, body, *path args)
         ints = rf"([0-9]{{1,{MAX_ID_DIGITS}}})"
@@ -225,6 +228,9 @@ class _App:
 
     def __call__(self, environ, start_response):
         status, body, extra = self.handle(environ)
+        # screening switched off (no reader key) is a setting, not a fault, so it is not counted as an error
+        if status >= HTTPStatus.INTERNAL_SERVER_ERROR and body.get("error") != SCREEN_OFF:
+            self.counters.add("error_5xx")
         payload = json.dumps({**body, "disclaimer": DISCLAIMER}).encode("utf-8")
         start_response(f"{status} {_STATUS_TEXT[status]}", [
             ("Content-Type", "application/json; charset=utf-8"),
@@ -264,6 +270,7 @@ class _App:
         # count first, so a failed Claude call still counts and nobody can race past the cap
         if self.usage.bump(user, self.month()) > self.cfg.online.monthly_screens_max:
             raise _Refuse(429, LIMIT_ERROR)
+        self.counters.add("screen")  # a screen that passed the cap; a failed Claude call below still counts
         fields, quotes, not_read = read_fields(page_text, source_url, self.client, self.cfg.online)
         saved = actions.add_listing(fields, quotes, source_url)
         message = saved.text
@@ -337,6 +344,7 @@ class _App:
 
 
 def make_app(cfg: Config, stores: Callable[[str], Store], keys: KeyStore, usage: Usage,
-             reader_client, month: Callable[[], str] = _this_month):
-    """The WSGI app. stores(user_id) gives that user's own store."""
-    return _App(cfg, stores, keys, usage, reader_client, month)
+             reader_client, month: Callable[[], str] = _this_month, counters: SiteCounters | None = None):
+    """The WSGI app. stores(user_id) gives that user's own store. `counters` gets the daily site counts."""
+    counters = counters or SiteCounters(MemoryCounterStore(), cfg.usage.keep_months)
+    return _App(cfg, stores, keys, usage, reader_client, month, counters)

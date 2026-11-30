@@ -39,9 +39,12 @@ from .views.common import DELETE_ACCOUNT_PHRASE, plural
 from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
                            MemoryEarlyAccess, tag_ok, unsubscribe_key)
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
+from .counters import MemoryCounterStore, SiteCounters, since_day, summarize
+from .failure import failure_text
 from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
+from .views.marketing import ANALYTICS_STUB, analytics_html
 
 _NONCE_BYTES = 16  # a fresh page nonce: 128 random bits
 _CSRF_BYTES = 16  # the random half of a CSRF pair: 128 random bits
@@ -214,6 +217,14 @@ def _unsub_path(path: str) -> bool:
     return path == "/unsubscribe" or path.startswith("/unsubscribe/")
 
 
+_QUERY_SECRET_PATHS = ("/connect/mac", "/auth/callback")  # their address holds a one-time value (state, code)
+
+
+def _private_address(path: str) -> bool:
+    # addresses that hold a private code, so no page-view counter may see them
+    return _unsub_path(path) or path in _QUERY_SECRET_PATHS
+
+
 def _today() -> str:
     return datetime.date.today().isoformat()
 
@@ -225,15 +236,7 @@ class _RealViews:
         return importlib.import_module(f"equanta.web.views.{name}")
 
 
-def _failure(exc: BaseException) -> str:
-    # what may be logged about a store error: its type, and a database status and code (never its text)
-    parts = [type(exc).__name__]
-    status, code = getattr(exc, "status", None), getattr(exc, "code", None)
-    if isinstance(status, int) and not isinstance(status, bool):
-        parts.append(f"status {status}")
-    if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_]{1,20}", code):
-        parts.append(f"code {code}")
-    return " ".join(parts)
+_failure = failure_text  # what may be logged about a store error: its type, and a database status and code
 
 
 def _stamp(seconds: float) -> str:
@@ -343,7 +346,8 @@ class _Site:
                  secret: bytes, secure_cookies: bool, allowed_users, tag: str, config_text: str,
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
                  early_access: EarlyAccess, used_once: UsedOnce, owners, do_not_email: DoNotEmail,
-                 screening: bool = True, usage: Usage | None = None, account_remover=None):
+                 screening: bool = True, usage: Usage | None = None, account_remover=None,
+                 counters: SiteCounters | None = None):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -385,6 +389,8 @@ class _Site:
         # what "Delete my account" needs besides the stores and keys: the usage counts, and a way to remove the
         # sign-in user. A live site must have both; a local one without them refuses the route and deletes nothing.
         self.usage = usage
+        # daily site counters (numbers only); a site without a store keeps them in memory, so a test can look
+        self.counters = counters or SiteCounters(MemoryCounterStore(), cfg.usage.keep_months, clock)
         self.account_remover = account_remover if account_remover is not None else (
             auth if callable(getattr(auth, "delete_user", None)) else None)
         if secure_cookies and self.usage is None:  # a live site must be able to clear usage counts on Delete my account
@@ -418,6 +424,7 @@ class _Site:
             (re.compile(r"/connect/mac"), {"GET": self.connect_page, "POST": self.connect_approve}, True),
             (re.compile(r"/export"), {"GET": self.export}, True),
             (re.compile(r"/settings/early-access\.csv"), {"GET": self.early_access_csv}, True),
+            (re.compile(r"/settings/usage"), {"GET": self.usage_page}, True),
             (re.compile(r"/signin"), {"GET": self.signin_page, "POST": self.signin}, False),
             (re.compile(r"/signin/google"), {"POST": self.google_start}, False),
             (re.compile(r"/auth/callback"), {"GET": self.google_callback}, False),
@@ -461,6 +468,19 @@ class _Site:
     def _screening(self) -> dict:
         # given to the pages only when site screening is off, so custom page functions are unaffected when it is on
         return {} if self.screening else {"screening": False}
+
+    def _count_page_view(self, req: _Req, out: _Out) -> None:
+        """Put Vercel's page-view script at the end of an HTML page, when it is switched on. The public pages
+        already carry it (they know when to explain it on the privacy page), so those are left as they are.
+        Unsubscribe and Mac-connect pages never get it: their address holds a private key or one-time value."""
+        path = self._analytics().get("analytics")
+        if not path or out.ctype != _HTML or _private_address(req.path):
+            return
+        page = out.body.decode("utf-8")
+        if ANALYTICS_STUB in page or "</body>" not in page:
+            return
+        head, _, tail = page.rpartition("</body>")
+        out.body = f"{head}{analytics_html(req.nonce, path)}\n</body>{tail}".encode("utf-8")
 
     def own_origin(self, req: _Req) -> str:
         if self.public_origin:
@@ -621,6 +641,16 @@ class _Site:
                 out = self._error(req, exc)
         except Exception:  # even the error page failed
             out = _Out(500, SERVER_ERROR.encode(), "text/plain; charset=utf-8")
+        if out.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
+            self.counters.add("error_5xx")
+        if req.path in _QUERY_SECRET_PATHS and req.environ.get("QUERY_STRING") and not out.referrer:
+            # A later page must not learn ?port=..&state=.. or ?code=.. from the referrer (document.referrer).
+            # (The approve reply is a POST: its address has no query, so it keeps the site's own policy.)
+            # "origin" gives only the site's address. "no-referrer" would be stricter but makes Chrome send
+            # Origin: null on a same-origin form post, and the forms on these pages (sign-in retry, Approve) would
+            # be refused.
+            out.referrer = "origin"
+        self._count_page_view(req, out)
         body = b"" if req.method == "HEAD" else out.body
         headers = [
             ("Content-Type", out.ctype),
@@ -890,6 +920,7 @@ class _Site:
             self.usage.delete_user(uid)
         except Exception as exc:
             _LOG.warning("account deletion sweep failed: %s", _failure(exc))
+        self.counters.add("account_deleted")
         self._clear_session(req)
         return self.redirect("/account-deleted")
 
@@ -941,7 +972,7 @@ class _Site:
             return out
         key = self.unsub_key(email)
         try:
-            self._keep_sign_up(email, key)
+            stored = self._keep_sign_up(email, key)
         except EarlyAccessFull:  # at the size cap: nothing is stored
             _LOG.warning("early access list is full")
             self.early_limiter.refund(keys, stamp)
@@ -950,10 +981,13 @@ class _Site:
             _LOG.warning("early access store failed: %s", _failure(exc))
             self.early_limiter.refund(keys, stamp)
             return self._marketing(req, error=EARLY_DOWN, status=502)
+        if stored:  # a repeat address or an unsubscribed one is not a new sign-up
+            self.counters.add("early_access_signup")
         return self.redirect("/?requested=1")
 
-    def _keep_sign_up(self, email: str, key: str) -> None:
+    def _keep_sign_up(self, email: str, key: str) -> bool:
         """Store the sign-up unless this key is on do_not_email. The visitor sees the same page either way.
+        Returns True only when a new row was stored and kept (not a repeat, not an unsubscribed address).
 
         A listed address keeps nothing, but it does real store work of the same kinds as a new one (on
         Supabase, three reads and a write each), so the reply time does not say who unsubscribed: look
@@ -971,10 +1005,12 @@ class _Site:
                 self.early_access.remove_key(key)
             if self.early_access.full():
                 raise EarlyAccessFull()
-            return
-        self.early_access.add(email, when, key)  # a repeat is quietly a success
+            return False
+        added = self.early_access.add(email, when, key)  # a repeat is quietly a success
         if self.do_not_email.has(key):
             self.early_access.remove_key(key)
+            return False
+        return bool(added)
 
     def unsub_key(self, email: str) -> str:
         return unsubscribe_key(self.secret, email)
@@ -1066,6 +1102,20 @@ class _Site:
         return _Out(200, out.getvalue().encode("utf-8"), "text/csv; charset=utf-8",
                     headers=[("Content-Disposition", f'attachment; filename="{name}"')])
 
+    def usage_page(self, req: _Req) -> _Out:
+        if not self.is_owner(*req.user):  # the same page as an address that does not exist
+            return self.not_found(req)
+        today, recent = self.counters.today(), self.cfg.usage.recent_days
+        try:
+            summary = summarize(self.counters.rows(since_day(today, recent).isoformat()), today, recent)
+        except Exception as exc:  # the page says the counts can't be read; the log line has type, status and code only
+            _LOG.warning("usage counts unreadable: %s", _failure(exc))
+            summary, status = None, 502
+        else:
+            status = 200
+        page = self.views.usage.render(summary, self.cfg, nonce=req.nonce, csrf=req.csrf, account=req.user[1], tag=self.tag)
+        return self.html(page, status)
+
     # --- sign-in ---
 
     def _signin_out(self, req: _Req, error: str = "", status: int = 200) -> _Out:
@@ -1081,11 +1131,18 @@ class _Site:
         return self._signin_out(req)
 
     def _finish_signin(self, req: _Req, s: Session | None, error: str) -> _Out:
+        # Counted as sign_in_failed: a wrong password or a Google code that did not work (401), and an account
+        # that may not use the site (403). Not counted: a lockout (429), bad input (400: an over-long email, a
+        # callback with no code or no verifier cookie) and a CSRF refusal (403 before this runs). Those are not
+        # a person failing to sign in, and counting a lockout would let one script fill the number.
         if s is None:
+            self.counters.add("sign_in_failed")
             return self._signin_out(req, error, 401)
         if not self.is_allowed(s.user_id, s.email):
+            self.counters.add("sign_in_failed")
             self.auth.sign_out(s.access_token)
             return self._signin_out(req, NOT_ALLOWED, 403)
+        self.counters.add("sign_in_ok")
         self._set_session(req, s, login=True)
         return self.redirect("/")
 
@@ -1196,7 +1253,7 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               public_origin: str = "", clock: Callable[[], float] = time.time,
               early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None,
               owners=None, do_not_email: DoNotEmail | None = None, screening: bool = True,
-              usage: Usage | None = None, account_remover=None):
+              usage: Usage | None = None, account_remover=None, counters: SiteCounters | None = None):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings, signin, connect, marketing and
@@ -1213,10 +1270,11 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     has a field reader; when false the pages say screening on the site is off (make_server_app sets it).
     `usage` and `account_remover`
     (an object with delete_user(user_id); the auth object itself when it has one) let a signed-in user delete their
-    account; without them that route refuses and deletes nothing.
+    account; without them that route refuses and deletes nothing. `counters` keeps the site-wide daily counts
+    (numbers only, shown on the owner's Usage page); in memory when not given.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
                  early_access=early_access, used_once=used_once, owners=owners, do_not_email=do_not_email,
-                 screening=screening, usage=usage, account_remover=account_remover)
+                 screening=screening, usage=usage, account_remover=account_remover, counters=counters)

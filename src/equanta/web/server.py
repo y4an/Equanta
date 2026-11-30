@@ -8,6 +8,7 @@ from .api import make_app as make_api
 from .auth import Auth
 from .keys import KeyStore
 from .site import make_site
+from .counters import MemoryCounterStore, SiteCounters
 from .usage import Usage
 
 
@@ -24,9 +25,11 @@ def route(api_app, site_app):
 
 
 def make_server_app(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, usage: Usage,
-                    reader_client, **site_options):
+                    reader_client, counters: SiteCounters | None = None, **site_options):
     """The whole hosted app. site_options go to make_site (secret=, secure_cookies=, ...).
     reader_client None means the site has no field reader: screening on the site is off."""
-    return route(make_api(cfg, stores, keys, usage, reader_client),
+    # one counters object for both halves, so the API's screens and the pages' counts land together
+    counters = counters or SiteCounters(MemoryCounterStore(), cfg.usage.keep_months)
+    return route(make_api(cfg, stores, keys, usage, reader_client, counters=counters),
                  make_site(cfg, stores, auth, keys, usage=usage, screening=reader_client is not None,
-                           **site_options))
+                           counters=counters, **site_options))
