@@ -231,6 +231,8 @@ class SiteSettings:
     background_color: str  # install splash colour, #rrggbb
     discovery_cache_seconds: int  # how long robots.txt, sitemap.xml, the manifest and icons may be cached
     sitemap_paths: tuple[str, ...]  # public pages listed in sitemap.xml
+    hsts_max_age_seconds: int  # how long browsers insist on https
+    permissions_denied: tuple[str, ...]  # browser features switched off by Permissions-Policy
 
 
 @dataclass(frozen=True)
@@ -456,6 +458,7 @@ def analytics_path_ok(value) -> bool:
 
 _HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _SITE_PATH = re.compile(r"/(?:[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*)?")  # "/" or plain segments, nothing to break out of XML
+_FEATURE = re.compile(r"[a-z]+(?:-[a-z]+)*")  # a Permissions-Policy feature name: nothing to break out of a header
 _CONTACT = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+")  # one plain address, nothing to break out of HTML
 
 
@@ -496,6 +499,12 @@ def _site(data: dict) -> SiteSettings:
             blocked = [p for p in v if p.startswith(DISALLOWED)]
             if blocked:  # robots.txt keeps crawlers out of these, so listing them would contradict it
                 raise ConfigError(f"site.sitemap_paths lists {blocked[0]}, which robots.txt disallows")
+            v = tuple(v)
+        elif key == "permissions_denied":
+            if not (isinstance(v, list) and v and all(isinstance(f, str) and _FEATURE.fullmatch(f) for f in v)
+                    and len(set(v)) == len(v)):
+                raise ConfigError("site.permissions_denied must be a list of feature names like [\"camera\", \"usb\"], "
+                                  "each once")
             v = tuple(v)
         elif key == "trusted_proxy_hops":
             if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):

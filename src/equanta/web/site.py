@@ -94,6 +94,7 @@ SERVER_ERROR = "Something went wrong on our side. Nothing was shown or changed t
 UNAVAILABLE = "The portfolio can't be reached right now. Try again in a moment."
 SIGNIN_DOWN = "Sign-in is unavailable right now. Try again in a moment."
 BAD_EMAIL = "That doesn't look like an email address. Check it and try again."
+EMAIL_SPACES = "Enter an email address without spaces."
 EMAIL_BUSY = "Too many requests. Please try again later."
 EARLY_DOWN = "We couldn't save that just now. Please try again in a moment."
 UNSUB_DOWN = "We couldn't remove your address just now. Please try again in a moment."
@@ -698,6 +699,9 @@ class _Site:
             ("X-Frame-Options", "DENY"),
             ("X-Content-Type-Options", "nosniff"),
             ("Referrer-Policy", out.referrer or "same-origin"),
+            ("Strict-Transport-Security", f"max-age={self.cfg.site.hsts_max_age_seconds}; includeSubDomains"),
+            ("Permissions-Policy", ", ".join(f"{f}=()" for f in self.cfg.site.permissions_denied)),
+            ("Cross-Origin-Opener-Policy", "same-origin"),
             *out.headers,
             *[("Set-Cookie", c) for c in req.set_cookies],
         ]
@@ -999,7 +1003,8 @@ class _Site:
             return self.redirect("/?requested=1")
         email = self._valid_email(form.get("email", ""))
         if not email:
-            return self._marketing(req, error=BAD_EMAIL, status=400)
+            spaced = " " in form.get("email", "").strip()  # a typed space gets its own words
+            return self._marketing(req, error=EMAIL_SPACES if spaced else BAD_EMAIL, status=400)
         site = self.cfg.site
         keys = [_digest("early-address", self._client_address(req)), _digest("early-email", email), _digest("early-all")]
         limits = [site.early_access_max_per_window, site.early_access_max_per_window, site.early_access_max_per_window_total]

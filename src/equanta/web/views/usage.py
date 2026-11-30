@@ -17,7 +17,7 @@ def _cell(n: int) -> str:
 def _months(s: Summary) -> str:
     rows = "".join(f'<tr><th scope="row">{e(LABELS[k])}</th>{_cell(s.this_month[k])}{_cell(s.last_month[k])}</tr>'
                    for k in KINDS)
-    return (f'<div class="tblwrap"><table class="tbl"><thead><tr><th scope="col">What</th>'
+    return (f'<div class="tblwrap" tabindex="0" role="region" aria-label="Counts by month, scrolls sideways"><table class="tbl"><thead><tr><th scope="col">What</th>'
             f'<th scope="col" class="r">{e(s.this_label)} (so far)</th><th scope="col" class="r">{e(s.last_label)}</th>'
             f'</tr></thead><tbody>{rows}</tbody></table></div>')
 
@@ -26,7 +26,7 @@ def _days(s: Summary) -> str:
     head = "".join(f'<th scope="col" class="r">{e(LABELS[k])}</th>' for k in KINDS)
     rows = "".join(f'<tr><th scope="row">{e(day)}</th>{"".join(_cell(counts[k]) for k in KINDS)}</tr>'
                    for day, counts in s.days)
-    return (f'<div class="tblwrap"><table class="tbl"><thead><tr><th scope="col">Day (UTC)</th>{head}</tr></thead>'
+    return (f'<div class="tblwrap" tabindex="0" role="region" aria-label="Counts by day, scrolls sideways"><table class="tbl"><thead><tr><th scope="col">Day (UTC)</th>{head}</tr></thead>'
             f'<tbody>{rows}</tbody></table></div>')
 
 

@@ -263,7 +263,8 @@ def test_bad_addresses_are_refused_with_the_form_again(bad):
     b = env.browser()
     r = send(b, {"email": bad})
     assert r.status == 400 and "<h1>marketing</h1>" in r.body
-    assert SEEN[-1]["error"] == site_mod.BAD_EMAIL and SEEN[-1]["state"] == ""
+    why = site_mod.EMAIL_SPACES if " " in bad.strip() else site_mod.BAD_EMAIL  # a typed space gets its own words
+    assert SEEN[-1]["error"] == why and SEEN[-1]["state"] == ""
     assert store.all() == []
 
 

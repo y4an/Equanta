@@ -96,6 +96,7 @@ for (const loop of document.querySelectorAll('[data-m-loop]')) {
 // ---- the early-access forms: checked on submit, the reason under the field
 const EMPTY = 'Type your email address to request early access.';
 const NOT_EMAIL = 'That email address is missing an @ or the part after it.';
+const NO_SPACES = 'Enter an email address without spaces.';
 const looksLikeEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 for (const form of document.querySelectorAll('form[data-access]')) {
   const input = form.querySelector('input[name="email"]');
@@ -103,7 +104,7 @@ for (const form of document.querySelectorAll('form[data-access]')) {
   if (!input || !out) continue;
   form.addEventListener('submit', (ev) => {
     const v = input.value.trim();
-    const why = !v ? EMPTY : !looksLikeEmail(v) ? NOT_EMAIL : '';
+    const why = !v ? EMPTY : /\s/.test(v) ? NO_SPACES : !looksLikeEmail(v) ? NOT_EMAIL : '';
     if (!why) { input.removeAttribute('aria-invalid'); out.textContent = ''; return; }
     ev.preventDefault();
     input.setAttribute('aria-invalid', 'true');
