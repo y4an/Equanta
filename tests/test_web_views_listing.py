@@ -718,6 +718,11 @@ def test_settings_says_when_screening_on_the_site_is_off_and_is_silent_when_it_i
     note = "The extension's Screen this page button works once screening on the site is switched on."
     assert note in text(settings_page(screening=False)) and note not in text(settings_page())
     assert "Install the Equanta extension in your browser" in text(settings_page(screening=False))  # steps stay
+    off, on = text(settings_page(screening=False)), text(settings_page())
+    assert "Connect the extension (for later)" in off and "for later" not in on.lower()
+    assert "Later: open a listing and press the Equanta button." in off
+    assert "Open a listing and press the Equanta button." in on
+    assert "/equanta" not in settings_page(screening=False) and "Claude (the Equanta connector)" in off
 
 
 def test_settings_values_are_the_configs():

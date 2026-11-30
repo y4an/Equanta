@@ -18,7 +18,7 @@ DELETE_ACCOUNT_PHRASE = "delete my account"
 
 NEXT_STEP = "Screen a listing from the extension or with Claude on your Mac (the Equanta connector)."
 # when the site has no field reader the extension cannot screen, so only the Mac route is offered
-NEXT_STEP_MAC = "Screen a listing with Claude on your Mac: open Claude Code and type /equanta."
+NEXT_STEP_MAC = "Screen a listing with Claude on your Mac (the Equanta connector)."
 
 
 def next_step(screening: bool = True) -> str:

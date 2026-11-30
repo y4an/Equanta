@@ -173,7 +173,7 @@ test("describe: success shows name, On paper, verdict, flags, link and disclaime
 });
 
 test("describe: the site's screening-is-off answer (503) is shown as its own plain message", () => {
-  const msg = "Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead: open Claude Code and type /equanta.";
+  const msg = "Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead (the Equanta connector).";
   const d = describe({ error: msg, disclaimer: "Screening only. Test sentence." }, 503, SITE);
   assert.equal(d.error, msg);
   assert.deepEqual(d.lines, []);

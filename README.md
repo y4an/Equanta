@@ -105,7 +105,7 @@ The check also requires the same sign (a loss stays a loss) and a written percen
 
 If you have your own Equanta site, your portfolio can live there instead of in `~/Equanta/`. The portfolio lives on your private site. Your local `portfolio.json` stays as it was when you uploaded it. Each time this Mac reads the online portfolio it saves the latest copy in `online-backup.json` in the same folder, and keeps the one before it in `online-backup.prev.json`. (If the site ever answers with no listings, the backup is not replaced.) Scores are worked out the same way, from the saved listing text and your current settings.
 
-The site runs without an Anthropic key. Leave `ANTHROPIC_API_KEY` unset (or empty) and screening on the site is off: the site says so, and you screen on your Mac with Claude Code (type `/equanta`) instead. Everything else works the same. A key that is set but malformed stops the site from starting.
+The site runs without an Anthropic key. Leave `ANTHROPIC_API_KEY` unset (or empty) and screening on the site is off: the site says so, and you screen on your Mac with Claude (the Equanta connector, see above) instead. Everything else works the same. A key that is set but malformed stops the site from starting.
 
 Connect this Mac once:
 
@@ -123,7 +123,7 @@ uv run equanta upload
 
 Upload needs a connection and refuses an empty local portfolio. The site takes it into an empty online portfolio. Your local file is left as it is, so keep it as a backup.
 
-While connected, these commands use the site: `list`, `status`, `gone`, `clear`, `remove`, `restore` and `open` (which opens your portfolio on the site). `add`, `import` and `report` are not available. Add listings with the Chrome extension or the Claude connector, and see the report on the site. `list --removed` also points you to the site.
+While connected, these commands use the site: `list`, `status`, `gone`, `clear`, `remove`, `restore` and `open` (which opens your portfolio on the site). `add`, `import` and `report` are not available. Add listings with the Claude connector (or the Chrome extension, which needs screening on the site; see above), and see the report on the site. `list --removed` also points you to the site.
 
 Disconnect:
 
@@ -137,7 +137,7 @@ This removes this folder's key and connection. The Mac goes back to the local fi
 
 **Do not rotate `EQUANTA_SECRET` without a migration.** Besides signing cookies, the secret makes the unsubscribe key in every early-access email (an HMAC of the address). When someone unsubscribes, their row is deleted and only that key (no address) goes on the `do_not_email` table, so they are never mailed or added back. A new secret changes every key, so that table would stop matching and unsubscribed people could sign up again. Each unsubscribe link also carries a tag made with the secret, so after a rotation every link already mailed would stop working, and moving the table would not fix that. Once any email has gone out, do not rotate.
 
-**Chrome extension.** In Chrome, open `chrome://extensions`, turn on Developer mode, click Load unpacked and choose `src/equanta/web/extension`. Open the extension's Options, enter your site address and a personal key (create one in the site's Settings), then save. Chrome asks permission to reach that site. On a listing page, click the Equanta icon and press **Screen this page**. It reads only the active tab, and only when you click.
+**Chrome extension.** In Chrome, open `chrome://extensions`, turn on Developer mode, click Load unpacked and choose `src/equanta/web/extension`. Open the extension's Options, enter your site address and a personal key (create one in the site's Settings), then save. Chrome asks permission to reach that site. On a listing page, click the Equanta icon and press **Screen this page** (needs screening on the site; see above). It reads only the active tab, and only when you click.
 
 ## Input CSV
 

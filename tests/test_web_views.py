@@ -733,7 +733,7 @@ def test_static_files_ship():
 
 # --- the empty states steer to the extension only when the site can screen ---
 
-MAC_STEP = "Screen a listing with Claude on your Mac: open Claude Code and type /equanta."
+MAC_STEP = "Screen a listing with Claude on your Mac (the Equanta connector)."
 
 
 def test_empty_home_and_portfolio_point_to_the_extension_when_the_site_can_screen():

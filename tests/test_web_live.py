@@ -134,6 +134,29 @@ def test_the_site_builds_without_an_anthropic_key_and_builds_no_client(monkeypat
     assert "through Anthropic" not in body
 
 
+def test_a_live_app_without_a_key_answers_screen_with_503_and_the_plain_message(monkeypatch):
+    # through the real wiring: a real key store, no reader, a valid personal key
+    import json
+    from equanta.web import keys as keys_mod
+    from equanta.web.api import SCREEN_OFF
+    store = keys_mod.MemoryKeyStore()
+    store.add("alice", keys_mod.hash_key("eq_live_key"), "test")
+    monkeypatch.setattr(live, "SupabaseKeys", lambda rest: store)
+    _never_built(monkeypatch)
+    env = {k: v for k, v in GOOD.items() if k != "ANTHROPIC_API_KEY"}
+    app = build_live_app(env, DEFAULT, "")
+    body = b'{"page_text": "x", "source_url": "https://example.com/a"}'
+    seen = {}
+    environ = {"REQUEST_METHOD": "POST", "PATH_INFO": "/api/screen", "QUERY_STRING": "", "HTTP_HOST": "equanta.example",
+               "SERVER_NAME": "equanta.example", "SERVER_PORT": "443", "wsgi.url_scheme": "https",
+               "wsgi.input": io.BytesIO(body), "CONTENT_LENGTH": str(len(body)), "REMOTE_ADDR": "203.0.113.5",
+               "HTTP_AUTHORIZATION": "Bearer eq_live_key"}
+    out = b"".join(app(environ, lambda s, h: seen.update(status=s)))
+    assert seen["status"].startswith("503")
+    assert json.loads(out)["error"] == SCREEN_OFF
+    assert "/equanta" not in SCREEN_OFF and "Equanta connector" in SCREEN_OFF
+
+
 def test_the_public_page_describes_site_screening_when_a_key_is_given():
     status, _, body = call(build_live_app(GOOD, DEFAULT, ""))
     assert status.startswith("200") and "through Anthropic" in body

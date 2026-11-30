@@ -125,8 +125,8 @@ def test_screen_saves_and_scores():
 
 # --- no reader (no Anthropic key): screening on the site is off ---
 
-NO_SCREEN_MSG = ("Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead: "
-                 "open Claude Code and type /equanta.")
+NO_SCREEN_MSG = ("Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead "
+                 "(the Equanta connector).")
 
 
 def test_screen_without_a_reader_is_503_with_the_plain_message_and_counts_nothing():
@@ -146,6 +146,23 @@ def test_screen_without_a_reader_refuses_before_reading_the_body():
                {"raw": b"{}", "length": big}):
         status, body, _ = w.post("/api/screen", **kw)
         assert (status, body["error"]) == (503, NO_SCREEN_MSG), kw
+    assert w.usage.count("alice", MONTH) == 0
+
+
+def test_screen_without_a_reader_never_touches_the_request_body():
+    # reading the input would raise, so any read of the body would show as a 500 instead of the 503
+    class Unreadable(io.BytesIO):
+        def read(self, *a, **k):
+            raise AssertionError("the body was read")
+
+    w = World(reader=False)
+    env = {}
+    setup_testing_defaults(env)
+    env.update(REQUEST_METHOD="POST", PATH_INFO="/api/screen", CONTENT_LENGTH="20",
+               HTTP_AUTHORIZATION=f"Bearer {w.key['alice']}", **{"wsgi.input": Unreadable(b"x" * 20)})
+    seen = {}
+    out = b"".join(w.app(env, lambda s, h, exc_info=None: seen.setdefault("s", s)))
+    assert seen["s"].startswith("503") and json.loads(out)["error"] == NO_SCREEN_MSG
     assert w.usage.count("alice", MONTH) == 0
 
 

@@ -23,8 +23,8 @@ from .reader import ReaderError, read_fields
 from .usage import Usage
 
 AUTH_ERROR = "Sign in again: the key is missing or not valid."
-SCREEN_OFF = ("Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead: "
-              "open Claude Code and type /equanta.")
+SCREEN_OFF = ("Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead "
+              "(the Equanta connector).")
 LIMIT_ERROR = "Monthly limit reached. Screen with Claude on your Mac (the Equanta connector)."
 TOO_LARGE = "That request is too large."
 IMPORT_TOO_LARGE = "The portfolio is too large to upload in one go."

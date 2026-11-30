@@ -175,14 +175,14 @@ def _hero_window() -> str:
 </div>"""
 
 
-def _hero(*, csrf: str, state: str, error: str) -> str:
+def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:
     form = _form(key="hero", csrf=csrf, state=state, error=error)
     return f"""<section class="hero hero--centred" id="hero" data-enter aria-labelledby="hero-h">
   <div class="wrap"><div class="hero-text">
     <div class="hero__c">
       <p class="pill">Early access</p>
       <h1 id="hero-h">Listing screener for <span class="nobr">SBA-financed</span> business buyers</h1>
-      <p class="hero__lead">Equanta shows how far SDE can fall before loan cover (DSCR) drops below 1.25×. Defaults follow SBA 7(a): prime plus the maximum spread, a manager's salary out, seller note counted. <span class="hero__for">For Chrome and Mac.</span></p>
+      <p class="hero__lead">Equanta shows how far SDE can fall before loan cover (DSCR) drops below 1.25×. Defaults follow SBA 7(a): prime plus the maximum spread, a manager's salary out, seller note counted. <span class="hero__for">{"For Chrome and Mac." if screening else "For Mac. Chrome extension soon."}</span></p>
       <div class="hero__form">
         {form}
         <p class="hero__statement">{STATEMENT} <a class="link hero__math" href="#math">See the math</a></p>
@@ -407,16 +407,29 @@ def _mac_card() -> str:
 </div>"""
 
 
+def _connector_card() -> str:
+    # shown in place of the extension popup while screening on the site is off
+    return """<div class="app-frame app-frame--card" data-ui role="img" aria-label="Equanta connector: adding a listing from Claude on your Mac">
+  """ + _bar() + """
+  <div class="ui-card">
+    <p class="ui-card__h">Add a listing from Claude</p>
+    <ol class="ui-steps"><li>Give Claude the listing page.</li><li>Claude copies out the fields, with a quote for each number.</li><li>Equanta checks each quote and scores the listing.</li></ol>
+  </div>
+</div>"""
+
+
 def _where(screening: bool = True) -> str:
     first = (("Screens the tab you are reading",
               "Click Screen this page in Chrome. The beta extension is installed by hand for now. Equanta reads only that tab, only when you click.")
              if screening else
              ("Screens the listing you are reading",
-              "Open Claude Code on your Mac and type /equanta. Claude reads the page and Equanta checks every number against its quote. "
-              "The Chrome button, Screen this page, works once screening on the site is switched on."))
+              "Ask Claude on your Mac (the Equanta connector) to add the listing. Claude copies out the fields and Equanta checks every number against its quote. "
+              "The Chrome extension comes once screening on the site is switched on."))
+    first_visual = (
+        f'<div class="ui-solo" role="img" aria-label="The Equanta extension popup after screening Sample Co B - Residential Plumbing">{_popup()}</div>'
+        if screening else _connector_card())
     steps = (
-        (*first,
-         f'<div class="ui-solo" role="img" aria-label="The Equanta extension popup after screening Sample Co B - Residential Plumbing">{_popup()}</div>'),
+        (*first, first_visual),
         ("Ranks every listing you save",
          "Your shortlist from 0 to 100, with your own status and notes. Re-add a link to see a price drop.",
          _diagram()),
@@ -443,7 +456,7 @@ def _where(screening: bool = True) -> str:
 SCREEN_ON = ("Screen this page sends that tab's text to your Equanta site, where a Claude model "
              "(through Anthropic's API) copies out eight fields for Equanta to check against their quotes.")
 SCREEN_OFF = ("Screening on the site isn't switched on yet, so your Equanta site sends no page text to any model. "
-              "To screen a listing now, open Claude Code on your Mac and type /equanta: Claude copies out eight fields "
+              "To screen a listing now, use Claude on your Mac (the Equanta connector): Claude copies out eight fields "
               "and Equanta checks them against their quotes.")
 
 
@@ -607,7 +620,7 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics
     state = "done" if state == "done" else ""
     error = "" if state else error
     main = f"""<main id="top">
-{_hero(csrf=csrf, state=state, error=error)}
+{_hero(csrf=csrf, state=state, error=error, screening=screening)}
 {_lender()}
 {_break_even()}
 {_verdicts()}

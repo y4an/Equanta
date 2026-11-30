@@ -1715,4 +1715,4 @@ def test_the_real_pages_follow_the_flag_end_to_end():
             with env.store_for("alice").change() as data:
                 data["listings"].clear()
             body = b.get(path).body
-            assert ("type /equanta" in body) is mac_only, (path, mac_only)
+            assert ("Claude on your Mac (the Equanta connector)" in body and "from the extension" not in body) is mac_only, (path, mac_only)
