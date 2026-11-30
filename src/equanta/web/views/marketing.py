@@ -215,7 +215,7 @@ def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:
       <p class="pill">Early access · For people buying a small business</p>
       <h1 id="hero-h">Is this business worth a call?</h1>
       <p class="hero__lead">Equanta checks a business-for-sale listing: price against earnings, whether earnings after a manager's pay cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.</p>
-      <p class="hero__lead">Built for the buyer: Equanta has no listings to sell.</p>
+      <p class="hero__lead">Built for the buyer: Equanta works for you, never the seller.</p>
       <div class="hero__form">
         {form}
         <p class="hero__statement">{STATEMENT} <a class="link hero__math" href="#math">See how the score works</a></p>
@@ -236,7 +236,8 @@ def _lender() -> str:
         <p class="lender__lead">A listing can look fine until you take out a manager's pay and the loan.</p>
         <p class="t-lead">This made-up plumbing listing shows $160,000 in the owner's yearly earnings (SDE): the seller's figure, before tax and before any loan payment.</p>
         <p class="t-lead">Equanta takes out a manager's pay and the yearly loan payments, using 20% down over 10 years at the bank base rate (prime) plus the highest spread that variable-rate, government-backed small-business loans (SBA 7(a)) allow (10.00% here). What's left covers the payments 1.54 times.</p>
-        <p class="t-lead">Below 1.25 times, Equanta raises a red flag. Lenders commonly look for 1.25 or more.</p>
+        <p class="t-lead">Below 1.25 times, Equanta raises a red flag. Many lenders look for 1.25 or more.</p>
+        <p>Not affiliated with the SBA.</p>
       </div>
       <ol class="numline split__visual">
         <li class="numline__row"><span class="numline__k">Owner's yearly earnings (SDE), as listed</span> <span class="numline__v">$160,000</span></li>
@@ -281,7 +282,7 @@ def _break_even() -> str:
 
 def _verdicts() -> str:
     labels = (
-        ("Strong on paper.", "75 or more, no red flags, and the listing's stated earnings cover the loan at least 1.25 times (business only; lenders also look at you).", ""),
+        ("Strong on paper.", "75 or more, no red flags, and the listing's stated earnings cover the loan at least 1.25 times.", ""),
         ("Worth a call.", "60 or more. Promising, with a few things to check first.", " vlabel--call"),
         ("Keep watching.", "45 or more. Mixed. Wait for more facts or a lower price.", ""),
         ("Likely a pass.", "Weak numbers or serious red flags.", ""),
@@ -297,7 +298,7 @@ def _verdicts() -> str:
         <p class="cols2__b">Every listing also gets one plain label, so you can see at a glance where to spend your time. Each one comes with a short memo: the numbers, the red flags and what to ask the seller.</p>
       </div>
       <ul class="vlabels mo-lt__type" data-moment="liquid-type" data-moment-opts='{{"strength": 0.8}}'>{rows}</ul>
-      <p class="vnote">Cut-offs are our defaults. A saved listing needs most of its buyer factors rated before it can be "Strong on paper".</p>
+      <p class="vnote">Rate most of a saved listing's buyer factors and it can reach "Strong on paper".</p>
       <p class="vnote">{e(DISCLAIMER)}</p>
     </div>
     <div class="group">
@@ -388,7 +389,7 @@ def _math() -> str:
     <div class="group">
       <div class="grid split">
         <div class="split__text">
-          <p class="t-lead"><b>Full picture</b> adds what matters if you won't run it yourself. How hands-off is it? How risky? Will the sales last? Do the claims hold up? Claude rates these only when you ask, and every rating cites a source. Until then, each counts as a cautious 40.</p>
+          <p class="t-lead"><b>Full picture</b> adds what matters if you won't run it yourself. How hands-off is it? How risky? Will the sales last? Do the claims hold up? Ask Claude to rate these and every rating cites a source. Until you do, each counts as a cautious 40.</p>
           <p>Every assumption is listed on the Settings page. Sourced ones name the source; the rest are marked as assumptions.</p>
         </div>
         <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, Full picture: 61 from On paper and five buyer factors">
@@ -462,7 +463,7 @@ def _connector_card() -> str:
 
 def _where(screening: bool = True) -> str:
     first = (("Screen the page you're on.",
-              "Click Screen this page in Chrome. Equanta reads the tab you're on when you click.")
+              "Click Screen this page in Chrome once the Equanta extension is added. Equanta reads the tab you're on when you click.")
              if screening else
              ("Add a listing.",
               "Give Claude on your Mac the listing page. Claude copies out each number with the exact words it came from, and Equanta checks every one."))

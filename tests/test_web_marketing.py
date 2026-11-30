@@ -273,7 +273,8 @@ def test_the_data_section_claims_site_screening_only_when_the_site_has_a_reader(
     assert "isn't switched on" not in off and "no page text goes" not in off
     assert "Claude reads that page under your own Claude account" in off
     assert "through Anthropic" not in off and "tab's text goes" not in off
-    assert "Click Screen this page in Chrome" in on and "Click Screen this page in Chrome" not in off
+    assert "Click Screen this page in Chrome once the Equanta extension is added." in on
+    assert "Click Screen this page in Chrome" not in off
 
 
 def test_when_off_the_page_shows_no_extension_popup_and_no_chrome_promise():
@@ -416,7 +417,7 @@ def test_final_hero_text(home):
         "Is this business worth a call?",
         "Equanta checks a business-for-sale listing: price against earnings, whether earnings after a manager's pay "
         "cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.",
-        "Built for the buyer: Equanta has no listings to sell.",
+        "Built for the buyer: Equanta works for you, never the seller.",
         "Runs through the Claude AI assistant on your Mac, with your own Claude account. Every number is checked "
         "against the listing's own words.",
         "Join the early-access list",
@@ -466,7 +467,8 @@ def test_the_lender_section_is_the_lenders_first_question(home):
     assert "the owner's yearly earnings (SDE)" in t and "the seller's figure, before tax and before any loan payment." in t
     assert "not cash in your pocket" not in t and "add-backs" not in t
     assert "variable-rate" in t and "(10.00% here)" in t
-    assert "Below 1.25 times, Equanta raises a red flag. Lenders commonly look for 1.25 or more." in t
+    assert "Below 1.25 times, Equanta raises a red flag. Many lenders look for 1.25 or more." in t
+    assert "Not affiliated with the SBA." in t
     assert "not a lender's rule" not in t
     assert "Owner's yearly earnings (SDE), as listed" in t
 
@@ -478,7 +480,10 @@ def test_verdicts_lead_with_the_gift_shop_flag(home):
             "we flag anything over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 "
             "and shows the 90 it would have had. First thing to ask the seller for: the tax returns.") in t
     assert "They don't tell you to buy" not in t
-    assert "(business only; lenders also look at you)" in t
+    assert "(business only; lenders also look at you)" not in t
+    assert "75 or more, no red flags, and the listing's stated earnings cover the loan at least 1.25 times." in t
+    assert ("Rate most of a saved listing's buyer factors and it can reach \"Strong on paper\"." in t
+            and "Cut-offs are our defaults" not in t)
     assert DISCLAIMER in t
 
 
@@ -502,6 +507,8 @@ def test_the_score_section_shows_the_formulas(home):
     assert "DSCR = (SDE − manager's pay) ÷ (bank + seller-note payments)" in t
     assert "payment = L × r ÷ (1 − (1 + r)^−n)" in t
     assert "Every assumption is listed on the Settings page. Sourced ones name the source" in t and "read-only" not in t
+    assert ("Ask Claude to rate these and every rating cites a source. Until you do, each counts as a cautious 40."
+            in text(home) and "only when you ask" not in text(home))
     assert "Where we have a sourced industry median, we score against that instead." in t
     assert "before taxes and other costs (made-up example)" in t
 
