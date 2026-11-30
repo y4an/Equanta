@@ -723,7 +723,7 @@ def files(monkeypatch):
 
 @pytest.mark.parametrize("name,ctype", [
     ("mk-main.css", "text/css; charset=utf-8"), ("mk-main.js", "text/javascript; charset=utf-8"),
-    ("mk-logo-2.svg", "image/svg+xml"), ("mk-shot.png", "image/png"), ("mk-photo.jpg", "image/jpeg"),
+    ("mk-logo-2.svg", "image/svg+xml"), ("mk-shot.png", "image/png"),
     ("mk-photo-1.webp", "image/webp"),
 ])
 def test_mk_files_are_served_with_their_type(files, name, ctype):
@@ -739,7 +739,7 @@ def test_mk_files_are_served_with_their_type(files, name, ctype):
 
 @pytest.mark.parametrize("name", [
     "mk-a.exe", "mk-a.html", "mk-a.htm", "mk-a.css.map", "mk-a.CSS", "mk-a", "mk-.png.exe", "mk-a.b.css", "mk-a_b.css",
-    "MK-a.css", "mk.css", "mk-.css", "xmk-a.css", "mk-a.css.html", "mk-a.json", "mk-a.txt", "mk-font.woff2", "mk-font.woff", "mk-a.svgz", "mk-a.css\n",
+    "MK-a.css", "mk.css", "mk-.css", "xmk-a.css", "mk-a.css.html", "mk-a.json", "mk-a.txt", "mk-photo.jpg", "mk-font.woff2", "mk-font.woff", "mk-a.svgz", "mk-a.css\n",
     "mk-a.css ", " mk-a.css", "mk-A.css", "mk-a.css%00.png", "mk-é.css", "..", ".", "mk-..css", "mk-a..css",
 ])
 def test_odd_names_are_refused_even_when_a_file_exists(files, name):

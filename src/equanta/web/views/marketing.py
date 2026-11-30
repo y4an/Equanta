@@ -17,6 +17,7 @@ shows its finished state, and nothing waits for a script.
 from ...report import DISCLAIMER
 from .common import chrome, e, mailto
 from .layout import MARK, STATEMENT, account_menu, footer_links, sheet_sign_out
+from .seo import ICON_LINKS
 
 TITLE = "Equanta · Listing screener for SBA-financed business buyers"
 DESCRIPTION = ("Equanta runs lender-style math on the numbers a business listing states and shows how far SDE "
@@ -58,11 +59,9 @@ def _head(*, nonce: str, title: str, description: str, og_title: str, og_descrip
 <meta name="description" content="{e(description)}">
 <meta name="page-type" content="software">
 <meta name="site-kind" content="software">
-<meta name="theme-color" content="#0a0a0a">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{e(og_title)}">
 <meta property="og:description" content="{e(og_description)}">
-<meta property="og:image" content="/static/mk-share.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/mk-site.css">
@@ -684,5 +683,8 @@ def notice_page(*, nonce: str, title: str, text: str, links: list[tuple[str, str
     </div>
   </section>
 </main>"""
-    return document(nonce=nonce, title=f"{title} · Equanta", description=text, og_title=f"{title} · Equanta",
+    page = document(nonce=nonce, title=f"{title} · Equanta", description=text, og_title=f"{title} · Equanta",
                     og_description=text, page="notice", main=main, foot=footer())
+    # the icons, and no search listing for an error page (it has no canonical address of its own)
+    page = page.replace('<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">\n', "", 1)  # ICON_LINKS has it
+    return page.replace("</head>", f'<meta name="robots" content="noindex">\n{ICON_LINKS}\n</head>', 1)

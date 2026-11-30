@@ -8,6 +8,8 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
+from .web.views.seo import DISALLOWED  # plain strings; the web package is not loaded by this import
+
 
 class ConfigError(ValueError):
     """Bad or missing config value."""
@@ -226,6 +228,11 @@ class SiteSettings:
     next_path_max_chars: int  # longest page address remembered for that
     analytics_enabled: bool  # Vercel Web Analytics on the public pages
     analytics_script_path: str  # the same-origin path of its script; needed when enabled
+    base_url: str  # the site's public https address (canonical links, share card, sitemap)
+    theme_color: str  # browser bar and install colour, #rrggbb
+    background_color: str  # install splash colour, #rrggbb
+    discovery_cache_seconds: int  # how long robots.txt, sitemap.xml, the manifest and icons may be cached
+    sitemap_paths: tuple[str, ...]  # public pages listed in sitemap.xml
 
 
 @dataclass(frozen=True)
@@ -449,6 +456,8 @@ def analytics_path_ok(value) -> bool:
     return isinstance(value, str) and bool(_ANALYTICS_PATH.fullmatch(value)) and ".." not in value.split("/")
 
 
+_HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+_SITE_PATH = re.compile(r"/(?:[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*)?")  # "/" or plain segments, nothing to break out of XML
 _CONTACT = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+")  # one plain address, nothing to break out of HTML
 
 
@@ -475,6 +484,21 @@ def _site(data: dict) -> SiteSettings:
             if not blank_ok and not analytics_path_ok(v):
                 raise ConfigError("site.analytics_script_path must be a path on this site such as /abc123/script.js "
                                   "(one leading slash, no quotes or spaces); it is needed when analytics_enabled is true")
+        elif key == "base_url":
+            if not is_https_origin(v):
+                raise ConfigError("site.base_url must be a web address like https://example.com (https, no path or trailing slash)")
+        elif key in ("theme_color", "background_color"):
+            if not (isinstance(v, str) and _HEX_COLOUR.fullmatch(v)):
+                raise ConfigError(f"site.{key} must be a colour like #0a0a0a")
+        elif key == "sitemap_paths":
+            if not (isinstance(v, list) and v and all(isinstance(p, str) and _SITE_PATH.fullmatch(p) for p in v)):
+                raise ConfigError("site.sitemap_paths must be a list of site paths like [\"/\", \"/privacy\"]")
+            if any(seg in (".", "..") for p in v for seg in p.split("/")):
+                raise ConfigError("site.sitemap_paths must not contain . or .. segments")
+            blocked = [p for p in v if p.startswith(DISALLOWED)]
+            if blocked:  # robots.txt keeps crawlers out of these, so listing them would contradict it
+                raise ConfigError(f"site.sitemap_paths lists {blocked[0]}, which robots.txt disallows")
+            v = tuple(v)
         elif key == "trusted_proxy_hops":
             if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
                 raise ConfigError("site.trusted_proxy_hops must be a whole number, 0 or more")

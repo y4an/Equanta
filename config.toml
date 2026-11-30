@@ -288,6 +288,13 @@ timeout_seconds = 2       # wait for one counter database call. ASSUMPTION: coun
                           # must not wait a second long timeout just to count itself
 
 [site]                    # the hosted pages (sign-in, cookies, Settings keys)
+base_url = "https://equanta.co"  # the site's public address: canonical links, share-card image and
+                          # sitemap use it. No path or trailing slash. The owner's domain
+theme_color = "#0a0a0a"   # browser bar and install colour. The site's ink colour (--ink in mk-site.css)
+background_color = "#0a0a0a"  # install splash background. Same as the theme colour
+discovery_cache_seconds = 3600  # how long a browser or crawler may keep robots.txt, sitemap.xml, the
+                          # manifest and the icons. ASSUMPTION: an hour; they change only on a deploy
+sitemap_paths = ["/", "/privacy"]  # the public pages listed in sitemap.xml. Signed-in pages never go here
 cookie_max_age_seconds = 2592000  # how long a sign-in cookie lasts (30 days).
                           # ASSUMPTION: a personal tool; you stay signed in for a
                           # month on one browser, then sign in again
@@ -355,7 +362,7 @@ live_retry_seconds = 30   # after the live site fails to build (a missing settin
                           # enough that a fixed setting shows within a minute, long enough
                           # that a broken site is not rebuilt on every request
 contact_email = "ayaan@equanta.co"  # shown on the privacy page and the unsubscribe error page as
-                          # where to write. The Chairman's choice (2026-11-29)
+                          # where to write. The owner's choice (2026-11-29)
 postal_address = ""       # the physical postal address printed in every email's footer. The US
                           # CAN-SPAM Act requires a valid physical postal address in every
                           # commercial email. It stays blank until the owner supplies one, and
@@ -373,7 +380,7 @@ next_path_max_chars = 300  # longest page address remembered for that. ASSUMPTIO
                           # addresses are far shorter; a longer one is simply not remembered
 analytics_enabled = true  # Vercel Web Analytics on every HTML page of the live site (the page-view count;
                           # needs Analytics turned on in the Vercel project, or the script just 404s). Tests and
-                          # the local preview switch it off in code. Chairman's choice, 2026-11-29
+                          # the local preview switch it off in code. Owner's choice, 2026-11-29
 analytics_script_path = "/_vercel/insights/script.js"  # where Vercel serves its script on the same site
                           # (https://vercel.com/docs/analytics/quickstart, the plain-HTML setup). It must be
                           # set when analytics_enabled is true

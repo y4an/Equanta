@@ -449,12 +449,18 @@ def test_every_page_has_a_link_home_and_a_footer():
     pages = every_page(real_env())
     assert len(pages) >= 13
     for name, r in pages:
-        if name == "signin":  # its logo and layout belong to the sign-in change
-            continue
         assert "/" in hrefs(r.body), name
-        assert "<footer" in r.body, name
+        if name != "signin":  # the sign-in page is a bare page by design: logo, back link and early-access link
+            assert "<footer" in r.body, name
 
 
 def test_privacy_names_the_page_memory_cookie():
     body = real_env().browser().get("/privacy").body
     assert "__Host-eq_next" in body
+
+
+def test_error_pages_have_the_icons_and_are_not_indexed():
+    for who in (real_env().browser(), real_env().signed_in()):
+        head = who.get("/nope").body.split("</head>")[0]
+        assert '<link rel="icon" href="/favicon.ico"' in head and 'name="robots" content="noindex"' in head
+        assert "canonical" not in head

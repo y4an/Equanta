@@ -1,31 +1,41 @@
-"""The Sign-in page: no nav, an existing account only (no sign-up link)."""
+"""The Sign-in page: no nav, an existing account only. People without one are pointed at early access."""
 
 from ...report import DISCLAIMER
 from .common import e
-from .layout import MARK, STATEMENT, bare
+from .layout import BACK, MARK, STATEMENT, bare
+
+# the early-access form on the public page
+EARLY_ACCESS = "/#access-hero"
 
 
 def render(*, error: str = "", google: bool = True, csrf: str, nonce: str) -> str:
     token = f'<input type="hidden" name="csrf" value="{e(csrf)}">'
     alert = f'<div class="signin__error" role="alert">{e(error)}</div>' if error else ""
-    google_form = (
-        f'<form method="post" action="/signin/google">{token}'
-        '<button class="btn btn--line signin__google" type="submit">Continue with Google</button></form>'
+    # One form holds both buttons, so the "keep me signed in" choice reaches Google too. The Google button
+    # posts to its own address (formaction) and skips the field checks. The box comes before the hidden 0:
+    # a ticked box sends 1 first and the server reads the first value; an unticked box sends only 0.
+    google_button = (
         '<p class="signin__or" aria-hidden="true">or</p>'
+        '<button class="btn btn--line signin__google" type="submit" formaction="/signin/google" formnovalidate>'
+        'Continue with Google</button>'
         if google else ""
     )
     body = f"""<main id="top" class="signin ground-blue on-blue">
   <div class="wrap">
-    <a class="brand" href="/signin" aria-label="Equanta">{MARK}Equanta</a>
+    {BACK}
+    <a class="brand" href="/" aria-label="Equanta, home">{MARK}Equanta</a>
     <h1>Sign in</h1>
+    <p class="signin__sub">For early-access members. New here? <a class="link" href="{EARLY_ACCESS}">Request early access</a>.</p>
     <div class="win signin__card">
-      {google_form}
       <form method="post" action="/signin">
         {token}
         {alert}
         <div class="field"><label for="si-email">Email</label><input class="txt" id="si-email" name="email" type="email" autocomplete="username" required></div>
         <div class="field"><label for="si-password">Password</label><input class="txt" id="si-password" name="password" type="password" autocomplete="current-password" required></div>
+        <div class="check"><input id="si-keep" name="keep" type="checkbox" value="1" checked><label for="si-keep">Keep me signed in on this computer</label></div>
+        <input type="hidden" name="keep" value="0">
         <button class="btn" type="submit">Sign in</button>
+        {google_button}
       </form>
     </div>
     <div class="signin__legal">
