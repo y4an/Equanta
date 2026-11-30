@@ -15,6 +15,7 @@ from equanta.scoring import factor_parts, score_listing
 from equanta.stress import stress_sentence
 from equanta.web.site import _RealViews
 from equanta.web.views import sample
+from equanta.web.views.marketing import FORM_NOTE
 from test_web_site import Env
 
 FIXTURE = ROOT / "fixtures" / "sample_listings.csv"
@@ -135,9 +136,12 @@ def test_the_result_is_the_real_pipeline(built):
 
 def test_headline_scores_match_the_marketing_page(built, shown):
     assert (sample.whole(built.full_total), sample.whole(built.result.total)) == ("61", "79")
-    assert f"{sample.whole(built.full_total)} Full picture" in shown
-    assert f"{sample.whole(built.result.total)} On paper" in shown
+    assert f"{sample.whole(built.full_total)} out of 100 Full picture" in shown
+    assert f"{sample.whole(built.result.total)} out of 100 On paper" in shown
+    for meaning in sample.SCORE_MEANS.values():
+        assert meaning in shown  # a plain line says what each score is
     assert "Verdict: Worth a call" in shown
+    assert "A screening label, not a recommendation." in shown
 
 
 def test_every_metric_is_shown_with_its_pipeline_value(built, shown):
@@ -177,7 +181,7 @@ def test_both_score_tables_show_each_part_and_it_adds_up(built, doc, shown):
         assert f"{p.weight:.0%}" in shown
     assert [p.name for p in r.factors] == ["On paper", "Hands-off", "Risk exposure", "Revenue durability",
                                            "Claims hold up", "Industry fit"]
-    tfoots = re.findall(r'<tfoot><tr><th scope="row">([^<]+)</th>.*?<td class="sx-n">(\d+)</td></tr></tfoot>', doc)
+    tfoots = re.findall(r'<tfoot><tr><th scope="row">([^<]+)</th>.*?<td class="sx-n" data-label="Points">(\d+)</td></tr></tfoot>', doc)
     assert tfoots == [("On paper", sample.whole(r.total)), ("Full picture", sample.whole(built.full_total))]
     assert f"Unrated, counted as {DEFAULT.factors.unrated_score:g}" in shown
 
@@ -227,15 +231,19 @@ def test_listing_text_is_escaped():
 
 # ---------------------------------------------------------------- accessible, and works at every width
 
-def test_tables_have_captions_headers_and_keyboard_scroll(doc):
+def test_tables_have_captions_and_headers_and_nothing_to_scroll(doc):
     tables = re.findall(r"<table\b.*?</table>", doc, flags=re.S)
-    assert len(tables) >= 6
+    assert len(tables) >= 5
     for t in tables:
         assert "<caption" in t and '<th scope="col"' in t and '<th scope="row">' in t
-    wraps = re.findall(r'<div class="sx-wrap"[^>]*>', doc)
-    assert len(wraps) == len(tables)
-    assert all('tabindex="0"' in w and 'role="region"' in w and "aria-label=" in w for w in wraps)
+    # rows stack on a phone, so no box scrolls sideways and none needs a keyboard stop
+    assert "tabindex" not in doc and 'role="region"' not in doc
     assert "<th>" not in doc  # every header cell says what it heads
+
+
+def test_the_score_tables_name_each_figure_for_the_stacked_rows(doc):
+    cells = re.findall(r'<td class="sx-n" data-label="([^"]+)">', doc)
+    assert set(cells) == {"Weight", "Score", "Points"}
 
 
 def test_headings_do_not_skip_a_level(doc):
@@ -260,6 +268,57 @@ def test_phone_rules_exist():
     css = CSS.read_text()
     sx = css[css.index("/sample: one made-up memo"):]
     assert "overflow-x: auto" in sx and "@media (max-width: 639px)" in sx and "@media (max-width: 767px)" in sx
+
+
+# ---------------------------------------------------------------- the plain-words review fixes
+
+def test_stacked_rows_and_the_anchor_offset_are_in_the_stylesheet():
+    css = CSS.read_text()
+    sx = css[css.index("/sample: one made-up memo"):]
+    phone = sx[sx.index("@media (max-width: 639px)"):]
+    for rule in (".sx tr { display: flex;", ".sx thead { position: absolute;", ".sx td:empty { display: none; }",
+                 ".sx--parts td[data-label]::before"):
+        assert rule in phone, rule
+    assert "#access-hero { scroll-margin-top: calc(var(--nav)" in css
+
+
+def test_one_join_button_follows_the_header_block(doc):
+    head_end = doc.index("</div>", doc.index('class="sx-head"'))
+    cta = doc.index('<a class="btn btn--primary" href="/#access-hero">Join the early-access list</a>')
+    assert head_end < cta < doc.index("<h2>")
+    assert doc.count('<a class="btn btn--primary" href="/#access-hero">Join the early-access list</a>') == 2  # top and bottom
+    assert FORM_NOTE in text(doc)
+
+
+def test_no_price_claims_in_the_page_body(doc):
+    body = text(doc[doc.index("<main"):doc.index("</main>")]).lower()
+    for word in ("free", "no card", "credit card", "$/month"):
+        assert word not in body, word
+
+
+def test_plain_words_replace_the_jargon(shown):
+    assert "the same calculations Equanta runs on a real listing" in shown
+    assert "the same code that screens" not in shown
+    assert "the bank's base rate (prime)" in shown
+    assert "Equanta's default view of plumbing: 75 of 100" in shown
+    assert "an industry you rate" not in shown
+
+
+def test_no_seller_note_is_one_sentence_and_no_table(doc):
+    section = doc[doc.index("<h2>Seller note and bank-only cover</h2>"):doc.index("<h2>The score, part by part</h2>")]
+    assert "<table" not in section and section.count(sample.NO_NOTE) == 1
+
+
+def test_a_listing_with_a_note_keeps_the_standby_table(monkeypatch):
+    monkeypatch.setattr(sample, "SAMPLE_ROW", dict(sample.SAMPLE_ROW, seller_financing_pct="10%"))
+    out = sample.render(nonce="n", cfg=DEFAULT, contact="a@b.co")
+    section = out[out.index("<h2>Seller note and bank-only cover</h2>"):out.index("<h2>The score, part by part</h2>")]
+    assert "<table" in section and sample.NO_NOTE not in section
+
+
+def test_hvac_keeps_its_capitals_in_the_fit_words():
+    from equanta.models import ScorePart
+    assert sample._fit_words(ScorePart("Industry fit", "HVAC", 80.0, 0.05)) == "Equanta's default view of HVAC: 80 of 100"
 
 
 # ---------------------------------------------------------------- the footer link

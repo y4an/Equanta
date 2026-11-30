@@ -20,7 +20,7 @@ from ...scoring import CASH, DEBT, PRICE, factor_parts, score_listing
 from ...stress import stress_cell, stress_sentence
 from ...verdict import verdict
 from .common import e
-from .marketing import document, footer
+from .marketing import FORM_NOTE, document, footer
 
 TITLE = "Sample memo · Equanta"
 DESCRIPTION = ("Read a whole Equanta memo on a made-up business: the numbers, the loan math, both scores, "
@@ -44,6 +44,11 @@ PLAIN_NAMES = {  # the score's own part names, with the plain words first
     DEBT: "Debt safety (loan cover, DSCR)",
 }
 
+LABELS = ("Weight", "Score", "Points")  # the score tables' figures, named when a row stacks
+SCORE_MEANS = {
+    "Full picture": "The On paper score plus how well the business suits a hands-off, low-risk buyer.",
+    "On paper": "The listing's own numbers only: price, cash return, loan cover, red flags and missing facts.",
+}
 NO_NOTE = "No seller note in this listing, so bank-only cover is the same."
 NUM = ' class="sx-n"'  # right-aligns a column of figures
 
@@ -83,19 +88,23 @@ def build(cfg: Config) -> Sample:
 
 # ---------------------------------------------------------------- pieces
 
-def _table(caption: str, head: list[str], rows: list[str], foot: str = "", words: tuple[int, ...] = ()) -> str:
-    """A table with a caption, column headers and row headers, in a box that scrolls sideways on a phone."""
+def _table(caption: str, head: list[str], rows: list[str], foot: str = "", words: tuple[int, ...] = (),
+           kind: str = "") -> str:
+    """A table with a caption, column headers and row headers. On a phone each row stacks (see mk-site.css),
+    so nothing scrolls sideways."""
     cols = "".join(f'<th scope="col"{NUM if i > 0 and i not in words else ""}>{h}</th>' for i, h in enumerate(head))
     tfoot = f"<tfoot>{foot}</tfoot>" if foot else ""
-    return (f'<div class="sx-wrap" tabindex="0" role="region" aria-label="{e(caption)}, scrolls sideways">'
-            f'<table class="sx"><caption class="sx-cap">{e(caption)}</caption><thead><tr>{cols}</tr></thead>'
-            f"<tbody>{''.join(rows)}</tbody>{tfoot}</table></div>")
+    return (f'<div class="sx-wrap">'
+            f'<table class="sx{" sx--" + kind if kind else ""}"><caption class="sx-cap">{e(caption)}</caption>'
+            f"<thead><tr>{cols}</tr></thead><tbody>{''.join(rows)}</tbody>{tfoot}</table></div>")
 
 
-def _row(name: str, *cells: str, why: str = "", words: tuple[int, ...] = ()) -> str:
+def _row(name: str, *cells: str, why: str = "", words: tuple[int, ...] = (), labels: tuple[str, ...] = ()) -> str:
     # words: positions (1 is the first cell after the row header) of columns that hold text, not figures
+    # labels: a name for each cell, shown beside it when the row stacks on a phone
     sub = f'<span class="sx-why">{why}</span>' if why else ""
-    tds = "".join(f'<td{"" if i in words else NUM}>{c}</td>' for i, c in enumerate(cells, 1))
+    tds = "".join(f'<td{"" if i in words else NUM}{f" data-label={chr(34)}{e(labels[i - 1])}{chr(34)}" if labels else ""}>{c}</td>'
+                  for i, c in enumerate(cells, 1))
     return f'<tr><th scope="row">{name}{sub}</th>{tds}</tr>'
 
 
@@ -113,10 +122,10 @@ def _inputs(s: Sample) -> str:
         ("Seller financing", "seller_financing_pct", pct),
     )
     bad = {i.field for i in l.issues}
-    rows = [_row(label, value, "Check it" if field in bad else "Present and readable", words=(1, 2))
+    rows = [_row(label, value, why="Check it" if field in bad else "Present and readable", words=(1,))
             for label, field, value in shown]
-    return _table("The listing's eight facts, as it states them", ["Fact", "Listing says", "Check"], rows,
-                  words=(1, 2))
+    return _table("The listing's eight facts, as it states them", ["Fact", "Listing says"], rows, words=(1,),
+                  kind="facts")
 
 
 def _bank_rate_words(cfg: Config) -> str:
@@ -124,7 +133,7 @@ def _bank_rate_words(cfg: Config) -> str:
     if lr.mode == "fixed":
         return f"a fixed {lr.fixed_rate:.2%}"
     when = f", checked {e(lr.prime_checked)}" if lr.prime_checked else ""
-    return f"prime ({lr.prime_rate:.2%}{when}) plus a spread that depends on the loan size"
+    return f"the bank's base rate (prime), {lr.prime_rate:.2%}{when}, plus a spread that depends on the loan size"
 
 
 def _metric_rows(m: Metrics, cfg: Config) -> list[str]:
@@ -204,7 +213,8 @@ def _standby(s: Sample, cfg: Config) -> str:
              f'for the first {sn.standby_years:g} years (a standby period), so during that time only the bank is '
              f'paid and the loan cover looks stronger. Then the note starts to be paid back, over '
              f'{sn.term_years:g} years at {sn.annual_rate:.2%}.</p>')
-    same = "" if m.seller_financing else f"<p>{NO_NOTE}</p>"
+    if not m.seller_financing:
+        return intro + f"<p>{NO_NOTE}</p>"
     items = (
         ("Seller note", money(m.seller_financing), ""),
         ("Bank loan", money(m.loan), ""),
@@ -216,7 +226,13 @@ def _standby(s: Sample, cfg: Config) -> str:
          "The settings leave the note out of this figure."),
     )
     rows = [_row(name, value, why=why) for name, value, why in items]
-    return intro + same + _table("Seller note standby, bank only against every payment", ["Measure", "As listed"], rows)
+    return intro + _table("Seller note standby, bank only against every payment", ["Measure", "As listed"], rows)
+
+
+def _fit_words(p: ScorePart) -> str:
+    """Industry fit in plain words (this page only; the app words it as the user's own view)."""
+    name = p.raw if p.raw[1:] != p.raw[1:].lower() else p.raw[:1].lower() + p.raw[1:]  # keep HVAC as HVAC
+    return f"Equanta's default view of {name}: {p.score:g} of 100"
 
 
 def _score_rows(parts: list[ScorePart], cfg: Config, *, factor: bool) -> list[str]:
@@ -226,10 +242,12 @@ def _score_rows(parts: list[ScorePart], cfg: Config, *, factor: bool) -> list[st
             why = f"Unrated, counted as {cfg.factors.unrated_score:g}"
         elif factor and p.name == "On paper":
             why = "The listing's own numbers, from the table above"
+        elif p.name == "Industry fit" and p.raw and p.raw != "missing":
+            why = e(_fit_words(p))
         else:
             why = e(p.raw) + (f" ({e(p.note)})" if p.note and p.note != p.raw else "")
         rows.append(_row(e(PLAIN_NAMES.get(p.name, p.name)), f"{p.weight:.0%}", whole(p.score), whole(p.points),
-                         why=why))
+                         why=why, labels=LABELS))
     return rows
 
 
@@ -238,12 +256,13 @@ def _scores(s: Sample, cfg: Config) -> str:
     head = ["Part", "Weight", "Score (0 to 100)", "Points"]
 
     def foot(label: str, total: float) -> str:
-        return f'<tr><th scope="row">{label}</th><td class="sx-n"></td><td class="sx-n"></td><td class="sx-n">{whole(total)}</td></tr>'
+        return (f'<tr><th scope="row">{label}</th><td class="sx-n"></td><td class="sx-n"></td>'
+                f'<td class="sx-n" data-label="Points">{whole(total)}</td></tr>')
 
     paper = _table("On paper: the listing's own numbers", head, _score_rows(r.parts, cfg, factor=False),
-                   foot("On paper", r.total))
+                   foot("On paper", r.total), kind="parts")
     full = _table("Full picture: On paper plus how the business suits a hands-off, low-risk buyer", head,
-                  _score_rows(r.factors, cfg, factor=True), foot("Full picture", s.full_total))
+                  _score_rows(r.factors, cfg, factor=True), foot("Full picture", s.full_total), kind="parts")
     return f"""<h3>On paper</h3>
       <p>Scores the listing on its own numbers. Each part gets 0 to 100, is multiplied by its weight, and the points add up to the total.</p>
       {paper}
@@ -255,9 +274,13 @@ def _scores(s: Sample, cfg: Config) -> str:
 
 def _glance(s: Sample, cfg: Config) -> str:
     favour, checking = glance(s.result, cfg)
+    fit = next((p for p in s.result.factors if p.name == "Industry fit" and p.raw), None)
+
+    def words(text: str) -> str:
+        return _fit_words(fit) + "." if fit and text == f"{fit.raw} is an industry you rate {fit.score:g} of 100." else text
 
     def block(title: str, mark: str, points, empty: str) -> str:
-        items = "".join(f'<li><span class="sx-mark" aria-hidden="true">{mark}</span>{e(p.text)}</li>' for p in points)
+        items = "".join(f'<li><span class="sx-mark" aria-hidden="true">{mark}</span>{e(words(p.text))}</li>' for p in points)
         return f'<div><h3>{title}</h3><ul class="sx-list">{items or f"<li>{empty}</li>"}</ul></div>'
 
     return ('<div class="sx-two">'
@@ -311,16 +334,23 @@ def _questions(s: Sample, cfg: Config) -> str:
 def _top(s: Sample, cfg: Config) -> str:
     r = s.result
     v = verdict(r, cfg)
+
+    def score(name: str, total: float) -> str:
+        return (f'<div class="sx-score"><p class="sx-score__n"><b>{whole(total)}</b> out of 100</p>'
+                f'<p class="sx-score__k">{name}</p><p class="sx-note">{SCORE_MEANS[name]}</p></div>')
+
     return f"""<p class="sx-badge">Made-up example</p>
       <h1 id="sample-h">A whole Equanta memo, on a business that doesn't exist.</h1>
       <p class="t-lead">This is what you get for every listing you screen. The business, its seller and its numbers are invented for this page. Nothing here is a real listing, and nothing is for sale.</p>
-      <p>Every figure below is worked out by the same code that screens a real listing, using Equanta's default settings. Plain words come first, with the usual term in brackets.</p>
+      <p>Every figure below is worked out by the same calculations Equanta runs on a real listing, using Equanta's default settings. Plain words come first, with the usual term in brackets.</p>
       <div class="sx-head">
         <p class="sx-name">{e(s.listing.label)}</p>
         <p class="sx-verdict">Verdict: <b>{e(v.label)}</b>, {e(v.meaning)}.</p>
-        <p class="sx-scores"><span><b>{whole(s.full_total)}</b> Full picture</span><span><b>{whole(r.total)}</b> On paper</span></p>
-        <p class="sx-note">{e(v.reason)}</p>
+        <p class="sx-note">A screening label, not a recommendation. {e(v.reason)}</p>
+        <div class="sx-scores">{score("Full picture", s.full_total)}{score("On paper", r.total)}</div>
       </div>
+      <p class="doc__actions sx-cta"><a class="btn btn--primary" href="/#access-hero">Join the early-access list</a></p>
+      <p class="sx-note">{FORM_NOTE} <a class="link" href="/privacy">Privacy</a></p>
       <blockquote class="sx-disc">{e(DISCLAIMER)}</blockquote>"""
 
 

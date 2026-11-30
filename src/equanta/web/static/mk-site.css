@@ -627,8 +627,11 @@ html.m-enter.m-enter-done .hero[data-enter]:not(.is-entering, .is-entered) .hero
 .sx-head { margin-top: var(--s-6); padding: var(--s-5); border: 2px solid var(--ink); border-radius: var(--r-lg); background: var(--g50); }
 .sx-name { font-size: 24px; font-weight: 500; letter-spacing: -.025em; line-height: 1.2; }
 .sx-verdict { margin-top: var(--s-2); font-size: 18px; }
-.sx-scores { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-6); margin-top: var(--s-3); color: var(--g700); }
-.sx-scores b { font-size: 40px; font-weight: 500; letter-spacing: -.04em; line-height: 1; color: var(--ink); margin-right: 8px; }
+.sx-scores { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4) var(--s-6); margin-top: var(--s-4); color: var(--g700); }
+.sx-score__n { color: var(--g700); }
+.sx-score__n b { font-size: 40px; font-weight: 500; letter-spacing: -.04em; line-height: 1; color: var(--ink); margin-right: 6px; }
+.sx-score__k { font-weight: 500; color: var(--ink); }
+.sx-cta { margin-top: var(--s-5); }
 .doc p.sx-note { margin-top: var(--s-2); font-size: 14px; color: var(--g700); max-width: 70ch; }
 .sx-disc { margin: var(--s-6) 0 0; padding: var(--s-3) var(--s-4); border-left: 4px solid var(--blue); background: var(--blue-t); font-weight: 500; }
 .sx-wrap { overflow-x: auto; margin-top: var(--s-3); border-top: 2px solid var(--ink); }
@@ -656,11 +659,29 @@ html.m-enter.m-enter-done .hero[data-enter]:not(.is-entering, .is-entered) .hero
 .doc p.sx-q { font-weight: 500; margin: 0; }
 .doc .sx-qs .sx-why { margin-top: 4px; }
 .sample-link { margin-top: var(--s-4); font-size: 16px; font-weight: 500; }
-@media (max-width: 767px) { .sx-two { grid-template-columns: 1fr; gap: 0; } .sx-scores b { font-size: 34px; } }
+@media (max-width: 767px) { .sx-two { grid-template-columns: 1fr; gap: 0; } }
 @media (max-width: 639px) {
-  .sx { font-size: 14px; }
-  .sx tbody th { min-width: 150px; }
-  .sx td:not(.sx-n) { min-width: 160px; }
+  .sx-scores { grid-template-columns: 1fr; }
+  .sx-score__n b { font-size: 34px; }
   .sx-head { padding: var(--s-4); }
   .sx-name { font-size: 20px; }
+  /* a phone: every table row stacks (the name and its figure on one line, the detail underneath), so nothing scrolls sideways */
+  .sx, .sx tbody, .sx tfoot { display: block; font-size: 14px; }
+  .sx thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sx tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--g200); }
+  .sx th, .sx td { display: block; padding: 0; border: 0; min-width: 0; }
+  .sx tbody th, .sx tfoot th { flex: 1 1 55%; min-width: 0; }
+  .sx td.sx-n { flex: 0 0 auto; text-align: right; }
+  .sx td:not(.sx-n) { flex: 0 0 100%; min-width: 0; max-width: none; margin-top: 4px; }
+  .sx td:empty { display: none; }
+  .sx.sx--facts td:not(.sx-n) { flex: 0 1 auto; min-width: 0; margin-top: 0; text-align: right; }
+  .sx tfoot tr { border-bottom: 0; border-top: 2px solid var(--ink); }
+  .sx--parts tr::after { content: ""; order: 3; flex: 0 0 100%; height: 0; }
+  .sx--parts th { order: 1; }
+  .sx--parts td:nth-of-type(3) { order: 2; }
+  .sx--parts td:nth-of-type(-n+2) { order: 4; margin-top: 4px; font-size: 13px; color: var(--g700); }
+  .sx--parts td[data-label]::before { content: attr(data-label) " "; font-family: var(--sans); color: var(--g700); }
+  .sx--parts td:nth-of-type(3)::before { font-size: 12px; }
 }
+/* a link to the early-access form lands below the sticky bar, not under it */
+#access-hero { scroll-margin-top: calc(var(--nav) + var(--s-5)); }
