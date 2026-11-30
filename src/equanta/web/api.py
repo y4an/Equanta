@@ -82,6 +82,8 @@ def listing_json(r, rank: int, cfg: Config) -> dict:
         "on_paper": r.total,
         "full_picture": r.full_total,
         "capped": bool(r.capped or r.full_capped),
+        "on_paper_capped": bool(r.capped),
+        "full_picture_capped": bool(r.full_capped),
         "verdict": verdict(r, cfg).label,
         "flags": flags,
         "multiple": m.multiple,

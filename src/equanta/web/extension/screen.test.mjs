@@ -200,6 +200,15 @@ test("describe: a capped listing marks its scores with a star", () => {
   assert.equal(e.lines[0].text, "On paper 50*");
 });
 
+test("describe: only the capped score gets the star", () => {
+  const a = describe(okReply({}, { capped: true, on_paper_capped: true, full_picture_capped: false, on_paper: 50, full_picture: 41 }), 200, SITE);
+  assert.equal(a.lines[0].text, "On paper 50* · Full picture 41");
+  const b = describe(okReply({}, { capped: true, on_paper_capped: false, full_picture_capped: true, on_paper: 48, full_picture: 50 }), 200, SITE);
+  assert.equal(b.lines[0].text, "On paper 48 · Full picture 50*");
+  const c = describe(okReply({}, { capped: false, on_paper_capped: false, full_picture_capped: false, on_paper: 70, full_picture: 60 }), 200, SITE);
+  assert.equal(c.lines[0].text, "On paper 70 · Full picture 60");
+});
+
 test("describe: only the first 3 flags are shown", () => {
   const flags = ["a", "b", "c", "d", "e"];
   const d = describe(okReply({}, { flags }), 200, SITE);

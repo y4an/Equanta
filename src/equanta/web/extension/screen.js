@@ -160,10 +160,11 @@ export function describe(reply, status, site) {
   }
 
   const lines = [];
-  const star = listing.capped ? "*" : "";
+  // Star only the score that is capped; an older site sends just "capped", which stars both.
+  const star = (own) => ((typeof own === "boolean" ? own : listing.capped) ? "*" : "");
   const scores = [];
-  if (Number.isFinite(listing.on_paper)) scores.push(`On paper ${shown(listing.on_paper)}${star}`);
-  if (Number.isFinite(listing.full_picture)) scores.push(`Full picture ${shown(listing.full_picture)}${star}`);
+  if (Number.isFinite(listing.on_paper)) scores.push(`On paper ${shown(listing.on_paper)}${star(listing.on_paper_capped)}`);
+  if (Number.isFinite(listing.full_picture)) scores.push(`Full picture ${shown(listing.full_picture)}${star(listing.full_picture_capped)}`);
   if (scores.length) lines.push({ kind: "scores", text: scores.join(" · ") });
   if (typeof listing.verdict === "string" && listing.verdict) {
     lines.push({ kind: "verdict", text: listing.verdict });

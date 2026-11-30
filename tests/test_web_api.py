@@ -503,7 +503,8 @@ def test_listing_json_shape_and_ranking():
     assert [x["rank"] for x in listings] == [1, 2] and listings[0]["name"] == "Harbor Pest Control"
     one = listings[0]
     assert set(one) == {"id", "rank", "name", "industry", "status", "source_url", "gone", "on_paper",
-                        "full_picture", "capped", "verdict", "flags", "multiple", "dscr", "cash_return"}
+                        "full_picture", "capped", "on_paper_capped", "full_picture_capped", "verdict", "flags",
+                        "multiple", "dscr", "cash_return"}
     assert one["id"] == 1 and one["source_url"] == URL and one["industry"] == "pest control"
     assert one["multiple"] == pytest.approx(1100000 / 380000)
     weak = listings[1]
@@ -520,6 +521,7 @@ def test_listing_json_cap_reason_first():
     r = Actions(w.stores["alice"], w.cfg).results()[0]
     j = listing_json(r, 1, w.cfg)
     assert j["capped"] is True and r.cap_reason and j["flags"][0] == r.cap_reason
+    assert j["on_paper_capped"] is r.capped and j["full_picture_capped"] is r.full_capped
     assert j["flags"] == r.flags and len(j["flags"]) == len(r.red_flags)  # the margin flag is not listed twice
 
 
@@ -1042,3 +1044,24 @@ def test_api_module_does_not_import_anthropic_or_log():
     import equanta.web.api as api
     src = open(api.__file__).read()
     assert "import anthropic" not in src and "logging" not in src and "print(" not in src
+
+
+def test_listing_json_says_which_score_is_capped():
+    # only the score that really sits over the cap is starred by the extension
+    w = World()
+    odd = {**LISTING_FIELDS, "sde": "2.3 million"}
+    w.post("/api/listings", {"fields": odd, "quotes": {**QUOTES, "sde": "Cash Flow (SDE): $2.3 million"},
+                             "source_url": URL})
+    real = Actions(w.stores["alice"], w.cfg).results()[0]
+
+    class Fake:
+        def __init__(self, capped, full_capped):
+            self.capped, self.full_capped = capped, full_capped
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    for on, full in [(True, False), (False, True), (True, True), (False, False)]:
+        j = listing_json(Fake(on, full), 1, w.cfg)
+        assert (j["on_paper_capped"], j["full_picture_capped"]) == (on, full)
+        assert j["capped"] is (on or full)
