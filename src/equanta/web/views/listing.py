@@ -419,7 +419,7 @@ def _cushion(r: ScoreResult, cfg: Config) -> str:
     facts = ""
     if gauge and m.total_debt_service is not None and m.manager_salary is not None:
         facts = (f'<p class="small muted mt-8">Loan payments are {money(m.total_debt_service)} a year; '
-                 f'a replacement manager costs {money(m.manager_salary)}. DSCR {e(dscr_text(r))}.</p>')
+                 f'a replacement manager costs {money(m.manager_salary)}. Loan cover (DSCR) {e(dscr_text(r))}.</p>')
     return (f'<section class="card" aria-labelledby="sx"><h2 id="sx">Earnings cushion</h2>'
             f'<p class="measure">{e(s)} Display only; it never changes a score.</p>{gauge}{facts}</section>')
 

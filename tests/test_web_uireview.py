@@ -266,3 +266,22 @@ def test_the_cookie_paragraph_is_a_short_list_with_the_same_facts():
                  "deleted once used", "None of these hold personal data", "sets none of them"):
         assert fact in t, fact
     assert max(len(re.sub(r"<[^>]+>", "", p).split()) for p in re.findall(r"<p>(.*?)</p>", block, flags=re.S)) < 60
+
+
+def test_small_phones_get_a_tighter_hero_so_the_disclaimer_shows_without_scrolling():
+    css = (STATIC / "mk-site.css").read_text()
+    block = [c for c in css.split("@media (max-width: 400px) {") if c.lstrip().startswith("main > .hero")][0].split("\n}")[0]
+    for want in (".hero h1 { font-size: 34px; }", ".hero__lead {", ".hero .access__note {", ".hero__statement {"):
+        assert want in block, want
+    # the line sits right under the form note, before the availability line
+    doc = marketing.render(csrf=CSRF, nonce=NONCE)
+    hero = doc[doc.index('id="hero"'):]
+    assert hero.index('class="access__note"') < hero.index('class="hero__statement"') < hero.index("hero__lead hero__for")
+
+
+def test_the_thank_you_target_clears_the_bar_and_the_hero_entrance_does_not_move_it():
+    css = (STATIC / "mk-site.css").read_text()
+    assert re.search(r"\.access, \.access--done \{ scroll-margin-top: calc\(var\(--nav\) \+ 16px\); \}", css)
+    js = (STATIC / "mk-site.js").read_text()
+    # coming back from the form skips the hero entrance, which would slide the words 12px after the scroll
+    assert "location.hash.startsWith('#access-')) return done();" in js

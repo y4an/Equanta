@@ -305,6 +305,7 @@ def test_cushion_gauge_is_driven_by_the_real_numbers(results):
     assert exact(m.breakeven_sde / top * 100) in box and exact(r.listing.sde / top * 100) in box
     assert f"{abs(m.sde_cushion):.0%}" in box
     assert f"Loan payments are {money(m.total_debt_service)} a year" in box
+    assert "Loan cover (DSCR) " in box and ". DSCR " not in box  # plain words first, the short name in brackets
     assert "Display only; it never changes a score." in box
     assert 'class="gauge"' in box
 

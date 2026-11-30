@@ -328,6 +328,19 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
   .hero__window { max-height: 48px; overflow: hidden; } /* only a peek of the app window shows, as before */
 }
 
+
+/* small phones (320 to 400px wide, 640 to 670px tall): a tighter hero, so the form, its note and the
+   "Screening only, not financial advice." line all show without scrolling */
+@media (max-width: 400px) {
+  main > .hero { padding-top: calc(var(--nav) + 12px); }
+  .pill { margin-bottom: 12px; }
+  .hero h1 { font-size: 34px; }
+  .hero__lead { margin-top: 12px; font-size: 16px; line-height: 1.4; }
+  .hero__form { margin-top: 12px; gap: 6px; }
+  .hero .access__note { font-size: 13px; line-height: 1.4; }
+  .hero__statement { font-size: 13px; line-height: 1.35; }
+}
+
 /* ---------------------------------------------------------------- the lender's view: the number line, set large */
 /* the lead is set large so the text column carries as much weight as the number line beside it */
 .lender__lead { font-size: clamp(28px, 2.5vw, 36px); line-height: 1.25; letter-spacing: -.025em; }
