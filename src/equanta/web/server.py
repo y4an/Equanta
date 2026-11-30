@@ -30,6 +30,7 @@ def make_server_app(cfg: Config, stores: Callable[[str], Store], auth: Auth, key
     reader_client None means the site has no field reader: screening on the site is off."""
     # one counters object for both halves, so the API's screens and the pages' counts land together
     counters = counters or SiteCounters(MemoryCounterStore(), cfg.usage.keep_months)
-    return route(make_api(cfg, stores, keys, usage, reader_client, counters=counters),
-                 make_site(cfg, stores, auth, keys, usage=usage, screening=reader_client is not None,
-                           counters=counters, **site_options))
+    site = make_site(cfg, stores, auth, keys, usage=usage, screening=reader_client is not None,
+                     counters=counters, **site_options)
+    # the site is the API's guard: it knows the allow-list
+    return route(make_api(cfg, stores, keys, usage, reader_client, counters=counters, guard=site), site)

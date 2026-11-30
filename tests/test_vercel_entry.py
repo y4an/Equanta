@@ -67,7 +67,7 @@ def test_key_set_but_anthropic_missing_gives_a_clear_startup_error(tmp_path):
     assert GOOD_ENV["ANTHROPIC_API_KEY"] not in err  # names only, never a value
 
 
-# a signed-in POST to /api/screen on the entry, anthropic blocked; only the key store is swapped for a memory one
+# a signed-in POST to /api/screen on the entry, anthropic blocked; only the key store and the owner's email lookup are swapped
 SCREEN_RUNNER = """
 import importlib.util, io, json, sys
 sys.modules["anthropic"] = None
@@ -78,6 +78,7 @@ from equanta.web import keys, live
 store = keys.MemoryKeyStore()
 store.add("alice", keys.hash_key("eq_entry_key"), "test")
 live.SupabaseKeys = lambda rest: store  # no network: the real store would call the database
+live.SupabaseAdmin.email_for = lambda self, uid: 'owner@example.com'  # no network: the key's owner is on the list
 seen = {}
 body = b'{"page_text": "x", "source_url": "https://example.com/a"}'
 environ = {"REQUEST_METHOD": "POST", "PATH_INFO": "/api/screen", "QUERY_STRING": "", "SERVER_NAME": "x.example",

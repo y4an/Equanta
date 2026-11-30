@@ -234,6 +234,9 @@ trusted_proxy_hops_vercel = 1  # the same, used when the site runs on Vercel (en
                           # https://vercel.com/docs/headers/request-headers (x-forwarded-for).
                           # ASSUMPTION: Vercel is the only proxy in front, so 1; unverified what the
                           # server's REMOTE_ADDR holds there
+allow_check_seconds = 60   # how long a personal key's owner stays "checked" against the allow-list
+                          # before the sign-in service is asked again (a removed user's keys stop within
+                          # this time). ASSUMPTION: a minute keeps those calls rare and a removal quick
 preview_session_seconds = 3600  # how long a local preview sign-in lasts (an hour).
                           # ASSUMPTION: matches the usual hosted sign-in length
 early_access_max_per_window = 5  # most early-access requests from one address, and for one

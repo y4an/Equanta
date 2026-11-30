@@ -142,6 +142,8 @@ def test_a_live_app_without_a_key_answers_screen_with_503_and_the_plain_message(
     store = keys_mod.MemoryKeyStore()
     store.add("alice", keys_mod.hash_key("eq_live_key"), "test")
     monkeypatch.setattr(live, "SupabaseKeys", lambda rest: store)
+    # no network: the key's owner is on the allow-list
+    monkeypatch.setattr(live.SupabaseAdmin, "email_for", lambda self, uid: "owner@example.com")
     _never_built(monkeypatch)
     env = {k: v for k, v in GOOD.items() if k != "ANTHROPIC_API_KEY"}
     app = build_live_app(env, DEFAULT, "")

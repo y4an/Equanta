@@ -19,12 +19,15 @@ from ..portfolio import PortfolioError, checked_link, validate
 from ..report import DISCLAIMER
 from ..store import ConflictError, Store
 from ..verdict import verdict
+from .auth import AuthError
 from .keys import KeyStore, authenticate
 from .reader import ReaderError, read_fields
 from .counters import MemoryCounterStore, SiteCounters
 from .usage import Usage
 
 AUTH_ERROR = "Sign in again: the key is missing or not valid."
+NOT_ALLOWED = "This account is not set up to use Equanta yet."
+SIGNIN_BUSY = "Sign-in is busy right now. Try again shortly."
 SCREEN_OFF = ("Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead "
               "(the Equanta connector).")
 LIMIT_ERROR = "Monthly limit reached. Screen with Claude on your Mac (the Equanta connector)."
@@ -41,7 +44,7 @@ NOT_READ = (
 )
 
 _STATUS_TEXT = {
-    200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed",
+    200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
     409: "Conflict", 413: "Payload Too Large", 415: "Unsupported Media Type",
     429: "Too Many Requests", 500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable",
 }
@@ -125,8 +128,9 @@ def _fields_and_quotes(body: dict) -> tuple[dict[str, str], dict[str, str], str]
 
 class _App:
     def __init__(self, cfg: Config, stores: Callable[[str], Store], keys: KeyStore, usage: Usage,
-                 reader_client, month: Callable[[], str], counters: SiteCounters):
+                 reader_client, month: Callable[[], str], counters: SiteCounters, guard=None):
         self.cfg, self.stores, self.keys = cfg, stores, keys
+        self.guard = guard  # the site: says whether a key's owner may still use it (None: no check)
         self.counters = counters
         self.usage, self.client, self.month = usage, reader_client, month
         # (path pattern, {method: handler}); handlers take (actions, body, *path args)
@@ -196,6 +200,7 @@ class _App:
             user = authenticate(environ.get("HTTP_AUTHORIZATION"), self.keys)
             if user is None:
                 raise _Refuse(401, AUTH_ERROR)
+            self._check_owner(user)
             if handler == self.screen and self.client is None:
                 # no reader: refuse before the body is read or any use is counted (only a signed-in caller gets here)
                 raise _Refuse(503, SCREEN_OFF)
@@ -219,6 +224,17 @@ class _App:
             return 502, {"error": str(e)}, extra
         except Exception:  # never show what went wrong inside
             return 500, {"error": SERVER_ERROR}, extra
+
+    def _check_owner(self, user: str) -> None:
+        # a key outlives the user's place on the allow-list unless this is asked on each request
+        if self.guard is None:
+            return
+        try:
+            allowed = self.guard.api_allows(user)
+        except AuthError:  # sign-in could not say (down, or rate-limiting us): the keys stay, the caller retries
+            raise _Refuse(503, SIGNIN_BUSY) from None
+        if not allowed:
+            raise _Refuse(403, NOT_ALLOWED)
 
     def _allow(self, path: str) -> str:
         for pattern, handlers in self.routes:
@@ -344,7 +360,8 @@ class _App:
 
 
 def make_app(cfg: Config, stores: Callable[[str], Store], keys: KeyStore, usage: Usage,
-             reader_client, month: Callable[[], str] = _this_month, counters: SiteCounters | None = None):
-    """The WSGI app. stores(user_id) gives that user's own store. `counters` gets the daily site counts."""
+             reader_client, month: Callable[[], str] = _this_month, counters: SiteCounters | None = None, guard=None):
+    """The WSGI app. stores(user_id) gives that user's own store. `counters` gets the daily site counts.
+    `guard` (the site) has api_allows(user_id), which checks the allow-list for a key's owner."""
     counters = counters or SiteCounters(MemoryCounterStore(), cfg.usage.keep_months)
-    return _App(cfg, stores, keys, usage, reader_client, month, counters)
+    return _App(cfg, stores, keys, usage, reader_client, month, counters, guard)

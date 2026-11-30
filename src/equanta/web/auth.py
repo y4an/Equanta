@@ -184,6 +184,9 @@ class MemoryAuth:
         if isinstance(access_token, str):
             self._drop(access=access_token)
 
+    def email_for(self, user_id: str) -> str | None:
+        return self._email_shown if user_id == self._user_id and not self._deleted else None
+
     def delete_user(self, user_id: str) -> None:
         # the one account is gone: no password works and every login ends. Safe to repeat.
         if user_id == self._user_id:
@@ -380,6 +383,31 @@ class SupabaseAdmin:
         self._opener = opener if opener is not None else make_opener()
         self._timeout = timeout
         self._max = max_response_bytes
+
+    def email_for(self, user_id: str) -> str | None:
+        """The user's email, or None if there is no such user (or the id is not a UUID). Errors are AuthErrors."""
+        if not isinstance(user_id, str) or not _UUID.fullmatch(user_id.lower()):
+            return None
+        path = f"/auth/v1/admin/users/{user_id.lower()}"
+        headers = {"apikey": self._key, "Authorization": f"Bearer {self._key}", "Accept": "application/json"}
+        req = urllib.request.Request(self._base + path, headers=headers, method="GET")
+        try:
+            with self._opener.open(req, timeout=self._timeout) as resp:
+                raw = resp.read(self._max + 1)
+        except urllib.error.HTTPError as e:
+            code = _gotrue_code(e, self._max)
+            if e.code == 404 and code == "user_not_found":
+                return None
+            raise AuthError(e.code, code) from None
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
+            raise AuthError(None, reason=type(getattr(e, "reason", e)).__name__) from None
+        try:
+            email = json.loads(raw).get("email") if len(raw) <= self._max else None
+        except (ValueError, AttributeError):
+            email = None
+        if not isinstance(email, str) or not email:
+            raise AuthError(None, reason="reply had no email")
+        return email
 
     def delete_user(self, user_id: str) -> None:
         """Delete the user for good. A user that is already gone counts as done, so a retry is safe."""

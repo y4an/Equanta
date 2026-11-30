@@ -35,6 +35,7 @@ from ..portfolio import PortfolioError, to_listings
 from ..report import DISCLAIMER
 from ..scoring import score_all
 from ..store import ConflictError, Store
+from .allowed import AllowedUsers
 from .auth import Auth, AuthError, Session
 from .nextpath import decode_cookie, encode_cookie
 from .views.common import DELETE_ACCOUNT_PHRASE, mailto, plural, reset_chrome, use_chrome
@@ -442,6 +443,9 @@ class _Site:
         self.counters = counters or SiteCounters(MemoryCounterStore(), cfg.usage.keep_months, clock)
         self.account_remover = account_remover if account_remover is not None else (
             auth if callable(getattr(auth, "delete_user", None)) else None)
+        # keys carry only a user id, so the email behind it is asked of the sign-in service (kept briefly)
+        self.gate = AllowedUsers(self.allowed, getattr(self.account_remover, "email_for", None),
+                                 cfg.site.allow_check_seconds, cfg.site.signin_max_tracked, clock)
         if secure_cookies and self.usage is None:  # a live site must be able to clear usage counts on Delete my account
             raise ValueError("A live site (secure_cookies) needs usage, where monthly screen counts are kept.")
         if secure_cookies and self.account_remover is None:  # ... and remove the sign-in user
@@ -551,6 +555,13 @@ class _Site:
     def is_allowed(self, user_id: str, email: str) -> bool:
         return self.allowed is None or user_id.casefold() in self.allowed or email.casefold() in self.allowed
 
+    def api_allows(self, user_id: str) -> bool:
+        """For the API: may this key's owner still use the site? When not, their keys are revoked."""
+        if self.gate.allows(user_id):
+            return True
+        self.keys.delete_user(user_id)
+        return False
+
     def is_owner(self, user_id: str, email: str) -> bool:
         """An owner who may also sign in. Owners see the early-access list, which holds other people's emails."""
         return self.is_allowed(user_id, email) and (user_id.casefold() in self.owners or email.casefold() in self.owners)
@@ -640,6 +651,7 @@ class _Site:
                 user, token = (fresh.user_id, fresh.email), fresh.access_token
         if user is not None and not self.is_allowed(*user):
             self.auth.sign_out(token)
+            self.keys.delete_user(user[0])  # their personal keys stop too
             self._clear_session(req)
             raise _Stop(self.message(req, 403, "Not available", NOT_ALLOWED, ("/signin", "Sign in")))
         if user is None:
