@@ -54,7 +54,7 @@ def test_an_unsubscribed_address_is_not_counted():
     env, early = make(counters=c, do_not_email=dne)
     dne.add(env.app.unsub_key(STORED), "2026-11-01T00:00:00+00:00")
     r = send(env.browser(), {"email": WHO})
-    assert r.status == 303 and r.location == "/?requested=1"  # the visitor sees the same success
+    assert r.status == 303 and r.location == "/?requested=1#access-hero"  # the visitor sees the same success
     assert counts(store) == {} and early.all() == []
 
 

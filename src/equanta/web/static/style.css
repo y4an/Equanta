@@ -845,3 +845,8 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 }
 
 .bare { padding-top: 0; }
+
+/* ---------- short pages (an error or a refusal) inside the app's bar and footer ---------- */
+.errpage { padding-block: var(--s9) var(--s8); }
+.errpage h1 { font-size: clamp(2.5rem, 6vw, 4.5rem); margin-bottom: var(--s5); }
+.errpage .btn-row { margin-top: var(--s6); }

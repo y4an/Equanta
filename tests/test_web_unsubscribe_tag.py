@@ -180,7 +180,7 @@ def test_a_valid_tag_lists_the_key_even_when_no_row_holds_it():
 def _sign_up_calls(env, who):
     CALLS.clear()
     r = send(env.browser(), {"email": who})
-    assert r.status == 303 and r.location == "/?requested=1"
+    assert r.status == 303 and r.location == "/?requested=1#access-hero"
     return list(CALLS)
 
 
@@ -244,7 +244,7 @@ def test_a_row_whose_key_got_listed_during_the_sign_up_is_removed(kind, tmp_path
     inner, dne = _stores(kind, tmp_path)
     env, _ = make(early_access=UnsubscribeLandsDuringAdd(inner, dne), do_not_email=dne)
     r = send(env.browser(), {"email": WHO})
-    assert r.status == 303 and r.location == "/?requested=1"  # the visitor sees the usual thank-you
+    assert r.status == 303 and r.location == "/?requested=1#access-hero"  # the visitor sees the usual thank-you
     assert dne.has(KEY) and inner.all() == [] and inner.has_key(KEY) is False
 
 

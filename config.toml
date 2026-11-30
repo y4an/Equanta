@@ -373,6 +373,11 @@ unsubscribe_max_per_window = 120  # most unsubscribe PAGE VIEWS (GET) from one a
                           # every opt-out must be honoured. ASSUMPTION: the number only slows a
                           # script fetching the page; the key is 256 bits, so guessing one is hopeless
 unsubscribe_window_seconds = 3600  # that window (an hour). ASSUMPTION: same as the sign-up window
+signin_next_seconds = 600  # how long the page a visitor wanted is remembered while they sign in (ten minutes).
+                          # ASSUMPTION: long enough for a password manager or a Google round trip, short
+                          # enough that an old wish does not surprise a later sign-in
+next_path_max_chars = 300  # longest page address remembered for that. ASSUMPTION: the site's own
+                          # addresses are far shorter; a longer one is simply not remembered
 analytics_enabled = true  # Vercel Web Analytics on every HTML page of the live site (the page-view count;
                           # needs Analytics turned on in the Vercel project, or the script just 404s). Tests and
                           # the local preview switch it off in code. Owner's choice, 2026-11-29
