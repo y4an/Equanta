@@ -20,6 +20,7 @@ import json
 import logging
 import re
 import math
+import os
 import secrets
 import threading
 import time
@@ -1286,10 +1287,14 @@ class _Site:
         return self.redirect(self._landing(req))
 
     def _client_address(self, req: _Req) -> str:
-        direct = req.environ.get("REMOTE_ADDR", "") or ""
-        hops = self.cfg.site.trusted_proxy_hops
+        return self._address(req.environ)
+
+    def _address(self, environ) -> str:
+        direct = environ.get("REMOTE_ADDR", "") or ""
+        site = self.cfg.site
+        hops = site.trusted_proxy_hops_vercel if os.environ.get("VERCEL") == "1" else site.trusted_proxy_hops
         if hops:  # each trusted proxy appends the address it saw; earlier entries can be faked
-            entries = [e.strip() for e in req.environ.get("HTTP_X_FORWARDED_FOR", "").split(",")]
+            entries = [e.strip() for e in environ.get("HTTP_X_FORWARDED_FOR", "").split(",")]
             if len(entries) >= hops and _ADDRESS.fullmatch(entries[-hops]):
                 direct = entries[-hops]
         return self._visitor(direct)

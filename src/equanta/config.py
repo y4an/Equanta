@@ -208,6 +208,7 @@ class SiteSettings:
     signin_max_tracked: int  # most sign-in counters kept in memory
     signin_email_max_chars: int  # longest email accepted at sign-in
     trusted_proxy_hops: int  # proxies adding to X-Forwarded-For; 0 uses the connection address
+    trusted_proxy_hops_vercel: int  # the same, when the site runs on Vercel
     preview_session_seconds: int  # how long a local preview sign-in lasts
     live_retry_seconds: int  # wait before the live site tries again after a failed build
     secret_min_bytes: int  # shortest signing secret the live site accepts, after decoding
@@ -508,9 +509,9 @@ def _site(data: dict) -> SiteSettings:
                 raise ConfigError("site.permissions_denied must be a list of feature names like [\"camera\", \"usb\"], "
                                   "each once")
             v = tuple(v)
-        elif key == "trusted_proxy_hops":
+        elif key in ("trusted_proxy_hops", "trusted_proxy_hops_vercel"):
             if not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
-                raise ConfigError("site.trusted_proxy_hops must be a whole number, 0 or more")
+                raise ConfigError(f"site.{key} must be a whole number, 0 or more")
         elif not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
             raise ConfigError(f"site.{key} must be a whole number above 0")
         elif key == "preview_port" and v > 65535:

@@ -337,6 +337,12 @@ trusted_proxy_hops = 0    # proxies in front of the site that add to X-Forwarded
                           # the connection's own address. ASSUMPTION: 0; with N, the Nth entry
                           # from the end is the client, since each proxy appends the address
                           # it saw and only the entries it added can be trusted
+trusted_proxy_hops_vercel = 1  # the same, used when the site runs on Vercel (env VERCEL is "1"). Vercel
+                          # puts the visitor's public IP in X-Forwarded-For and overwrites any value the
+                          # visitor sent, to stop spoofing:
+                          # https://vercel.com/docs/headers/request-headers (x-forwarded-for).
+                          # ASSUMPTION: Vercel is the only proxy in front, so 1; unverified what the
+                          # server's REMOTE_ADDR holds there
 preview_session_seconds = 3600  # how long a local preview sign-in lasts (an hour).
                           # ASSUMPTION: matches the usual hosted sign-in length
 early_access_max_per_window = 5  # most early-access requests from one address, and for one
