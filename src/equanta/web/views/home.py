@@ -223,7 +223,8 @@ def _panel_sums(r: ScoreResult, cfg: Config) -> str:
     manager = f"Cash flow less {money(m.manager_salary)} manager" if m.manager_salary is not None else "Cash flow after a manager"
     rows = [
         ("Price ÷ cash flow", ratio(m.multiple, "×"), ""),
-        (f"Loan after {pct_text(a.down_payment)} down", money(m.loan), ""),
+        (f"Loan after {pct_text(a.down_payment)} down{' and the seller note' if m.seller_financing else ''}",
+         money(m.loan), ""),
     ]
     if m.seller_financing:
         rows.append((f"Seller note, {pct_text(r.listing.seller_financing_pct)} of price", money(m.seller_financing), ""))
