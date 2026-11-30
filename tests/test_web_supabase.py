@@ -590,6 +590,81 @@ def test_keys_add_with_a_limit_is_one_database_call():
         keys.add("alice", hash_key("eq_k1"), "again", limit=5)  # the same key again
 
 
+class _NoAddKeyRest(FakeRest):
+    """Like FakeRest, but the add_key function is missing (or fails some other way) in the database."""
+
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def request(self, method, table, query, body=None, prefer=None):
+        if table == "rpc/add_key":
+            self.calls.append((method, table, dict(query), copy.deepcopy(body), prefer))
+            raise self.error
+        return super().request(method, table, query, body, prefer)
+
+
+def _missing():
+    return RestError(404, "PGRST202")
+
+
+def test_keys_add_falls_back_when_the_function_is_missing(caplog, monkeypatch):
+    monkeypatch.setattr("equanta.web.supabase._ADD_KEY_MISSING_LOGGED", False)
+    rest = _NoAddKeyRest(_missing())
+    keys = SupabaseKeys(rest)
+    with caplog.at_level("WARNING"):
+        for i in range(2):
+            keys.add("alice", hash_key(f"eq_k{i}"), f"k{i}", limit=3)
+        keys.add("alice", hash_key("eq_k2"), "k2", limit=3)
+    assert len(keys.list("alice")) == 3
+    inserts = [c for c in rest.calls if c[0] == "POST" and c[1] == "api_keys"]
+    assert len(inserts) == 3
+    assert inserts[0][3] == {"key_hash": hash_key("eq_k0"), "user_id": "alice", "label": "k0"}
+    logged = [r for r in caplog.records if "add_key" in r.getMessage()]
+    assert len(logged) == 1  # said once, not on every key
+    assert "eq_k" not in caplog.text and hash_key("eq_k0") not in caplog.text
+
+
+def test_keys_add_fallback_refuses_at_the_cap():
+    rest = _NoAddKeyRest(_missing())
+    keys = SupabaseKeys(rest)
+    for i in range(2):
+        keys.add("alice", hash_key(f"eq_k{i}"), f"k{i}", limit=2)
+    with pytest.raises(TooManyKeysError):
+        keys.add("alice", hash_key("eq_over"), "over", limit=2)
+    assert len(keys.list("alice")) == 2
+    keys.revoke_id("alice", hash_key("eq_k0")[:16])  # a revoked key frees a place
+    keys.add("alice", hash_key("eq_new"), "new", limit=2)
+    keys.add("bob", hash_key("eq_bob"), "bob", limit=1)  # another user's keys don't count
+    with pytest.raises(KeyExistsError):
+        keys.add("bob2", hash_key("eq_bob"), "again", limit=5)
+
+
+@pytest.mark.parametrize("error", [
+    RestError(500, "PGRST202"), RestError(404, "PGRST301"), RestError(404), RestError(401, "PGRST301"),
+    RestError(503), RestError(None, reason="URLError"),
+])
+def test_keys_add_does_not_fall_back_on_other_errors(error):
+    rest = _NoAddKeyRest(error)
+    keys = SupabaseKeys(rest)
+    with pytest.raises(RestError) as e:
+        keys.add("alice", hash_key("eq_k0"), "k0", limit=2)
+    assert e.value is error
+    assert rest.tables["api_keys"] == []
+    assert [c[1] for c in rest.calls] == ["rpc/add_key"]  # no count, no insert
+
+
+def test_keys_add_fallback_error_on_insert_still_raises():
+    class Failing(_NoAddKeyRest):
+        def request(self, method, table, query, body=None, prefer=None):
+            if table == "api_keys" and method == "POST":
+                raise RestError(500)
+            return super().request(method, table, query, body, prefer)
+
+    with pytest.raises(RestError):
+        SupabaseKeys(Failing(_missing())).add("alice", hash_key("eq_k0"), "k0", limit=2)
+
+
 def test_schema_add_key_counts_and_inserts_under_one_lock():
     sql = re.sub(r"[ \t]+", " ", _schema().lower())
     fn = sql[sql.index("function add_key"):]

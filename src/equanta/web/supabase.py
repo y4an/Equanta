@@ -10,6 +10,7 @@ import copy
 import datetime
 import http.client
 import json
+import logging
 import re
 import time
 import urllib.error
@@ -50,6 +51,9 @@ class RestError(PortfolioError):
 _CODE = re.compile(r"[A-Za-z0-9_]{1,20}")
 # plain http is for a local test server only
 _LOCAL_HOSTS = ("127.0.0.1", "localhost")
+_LOG = logging.getLogger(__name__)
+# set once the missing add_key function has been logged
+_ADD_KEY_MISSING_LOGGED = False
 
 
 def _error_code(body: bytes) -> str | None:
@@ -178,6 +182,17 @@ class SupabaseStore:
         self._rest.request("DELETE", "portfolios", {"user_id": f"eq.{self._user}"}, prefer="return=minimal")
 
 
+def _add_key_missing(e: RestError) -> bool:
+    """True only when PostgREST says the add_key function doesn't exist (404 with PGRST202)."""
+    global _ADD_KEY_MISSING_LOGGED
+    if e.status != 404 or e.code != "PGRST202":
+        return False
+    if not _ADD_KEY_MISSING_LOGGED:
+        _ADD_KEY_MISSING_LOGGED = True
+        _LOG.warning("The add_key database function is missing (%s); using count-then-insert. Run schema.sql.", type(e).__name__)
+    return True
+
+
 class KeyExistsError(PortfolioError):
     """That key hash is already stored."""
 
@@ -200,19 +215,38 @@ class SupabaseKeys:
         try:
             if limit is not None:
                 # one SQL function counts and inserts under a per-user lock, so parallel calls can't pass the limit
-                rows = self._rest.request(
-                    "POST", "rpc/add_key", {},
-                    body={"p_user": user_id, "p_hash": key_hash, "p_label": label, "p_max": limit})
+                try:
+                    rows = self._rest.request(
+                        "POST", "rpc/add_key", {},
+                        body={"p_user": user_id, "p_hash": key_hash, "p_label": label, "p_max": limit})
+                except RestError as e:
+                    if not _add_key_missing(e):
+                        raise
+                    self._count_then_insert(user_id, key_hash, label, limit)
+                    return
                 if rows != [True]:
                     raise TooManyKeysError()
                 return
-            self._rest.request(
-                "POST", "api_keys", {},
-                body={"key_hash": key_hash, "user_id": user_id, "label": label},
-                prefer="return=minimal",
-            )
+            self._insert(user_id, key_hash, label)
         except ConflictError:
             raise KeyExistsError("That key already exists.") from None
+
+    def _insert(self, user_id: str, key_hash: str, label: str) -> None:
+        self._rest.request(
+            "POST", "api_keys", {},
+            body={"key_hash": key_hash, "user_id": user_id, "label": label},
+            prefer="return=minimal",
+        )
+
+    def _count_then_insert(self, user_id: str, key_hash: str, label: str, limit: int) -> None:
+        # old way, used only while the add_key function is missing: two calls, so parallel adds can slip past the limit
+        live = self._rest.request(
+            "GET", "api_keys",
+            {"select": "key_hash", "user_id": f"eq.{user_id}", "revoked_at": "is.null", "limit": str(limit)},
+        )
+        if len(live) >= limit:
+            raise TooManyKeysError()
+        self._insert(user_id, key_hash, label)
 
     def revoke(self, user_id: str, key_hash: str) -> bool:
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
