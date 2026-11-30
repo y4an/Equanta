@@ -125,9 +125,9 @@ p { text-wrap: pretty; }
 /* ---------------------------------------------------------------- one section per screen (layout-v4) */
 main > section, footer.closing {
   position: relative; box-sizing: border-box;
-  height: calc(var(--h, 1) * 100vh); height: calc(var(--h, 1) * 100svh);
   padding: var(--padt) 0 calc(var(--padb) + var(--bar));
 }
+main > section { height: calc(var(--h, 1) * 100vh); height: calc(var(--h, 1) * 100svh); }
 main > section > .wrap, footer.closing > .wrap { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
 main > section.g2 { --h: 2; }
 main > section.g2 > .wrap, footer.closing.g2 > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); row-gap: calc(var(--padt) + var(--padb) + var(--bar)); }
@@ -548,7 +548,8 @@ footer.closing > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto;
 .on-blue .field__input:focus-visible { box-shadow: 0 0 0 3px rgba(255, 255, 255, .55); border-color: #fff; }
 .on-blue .field__error { color: #fff; background: var(--red); padding: 4px 8px; border-radius: var(--r-sm); justify-self: start; }
 .closing__cta { container-type: inline-size; }
-.closing__word { font-size: 31cqi; font-weight: 500; letter-spacing: -.07em; line-height: .8; padding-bottom: .16em; white-space: nowrap; }
+/* wide, but never taller than the room left on one screen (370px = the close, links row and gaps) */
+.closing__word { font-size: min(31cqi, max(120px, calc((100svh - var(--padt) - var(--padb) - 370px) / .96))); font-weight: 500; letter-spacing: -.07em; line-height: .8; padding-bottom: .16em; white-space: nowrap; }
 .closing__row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gutter); row-gap: var(--s-5); padding-top: 20px; border-top: 1px solid rgba(255, 255, 255, .4); }
 .closing__nav { grid-column: 1 / span 4; display: flex; gap: 24px; align-items: start; }
 .closing__legal { grid-column: 7 / -1; display: grid; gap: 6px; font-size: 14px; color: #fff; }
@@ -556,7 +557,13 @@ footer.closing > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto;
 .foot-link { position: relative; display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }
 .foot-link::after { content: ""; position: absolute; left: 0; right: 0; bottom: 10px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform var(--m-out) var(--ease); }
 [data-motion] .foot-link:hover::after, .foot-link:focus-visible::after { transform: scaleX(1); transition-duration: var(--m-in); }
-.closing--plain { height: auto; min-height: 0; }
+footer.closing--plain { height: auto; min-height: 0; }
+footer.closing--plain .closing__word { font-size: 31cqi; }   /* no close form above it, so no cap */
+/* a wide desktop: one screen is a minimum, so the footer grows to fit the word and never cuts it */
+@media (min-width: 1280px) {
+  footer.closing { height: auto; min-height: calc(var(--h, 1) * 100vh); min-height: calc(var(--h, 1) * 100svh); display: flex; flex-direction: column; }
+  footer.closing > .wrap { flex: 1 0 auto; height: auto; }
+}
 @media (max-width: 1023px) {
   .closing__head, .closing__close .access, .closing__close .access--done, .closing__nav, .closing__legal { grid-column: 1 / -1; }
 }
@@ -571,6 +578,8 @@ footer.closing > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto;
 }
 
 /* ---------------------------------------------------------------- /privacy: one column of text */
+/* the text page is not one fixed screen: it grows with its text, so it never runs into the footer */
+main.doc > .doc__page { height: auto; }
 .doc__page { padding: calc(var(--nav) + var(--s-9)) 0 var(--s-9); }
 .doc__wrap { max-width: 720px; margin-left: max(var(--gut), calc((100% - var(--container)) / 2)); }
 .doc h1 { font-size: clamp(36px, 4.4vw, 64px); margin-bottom: var(--s-5); }
