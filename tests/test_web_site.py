@@ -78,8 +78,8 @@ def _usage(summary, cfg, *, nonce, csrf, account, tag=""):
     return _page("usage", nonce, csrf, account)
 
 
-def _signin(*, error="", google=True, csrf, nonce):
-    return _page("signin", nonce, csrf, "", f"<p>google={google}</p><p class='error'>{error}</p>")
+def _signin(*, error="", google=True, email="", csrf, nonce):
+    return _page("signin", nonce, csrf, "", f"<p>google={google}</p><p class='error'>{error}</p><p class='typed'>{email}</p>")
 
 
 def _marketing(*, csrf, nonce, state="", error=""):
@@ -1978,3 +1978,13 @@ def test_google_used_link_says_expired_or_used(goog):
 def test_signin_failure_page_keeps_the_form_and_the_way_back(env):
     r = env.browser().post("/signin", {"email": EMAIL, "password": "wrong", "keep": "0"})
     assert r.status == 401 and "do not match" in r.body and "eq_at" not in r.set_cookies.__str__()
+
+
+def test_a_wrong_password_hands_the_email_back_and_never_the_password(env):
+    r = env.browser().post("/signin", {"email": EMAIL, "password": "wrong-pass-9", "keep": "0"})
+    assert r.status == 401 and f"<p class='typed'>{EMAIL}</p>" in r.body
+    assert "wrong-pass-9" not in r.body and PASSWORD not in r.body
+
+
+def test_a_fresh_sign_in_page_has_no_email_to_hand_back(env):
+    assert "<p class='typed'></p>" in env.browser().get("/signin").body

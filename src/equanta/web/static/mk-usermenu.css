@@ -13,8 +13,10 @@
 
 /* Sign out inside the phone menu, where the avatar is not shown (under 640px) */
 .nav__sheet-out { display: none; margin: 0; }
+.nav__links .nav__sheet-usage { display: none; }
 @media (max-width: 639px) {
   .nav__sheet-out { display: block; }
+  .nav__links .nav__sheet-usage { display: flex; }
   .nav__sheet-out button { display: flex; align-items: center; width: 100%; min-height: 56px; padding: 0; border: 0; border-bottom: 1px solid #262626; background: none; color: #fff; font: inherit; font-size: 1.5rem; letter-spacing: -.02em; text-align: left; cursor: pointer; }
   .nav__sheet-out button:focus-visible { outline: 2px solid #8ea0ff; outline-offset: -2px; }
   .no-js .nav__sheet-out button { min-height: 44px; width: auto; font-size: .9375rem; border: 0; padding: 0 14px; }

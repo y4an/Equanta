@@ -583,7 +583,7 @@ def test_notice_is_shown_escaped_and_dismissable(results):
 
 def test_listing_page_chrome(results):
     out, *_ = page(results, "B", tag="Local preview")
-    assert "<title>Equanta: Test Business B - Residential Plumbing</title>" in out
+    assert "<title>Test Business B - Residential Plumbing · Equanta</title>" in out
     assert ">Local preview<" in out
     assert 'aria-current="page"' not in out  # a listing is not one of the three nav pages
     assert "not financial advice" in out.lower()
@@ -829,7 +829,8 @@ def test_a_setting_note_does_not_repeat_the_description():
             assert not (w and w <= d), (name, desc, sentence)  # a sentence that says more may stay
     row = kv(out, "Cash down")
     assert row.count("paid in cash") == 1 and "Share of the price paid in cash." in row
-    assert "SBA 7(a) minimum equity injection is 10% (SOP 50 10 8)" in row and "Your choice" in row
+    assert "SBA 7(a) minimum equity injection is 10% (in the SBA&#x27;s lending rulebook)" in row and "SOP 50" not in row
+    assert "Your choice" in row
     row = kv(out, "Years in business flag")
     assert row.count("Fewer years in business is a risk flag") == 1 and "From the spec" in row
     assert "srcnote" not in kv(out, "Years in business flag")  # nothing new to add beyond the tag

@@ -1,0 +1,238 @@
+"""Fixes from the UI review: wording, markup and CSS that the review pinned.
+
+Wording and markup are checked on the rendered pages; the two CSS fixes (the form lands below the fixed bar,
+the settings tabs wrap) are checked in the style sheets. A browser pass at 320, 375 and 1440 is done by hand
+against the local preview."""
+
+import html as htmllib
+import re
+from pathlib import Path
+
+import pytest
+
+from conftest import DEFAULT
+from equanta.web.views import assumptions, layout, marketing, portfolio as portfolio_view, privacy, settings, signin
+from equanta.web.views.common import Chrome, reset_chrome, use_chrome
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "src" / "equanta" / "web" / "static"
+NONCE, CSRF = "n0nce-abc123", "csrf-token-xyz"
+
+
+def text(doc: str) -> str:
+    doc = re.sub(r"<script.*?</script>", " ", doc, flags=re.S)
+    return re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", doc)))
+
+
+def section(doc: str, key: str) -> str:
+    start = doc.index(f'id="{key}"')
+    return doc[doc.rindex("<section", 0, start):doc.index("</section>", start)]
+
+
+def rules(css: str):
+    """(selector, declarations) for every plain rule, @media blocks flattened."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return [(m.group(1).strip(), m.group(2)) for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", css)
+            if not m.group(1).strip().startswith("@")]
+
+
+@pytest.fixture(scope="module")
+def home_page() -> str:
+    return marketing.render(csrf=CSRF, nonce=NONCE)
+
+
+# ---- 1. the thank-you is never under the fixed bar
+
+def test_the_form_and_its_thank_you_land_below_the_fixed_bar():
+    found = [d for sel, d in rules((STATIC / "mk-site.css").read_text())
+             if {".access", ".access--done"} <= {s.strip() for s in sel.split(",")} and "scroll-margin-top" in d]
+    assert found, "no scroll-margin-top on .access and .access--done"
+    assert "var(--nav)" in found[0]
+
+
+# ---- 2. the hero says what it reads, without the badge
+
+def test_hero_sub_copy_names_the_listing_and_stays_short(home_page):
+    hero = section(home_page, "hero")
+    lead = re.search(r'<p class="hero__lead">(.*?)</p>', hero).group(1)
+    assert "business-for-sale listing" in lead
+    assert len(lead.split()) <= 35
+
+
+# ---- 3. plain bar labels, in page order
+
+def test_nav_labels_are_plain_and_follow_the_sections(home_page):
+    bar = re.search(r'<nav class="nav__links".*?</nav>', home_page, flags=re.S).group(0)
+    links = re.findall(r'<a class="nav__link" href="#([a-z-]+)">([^<]+)</a>', bar)
+    assert [label for _, label in links] == ["How it checks", "What you get", "What it can't do", "How scoring works"]
+    ids = [k for k, _ in links]
+    positions = [home_page.index(f'id="{k}"') for k in ids]
+    assert positions == sorted(positions)
+    for old in ("Lender<", "Verdicts<", "Limits<", ">Score<"):
+        assert old not in bar
+
+
+# ---- 4. plain phrase first, the jargon in brackets
+
+def test_plain_words_come_before_the_jargon(home_page):
+    t = text(home_page)
+    assert "Owner's yearly earnings (SDE), as listed" in t and "SDE (owner's yearly earnings" not in t
+    assert "The owner's earnings (SDE) are 57% of revenue" in t
+    assert "the price multiple and loan cover (DSCR) may be inflated" in t
+    assert "today's prime" not in t
+    # the base rate is explained once, in plain words
+    assert t.count("the bank base rate (prime)") == 1
+
+
+def test_portfolio_columns_use_plain_words_with_the_acronym_in_the_hover_text():
+    assert portfolio_view.MULTIPLE_HEAD.startswith('<abbr title="Multiple:') and "Price ÷ earnings" in portfolio_view.MULTIPLE_HEAD
+    assert "P/R" in portfolio_view.PRICE_SALES_HEAD and "Price ÷ sales" in portfolio_view.PRICE_SALES_HEAD
+    assert "DSCR" in portfolio_view.LOAN_COVER_HEAD and "Loan cover" in portfolio_view.LOAN_COVER_HEAD
+    src = (ROOT / "src" / "equanta" / "web" / "views" / "portfolio.py").read_text()
+    head = re.search(r'<div class="rows__head".*?</div>', src).group(0)
+    assert "MULTIPLE_HEAD" in head and "PRICE_SALES_HEAD" in head and "LOAN_COVER_HEAD" in head
+    assert ">P/R<" not in head and ">DSCR<" not in head and ">Multiple<" not in head
+
+
+# ---- 5. the disclaimer sits under the form note
+
+def test_the_disclaimer_comes_straight_after_the_hero_form(home_page):
+    hero = section(home_page, "hero")
+    between = hero[hero.index("</form>"):hero.index('<p class="hero__statement"')]
+    assert "<p" not in between
+    assert "Screening only, not financial advice." in text(hero[hero.index("hero__statement"):][:200])
+
+
+# ---- 6. sign-in: Privacy link under the card
+
+def test_signin_has_a_privacy_link_below_the_card():
+    out = signin.render(csrf=CSRF, nonce=NONCE)
+    assert out.index("signin__card") < out.index('href="/privacy"') < out.index("signin__legal")
+
+
+# ---- 7. wrong password: email back, password field focused, password never echoed
+
+def test_the_email_is_filled_again_escaped_and_the_password_gets_focus():
+    out = signin.render(error="No match.", email='a"><b>@x.test', csrf=CSRF, nonce=NONCE)
+    assert 'value="a&quot;&gt;&lt;b&gt;@x.test"' in out and "<b>@x.test" not in out
+    field = re.search(r'<input[^>]*id="si-password"[^>]*>', out).group(0)
+    assert "autofocus" in field and "value=" not in field
+
+
+def test_a_fresh_sign_in_page_has_no_prefill_and_no_forced_focus():
+    out = signin.render(csrf=CSRF, nonce=NONCE)
+    assert "autofocus" not in out
+    assert not re.search(r'<input[^>]*id="si-email"[^>]*value=', out)
+
+
+# ---- 8. settings: plain labels, no raw file text
+
+@pytest.mark.parametrize("raw,plain", [
+    ('"prime_plus" (tiered by loan size) or "fixed". The default follows the caps.', "The default follows the caps."),
+    ('Tiers are checked in order; the first with loan <= up_to wins.', "A loan gets the first tier it fits"),
+    ("equity injection is 10% (SOP 50 10 8); 20% is yours.", "(in the SBA's lending rulebook)"),
+    ('Used when mode = "fixed"', "Used only when a fixed rate is chosen"),
+])
+def test_raw_file_words_become_plain_ones(raw, plain):
+    out = settings._sentence(raw)
+    assert plain in out
+    for token in ("prime_plus", "up_to", "SOP 50", "mode =", "<="):
+        assert token not in out
+
+
+def test_the_real_settings_page_shows_no_raw_file_text():
+    config_text = (ROOT / "config.toml").read_text()
+    notes = assumptions.notes_from_toml(config_text)
+    out = settings.render(DEFAULT, [], None, notes=notes, nonce=NONCE, csrf=CSRF, account="a@b.test")
+    t = text(out)
+    for token in ("prime_plus", "up_to", "SOP 50", "mode =", '"fixed"', '"scaled"', "true:", "<=", "v0.1", "v0.2"):
+        assert token not in t, token
+    assert "Prime plus a spread" in t
+
+
+# ---- 9, 10. gift shop and price wording
+
+def test_gift_shop_text_says_only_on_paper_is_held(home_page):
+    t = text(section(home_page, "verdicts"))
+    assert "holds the On paper score to 50" in t and "holds both scores" not in t
+
+
+def test_the_price_line_is_plain(home_page):
+    t = text(home_page)
+    assert "No price yet" not in t and "The product's price isn't set yet." in t
+
+
+# ---- 12. Usage in the phone menu, for the owner only
+
+def _shell(owner: bool) -> str:
+    token = use_chrome(Chrome(account="o@x.test", csrf=CSRF, owner=owner))
+    try:
+        return layout.page("T", "settings", "<p>x</p>", nonce=NONCE, csrf=CSRF, account="o@x.test")
+    finally:
+        reset_chrome(token)
+
+
+def test_the_phone_menu_lists_usage_for_the_owner_only():
+    menu = lambda doc: re.search(r'<nav class="nav__links".*?</nav>', doc, flags=re.S).group(0)
+    assert 'href="/settings/usage"' in menu(_shell(True))
+    assert 'href="/settings/usage"' not in menu(_shell(False))
+
+
+def test_the_signed_in_public_bar_does_the_same():
+    for owner in (True, False):
+        token = use_chrome(Chrome(account="o@x.test", csrf=CSRF, owner=owner))
+        try:
+            doc = marketing.render(csrf=CSRF, nonce=NONCE)
+        finally:
+            reset_chrome(token)
+        bar = re.search(r'<nav class="nav__links".*?</nav>', doc, flags=re.S).group(0)
+        assert ('href="/settings/usage"' in bar) is owner
+
+
+def test_usage_is_only_shown_in_the_phone_menu_by_the_style_sheet():
+    css = (STATIC / "mk-usermenu.css").read_text()
+    assert re.search(r"\.nav__links \.nav__sheet-usage \{ display: none; \}", css)
+    assert re.search(r"max-width: 639px\) \{[^@]*\.nav__links \.nav__sheet-usage \{ display: flex; \}", css)
+
+
+# ---- 13. one title format
+
+def test_titles_read_page_then_equanta():
+    bodies = {
+        "layout": layout.page("Anything", "", "<p>x</p>", nonce=NONCE, csrf=CSRF, account="a@b.test"),
+        "signin": signin.render(csrf=CSRF, nonce=NONCE),
+        "privacy": privacy.render(nonce=NONCE, contact=""),
+        "notice": marketing.notice_page(nonce=NONCE, title="Page not found", text="x", links=[]),
+    }
+    for name, doc in bodies.items():
+        title = re.search(r"<title>(.*?)</title>", doc).group(1)
+        assert title.endswith(" · Equanta") and not title.startswith("Equanta:"), (name, title)
+    assert re.search(r"<title>Equanta · ", marketing.render(csrf=CSRF, nonce=NONCE))
+
+
+def test_no_page_still_uses_the_old_prefix():
+    for path in (ROOT / "src" / "equanta" / "web").rglob("*.py"):
+        assert "Equanta: {" not in path.read_text() or path.name == "page.py", path
+
+
+# ---- 14. settings tabs wrap on a narrow phone
+
+def test_the_settings_tabs_wrap_instead_of_scrolling_sideways():
+    css = (STATIC / "style.css").read_text()
+    side = [d for sel, d in rules(css) if sel == ".sidenav"]
+    assert any("flex-wrap: wrap" in d for d in side)
+    assert not any("overflow-x" in d for d in side)
+
+
+# ---- 15. the cookie facts are a short list
+
+def test_the_cookie_paragraph_is_a_short_list_with_the_same_facts():
+    doc = privacy.render(nonce=NONCE, contact="")
+    block = doc[doc.index("<h2>Cookies</h2>"):doc.index("<h2>Why we keep your email</h2>")]
+    items = re.findall(r"<li>(.*?)</li>", block, flags=re.S)
+    assert len(items) == 3
+    t = text(block)
+    for fact in ("__Host-eq_csrf", "random value", "30 days", "eq_at", "eq_rt", "eq_ses", "eq_pkce", "eq_pkeep", "eq_next",
+                 "deleted once used", "None of these hold personal data", "sets none of them"):
+        assert fact in t, fact
+    assert max(len(re.sub(r"<[^>]+>", "", p).split()) for p in re.findall(r"<p>(.*?)</p>", block, flags=re.S)) < 60

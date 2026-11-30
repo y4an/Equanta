@@ -329,9 +329,12 @@ def test_gift_shop_figures_match_the_pipeline(results, home):
     r = results["Sample Co G - Gift Shop"]
     assert r.capped and f"{r.total:.1f}" == "50.0" and f"{r.raw_total:.1f}" == "90.0"
     assert "<b>45</b>" in home and "50*" in home and "90 before the cap" in home
-    assert r.flags[0].replace("DSCR", "DSCR (loan cover)").replace("SDE is", "SDE (the owner's earnings) is") in text(home)
+    # the sample says it plain-words first and names only the score that is capped here; the rest is the real flag
+    shown = (r.flags[0].replace("multiple and DSCR", "the price multiple and loan cover (DSCR)")
+             .replace("SDE is", "The owner's earnings (SDE) are").replace("scores capped at 50", "On paper capped at 50"))
+    assert shown in text(home)
     # the margin flag shows once on the page (the prose above it says it in plain words)
-    assert text(home).count("is 57% of revenue (over 50%; default limit)") == 1
+    assert text(home).count("are 57% of revenue (over 50%; default limit)") == 1
 
 
 # ---- footer: the big name must never overrun the links under it
@@ -404,14 +407,14 @@ def test_final_hero_text(home):
     for line in (
         "Early access · For people buying a small business",
         "Is this business worth a call?",
-        "Equanta checks a listing's stated numbers: price against earnings, whether earnings after a manager's pay "
+        "Equanta checks a business-for-sale listing: price against earnings, whether earnings after a manager's pay "
         "cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.",
         "No listings to sell. No seller pays us. It takes the seller's numbers as stated and can't see the real books.",
         "Runs through the Claude AI assistant on your Mac, with your own Claude account. Every number is checked "
         "against the listing's own words. Chrome extension in testing.",
         "Join the early-access list",
         "We'll email only about early access and launch, with an unsubscribe link in every email. "
-        "We never sell your email. No price yet.",
+        "We never sell your email. The product's price isn't set yet.",
         "Screening only, not financial advice. See how the score works",
     ):
         assert line in hero, line
@@ -445,9 +448,10 @@ def test_claims_the_critics_ruled_out_are_gone(home):
                  "Spend your weekends", "Listing screener", "Is the price fair", "Can it pay the loan",
                  "real quotes are often lower", "Break-even SDE"):
         assert gone not in t, gone
-    # no price promise, but the honest "No price yet." stays
+    # no price promise, but the honest "price isn't set yet" stays, in plain words
     assert "before we charge" not in t and "we'll tell you" not in t.lower()
-    assert t.count("No price yet.") >= 2
+    assert "No price yet" not in t
+    assert t.count("The product's price isn't set yet.") >= 2
 
 
 def test_the_lender_section_is_the_lenders_first_question(home):
@@ -458,15 +462,15 @@ def test_the_lender_section_is_the_lenders_first_question(home):
     assert "doesn't check add-backs" in t
     assert "variable-rate" in t and "(10.00% here)" in t
     assert "That's our default, not a lender's rule. Ask your lender what theirs is." in t
-    assert "SDE (owner's yearly earnings, as listed)" in t
+    assert "Owner's yearly earnings (SDE), as listed" in t
 
 
 def test_verdicts_lead_with_the_gift_shop_flag(home):
     t = text(section(home, "verdicts"))
     assert "Earnings that look too high get flagged." in t
     assert ("This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, "
-            "we flag anything over 50%, because the earnings may be overstated. Equanta holds both scores to 50 and "
-            "shows the 90 it would have had. First thing to ask the seller for: the tax returns.") in t
+            "we flag anything over 50%, because the earnings may be overstated. Here Equanta holds the On paper score to 50 "
+            "and shows the 90 it would have had. First thing to ask the seller for: the tax returns.") in t
     assert "Labels sort listings. They don't tell you to buy." in t
     assert "(business only; lenders also look at you)" in t
     assert DISCLAIMER in t
@@ -562,8 +566,8 @@ def test_the_settings_panel_says_plainly_what_it_is(home):
 
 def test_the_closing_band_says_who_pays_the_broker(home):
     t = text(home)
-    assert "The listing broker is usually paid by the seller. Equanta isn't." in t
-    assert "Join the early-access list. No price yet." in t
+    assert "The listing broker is often paid by the seller. Equanta isn't." in t
+    assert "Join the early-access list. The product's price isn't set yet." in t
 
 
 def test_how_it_works_steps_and_data_section(home):
@@ -613,4 +617,4 @@ def test_the_availability_line_sits_just_below_the_email_form(home):
         hero = section(page(screening=screening), "hero")
         line = marketing.AVAILABLE_ON if screening else marketing.AVAILABLE_OFF
         assert hero.count(line) == 1
-        assert hero.index("</form>") < hero.index(line) < hero.index("hero__statement")
+        assert hero.index("</form>") < hero.index("hero__statement") < hero.index(line)
