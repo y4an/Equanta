@@ -330,3 +330,41 @@ def test_gift_shop_figures_match_the_pipeline(results, home):
     assert "SDE is 57% of revenue" in home
     # the margin flag shows once on the page
     assert text(home).count("SDE is 57% of revenue") == 1
+
+
+# ---- footer: the big name must never overrun the links under it
+def _css_rules(css: str):
+    """(selector, declarations) for every plain rule, with @media blocks flattened."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return [(m.group(1).strip(), m.group(2)) for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", css)
+            if not m.group(1).strip().startswith("@")]
+
+
+def test_footer_grows_to_fit_and_is_never_a_fixed_screen_height():
+    rules = _css_rules((STATIC / "mk-site.css").read_text())
+    fixed = re.compile(r"(?<![-\w])height:\s*calc\([^;]*\d(?:vh|svh|lvh)")
+    for sel, decl in rules:
+        if "footer.closing" in sel and "closing--plain" not in sel:
+            assert not fixed.search(decl), f"a fixed screen height cuts the footer: {sel}"
+    # one screen is only a minimum, at every width: the desktop rule must exist too
+    css = (STATIC / "mk-site.css").read_text()
+    assert re.search(r"@media \(min-width: 1280px\)\s*\{[^@]*footer\.closing\s*\{[^}]*min-height:", css)
+
+
+def test_footer_word_is_capped_by_height_as_well_as_width():
+    rules = dict(_css_rules((STATIC / "mk-site.css").read_text()))
+    decl = rules[".closing__word"]
+    assert re.search(r"font-size:\s*min\([^;]*31cqi[^;]*svh", decl)
+
+
+def test_plain_footer_override_is_not_beaten_by_the_base_rule():
+    # `footer.closing` (0,1,1) beats `.closing--plain` (0,1,0), so the override needs the tag name
+    rules = _css_rules((STATIC / "mk-site.css").read_text())
+    plain = [s for s, d in rules if "closing--plain" in s and "height" in d]
+    assert plain and all(s.startswith("footer.") for s in plain)
+
+
+def test_privacy_text_section_is_not_a_fixed_screen_height():
+    # `main > section` is one screen tall; long text in it would spill over the footer
+    rules = _css_rules((STATIC / "mk-site.css").read_text())
+    assert any("doc__page" in s and re.search(r"(?<![-\w])height:\s*auto", d) for s, d in rules)
