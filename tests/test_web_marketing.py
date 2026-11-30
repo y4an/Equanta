@@ -399,6 +399,11 @@ def test_head_text_is_direction_a(home):
     assert heads["og:description"] == heads["twitter:description"] == og_desc
 
 
+def test_front_page_never_says_no_seller_pays_us(home):
+    assert "no seller pays us" not in home.lower()
+    assert "no seller pays us" not in page(screening=False).lower()
+
+
 def test_final_hero_text(home):
     hero = text(section(page(screening=False), "hero"))  # the live state: screening on the site is off
     for line in (
@@ -406,7 +411,7 @@ def test_final_hero_text(home):
         "Is this business worth a call?",
         "Equanta checks a listing's stated numbers: price against earnings, whether earnings after a manager's pay "
         "cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.",
-        "No listings to sell. No seller pays us. It takes the seller's numbers as stated and can't see the real books.",
+        "No listings to sell. It takes the seller's numbers as stated and can't see the real books.",
         "Runs through the Claude AI assistant on your Mac, with your own Claude account. Every number is checked "
         "against the listing's own words. Chrome extension in testing.",
         "Join the early-access list",

@@ -211,7 +211,7 @@ def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:
       <p class="pill">Early access · For people buying a small business</p>
       <h1 id="hero-h">Is this business worth a call?</h1>
       <p class="hero__lead">Equanta checks a listing's stated numbers: price against earnings, whether earnings after a manager's pay cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.</p>
-      <p class="hero__lead">No listings to sell. No seller pays us. It takes the seller's numbers as stated and can't see the real books.</p>
+      <p class="hero__lead">No listings to sell. It takes the seller's numbers as stated and can't see the real books.</p>
       <div class="hero__form">
         {form}
         <p class="hero__lead hero__for">{AVAILABLE_ON if screening else AVAILABLE_OFF}</p>
