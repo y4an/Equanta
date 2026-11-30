@@ -1,10 +1,11 @@
 """The public sample memo: one made-up listing, worked through the real pipeline.
 
 Open to everyone, no sign-in and no email. The listing is a made-up row (the same one as in
-fixtures/sample_listings.csv, which a test checks; it has a red flag and a seller note, so every section has content), read by ingest.parse_row, scored by
+fixtures/sample_listings.csv, which a test checks), read by ingest.parse_row, scored by
 scoring.score_listing and written up here. Nothing on the page is a typed-in result: every figure
 comes from those functions and from the settings (config.toml), so the page cannot drift from what
-the product shows.
+the product shows. The red-flag and seller-note sections show only when the listing has something
+to put in them. The row is the one the home-page hero scores, so the two pages agree.
 """
 
 from dataclasses import dataclass
@@ -30,14 +31,14 @@ DESCRIPTION = ("Read a whole Equanta memo on a made-up business: the numbers, th
 
 # The made-up listing, as the CSV row reads (tests/test_web_sample.py compares it with the fixture file).
 SAMPLE_ROW = {
-    "name": "Sample Co A - HVAC Service",
-    "asking_price": "$600,000",
-    "revenue": "$1,500,000",
-    "sde": "$200,000",
-    "industry": "HVAC",
-    "years_in_business": "18",
-    "reason_for_sale": "Owner retiring",
-    "seller_financing_pct": "10%",
+    "name": "Sample Co B - Residential Plumbing",
+    "asking_price": "450000",
+    "revenue": "900000",
+    "sde": "160000",
+    "industry": "Plumbing",
+    "years_in_business": "12",
+    "reason_for_sale": "Relocating out of state",
+    "seller_financing_pct": "",
 }
 
 PLAIN_NAMES = {  # the score's own part names, with the plain words first
@@ -48,13 +49,10 @@ PLAIN_NAMES = {  # the score's own part names, with the plain words first
 
 LABELS = ("Weight", "Score", "Points")  # the score tables' figures, named when a row stacks
 OF_100 = "/100"  # shown after each part's score so a bare number is never ambiguous
-# The sign-up note on this page: the shared one, without its closing line about the price.
-SAMPLE_NOTE = FORM_NOTE.rsplit(" The product", 1)[0]
 SCORE_MEANS = {
     "Full picture": "The On paper score plus how well the business suits a hands-off, low-risk buyer.",
     "On paper": "The listing's own numbers only: price, cash return, loan cover, red flags and missing facts.",
 }
-NO_NOTE = "No seller note in this listing, so bank-only cover is the same."
 NUM = ' class="sx-n"'  # right-aligns a column of figures
 
 # One question per buyer factor that has not been rated yet (words only; no figures).
@@ -223,6 +221,7 @@ def _haircut(s: Sample, cfg: Config) -> str:
 
 
 def _standby(s: Sample, cfg: Config) -> str:
+    """The seller-note section, or "" when the listing has no seller note."""
     sn = cfg.seller_note
     m = s.result.metrics
     intro = (f'<p>A seller note is a loan from the seller for part of the price. Banks usually want it left unpaid '
@@ -230,7 +229,7 @@ def _standby(s: Sample, cfg: Config) -> str:
              f'paid and the loan cover looks stronger. Then the note starts to be paid back, over '
              f'{sn.term_years:g} years at {sn.annual_rate:.2%}.</p>')
     if not m.seller_financing:
-        return intro + f"<p>{NO_NOTE}</p>"
+        return ""
     items = (
         ("Seller note", money(m.seller_financing), ""),
         ("Bank loan", money(m.loan), ""),
@@ -306,10 +305,10 @@ def _glance(s: Sample, cfg: Config) -> str:
 
 
 def _flags(s: Sample) -> str:
+    """The red-flag list, or "" when screening found none."""
     flags = s.result.red_flags
     if not flags:
-        return ('<p class="sx-none">No red flags found by screening. That does not mean there are none: '
-                "screening only sees the numbers the listing states.</p>")
+        return ""
     items = "".join(f'<li><span class="sx-mark sx-mark--red" aria-hidden="true">⚠</span>{e(f)}</li>' for f in flags)
     return f'<ul class="sx-list sx-list--flags">{items}</ul>'
 
@@ -367,9 +366,14 @@ def _top(s: Sample, cfg: Config) -> str:
         <div class="sx-scores">{score("On paper", r.total)}{score("Full picture", s.full_total)}</div>
       </div>
       <p class="doc__actions sx-cta"><a class="btn btn--primary" href="/#access-hero">Join the early-access list</a></p>
-      <p class="sx-note sx-ask">{STATEMENT} {e(SAMPLE_NOTE)} <a class="link" href="/privacy">Privacy</a></p>
+      <p class="sx-note sx-ask">{STATEMENT} {e(FORM_NOTE)} <a class="link" href="/privacy">Privacy</a></p>
       <blockquote class="sx-disc">{e(DISCLAIMER)}</blockquote>
     </div>"""
+
+
+def section(title: str, body: str) -> str:
+    """A heading and its body, or nothing when the body is empty."""
+    return f"<h2>{e(title)}</h2>\n      {body}" if body else ""
 
 
 def render(*, nonce: str, cfg: Config, contact: str, analytics: str = "") -> str:
@@ -388,14 +392,12 @@ def render(*, nonce: str, cfg: Config, contact: str, analytics: str = "") -> str
       {_stress(s, cfg)}
       <h2>{e(HAIRCUT_HEADING)}</h2>
       {_haircut(s, cfg)}
-      <h2>Seller note and bank-only cover</h2>
-      {_standby(s, cfg)}
+      {section("Seller note and bank-only cover", _standby(s, cfg))}
       <h2>The score, part by part</h2>
       {_scores(s, cfg)}
       <h2>At a glance</h2>
       {_glance(s, cfg)}
-      <h2>Red flags to verify</h2>
-      {_flags(s)}
+      {section("Red flags to verify", _flags(s))}
       <h2>What to ask the seller</h2>
       <p>Questions built from this listing's own results. Bring them to your first call.</p>
       {_questions(s, cfg)}

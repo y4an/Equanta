@@ -652,7 +652,6 @@ html.m-enter.m-enter-done .hero[data-enter]:not(.is-entering, .is-entered) .hero
 .sx-mark { font-weight: 700; color: var(--blue-d); }
 .sx-mark--red { color: var(--red); }
 .sx-list--flags { border: 2px solid var(--red); border-radius: var(--r-lg); background: var(--red-l); padding: 4px var(--s-4); }
-.doc p.sx-none { padding: var(--s-4); border: 2px solid var(--g300); border-radius: var(--r-lg); background: var(--g50); }
 .sx-qs { counter-reset: q; margin-top: var(--s-3); }
 .sx-qs li { counter-increment: q; position: relative; padding: var(--s-3) 0 var(--s-3) 44px; border-bottom: 1px solid var(--g200); }
 .sx-qs li::before { content: counter(q); position: absolute; left: 0; top: var(--s-3); width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: #fff; font: 500 14px/28px var(--mono); text-align: center; }
