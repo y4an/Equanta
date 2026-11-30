@@ -277,7 +277,9 @@ def test_an_unexpected_error_is_a_502_and_never_leaks(caplog):
     with caplog.at_level(logging.WARNING):
         r = me.post("/settings/delete-account", {"confirm": PHRASE})
     assert r.status == 502 and "Please try again" in r.body
-    assert "secret" not in r.body and EMAIL not in r.body
+    assert "secret" not in r.body
+    # the signed-in bar shows the user their own address; nothing else on the page may
+    assert EMAIL not in r.body.split("</header>", 1)[1]
     logged = " ".join(rec.getMessage() for rec in caplog.records)
     assert "RuntimeError" in logged and "secret" not in logged and EMAIL not in logged
     nothing_deleted(env)
@@ -609,7 +611,7 @@ def test_a_second_browsers_session_ends_when_the_account_is_deleted():
     assert second.get("/portfolio").status == 200
     first.post("/settings/delete-account", {"confirm": PHRASE})
     r = second.get("/portfolio")
-    assert (r.status, r.location) == (303, "/signin")
+    assert (r.status, r.location) == (303, "/signin?expired=1")
     assert not any(k in second.jar for k in ("eq_at", "eq_rt"))  # its stale cookies are cleared too
     assert env.keys.list("alice") == []
 
@@ -668,7 +670,7 @@ def test_a_deleted_user_with_a_stale_session_is_signed_out_cleanly(status, code)
     b = env.browser()
     assert b.login().status == 303 and "eq_at" in b.jar
     r = b.get("/portfolio")
-    assert (r.status, r.location) == (303, "/signin")
+    assert (r.status, r.location) == (303, "/signin?expired=1")
     assert "eq_at" not in b.jar and "eq_rt" not in b.jar
     cleared = {c.split("=")[0] for c in r.set_cookies if "Max-Age=0" in c}
     assert {"eq_at", "eq_rt"} <= cleared

@@ -167,7 +167,7 @@ def test_a_request_is_stored_and_redirects_to_the_done_page():
     env, store = make()
     b = env.browser()
     r = send(b, {"email": f"  {WHO}  ", "company": ""})
-    assert (r.status, r.location) == (303, "/?requested=1")
+    assert (r.status, r.location) == (303, "/?requested=1#access-hero")
     assert store.all() == [(STORED, "1970-01-12T13:46:40+00:00")]  # the test clock reads 1,000,000 s
     done = b.follow(r)
     assert done.status == 200 and SEEN[-1]["state"] == "done"
@@ -193,17 +193,17 @@ def test_a_repeat_is_a_success_and_stored_once():
     b = env.browser()
     first = send(b, {"email": WHO})
     again = send(b, {"email": STORED.upper()})
-    assert first.location == again.location == "/?requested=1"
+    assert first.location == again.location == "/?requested=1#access-hero"
     assert len(store.all()) == 1
 
 
 def test_the_hidden_field_fakes_success_and_stores_nothing():
     env, store = make()
     r = send(env.browser(), {"email": WHO, "company": "Acme"})
-    assert (r.status, r.location) == (303, "/?requested=1")
+    assert (r.status, r.location) == (303, "/?requested=1#access-hero")
     assert store.all() == []
     r = send(env.browser(), {"email": "not an email", "company": "x"})  # a bot is not told what was wrong
-    assert (r.status, r.location) == (303, "/?requested=1")
+    assert (r.status, r.location) == (303, "/?requested=1#access-hero")
 
 
 def test_a_blank_hidden_field_is_a_person():
@@ -217,7 +217,7 @@ def test_the_hidden_field_does_not_use_up_the_limit():
     b = env.browser()
     for _ in range(LIMIT + 2):
         send(b, {"email": "bot@example.com", "company": "x"})
-    assert send(b, {"email": WHO}).location == "/?requested=1"
+    assert send(b, {"email": WHO}).location == "/?requested=1#access-hero"
 
 
 def test_a_missing_or_wrong_csrf_is_refused_and_nothing_is_stored():

@@ -165,8 +165,8 @@ def test_scripts_carry_the_nonce(results):
         tags = re.findall(r"<script\b[^>]*>", out)
         assert tags, name
         assert all(f'nonce="{NONCE}"' in t for t in tags), name
-        # only the boot script and app.js
-        assert sum(1 for t in tags if "src=" in t) == 1, name
+        # only the boot script, app.js and the account menu's script
+        assert sum(1 for t in tags if "src=" in t) == 2, name
 
 
 def test_no_inline_styles_or_handlers(results):

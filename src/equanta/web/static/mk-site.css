@@ -610,3 +610,9 @@ html.m-enter.m-enter-done .hero[data-enter]:not(.is-entering, .is-entered) .hero
   *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation: none !important; }
   html.m-enter .hero[data-enter] .hero__c { opacity: 1 !important; }
 }
+
+/* ---------------------------------------------------------------- real-site parts: the phone menu's main action, short pages */
+.nav__sheet-cta { display: none; }
+@media (max-width: 639px) { .nav__sheet-cta { display: inline-flex; margin-top: 24px; justify-content: center; } }
+.doc__actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: var(--s-6); }
+.doc .t-lead { max-width: 52ch; }

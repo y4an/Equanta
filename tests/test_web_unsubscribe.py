@@ -504,7 +504,7 @@ def test_signing_up_again_after_unsubscribing_stores_nothing_and_looks_like_any_
     assert store.all() == []
     again = send(env.browser(), {"email": WHO})
     fresh = send(env.browser(), {"email": "someone.new@example.com"})
-    assert (again.status, again.location) == (fresh.status, fresh.location) == (303, "/?requested=1")
+    assert (again.status, again.location) == (fresh.status, fresh.location) == (303, "/?requested=1#access-hero")
     assert [e for e, _ in store.all()] == ["someone.new@example.com"]  # the unsubscribed address was not kept
     page = env.browser().get("/", query="requested=1")
     assert page.status == 200  # the same thank-you page

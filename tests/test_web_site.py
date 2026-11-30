@@ -209,7 +209,7 @@ class Browser:
 
     def follow(self, resp):
         """GET the page a redirect points to, query string and all."""
-        path, _, query = resp.location.partition("?")
+        path, _, query = resp.location.partition("#")[0].partition("?")  # a browser keeps the #part to itself
         return self.get(path, query=query)
 
     def post(self, path, form=None, csrf="auto", **kw):
@@ -222,7 +222,7 @@ class Browser:
 
     def token(self):
         # the csrf value a page would put in its forms
-        for path in ("/settings", "/signin"):
+        for path in ("/signin", "/settings"):  # the sign-in page first: a signed-out visit to /settings is remembered
             r = self.get(path)
             if r.status == 200:
                 return r.csrf()
@@ -386,14 +386,14 @@ def test_refresh_failing_sends_to_signin_and_clears_cookies(env, me):
     env.clock.now += 101
     me.jar["eq_rt"] = "not-a-real-refresh-token"
     r = me.get("/portfolio")
-    assert (r.status, r.location) == (303, "/signin")
+    assert (r.status, r.location) == (303, "/signin?expired=1")  # a sign-in that ended says so
     assert "eq_at" not in me.jar and "eq_rt" not in me.jar
 
 
 def test_garbage_cookies_are_ignored(env):
     b = env.browser()
     b.jar.update({"eq_at": "bad value;<x>", "eq_rt": "../../etc"})
-    assert b.get("/portfolio").location == "/signin"
+    assert b.get("/portfolio").location == "/signin?expired=1"
 
 
 def test_signout_clears_cookies_and_revokes(env, me):
@@ -405,7 +405,7 @@ def test_signout_clears_cookies_and_revokes(env, me):
     assert env.auth.user(at) is None and env.auth.refresh(rt) is None
     # the old cookies no longer work
     me.jar.update({"eq_at": at, "eq_rt": rt})
-    assert me.get("/portfolio").location == "/signin"
+    assert me.get("/portfolio").location == "/signin?expired=1"
 
 
 def test_signout_with_expired_access_still_revokes(env, me):

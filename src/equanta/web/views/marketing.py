@@ -15,8 +15,8 @@ shows its finished state, and nothing waits for a script.
 """
 
 from ...report import DISCLAIMER
-from .common import e
-from .layout import MARK, STATEMENT
+from .common import chrome, e, mailto
+from .layout import MARK, STATEMENT, account_menu, footer_links, sheet_sign_out
 
 TITLE = "Equanta · Listing screener for SBA-financed business buyers"
 DESCRIPTION = ("Equanta runs lender-style math on the numbers a business listing states and shows how far SDE "
@@ -50,6 +50,7 @@ BOOT = (
 
 def _head(*, nonce: str, title: str, description: str, og_title: str, og_description: str) -> str:
     n = e(nonce)
+    menu_css = '<link rel="stylesheet" href="/static/mk-usermenu.css">\n' if chrome().account else ""
     return f"""<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -65,13 +66,16 @@ def _head(*, nonce: str, title: str, description: str, og_title: str, og_descrip
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/mk-site.css">
-<script nonce="{n}">{BOOT}</script>
+{menu_css}<script nonce="{n}">{BOOT}</script>
 <link rel="modulepreload" href="/static/mk-moments.js" nonce="{n}">
 <link rel="modulepreload" href="/static/mk-moment-lib.js" nonce="{n}">
 </head>"""
 
 
 def _nav(*, page: str) -> str:
+    who = chrome()
+    if who.account:  # signed in: the app's words and the account menu, not the sign-up bar
+        return _nav_signed_in(who)
     # On the home page the words go to its sections; on /privacy they go back to them.
     base = "" if page == "home" else "/"
     words = (("lender", "Lender"), ("verdicts", "Verdicts"), ("math", "Score"), ("limits", "Limits"))
@@ -84,10 +88,30 @@ def _nav(*, page: str) -> str:
     <nav class="nav__links" id="menu" aria-label="Main">
       {links}
       <a class="nav__link nav__sheet-only" href="/signin">Sign in</a>
+      <a class="btn btn--primary nav__sheet-cta" href="{action}" data-access-link>{ACTION}</a>
     </nav>
     <div class="nav__actions">
       <a class="nav__link nav__signin" href="/signin">Sign in</a>
       <a class="btn btn--primary nav__cta" href="{action}" data-access-link>{ACTION}</a>
+      <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Menu"><span></span><span></span></button>
+    </div>
+  </div>
+</header>"""
+
+
+def _nav_signed_in(who) -> str:
+    links = "".join(f'<a class="nav__link" href="{href}">{label}</a>'
+                    for href, label in (("/", "Home"), ("/portfolio", "Portfolio"), ("/settings", "Settings")))
+    return f"""<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="/" aria-label="Equanta, home">{MARK}<span>Equanta</span></a>
+    <nav class="nav__links" id="menu" aria-label="Main">
+      {links}
+      {sheet_sign_out(who.csrf)}
+    </nav>
+    <div class="nav__actions">
+      {account_menu(who.account, who.csrf, who.owner)}
       <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Menu"><span></span><span></span></button>
     </div>
   </div>
@@ -103,6 +127,7 @@ def _form(*, key: str, csrf: str, state: str, error: str) -> str:
     invalid = ' aria-invalid="true"' if error else ""
     return f"""<form class="access" id="access-{key}" method="post" action="/early-access" novalidate data-access>
   <input type="hidden" name="csrf" value="{e(csrf)}">
+  <input type="hidden" name="where" value="{key}">
   <div class="access__hp" aria-hidden="true"><label for="company-{key}">Company</label><input id="company-{key}" name="company" type="text" tabindex="-1" autocomplete="off"></div>
   <div class="field">
     <label class="field__label" for="{fid}">Email</label>
@@ -538,9 +563,14 @@ def _limits() -> str:
 </section>"""
 
 
-def footer(*, close: str = "") -> str:
+def footer(*, close: str = "", contact: str | None = None) -> str:
     """The blue closing band: the close (on the home page), the name across the page,
-    the links and the legal lines. Shared with /privacy (no close there)."""
+    the links and the legal lines. Shared with /privacy (no close there), the error pages
+    and the signed-in public pages. `contact` is the address for the Contact link; by default the site's own."""
+    who = chrome()
+    address = who.contact if contact is None else contact
+    links = "".join(f'<a class="foot-link" href="{href}">{label}</a>'
+                    for href, label in footer_links(bool(who.account), address))
     cls = "closing footer--dark on-blue" + ("" if close else " closing--plain")
     return f"""<footer class="{cls}" id="contact">
   <div class="wrap">
@@ -550,7 +580,7 @@ def footer(*, close: str = "") -> str:
     </div>
     <div class="closing__links">
       <div class="closing__row">
-        <nav class="closing__nav" aria-label="Footer"><a class="foot-link" href="/signin">Sign in</a><a class="foot-link" href="/privacy">Privacy</a></nav>
+        <nav class="closing__nav" aria-label="Footer">{links}</nav>
         <div class="closing__legal">
           <p class="closing__big">{STATEMENT}</p>
           <p>{e(DISCLAIMER)}</p>
@@ -575,8 +605,9 @@ def _close(*, csrf: str, state: str, error: str) -> str:
 
 def _scripts(nonce: str) -> str:
     n = e(nonce)
+    menu = f'\n<script type="module" src="/static/mk-usermenu.js" nonce="{n}"></script>' if chrome().account else ""
     return (f'<script type="module" src="/static/mk-site.js" nonce="{n}"></script>\n'
-            f'<script type="module" src="/static/mk-moments.js" nonce="{n}"></script>')
+            f'<script type="module" src="/static/mk-moments.js" nonce="{n}"></script>{menu}')
 
 
 # Vercel Web Analytics (https://vercel.com/docs/analytics/quickstart): a queue stub, then the script.
@@ -614,13 +645,16 @@ def document(*, nonce: str, title: str, description: str, og_title: str, og_desc
 
 
 def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics: str = "",
-           screening: bool = True) -> str:
+           screening: bool = True, where: str = "") -> str:
     """The signed-out home page. state "done" shows the thank-you in place of both
-    forms; error is shown under each email field (escaped)."""
+    forms; error is shown (escaped) under the email field of the form named by `where`
+    ("close" for the one in the footer; anything else shows it under both)."""
     state = "done" if state == "done" else ""
     error = "" if state else error
+    hero_error = "" if where == "close" else error
+    close_error = error
     main = f"""<main id="top">
-{_hero(csrf=csrf, state=state, error=error, screening=screening)}
+{_hero(csrf=csrf, state=state, error=hero_error, screening=screening)}
 {_lender()}
 {_break_even()}
 {_verdicts()}
@@ -631,4 +665,24 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics
 </main>"""
     return document(nonce=nonce, title=TITLE, description=DESCRIPTION, og_title=OG_TITLE,
                     og_description=OG_DESCRIPTION, page="home", main=main,
-                    foot=footer(close=_close(csrf=csrf, state=state, error=error)), analytics=analytics)
+                    foot=footer(close=_close(csrf=csrf, state=state, error=close_error)), analytics=analytics)
+
+
+def notice_page(*, nonce: str, title: str, text: str, links: list[tuple[str, str]]) -> str:
+    """A short page (an error or a refusal) in the public shell: the same bar and footer as /privacy, a
+    heading, one plain sentence and the ways out. `links` are (escaped address, words); the first is the
+    main button."""
+    buttons = "".join(
+        f'<a class="btn{" btn--primary" if i == 0 else " btn--line"}" href="{href}">{e(label)}</a>'
+        for i, (href, label) in enumerate(links))
+    main = f"""<main id="top" class="doc">
+  <section class="doc__page" aria-labelledby="notice-h">
+    <div class="wrap doc__wrap">
+      <h1 id="notice-h">{e(title)}</h1>
+      <p class="t-lead">{e(text)}</p>
+      <p class="doc__actions">{buttons}</p>
+    </div>
+  </section>
+</main>"""
+    return document(nonce=nonce, title=f"{title} · Equanta", description=text, og_title=f"{title} · Equanta",
+                    og_description=text, page="notice", main=main, foot=footer())

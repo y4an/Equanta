@@ -222,6 +222,8 @@ class SiteSettings:
     postal_address: str  # physical address in every email footer; blank means nothing can be sent
     unsubscribe_max_per_window: int  # unsubscribe page views (not opt-out POSTs) per address in one window
     unsubscribe_window_seconds: int  # that window
+    signin_next_seconds: int  # how long the page wanted before sign-in is remembered
+    next_path_max_chars: int  # longest page address remembered for that
     analytics_enabled: bool  # Vercel Web Analytics on the public pages
     analytics_script_path: str  # the same-origin path of its script; needed when enabled
 
