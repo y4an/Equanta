@@ -190,7 +190,8 @@ def _haircut(r: ScoreResult, cfg: Config) -> str:
             for row in t.rows)
         body = ('<div class="tblwrap mt-12" tabindex="0" role="region" aria-label="Earnings cut table, scrolls sideways">'
                 f'<table class="tbl"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
-                '<p class="small muted mt-12">Display only; it never changes a score.</p>')
+                + (f'<p class="small muted mt-12">{e(t.debt_note)}.</p>' if t.debt_note else '')
+                + '<p class="small muted mt-12">Display only; it never changes a score.</p>')
     return f'<section class="card mt-24" aria-labelledby="hc">{lead}{body}</section>'
 
 

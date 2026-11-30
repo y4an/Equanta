@@ -33,6 +33,17 @@ def test_haircut_na_says_why():
     assert "n/a" in text(sec) and "<td" not in sec
 
 
+@pytest.mark.parametrize("letter", ["H", "I"])
+def test_haircut_says_why_when_debt_is_unknown(letter):
+    out, _, _ = page(results_with(), letter)
+    assert "DSCR and cash return are n/a: needs debt service, see above." in text(section(out, 'id="hc"'))
+
+
+def test_haircut_has_no_reason_line_when_debt_is_known():
+    out, _, _ = page(results_with(), "B")
+    assert "are n/a:" not in section(out, 'id="hc"')
+
+
 def test_questions_section_has_the_email_and_a_copy_button():
     out, _, r = page(results_with(), "G")  # G has red flags
     sec = section(out, 'id="sq"')

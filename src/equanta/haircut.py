@@ -31,6 +31,7 @@ class HaircutRow:
 class Haircut:
     rows: list[HaircutRow]
     reason: str  # why there are no rows
+    debt_note: str = ""  # one line under the table when DSCR and cash return are n/a
 
 
 def haircut_table(result: ScoreResult, cfg: Config) -> Haircut:
@@ -58,7 +59,11 @@ def haircut_table(result: ScoreResult, cfg: Config) -> Haircut:
             cash = formulas.cash_in(l.asking_price, cfg.assumptions.down_payment, all_debt)
             ret = formulas.cash_return(cash_flow, all_debt, cash)
         rows.append(HaircutRow(cut, sde, cash_flow, d, note, ret, holds))
-    return Haircut(rows, "")
+    # debt service unknown: say why DSCR and cash return show n/a (same words as the stress test)
+    note = ""
+    if m.total_debt_service is None:
+        note = f"DSCR and cash return are n/a: {m.notes.get('sde_cushion', 'needs debt service, see above')}"
+    return Haircut(rows, "", note)
 
 
 def label(row: HaircutRow) -> str:

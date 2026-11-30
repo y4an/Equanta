@@ -124,7 +124,8 @@ def _haircut_lines(result: ScoreResult, cfg: Config) -> list[str]:
     if not t.rows:
         return lines + [f"n/a: {t.reason}"]
     lines += [f"| {' | '.join(headers(cfg))} |", "|---|---:|---:|---:|---:|---|"]
-    return lines + [f"| {' | '.join(cells(r))} |" for r in t.rows]
+    lines += [f"| {' | '.join(cells(r))} |" for r in t.rows]
+    return lines + (["", f"{t.debt_note}."] if t.debt_note else [])
 
 
 def _seller_lines(result: ScoreResult) -> list[str]:

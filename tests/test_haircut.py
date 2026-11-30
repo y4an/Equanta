@@ -219,6 +219,27 @@ def test_memo_na_and_no_debt():
     assert "| 10% | $180,000 | $100,000 | no debt | 17% | no debt |" in sec
 
 
+def fixture_results():
+    rows = read_listings(ROOT / "fixtures" / "sample_listings.csv")
+    return {r.listing.name.split(" - ")[0].split()[-1]: r for r in score_all(rows, DEFAULT)}
+
+
+@pytest.mark.parametrize("letter", ["H", "I"])
+def test_unknown_debt_gives_a_reason_in_table_and_memo(letter):
+    # fixture listings H and I have no asking price, so the debt service is unknown
+    r = fixture_results()[letter]
+    t = haircut_table(r, DEFAULT)
+    assert t.rows and t.debt_note == "DSCR and cash return are n/a: needs debt service, see above"
+    assert f"{t.debt_note}." in sec_of(render_memo(1, 1, r, DEFAULT))
+
+
+def test_no_reason_line_when_debt_is_known_or_no_debt():
+    assert table(listing()).debt_note == ""
+    cfg = no_debt_cfg()
+    assert haircut_table(score_listing(listing(), cfg), cfg).debt_note == ""
+    assert "are n/a:" not in sec_of(memo(listing()))
+
+
 def test_memo_section_sits_between_metrics_and_score():
     text = memo(listing())
     assert text.index("## Metrics") < text.index(f"## {HEADING}") < text.index("## Score breakdown")
