@@ -1,4 +1,4 @@
-"""Vercel Web Analytics: off by default, and only on the public pages when switched on."""
+"""Vercel Web Analytics: on every HTML page of the live site, off in tests and the preview."""
 
 import html as htmllib
 import re
@@ -14,7 +14,7 @@ from test_web_site import Env
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "src" / "equanta" / "web" / "static"
-PATH = "/a1b2c3d4/script.js"
+PATH = "/_vercel/insights/script.js"  # Vercel's own path for a site that is not built with a framework
 NONCE = "n0nce-abc123"
 STUB = ("window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); }; "
         "window.va('beforeSend', function (e) { try { if (localStorage.getItem('va-disable')) return null; } "
@@ -39,7 +39,7 @@ def priv(**kw):
 
 def test_enabled_home_has_a_nonced_stub_then_the_script():
     doc = home(analytics=PATH)
-    stub = f'<script nonce="{NONCE}">{STUB}</script>\n<script defer src="{PATH}"></script>'
+    stub = f'<script nonce="{NONCE}">{STUB}</script>\n<script defer src="{PATH}" nonce="{NONCE}"></script>'
     assert stub in doc
     assert doc.count(f'src="{PATH}"') == 1 and doc.count("<script defer") == 1
     assert "Visitor statistics" not in doc and "optout" not in doc  # the section and button are on /privacy only
@@ -47,7 +47,7 @@ def test_enabled_home_has_a_nonced_stub_then_the_script():
 
 def test_enabled_privacy_has_the_stub_the_section_and_the_button():
     doc = priv(analytics=PATH)
-    assert f'<script nonce="{NONCE}">{STUB}</script>\n<script defer src="{PATH}"></script>' in doc
+    assert f'<script nonce="{NONCE}">{STUB}</script>\n<script defer src="{PATH}" nonce="{NONCE}"></script>' in doc
     assert "<h2>Visitor statistics</h2>" in doc
     assert f'<script type="module" src="/static/mk-analytics-optout.js" nonce="{NONCE}"></script>' in doc
     assert "Don't count my visits" in doc and 'id="optout-button"' in doc and 'id="optout-state"' in doc
@@ -57,13 +57,19 @@ def test_enabled_privacy_has_the_stub_the_section_and_the_button():
 
 def test_enabled_privacy_says_only_what_vercel_documents():
     t = text(priv(analytics=PATH))
-    assert "without using any third-party cookies" in t
-    assert "no cookies at all" not in t.lower() and "cookieless" not in t.lower()
+    assert ("Vercel counts page views without cookies. For each view it records the page address, the referrer, "
+            "the country, the browser and the device.") in t
     assert "discarded after 24 hours" in t and "not tied to an IP address" in t
     assert "does not say what goes into that hash" in t and "we make no claim about those" in t
     # the cookie sentences claim only what our own code does while Vercel's script runs
     assert "The unsubscribe page sets no cookies. This page sets no cookies of its own. We set no advertising cookies." in t
     assert "no advertising or tracking cookies" not in t
+
+
+def test_enabled_privacy_says_the_count_covers_every_page_but_two():
+    t = text(priv(analytics=PATH))
+    assert ("The count covers every page of this site, signed-in pages too. It leaves out the unsubscribe and "
+            "Mac-connect pages, whose addresses hold a private code.") in t
 
 
 def test_disabled_pages_have_no_trace_of_analytics():
@@ -76,8 +82,7 @@ def test_disabled_pages_have_no_trace_of_analytics():
 
 def test_intro_names_the_statistics_only_when_they_are_on():
     on, off = text(priv(analytics=PATH)), text(priv())
-    assert ("This page covers the early-access form and the visitor statistics on the home page and this page."
-            in on)
+    assert "This page covers the early-access form and the visitor statistics on every page of this site." in on
     assert "This page covers the early-access form on the Equanta home page." in off
     assert "visitor statistics on" not in off
 
@@ -128,30 +133,82 @@ def csp_without_nonce(csp: str) -> str:
     return re.sub(r"'nonce-[^']+'", "'nonce-X'", csp)
 
 
-def test_only_the_public_pages_get_it_and_the_csp_does_not_change():
+def test_every_html_page_gets_it_and_the_csp_does_not_change():
     on = Env(views=site_mod._RealViews(), cfg=ON)
     off = Env(views=site_mod._RealViews())
-    for path in ("/", "/privacy"):
-        r_on, r_off = on.browser().get(path), off.browser().get(path)
-        assert r_on.status == r_off.status == 200
-        assert f'<script defer src="{PATH}"></script>' in r_on.body and "window.va" in r_on.body
-        assert "window.va" not in r_off.body
-        assert csp_without_nonce(r_on.csp) == csp_without_nonce(r_off.csp)
+    b_on, b_off = on.signed_in(), off.signed_in()
+    for path in ("/", "/privacy", "/no-such-page", "/portfolio", "/listing/1", "/settings", "/settings/usage",
+                 "/listing/99"):
+        r_on, r_off = b_on.get(path), b_off.get(path)
+        assert r_on.status == r_off.status, path
+        assert r_on.header("Content-Type").startswith("text/html"), path
+        assert r_on.body.count("window.va = ") == 1 and r_on.body.count(f'src="{PATH}"') == 1, path
+        assert f'<script defer src="{PATH}" nonce="{r_on.nonce}"></script>' in r_on.body, path
+        assert "window.va" not in r_off.body, path
+        assert csp_without_nonce(r_on.csp) == csp_without_nonce(r_off.csp), path
         assert "script-src 'self' 'nonce-" in r_on.csp and "connect-src 'self'" in r_on.csp
         assert "https:" not in r_on.csp and "http:" not in r_on.csp
-        assert f"nonce=\"{r_on.nonce}\"" in r_on.body  # the inline stub carries this request's nonce
+        assert f'nonce="{r_on.nonce}"' in r_on.body  # the inline stub carries this request's nonce
     assert "Visitor statistics" in on.browser().get("/privacy").body
     assert "Visitor statistics" not in on.browser().get("/").body
     assert "Visitor statistics" not in off.browser().get("/privacy").body
-    for path in ("/signin", "/no-such-page"):  # sign-in and error pages never get it
-        assert "window.va" not in on.browser().get(path).body, path
 
 
-def test_signed_in_pages_never_get_it():
+def test_the_signed_out_pages_get_it_too():
+    on = Env(views=site_mod._RealViews(), cfg=ON)
+    for path in ("/signin", "/", "/no-such-page"):
+        r = on.browser().get(path)
+        assert f'<script defer src="{PATH}" nonce="{r.nonce}"></script>' in r.body, path
+    wrong = on.browser().login(password="wrong")  # the failed sign-in page too
+    assert wrong.status == 401 and f'src="{PATH}"' in wrong.body
+
+
+def test_the_script_goes_last_inside_the_body():
+    r = Env(views=site_mod._RealViews(), cfg=ON).signed_in().get("/portfolio")
+    assert re.search(r'<script defer src="[^"]+" nonce="[^"]+"></script>\s*</body>\s*</html>\s*$', r.body)
+
+
+def test_only_html_pages_are_touched():
     b = Env(views=site_mod._RealViews(), cfg=ON).signed_in()
-    for path in ("/", "/settings"):
-        r = b.get(path)
-        assert r.status == 200 and "window.va" not in r.body and PATH not in r.body, path
+    csv = b.get("/settings/early-access.csv")
+    assert csv.status == 200 and "window.va" not in csv.body
+    exp = b.get("/export")
+    assert exp.status == 200 and "window.va" not in exp.body
+    assert "window.va" not in b.get("/static/style.css").body
+
+
+def test_pages_with_a_private_code_in_their_address_never_get_it():
+    # an unsubscribe address holds the person's key, and the Mac handoff holds a one-time value in its query:
+    # neither may reach a page-view counter
+    b = Env(views=site_mod._RealViews(), cfg=ON).signed_in()
+    key = "0" * 64
+    for r in (b.get(f"/unsubscribe/{key}/{key}"), b.get("/unsubscribe/no-such-key"),
+              b.get("/connect/mac", query="port=1&state=x")):
+        assert r.header("Content-Type").startswith("text/html"), r.status
+        assert "window.va" not in r.body and PATH not in r.body, r.status
+
+
+def test_a_refusal_page_gets_it_too():
+    r = Env(views=site_mod._RealViews(), cfg=ON).signed_in().get("/export/nope")
+    assert r.status == 404 and f'src="{PATH}"' in r.body
+
+
+def test_the_live_config_turns_it_on_and_tests_and_the_preview_do_not(tmp_path, monkeypatch):
+    from equanta.config import load_config
+    from equanta.web import preview
+    live = load_config(ROOT / "config.toml")
+    assert live.site.analytics_enabled is True and live.site.analytics_script_path == PATH
+    assert DEFAULT.site.analytics_enabled is False  # the tests run with it off
+    seen = {}
+    real = preview.make_server_app
+
+    def spy(cfg, *a, **k):
+        seen["on"] = cfg.site.analytics_enabled
+        return real(cfg, *a, **k)
+
+    monkeypatch.setattr(preview, "make_server_app", spy)
+    preview.build_preview(tmp_path, live, "")
+    assert seen == {"on": False}
 
 
 def test_the_site_passes_nothing_when_analytics_is_off():

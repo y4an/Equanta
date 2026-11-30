@@ -15,7 +15,7 @@ import argparse
 import secrets
 import socketserver
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
@@ -62,6 +62,8 @@ class _NoReader:
 
 
 def build_preview(folder: Path, cfg: Config, config_text: str, screening: bool = False) -> Preview:
+    # page-view counting is for the live site only
+    cfg = replace(cfg, site=replace(cfg.site, analytics_enabled=False))
     store = FileStore(folder)
     password = secrets.token_urlsafe(_PASSWORD_BYTES)
     auth = MemoryAuth(EMAIL, password, user_id=USER_ID, ttl_seconds=cfg.site.preview_session_seconds)

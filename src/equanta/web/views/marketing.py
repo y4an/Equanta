@@ -591,7 +591,7 @@ def analytics_html(nonce: str, path: str) -> str:
     """The nonced stub and the same-origin script; empty when there is no path."""
     if not path:
         return ""
-    return f'<script nonce="{e(nonce)}">{ANALYTICS_STUB}</script>\n<script defer src="{e(path)}"></script>'
+    return f'<script nonce="{e(nonce)}">{ANALYTICS_STUB}</script>\n<script defer src="{e(path)}" nonce="{e(nonce)}"></script>'
 
 
 def document(*, nonce: str, title: str, description: str, og_title: str, og_description: str,

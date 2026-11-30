@@ -43,6 +43,7 @@ from .counters import MemoryCounterStore, SiteCounters, since_day, summarize
 from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
+from .views.marketing import ANALYTICS_STUB, analytics_html
 
 _NONCE_BYTES = 16  # a fresh page nonce: 128 random bits
 _CSRF_BYTES = 16  # the random half of a CSRF pair: 128 random bits
@@ -213,6 +214,11 @@ def _digest(*parts: str) -> bytes:
 
 def _unsub_path(path: str) -> bool:
     return path == "/unsubscribe" or path.startswith("/unsubscribe/")
+
+
+def _private_address(path: str) -> bool:
+    # addresses that hold a private code, so no page-view counter may see them
+    return _unsub_path(path) or path == "/connect/mac" or path == "/auth/callback"
 
 
 def _today() -> str:
@@ -467,6 +473,19 @@ class _Site:
         # given to the pages only when site screening is off, so custom page functions are unaffected when it is on
         return {} if self.screening else {"screening": False}
 
+    def _count_page_view(self, req: _Req, out: _Out) -> None:
+        """Put Vercel's page-view script at the end of an HTML page, when it is switched on. The public pages
+        already carry it (they know when to explain it on the privacy page), so those are left as they are.
+        Unsubscribe and Mac-connect pages never get it: their address holds a private key or one-time value."""
+        path = self._analytics().get("analytics")
+        if not path or out.ctype != _HTML or _private_address(req.path):
+            return
+        page = out.body.decode("utf-8")
+        if ANALYTICS_STUB in page or "</body>" not in page:
+            return
+        head, _, tail = page.rpartition("</body>")
+        out.body = f"{head}{analytics_html(req.nonce, path)}\n</body>{tail}".encode("utf-8")
+
     def own_origin(self, req: _Req) -> str:
         if self.public_origin:
             return self.public_origin
@@ -628,6 +647,7 @@ class _Site:
             out = _Out(500, SERVER_ERROR.encode(), "text/plain; charset=utf-8")
         if out.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             self.counters.add("error_5xx")
+        self._count_page_view(req, out)
         body = b"" if req.method == "HEAD" else out.body
         headers = [
             ("Content-Type", out.ctype),

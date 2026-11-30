@@ -331,10 +331,11 @@ def test_site_contact_email_validated(bad):
         parse_config(data)
 
 
-def test_site_analytics_is_off_by_default():
+def test_site_analytics_is_on_in_the_shipped_config_and_off_in_the_frozen_spec():
     from conftest import SPEC
-    for cfg in (load_config(ROOT / "config.toml"), SPEC):
-        assert cfg.site.analytics_enabled is False and cfg.site.analytics_script_path == ""
+    shipped = load_config(ROOT / "config.toml")
+    assert shipped.site.analytics_enabled is True and shipped.site.analytics_script_path == "/_vercel/insights/script.js"
+    assert SPEC.site.analytics_enabled is False and SPEC.site.analytics_script_path == ""
 
 
 @pytest.mark.parametrize("path", ["/_vercel/insights/script.js", "/a1b2c3/script.js", "/va.js"])
