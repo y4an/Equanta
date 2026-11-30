@@ -794,3 +794,4 @@ def test_back_link_has_no_arrow():
 def test_signin_script_stops_double_sends():
     js = (Path(__file__).parent.parent / "src/equanta/web/static/app.js").read_text()
     assert "signin__card form" in js and "aria-busy" in js and "'submit'" in js
+    assert "RETRY_MS" in js and "pageshow" in js  # the buttons come back after a few seconds and on a cached page

@@ -1747,7 +1747,7 @@ def test_ticked_box_keeps_the_long_cookies(env):
     assert r.status == 303
     for name in ("eq_at", "eq_rt", "eq_csrf"):
         assert AGE in _cookie(r, name)
-    assert "eq_ses" not in b.jar
+    assert _cookie(r, "eq_ses").startswith("eq_ses=0;") and AGE in _cookie(r, "eq_ses")  # 0 = kept
 
 
 def test_unticked_box_gives_browser_session_cookies(env):
@@ -1757,26 +1757,50 @@ def test_unticked_box_gives_browser_session_cookies(env):
     for name in ("eq_at", "eq_rt", "eq_csrf", "eq_ses"):
         c = _cookie(r, name)
         assert c and "Max-Age" not in c and "Expires" not in c and "HttpOnly" in c
+    assert _cookie(r, "eq_ses").startswith("eq_ses=1;")  # 1 = session only
     assert b.get("/").status == 200
+
+
+def _raw_signin(b, body, path="/signin"):
+    """Post a raw body, as a browser sends it: a ticked box and the hidden 0 give keep=1&keep=0."""
+    return b.post(path, None, raw=f"csrf={b.token()}&{body}".encode())
+
+
+def test_a_ticked_box_sends_both_values_and_counts_as_kept(env):
+    b = env.browser()
+    r = _raw_signin(b, f"email={EMAIL}&password={PASSWORD}&keep=1&keep=0")
+    assert r.status == 303 and AGE in _cookie(r, "eq_at") and AGE in _cookie(r, "eq_rt")
+    assert _cookie(r, "eq_ses").startswith("eq_ses=0;")
+
+
+def test_an_unticked_box_sends_only_the_zero(env):
+    b = env.browser()
+    r = _raw_signin(b, f"email={EMAIL}&password={PASSWORD}&keep=0")
+    assert r.status == 303 and not _has_age(_cookie(r, "eq_at")) and _cookie(r, "eq_ses").startswith("eq_ses=1;")
+
+
+def test_google_start_reads_both_values_too(goog):
+    b = goog.browser()
+    r = _raw_signin(b, "keep=1&keep=0", "/signin/google")
+    assert r.status == 303 and _cookie(r, "eq_pkeep").startswith("eq_pkeep=1;")
+    r = _raw_signin(goog.browser(), "keep=0", "/signin/google")
+    assert _cookie(r, "eq_pkeep").startswith("eq_pkeep=0;")
 
 
 def test_no_keep_field_is_the_old_behaviour(env):
     b = env.browser()
     r = b.login()
-    assert AGE in _cookie(r, "eq_at") and "eq_ses" not in b.jar
+    assert AGE in _cookie(r, "eq_at") and _cookie(r, "eq_ses").startswith("eq_ses=0;")
 
 
-def test_a_later_ticked_login_drops_the_marker(env):
+def test_a_later_ticked_login_replaces_the_marker(env):
     b = env.browser()
     b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "0"})
-    assert "eq_ses" in b.jar
+    assert b.jar["eq_ses"] == "1"
     b.post("/signout")
     assert "eq_ses" not in b.jar
-    b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "0"})
-    assert "eq_ses" in b.jar
-    b.post("/signout")
     r = b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
-    assert AGE in _cookie(r, "eq_at") and "eq_ses" not in b.jar
+    assert AGE in _cookie(r, "eq_at") and b.jar["eq_ses"] == "0"
 
 
 def test_refresh_keeps_the_long_cookies_when_ticked(env):
@@ -1799,16 +1823,45 @@ def test_refresh_keeps_a_session_cookie_when_unticked(env):
         assert _cookie(r, name) and not _has_age(_cookie(r, name))
 
 
-def test_the_marker_only_shortens(env):
-    # a forged marker can only turn a long login into a session one, never the other way
+def test_a_refresh_with_no_marker_is_session_only(env):
+    # fail-safe: only an explicit 0 keeps the long life. A missing or odd marker never lengthens a session.
     b = env.browser()
     b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
-    b.jar["eq_ses"] = "garbage"  # anything but 1 is ignored
+    for value in (None, "garbage", "1"):
+        if value is None:
+            b.jar.pop("eq_ses", None)
+        else:
+            b.jar["eq_ses"] = value
+        env.clock.now += 101
+        r = b.get("/portfolio")
+        assert r.status == 200 and not _has_age(_cookie(r, "eq_at")) and not _has_age(_cookie(r, "eq_rt"))
+    b.jar["eq_ses"] = "0"
     env.clock.now += 101
     assert AGE in _cookie(b.get("/portfolio"), "eq_at")
-    b.jar["eq_ses"] = "1"
+
+
+def test_a_refresh_renews_the_marker_with_the_session_cookies(env):
+    b = env.browser()
+    b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
     env.clock.now += 101
-    assert not _has_age(_cookie(b.get("/portfolio"), "eq_at"))
+    r = b.get("/portfolio")
+    assert _cookie(r, "eq_ses").startswith("eq_ses=0;") and AGE in _cookie(r, "eq_ses")
+
+
+def test_secure_site_marker_and_choice_cookies_are_host_locked():
+    e = Env(secure_cookies=True, auth=MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True,
+                                                 clock=Clock(), ttl_seconds=100))
+    b = e.browser()
+    r = b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "0"})
+    assert r.status == 303
+    g = e.browser()
+    g.get("/signin")
+    start = g.post("/signin/google", {"keep": "0"}, headers={"Origin": "https://site.test"})
+    assert start.status == 303
+    for name, resp in (("__Host-eq_ses", r), ("__Host-eq_pkeep", start), ("__Host-eq_pkce", start)):
+        c = _cookie(resp, name)
+        assert c, name
+        assert "; Secure" in c and "HttpOnly" in c and "Path=/" in c and "Domain" not in c
 
 
 def test_signout_clears_the_marker_too(env):
@@ -1839,7 +1892,7 @@ def test_google_ticked_gives_long_cookies(goog):
     b, _, done = _google_round_trip(goog, "1")
     assert done.status == 303
     assert AGE in _cookie(done, "eq_at") and AGE in _cookie(done, "eq_rt")
-    assert "eq_pkeep" not in b.jar and "eq_ses" not in b.jar
+    assert "eq_pkeep" not in b.jar and b.jar["eq_ses"] == "0"
 
 
 def test_google_unticked_gives_session_cookies(goog):
@@ -1878,9 +1931,39 @@ def test_google_cancelled_says_so_and_clears_the_cookies(goog):
     b = goog.browser()
     b.get("/signin")
     b.post("/signin/google", {"keep": "1"})
-    r = b.get("/auth/callback", query="error=access_denied&error_code=access_denied")
+    r = b.get("/auth/callback", query="error=access_denied&error_description=User+denied")
     assert r.status == 400 and "was cancelled" in r.body and "eq_at" not in b.jar
     assert "eq_pkce" not in b.jar and "eq_pkeep" not in b.jar
+
+
+def test_google_signup_disabled_says_the_account_is_not_set_up(goog):
+    r = goog.browser().get("/auth/callback", query="error=access_denied&error_code=signup_disabled")
+    assert r.status == 403 and "not set up to use Equanta" in r.body
+
+
+@pytest.mark.parametrize("query", [
+    "error=access_denied&error_code=bad_oauth_callback",  # an error code means it did not just get cancelled
+    "error=server_error", "error_code=flow_state_not_found",
+])
+def test_google_other_errors_say_expired_or_used(goog, query):
+    b = goog.browser()
+    b.jar["eq_pkce"] = "v" * 43
+    r = b.get("/auth/callback", query=query)
+    assert r.status == 400 and "expired or was already used" in r.body and "cancelled" not in r.body
+
+
+def test_posting_a_password_to_google_start_uses_none_of_it(goog):
+    calls = []
+    real = goog.auth.password
+    goog.auth.password = lambda *a: calls.append(a) or real(*a)
+    b = goog.browser()
+    b.get("/signin")
+    for _ in range(DEFAULT.site.signin_max_failures + 3):  # past the lockout, if it were counted
+        r = b.post("/signin/google", {"email": EMAIL, "password": "hunter2-secret", "keep": "1"})
+        assert r.status == 303 and "hunter2" not in (r.location or "") and "hunter2" not in r.body
+        assert not any("hunter2" in c for c in r.set_cookies)
+    assert calls == []
+    assert b.login().status == 303  # no wrong try was counted against this email or address
 
 
 def test_google_used_link_says_expired_or_used(goog):

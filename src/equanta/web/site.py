@@ -262,13 +262,18 @@ class _Req:
         self.nonce = secrets.token_urlsafe(_NONCE_BYTES)
         self.set_cookies: list[str] = []
         self.cookies = self._parse_cookies(environ.get("HTTP_COOKIE", ""))
-        # The sign-in choice "keep me signed in" is remembered by the eq_ses cookie: "1" means browser-session
-        # cookies only. This is safe to read from the browser: the cookie can only make a lifetime shorter, never
-        # longer than [site].cookie_max_age_seconds, which is what a ticked box gets. Anyone who could set it
-        # for someone else could already sign them out, and gains no longer session from it.
-        self.session_only = self.cookies.get(site.cookie_name("ses")) == "1"
+        # The sign-in choice "keep me signed in" lives in the eq_ses cookie: "0" kept (the length in
+        # [site].cookie_max_age_seconds), "1" browser-session cookies only. When a session refreshes, only an
+        # explicit "0" keeps the long life; a missing or odd value means session only. So no one can lengthen a
+        # session past what the person chose at sign-in, and no session ever lasts longer than the config value.
+        # A browser that restores session cookies when it reopens can keep an unticked session alive while it
+        # keeps refreshing. That is the browser's own setting, and no one else can lengthen it.
+        marker = self.cookies.get(site.cookie_name("ses"))
+        self.keep = marker == "0"
+        self.session_only = marker == "1"  # for the CSRF cookie only: a visitor with no marker keeps the long one
         self._csrf: str | None = None
         self._form: dict[str, str] | None = None
+        self._all: dict[str, list[str]] = {}  # every value of every field, in the order sent
         self.user: tuple[str, str] | None = None
         self.access: str | None = None  # the access token this request ended up with
         self._checked = False
@@ -344,7 +349,15 @@ class _Req:
         except (ValueError, UnicodeDecodeError):
             raise _Stop(site.message(self, 400, "That form was not understood", FORM_BAD)) from None
         self._form = {k: v[0] for k, v in pairs.items()}
+        self._all = pairs
         return self._form
+
+    def keep_choice(self) -> bool:
+        """The sign-in box: kept if any `keep` value is "1". A ticked box sends keep=1 then the hidden keep=0;
+        an unticked box sends only keep=0. No field at all (an older client) is kept, as sign-in always was."""
+        self.form()
+        values = self._all.get("keep")
+        return values is None or "1" in values
 
 
 class _Site:
@@ -550,12 +563,10 @@ class _Site:
             if not _TOKEN.fullmatch(token):  # would not survive a cookie
                 raise AuthError(None, reason="odd token")
         if login:
-            req.session_only = not keep
-            if keep:
-                self.clear_cookie(req, "ses")
-            else:
-                self.add_cookie(req, "ses", "1", None)  # itself a browser-session cookie
-        age = self.lifetime(req.session_only)
+            req.keep, req.session_only = keep, not keep
+        age = self.lifetime(not req.keep)  # a refresh follows the marker; no marker is session only
+        # the marker is sent every time, so it lives exactly as long as the cookies it describes
+        self.add_cookie(req, "ses", "0" if req.keep else "1", age)
         self.add_cookie(req, "at", s.access_token, age)
         self.add_cookie(req, "rt", s.refresh_token, age)
         if login:
@@ -1214,7 +1225,7 @@ class _Site:
         if s is not None:  # right: the try does not count, and the owner's own typos are forgiven
             self.limiter.refund([pair, by_address, by_email], stamp)
             self.limiter.cleared(pair)
-        return self._finish_signin(req, s, BAD_SIGNIN, form.get("keep") != "0")  # no field: as before, kept
+        return self._finish_signin(req, s, BAD_SIGNIN, req.keep_choice())
 
     def google_start(self, req: _Req) -> _Out:
         try:
@@ -1226,7 +1237,8 @@ class _Site:
         # the verifier waits in a short-lived cookie until Google sends the browser back
         self.add_cookie(req, "pkce", verifier, self.cfg.site.google_verifier_seconds)
         # the sign-in choice waits beside it, as short-lived, and is read back in the callback
-        keep = "0" if req.form().get("keep") == "0" else "1"
+        # only the choice is read from the form: any password sent along is ignored, never checked or counted
+        keep = "1" if req.keep_choice() else "0"
         self.add_cookie(req, "pkeep", keep, self.cfg.site.google_verifier_seconds)
         return self.redirect(url)
 
@@ -1237,7 +1249,9 @@ class _Site:
         keep = req.cookie("pkeep") == "1"
         self.clear_cookie(req, "pkce")  # a verifier works once
         self.clear_cookie(req, "pkeep")
-        if query.get("error") or query.get("error_code"):  # Google or Supabase says the person backed out
+        if query.get("error_code") == "signup_disabled":  # a Google account the site has no user for
+            return self._signin_out(req, NOT_ALLOWED, 403)
+        if query.get("error") == "access_denied" and not query.get("error_code"):  # the person backed out
             return self._signin_out(req, GOOGLE_CANCELLED, 400)
         code = query.get("code", "")
         if not verifier or not _CODE.fullmatch(code):
