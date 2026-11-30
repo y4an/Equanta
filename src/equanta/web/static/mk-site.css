@@ -152,8 +152,6 @@ main > section > .wrap > h2, .group > h2 { margin-bottom: var(--head-gap); max-w
   .split > .mlit > .app-frame { grid-column: 7 / -1; }
 }
 @media (min-width: 640px) and (max-width: 1023px) {
-  #limits { --h: 2; }
-  #limits .split { flex: 1 0 auto; grid-template-rows: auto minmax(0, 1fr); }
   .mlit { display: flex; align-self: stretch; align-items: center; justify-content: center; padding: 40px; }
   .mlit > .app-frame { width: min(100%, 560px); }
 }
@@ -345,7 +343,6 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
 /* the lead is set large so the text column carries as much weight as the number line beside it */
 .lender__lead { font-size: clamp(28px, 2.5vw, 36px); line-height: 1.25; letter-spacing: -.025em; }
 @media (min-width: 640px) { #lender .split__text { gap: var(--s-6); } }
-@media (min-width: 1024px) { #limits .split { align-items: stretch; } }
 @media (max-width: 639px) { .lender__lead { font-size: var(--t-lead); line-height: 1.45; } }
 .numline { display: grid; gap: 0; border-top: 2px solid var(--ink); }
 .numline__row { position: relative; display: grid; gap: 2px; padding: 14px 0 14px 56px; border-bottom: 1px solid var(--g200); }
@@ -356,8 +353,8 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
 .numline__row--end .numline__v { color: var(--blue); }
 @media (max-width: 1023px) {
   /* here the lists run the container's full width, so rows are parted by air, not rules */
-  ol.numline, ul.fields, ul.limits { border-top: 0; }
-  ol.numline .numline__row, ul.fields li, ul.limits li { border-bottom: 0; }
+  ol.numline, ul.fields { border-top: 0; }
+  ol.numline .numline__row, ul.fields li { border-bottom: 0; }
 }
 /* the drawn arrows: a line down the left from each figure to the next, with its head */
 .numline__row + .numline__row::before { content: ""; position: absolute; left: 15px; top: -30px; height: 50px; width: 2px; background: var(--ink); }
@@ -529,28 +526,7 @@ main > section#where[data-moment]:not(.is-live) { min-height: calc(var(--h, 1) *
 .ui-btn--danger { background: #fff; color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 @media (max-width: 639px) { .ui-row { grid-template-columns: 1fr; } .ui-btn { justify-self: start; } }
 
-/* ---------------------------------------------------------------- limits of the screen */
-.limits { display: grid; border-top: 2px solid var(--ink); }
-.limits li { padding: 18px 0; border-bottom: 1px solid var(--g200); font-size: 20px; line-height: 1.4; letter-spacing: -.01em; }
-.ui-set__h { justify-content: space-between; flex-wrap: wrap; }
-.ui-set__sum { font: 500 12px/1.3 var(--mono); color: var(--g600); }
-.kv { border-top: 2px solid var(--ink); }
-.kv__row { display: grid; grid-template-columns: minmax(120px, 1fr) auto minmax(0, 1.4fr); gap: 2px 16px; padding: 8px 0; border-bottom: 1px solid var(--g200); align-items: baseline; font-size: 13px; }
-.kv dt { font-weight: 500; }
-.kv__v { font: 500 14px/1.3 var(--mono); letter-spacing: -.02em; text-align: right; }
-.kv__n { color: var(--g600); font-size: 12px; }
-.kv--foot { margin-top: 12px; }
-.kv--foot .kv__row { grid-template-columns: minmax(120px, 1fr) auto; }
-.tiers { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
-.tiers th, .tiers td { padding: 6px 8px 6px 0; text-align: left; border-bottom: 1px solid var(--g200); font-weight: 400; }
-.tiers thead th { font-size: 12px; font-weight: 500; color: var(--g600); }
-.tiers td, .tiers thead th:nth-child(n+2) { text-align: right; }
-.tiers td { font-family: var(--mono); }
-.tiers tbody tr:last-child td:last-child { color: var(--blue); font-weight: 500; }
-/* a small laptop: the settings mock drops its notes and the seller-note rows, so the section stays one screen */
-@media (min-width: 1024px) and (max-width: 1279px) { .app-frame--set .kv__n, .app-frame--set .kv--foot { display: none; } .app-frame--set .kv__row { grid-template-columns: minmax(120px, 1fr) auto; } }
-@media (max-width: 639px) { .numline__row { padding: 8px 0 8px 44px; } .numline__k { font-size: 14px; } .numline__v { font-size: 32px; } .numline__row + .numline__row::before { left: 11px; } .numline__row + .numline__row::after { left: 6px; } .numline__row:first-child::before { left: 6px; top: 18px; }
-  .kv__row { grid-template-columns: 1fr auto; } .kv__n { grid-column: 1 / -1; } .limits li { font-size: 18px; } }
+@media (max-width: 639px) { .numline__row { padding: 8px 0 8px 44px; } .numline__k { font-size: 14px; } .numline__v { font-size: 32px; } .numline__row + .numline__row::before { left: 11px; } .numline__row + .numline__row::after { left: 6px; } .numline__row:first-child::before { left: 6px; top: 18px; } }
 
 /* ---------------------------------------------------------------- the close and the footer: the blue band */
 footer.closing { background: var(--blue); color: #fff; overflow: hidden; isolation: isolate; }

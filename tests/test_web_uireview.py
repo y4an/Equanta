@@ -64,7 +64,7 @@ def test_hero_sub_copy_names_the_listing_and_stays_short(home_page):
 def test_nav_labels_are_plain_and_follow_the_sections(home_page):
     bar = re.search(r'<nav class="nav__links".*?</nav>', home_page, flags=re.S).group(0)
     links = re.findall(r'<a class="nav__link" href="#([a-z-]+)">([^<]+)</a>', bar)
-    assert [label for _, label in links] == ["How it checks", "What you get", "What it can't do", "How scoring works"]
+    assert [label for _, label in links] == ["How it checks", "What you get", "How scoring works"]
     ids = [k for k, _ in links]
     positions = [home_page.index(f'id="{k}"') for k in ids]
     assert positions == sorted(positions)
@@ -159,7 +159,7 @@ def test_gift_shop_text_does_not_imply_full_picture_is_never_capped(home_page):
 
 def test_the_price_line_is_plain(home_page):
     t = text(home_page)
-    assert "No price yet" not in t and "The product's price isn't set yet." in t
+    assert "No price yet" not in t and "price isn't set yet" not in t
 
 
 # ---- 12. Usage in the phone menu, for the owner only
