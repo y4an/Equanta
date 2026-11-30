@@ -320,6 +320,12 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
   .hero .access__note { text-align: left; }
   .hero__statement { justify-content: flex-start; }
   .hero__form { justify-items: stretch; }
+  /* on a phone the hero is at least one screen but grows with its words, so on a short screen the last
+     lines (the disclaimer) are not pushed past the section's bottom edge into the next section */
+  main > .hero { height: auto; min-height: 100vh; min-height: 100svh; }
+  .hero > .wrap, .hero-text { height: auto; }
+  .hero-text { grid-template-rows: auto auto; }
+  .hero__window { max-height: 48px; overflow: hidden; } /* only a peek of the app window shows, as before */
 }
 
 /* ---------------------------------------------------------------- the lender's view: the number line, set large */
@@ -553,7 +559,7 @@ footer.closing > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto;
 /* wide, but never taller than the room left on one screen (370px = the close, links row and gaps) */
 .closing__word { font-size: min(31cqi, max(120px, calc((100svh - var(--padt) - var(--padb) - 370px) / .96))); font-weight: 500; letter-spacing: -.07em; line-height: .8; padding-bottom: .16em; white-space: nowrap; }
 .closing__row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gutter); row-gap: var(--s-5); padding-top: 20px; border-top: 1px solid rgba(255, 255, 255, .4); }
-.closing__nav { grid-column: 1 / span 4; display: flex; gap: 24px; align-items: start; }
+.closing__nav { grid-column: 1 / span 4; display: flex; flex-wrap: wrap; gap: 0 24px; align-items: start; } /* wraps: signed in there are five links */
 .closing__legal { grid-column: 7 / -1; display: grid; gap: 6px; font-size: 14px; color: #fff; }
 .closing__big { font-size: 18px; font-weight: 500; letter-spacing: -.02em; }
 .foot-link { position: relative; display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }

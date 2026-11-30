@@ -192,7 +192,37 @@ def test_the_signed_in_public_bar_does_the_same():
 def test_usage_is_only_shown_in_the_phone_menu_by_the_style_sheet():
     css = (STATIC / "mk-usermenu.css").read_text()
     assert re.search(r"\.nav__links \.nav__sheet-usage \{ display: none; \}", css)
-    assert re.search(r"max-width: 639px\) \{[^@]*\.nav__links \.nav__sheet-usage \{ display: flex; \}", css)
+    assert re.search(r"max-width: 759px\) \{[^@]*\.nav__links \.nav__sheet-usage \{ display: flex; \}", css)
+
+
+def _hide_width(css: str) -> int:
+    """The width at and under which the app bar hides the avatar (and so its menu)."""
+    for chunk in css.split("@media")[1:]:  # one media block per chunk
+        width = re.match(r" \(max-width: (\d+)px\)", chunk)
+        if width and re.search(r"\.nav__right \.me[^{]*\{ display: none; \}", chunk):
+            return int(width.group(1))
+    raise AssertionError("no rule hides the avatar")
+
+
+def test_sign_out_and_usage_are_in_the_menu_at_every_width_the_avatar_is_hidden():
+    # the avatar menu holds Sign out; where the bar hides the avatar the menu must carry it (700px had neither)
+    hidden_to = _hide_width((STATIC / "style.css").read_text())
+    css = (STATIC / "mk-usermenu.css").read_text()
+    widths = [int(w) for w, body in re.findall(r"@media \(max-width: (\d+)px\) \{([^@]*)\}", css) if "nav__sheet-out" in body]
+    assert widths and max(widths) >= hidden_to
+    assert not re.search(r"\.nav__sheet-out \{ display: block;", css.split("@media")[0])  # hidden above that width
+
+
+def test_the_footer_links_wrap_so_five_signed_in_links_stay_on_a_phone():
+    css = (STATIC / "mk-site.css").read_text()
+    assert re.search(r"\.closing__nav \{[^}]*flex-wrap: wrap", css)
+
+
+def test_on_a_phone_the_hero_grows_with_its_words_instead_of_overflowing_the_next_section():
+    css = (STATIC / "mk-site.css").read_text()
+    body = re.search(r"@media \(max-width: 639px\) \{[^@]*?\.hero__form \{ justify-items: stretch; \}(.*?)\n\}", css, flags=re.S).group(1)
+    assert re.search(r"main > \.hero \{ height: auto; min-height: 100vh;", body)
+    assert ".hero-text { height: auto; }" in body or ".hero > .wrap, .hero-text { height: auto; }" in body
 
 
 # ---- 13. one title format
