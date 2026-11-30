@@ -5,7 +5,7 @@ import re
 
 from .changes import badge_text, history_lines, nice_date
 from .config import Config
-from .models import ScoreResult
+from .models import ScoreResult, pct_text
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
@@ -51,7 +51,7 @@ def _input_rows(result: ScoreResult) -> list[str]:
         "years_in_business": f"{l.years_in_business:g}" if l.years_in_business is not None else "",
         "reason_for_sale": l.reason_for_sale or "",
         "seller_financing_pct": (
-            f"{l.seller_financing_pct:.0%}" if l.seller_financing_pct is not None else "none"
+            pct_text(l.seller_financing_pct) if l.seller_financing_pct is not None else "none"
         ),
     }
     # a "Listing says" column appears only when we kept the source text

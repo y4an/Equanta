@@ -10,7 +10,7 @@ import re
 from ...changes import nice_date
 from ...config import Config
 from ...glance import glance
-from ...models import FIELDS, ScoreResult
+from ...models import FIELDS, ScoreResult, pct_text
 from ...page import FIELD_NAMES, METRIC_NAMES, short_name
 from ...report import assumptions_line, dscr_text, money, ratio
 from ...verdict import CALL, MOVE, verdict
@@ -223,10 +223,10 @@ def _panel_sums(r: ScoreResult, cfg: Config) -> str:
     manager = f"Cash flow less {money(m.manager_salary)} manager" if m.manager_salary is not None else "Cash flow after a manager"
     rows = [
         ("Price ÷ cash flow", ratio(m.multiple, "×"), ""),
-        (f"Loan after {a.down_payment:.0%} down", money(m.loan), ""),
+        (f"Loan after {pct_text(a.down_payment)} down", money(m.loan), ""),
     ]
     if m.seller_financing:
-        rows.append((f"Seller note, {r.listing.seller_financing_pct:.0%} of price", money(m.seller_financing), ""))
+        rows.append((f"Seller note, {pct_text(r.listing.seller_financing_pct)} of price", money(m.seller_financing), ""))
     rows += [
         (rate_label, rate, ""),
         ("Loan payments a year", "no debt" if dscr_text(r) == "no debt" else money(m.total_debt_service), ""),
@@ -294,7 +294,7 @@ def _assumptions(cfg: Config) -> str:
         checked = f"last checked {nice_date(str(lr.prime_checked))}" if lr.prime_checked else "check date not set"
         rate = (f"{lr.prime_rate * 100:.2f}", "%", f"prime rate, {checked}")
     cells = [
-        (f"{a.down_payment * 100:g}", "%", "paid down in cash"),
+        (pct_text(a.down_payment)[:-1], "%", "paid down in cash"),
         (f"{a.term_years:g}", "years", "loan term"),
         (f"{a.dscr_threshold:g}", "×", "loan cover; below this is a red flag"),
         rate,

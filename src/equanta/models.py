@@ -15,6 +15,14 @@ FIELDS = (
 )
 REQUIRED_FIELDS = FIELDS[:-1]
 
+PCT_PLACES = 2  # display only: most decimals shown for a percent
+
+
+def pct_text(share: float) -> str:
+    """A share as a percent, no trailing zeros: 0.125 -> 12.5%, 0.1 -> 10%."""
+    text = f"{share * 100:.{PCT_PLACES}f}".rstrip("0").rstrip(".")
+    return f"{text}%"
+
 
 @dataclass(frozen=True)
 class Issue:

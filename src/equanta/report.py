@@ -5,7 +5,7 @@ import re
 
 from .changes import badge_text
 from .config import Config
-from .models import ScoreResult
+from .models import ScoreResult, pct_text
 from .portfolio import STATUSES
 from .ratings import RATED_FACTORS, rated_count
 from .verdict import verdict
@@ -63,7 +63,7 @@ def assumptions_line(cfg: Config) -> str:
         salary = f"{money(ms.fixed)} manager salary"
     else:
         salary = (
-            f"manager salary {ms.pct_of_revenue:.0%} of revenue "
+            f"manager salary {pct_text(ms.pct_of_revenue)} of revenue "
             f"({money(ms.min)}-{money(ms.max)})"
         )
     note = (
@@ -71,7 +71,7 @@ def assumptions_line(cfg: Config) -> str:
         f"{' counted in DSCR' if sn.include_in_dscr else ' not counted in DSCR'}"
     )
     return (
-        f"{a.down_payment:.0%} down, {rate}, {a.term_years:g}-year term, "
+        f"{pct_text(a.down_payment)} down, {rate}, {a.term_years:g}-year term, "
         f"{salary}, {note}, DSCR threshold {a.dscr_threshold:g}"
     )
 

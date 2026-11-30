@@ -12,7 +12,7 @@ from ...changes import nice_date, pieces
 from ...config import Config
 from ...glance import glance
 from ...ingest import to_number
-from ...models import FIELDS, Issue, ScoreResult
+from ...models import FIELDS, Issue, ScoreResult, pct_text
 from ...page import FIELD_NAMES
 from ...portfolio import STATUSES, safe_url
 from ...ratings import NOT_RATED, footnote
@@ -186,7 +186,7 @@ def _field_value(r: ScoreResult, field: str) -> str:
          "sde": money(l.sde) if l.sde is not None else None, "industry": l.industry,
          "years_in_business": f"{l.years_in_business:g}" if l.years_in_business is not None else None,
          "reason_for_sale": l.reason_for_sale,
-         "seller_financing_pct": f"{l.seller_financing_pct:.0%}" if l.seller_financing_pct is not None else None}[field]
+         "seller_financing_pct": pct_text(l.seller_financing_pct) if l.seller_financing_pct is not None else None}[field]
     return v or ""
 
 

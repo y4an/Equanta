@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from ...changes import nice_date
 from ...config import Config
+from ...models import pct_text
 from ...ratings import FACTOR_LABELS, RATED_FACTORS
 from ...report import money
 from .common import DELETE_ACCOUNT_PHRASE, e, icon, notice as notice_html, plural
@@ -51,7 +52,7 @@ def _sentence(text: str) -> str:
 
 
 def _pct(x: float) -> str:
-    return f"{x * 100:g}%"
+    return pct_text(x)
 
 
 def _when(text: str) -> str:
@@ -167,7 +168,7 @@ def _seller_note(cfg: Config, notes: Notes | None) -> str:
              "Loan cover includes the note's payments. Each memo also shows bank-only cover." if s.include_in_dscr
              else "Loan cover counts only the bank loan.", notes, "seller_note.include_in_dscr"),
     ]
-    tag = f"{s.annual_rate:.0%} · {s.term_years:g} years · {s.standby_years:g} years standby"
+    tag = f"{pct_text(s.annual_rate)} · {s.term_years:g} years · {s.standby_years:g} years standby"
     return _group("Seller note", tag, f'<dl class="kv">{"".join(rows)}</dl>')
 
 

@@ -5,7 +5,7 @@ compute_metrics() runs them all and records why a value is n/a.
 """
 
 from .config import Config, LoanRate, ManagerSalary
-from .models import Listing, Metrics
+from .models import Listing, Metrics, pct_text
 
 
 def multiple(asking_price: float, sde: float) -> float | None:
@@ -97,11 +97,11 @@ def manager_salary(revenue: float | None, ms: ManagerSalary) -> tuple[float, str
     raw = revenue * ms.pct_of_revenue
     salary = min(max(raw, ms.min), ms.max)
     if salary == ms.min and raw < ms.min:
-        how = f"{ms.pct_of_revenue:.0%} of revenue, raised to floor"
+        how = f"{pct_text(ms.pct_of_revenue)} of revenue, raised to floor"
     elif salary == ms.max and raw > ms.max:
-        how = f"{ms.pct_of_revenue:.0%} of revenue, capped at max"
+        how = f"{pct_text(ms.pct_of_revenue)} of revenue, capped at max"
     else:
-        how = f"{ms.pct_of_revenue:.0%} of revenue"
+        how = f"{pct_text(ms.pct_of_revenue)} of revenue"
     return salary, how
 
 
