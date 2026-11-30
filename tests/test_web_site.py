@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import DEFAULT
+from conftest import DEFAULT, leaks_key
 from equanta import portfolio
 from equanta.report import DISCLAIMER
 from equanta.store import MemoryStore
@@ -672,7 +672,7 @@ def test_a_key_that_fails_to_save_is_never_shown(env):
     e.keys.add = Down().add
     b = e.signed_in()
     r = b.post("/settings/keys", {"label": "x"})
-    assert r.status == 502 and "newkey=eq_" not in r.body and "eq_" not in r.body.replace("eq_csrf", "")
+    assert r.status == 502 and not leaks_key(r.body)
 
 
 def test_key_label_is_cleaned_and_capped(env, me):
