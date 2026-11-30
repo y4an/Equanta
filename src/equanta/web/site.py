@@ -85,6 +85,7 @@ _LOCAL = r"[a-z0-9][a-z0-9.!#$%&'*+/=?^_`{|}~-]*"
 _LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 _EMAIL = re.compile(rf"{_LOCAL}@(?:{_LABEL}\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?")
 _FORMULA_START = FORMULA_START
+_DOWNLOAD_PAGES = {"/portfolio.csv": "/portfolio"}  # a signed-out download goes back to the page that links it
 
 BAD_SIGNIN = "That email and password do not match. Check them and try again."
 EMAIL_TOO_LONG = "That email address is too long."
@@ -762,7 +763,11 @@ class _Site:
     def _remember(self, req: _Req) -> None:
         """Keep the page just asked for in a short cookie (a safe path only, never from a link or a form)."""
         query = req.environ.get("QUERY_STRING", "")
-        value = encode_cookie(req.path + (f"?{query}" if query else ""), self._wish_limit())
+        if req.path in _DOWNLOAD_PAGES:  # a file download is not a page to land on: go to its page instead
+            wish = _DOWNLOAD_PAGES[req.path]
+        else:
+            wish = req.path + (f"?{query}" if query else "")
+        value = encode_cookie(wish, self._wish_limit())
         if value:
             self.add_cookie(req, "next", value, self.cfg.site.signin_next_seconds)
         elif req.cookie("next"):

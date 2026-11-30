@@ -327,3 +327,53 @@ def test_a_missing_export_section_is_a_config_error():
     del data["export"]
     with pytest.raises(ConfigError, match="export"):
         parse_config(data)
+
+
+# --- review fixes ---
+
+def test_cli_export_refuses_to_overwrite_the_portfolio_file(tmp_path, capsys):
+    cli(tmp_path, "import", str(FIXTURE))
+    capsys.readouterr()
+    pf = tmp_path / "equanta" / "portfolio.json"
+    before = pf.read_bytes()
+    link = tmp_path / "alias.json"
+    link.symlink_to(pf)
+    for target in (pf, tmp_path / "equanta" / "." / "portfolio.json", link):
+        assert cli(tmp_path, "export", "--out", str(target)) == 2
+        assert "portfolio" in capsys.readouterr().err
+        assert pf.read_bytes() == before
+
+
+def test_signed_out_csv_request_returns_to_the_portfolio_page_after_sign_in():
+    b = Env(views=real_views()).browser()
+    assert b.get("/portfolio.csv").location == "/signin"
+    assert b.login().location == "/portfolio"
+
+
+@pytest.mark.parametrize("text", [" =cmd", "  +1", "\n=cmd", "\nplain", " \t@x", " =x"])
+def test_guard_sees_a_formula_start_after_whitespace(text):
+    assert guard(text) == "'" + text
+
+
+def test_guard_leaves_ordinary_text_alone():
+    assert guard("Alpha - HVAC") == "Alpha - HVAC" and guard("  plain") == "  plain" and guard("") == ""
+
+
+def test_the_early_access_csv_shares_the_same_tuple():
+    from equanta.export import FORMULA_START
+    from equanta.web import site
+    assert site._FORMULA_START is FORMULA_START and "\n" in FORMULA_START
+
+
+def test_csv_download_headers_and_head():
+    b = Env(views=real_views()).signed_in()
+    r = b.get("/portfolio.csv")
+    assert r.header("Cache-Control") == "no-store"
+    assert r.header("X-Content-Type-Options") == "nosniff" and r.header("X-Frame-Options") == "DENY"
+    for name in ("Content-Security-Policy", "Referrer-Policy", "Strict-Transport-Security",
+                 "Permissions-Policy", "Cross-Origin-Opener-Policy"):
+        assert r.header(name), name
+    h = b.request("HEAD", "/portfolio.csv")
+    assert h.status == 200 and h.raw == b"" and h.header("Content-Length") == r.header("Content-Length")
+    assert h.header("Content-Disposition") == r.header("Content-Disposition")
+    assert h.header("Cache-Control") == "no-store"

@@ -23,12 +23,15 @@ COLUMNS = (
 BOM = "\ufeff"
 
 # A spreadsheet reads a cell starting with one of these as a formula.
-FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r", "\n")
 
 
 def guard(text: str) -> str:
-    """Text from a listing or a user, made safe to open in a spreadsheet."""
-    return "'" + text if text.startswith(FORMULA_START) else text
+    """Text from a listing or a user, made safe to open in a spreadsheet.
+    Leading spaces do not hide a formula start, so the text is checked both ways."""
+    if text.startswith(FORMULA_START) or text.lstrip().startswith(FORMULA_START):
+        return "'" + text
+    return text
 
 
 def _num(x: float | None, places: int | None = None) -> str:

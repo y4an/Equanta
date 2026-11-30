@@ -556,6 +556,8 @@ def _export(args, cfg: Config, results: list[ScoreResult], folder: Path, today: 
         sys.stdout.write(text)
         return OK
     target = args.out or folder / f"equanta-portfolio-{today}.csv"
+    if Path(target).resolve() == (folder / FILE_NAME).resolve():  # never overwrite the saved listings
+        return _fail(f"{target} is the portfolio file itself. Choose another file for --out. Nothing written.")
     try:
         Path(target).write_text(BOM + text, encoding="utf-8")
     except OSError as e:
