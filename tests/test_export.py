@@ -3,14 +3,17 @@
 import csv
 import datetime
 import io
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from conftest import DEFAULT
+from test_config import base_data
 from test_web_site import Env, real_views, seed
 
 from equanta import portfolio
 from equanta.cli import main
+from equanta.config import ConfigError, ExportSettings, parse_config
 from equanta.export import COLUMNS, guard, ranked_csv
 from equanta.scoring import score_all
 
@@ -22,8 +25,11 @@ GOOD = {"name": "Alpha HVAC", "asking_price": "600000", "revenue": "1500000", "s
         "industry": "HVAC", "years_in_business": "10", "reason_for_sale": "Retiring"}
 
 
+BOM = "\ufeff"
+
+
 def parse(text):
-    return list(csv.DictReader(io.StringIO(text)))
+    return list(csv.DictReader(io.StringIO(text.removeprefix(BOM))))
 
 
 def build(*extra_fields, today="2026-11-27"):
@@ -44,8 +50,8 @@ def export(data, cfg=DEFAULT):
 def test_header_is_the_plain_column_names():
     assert COLUMNS == ("rank", "id", "name", "verdict", "full_picture", "on_paper", "data_issues",
                        "asking_price", "revenue", "sde", "industry", "years_in_business", "multiple",
-                       "price_to_revenue", "dscr", "cash_return", "red_flags", "status", "note", "link",
-                       "date_added")
+                       "price_to_revenue", "dscr", "cash_return", "red_flags", "status", "gone", "note",
+                       "link", "date_added")
     assert export(build()).splitlines()[0] == ",".join(COLUMNS)
 
 
@@ -62,8 +68,37 @@ def test_a_row_has_raw_numbers_and_the_listing_text():
     for col in ("full_picture", "on_paper", "price_to_revenue", "dscr", "cash_return"):
         float(row[col])  # a plain number, no $ or commas
     r = score_all(portfolio.to_listings(data), DEFAULT)[0]
-    assert float(row["on_paper"]) == r.total and float(row["full_picture"]) == r.full_total
+    assert float(row["on_paper"]) == round(r.total, 1) and float(row["full_picture"]) == round(r.full_total, 1)
     assert row["verdict"]
+
+
+def test_scores_and_ratios_are_rounded_by_config_and_money_stays_raw():
+    data = build({"asking_price": "600001", "sde": "199999"})
+    r = next(x for x in score_all(portfolio.to_listings(data), DEFAULT) if x.listing.row == 2)
+    row = next(x for x in parse(export(data)) if x["id"] == "2")
+    d = DEFAULT.export
+    assert (d.score_decimals, d.ratio_decimals) == (1, 2)
+    assert row["on_paper"] == f"{round(r.total, d.score_decimals):g}"
+    assert row["multiple"] == f"{round(r.metrics.multiple, d.ratio_decimals):g}"
+    for col, val in (("price_to_revenue", r.metrics.price_to_revenue), ("dscr", r.metrics.dscr),
+                     ("cash_return", r.metrics.cash_return)):
+        assert row[col] == f"{round(val, d.ratio_decimals):g}", col
+    assert (row["asking_price"], row["sde"]) == ("600001", "199999")  # money is never rounded
+
+
+def test_decimals_follow_the_config():
+    cfg = replace(DEFAULT, export=ExportSettings(score_decimals=0, ratio_decimals=3))
+    data = build({"asking_price": "650123"})  # multiple 3.250615
+    row = next(x for x in parse(export(data, cfg)) if x["id"] == "2")
+    assert "." not in row["on_paper"] and row["multiple"] == "3.251"
+
+
+def test_gone_column_says_yes_or_no():
+    data = build({"name": "Gone one"})
+    portfolio.mark_gone(data, 2, True, "2026-11-28")
+    rows = {r["name"]: r for r in parse(export(data))}
+    assert (rows["Alpha HVAC"]["gone"], rows["Gone one"]["gone"]) == ("no", "yes")
+    assert list(rows["Alpha HVAC"]).index("gone") == list(rows["Alpha HVAC"]).index("status") + 1
 
 
 def test_n_a_is_an_empty_cell():
@@ -131,6 +166,7 @@ def test_cli_export_default_file_name_and_content(tmp_path, capsys):
     assert cli(tmp_path, "export") == 0
     [path] = list((tmp_path / "equanta").glob("equanta-portfolio-*.csv"))
     assert path.name == f"equanta-portfolio-{datetime.date.today().isoformat()}.csv"
+    assert path.read_bytes().startswith(BOM.encode("utf-8"))
     rows = parse(path.read_text(encoding="utf-8"))
     assert len(rows) == 10 and [r["rank"] for r in rows] == [str(i) for i in range(1, 11)]
     assert str(path) in capsys.readouterr().out
@@ -160,6 +196,7 @@ def test_cli_export_dash_prints_only_the_csv(tmp_path, capsys):
     capsys.readouterr()
     assert cli(tmp_path, "export", "--out", "-") == 0
     out = capsys.readouterr().out
+    assert not out.startswith(BOM)  # no BOM on stdout
     assert out.splitlines()[0] == ",".join(COLUMNS) and len(parse(out)) == 10
     assert not list((tmp_path / "equanta").glob("*.csv"))
 
@@ -206,6 +243,7 @@ def test_site_download_is_a_csv_attachment_of_the_own_portfolio():
     e = Env(views=real_views())
     r = e.signed_in().get("/portfolio.csv")
     assert r.status == 200 and r.header("Content-Type") == "text/csv; charset=utf-8"
+    assert r.raw.startswith(BOM.encode("utf-8"))
     assert r.header("Content-Disposition") == 'attachment; filename="equanta-portfolio-2026-11-27.csv"'
     rows = parse(r.body)
     assert sorted(x["name"] for x in rows) == ["Alpha HVAC", "Beta Plumbing", "Gamma Cleaning"]
@@ -235,7 +273,7 @@ def test_site_empty_portfolio_downloads_just_the_header():
     with e.store_for("alice").change() as data:
         data.update(portfolio.empty())
     r = e.signed_in().get("/portfolio.csv")
-    assert r.status == 200 and r.body.strip() == ",".join(COLUMNS)
+    assert r.status == 200 and r.body.strip() == BOM + ",".join(COLUMNS)
 
 
 def test_portfolio_page_links_to_the_download():
@@ -252,3 +290,40 @@ def test_online_export_is_refused_like_report_and_points_to_the_site(tmp_path, c
     assert f"{SITE}/portfolio" in err and "Download CSV" in err
     assert sorted(p.name for p in (tmp_path / "mac").iterdir()) == ["connection.json"]
     assert world.opener.calls == []
+
+
+def test_non_ascii_text_is_written_with_a_bom_so_excel_reads_it(tmp_path):
+    cli(tmp_path, "add", "--name", "Café Münch", "--asking-price", "100000")
+    out = tmp_path / "u.csv"
+    assert cli(tmp_path, "export", "--out", str(out)) == 0
+    raw = out.read_bytes()
+    assert raw[:3] == b"\xef\xbb\xbf" and "Café Münch".encode("utf-8") in raw
+
+
+# --- the [export] settings ---
+
+def test_export_settings_load():
+    assert DEFAULT.export == ExportSettings(score_decimals=1, ratio_decimals=2)
+
+
+@pytest.mark.parametrize("key", ["score_decimals", "ratio_decimals"])
+@pytest.mark.parametrize("bad", [-1, 7, 1.5, True, "2"])
+def test_export_decimals_must_be_whole_numbers_0_to_6(key, bad):
+    data = base_data()
+    data["export"][key] = bad
+    with pytest.raises(ConfigError, match=f"export.{key}"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("ok", [0, 6])
+def test_export_decimals_edges_are_allowed(ok):
+    data = base_data()
+    data["export"]["score_decimals"] = ok
+    assert parse_config(data).export.score_decimals == ok
+
+
+def test_a_missing_export_section_is_a_config_error():
+    data = base_data()
+    del data["export"]
+    with pytest.raises(ConfigError, match="export"):
+        parse_config(data)

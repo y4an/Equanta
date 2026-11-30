@@ -201,6 +201,18 @@ class Config:
     site: "SiteSettings"
     usage: "UsageSettings"
     sba: SbaSettings
+    export: "ExportSettings"
+
+
+EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
+
+
+@dataclass(frozen=True)
+class ExportSettings:
+    """CSV export. Display only: rounding of the scores and ratios, never of money."""
+
+    score_decimals: int
+    ratio_decimals: int
 
 
 @dataclass(frozen=True)
@@ -436,7 +448,7 @@ def parse_config(data: dict) -> Config:
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
-        _sba(data),
+        _sba(data), _export(data),
     )
 
 
@@ -463,6 +475,15 @@ def _sba(data: dict) -> SbaSettings:
         raise ConfigError("sba.appraisal_price_threshold must be below sba.qoe_price_threshold")
     return SbaSettings(sop.strip(), eff, t["min_equity_injection"], t["min_dscr"], t["qoe_price_threshold"],
                        t["appraisal_price_threshold"], t["max_term_years_business"], months)
+
+
+def _export(data: dict) -> ExportSettings:
+    e = _section(data, "export", ExportSettings)
+    for key in ExportSettings.__dataclass_fields__:
+        v = getattr(e, key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= EXPORT_MAX_DECIMALS):
+            raise ConfigError(f"export.{key} must be a whole number from 0 to {EXPORT_MAX_DECIMALS}")
+    return e
 
 
 def _usage(data: dict) -> UsageSettings:

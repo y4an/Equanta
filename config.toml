@@ -324,6 +324,11 @@ timeout_seconds = 2       # wait for one counter database call. ASSUMPTION: coun
                           # it gives up fast; a request that already failed because the database is down
                           # must not wait a second long timeout just to count itself
 
+[export]                  # CSV export; display only. OWNER'S CHOICE
+score_decimals = 1        # OWNER'S CHOICE (2026-11-30): decimals for the two scores, as on the pages
+ratio_decimals = 2        # OWNER'S CHOICE (2026-11-30): decimals for multiple, price_to_revenue, dscr
+                          # and cash_return. Money columns are never rounded
+
 [site]                    # the hosted pages (sign-in, cookies, Settings keys)
 base_url = "https://equanta.co"  # the site's public address: canonical links, share-card image and
                           # sitemap use it. No path or trailing slash. The owner's domain

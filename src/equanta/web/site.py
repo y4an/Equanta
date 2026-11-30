@@ -31,7 +31,7 @@ from html import escape
 from .. import portfolio
 from ..actions import ActionError, Actions
 from ..config import Config, analytics_path_ok, is_https_origin
-from ..export import FORMULA_START, ranked_csv
+from ..export import BOM, FORMULA_START, ranked_csv
 from ..portfolio import PortfolioError, to_listings
 from ..report import DISCLAIMER
 from ..scoring import score_all
@@ -924,7 +924,7 @@ class _Site:
         """The signed-in user's own ranked portfolio as a spreadsheet file, in the page's order."""
         results, _ = self._snapshot(req)
         name = f"equanta-portfolio-{self.today()}.csv"
-        return _Out(200, ranked_csv(results, self.cfg).encode("utf-8"), "text/csv; charset=utf-8",
+        return _Out(200, (BOM + ranked_csv(results, self.cfg)).encode("utf-8"), "text/csv; charset=utf-8",
                     headers=[("Content-Disposition", f'attachment; filename="{name}"')])
 
     def _portfolio_html(self, req: _Req, results, removed, undo_id: str = "", notice: str = "") -> str:

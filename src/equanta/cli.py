@@ -23,7 +23,7 @@ from .connection import (
     load_connection,
     save_connection,
 )
-from .export import ranked_csv
+from .export import BOM, ranked_csv
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_MARKER, MEMO_NAME, memo_filename, render_memo
 from .models import FIELDS, ScoreResult
@@ -557,7 +557,7 @@ def _export(args, cfg: Config, results: list[ScoreResult], folder: Path, today: 
         return OK
     target = args.out or folder / f"equanta-portfolio-{today}.csv"
     try:
-        Path(target).write_text(text, encoding="utf-8")
+        Path(target).write_text(BOM + text, encoding="utf-8")
     except OSError as e:
         return _fail(f"can't write {target}: {e.strerror}")
     print(f"Wrote {len(results)} listings to {target}")

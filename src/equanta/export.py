@@ -15,9 +15,12 @@ from .verdict import verdict
 COLUMNS = (
     "rank", "id", "name", "verdict", "full_picture", "on_paper", "data_issues",
     "asking_price", "revenue", "sde", "industry", "years_in_business", "multiple",
-    "price_to_revenue", "dscr", "cash_return", "red_flags", "status", "note", "link",
+    "price_to_revenue", "dscr", "cash_return", "red_flags", "status", "gone", "note", "link",
     "date_added",
 )
+
+# Excel needs this at the start of a UTF-8 file to show non-ASCII text right.
+BOM = "\ufeff"
 
 # A spreadsheet reads a cell starting with one of these as a formula.
 FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
@@ -28,27 +31,33 @@ def guard(text: str) -> str:
     return "'" + text if text.startswith(FORMULA_START) else text
 
 
-def _num(x: float | None) -> str:
-    # raw number, no $ or commas; n/a is an empty cell. These come from our own
-    # math, never from anyone's text, so they are not guarded: a negative stays a number.
+def _num(x: float | None, places: int | None = None) -> str:
+    # a plain number, no $ or commas; n/a is an empty cell. `places` rounds it (None = raw).
+    # These come from our own math, never from anyone's text, so they are not guarded:
+    # a negative stays a number.
     if x is None:
         return ""
+    if places is not None:
+        x = round(x, places)
     return str(int(x)) if float(x).is_integer() else repr(float(x))
 
 
 def _row(rank: int, r: ScoreResult, cfg: Config) -> list[str]:
     l, m = r.listing, r.metrics
+    sc, ra = cfg.export.score_decimals, cfg.export.ratio_decimals
     return [
         str(rank), str(l.row), guard(l.label), guard(verdict(r, cfg).label),
-        _num(r.full_total), _num(r.total), "yes" if r.has_data_issues else "no",
+        _num(r.full_total, sc), _num(r.total, sc), "yes" if r.has_data_issues else "no",
         _num(l.asking_price), _num(l.revenue), _num(l.sde), guard(l.industry or ""),
-        _num(l.years_in_business), _num(m.multiple), _num(m.price_to_revenue), _num(m.dscr),
-        _num(m.cash_return), str(len(r.flags)), guard(STATUSES.get(l.status, "")),
+        _num(l.years_in_business), _num(m.multiple, ra), _num(m.price_to_revenue, ra), _num(m.dscr, ra),
+        _num(m.cash_return, ra), str(len(r.flags)), guard(STATUSES.get(l.status, "")),
+        "yes" if l.gone else "no",
         guard(l.note), guard(l.source_url), guard(l.added),
     ]
 
 
 def ranked_csv(results: list[ScoreResult], cfg: Config) -> str:
+    """The CSV text, without a byte order mark; files and downloads add it with `BOM`."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(COLUMNS)
