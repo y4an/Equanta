@@ -148,3 +148,29 @@ def test_parallel_adds_cannot_pass_the_limit():
     for t in threads:
         t.join(10)
     assert len(store.list("alice")) == limit and len(refused) == 40 - limit
+
+
+def test_every_memory_store_change_takes_the_lock():
+    # revoke, revoke_id and delete_user change the dict, so each must hold the same lock as add
+    import threading
+
+    class Spy:
+        def __init__(self):
+            self.entered = 0
+
+        def __enter__(self):
+            self.entered += 1
+
+        def __exit__(self, *a):
+            return False
+
+    for call in (lambda s: s.revoke("alice", hash_key("eq_x")),
+                 lambda s: s.revoke_id("alice", hash_key("eq_x")[:16]),
+                 lambda s: s.delete_user("alice"),
+                 lambda s: s.revoke_all("alice")):
+        store = MemoryKeyStore()
+        store.add("alice", hash_key("eq_x"), "x")
+        store._lock = Spy()
+        call(store)
+        assert store._lock.entered == 1
+    assert isinstance(MemoryKeyStore()._lock, type(threading.Lock()))

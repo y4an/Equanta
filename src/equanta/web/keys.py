@@ -54,6 +54,9 @@ class KeyStore(Protocol):
     def delete_user(self, user_id: str) -> None:
         """Remove every key row this user has, live and revoked. Safe to repeat."""
 
+    def revoke_all(self, user_id: str) -> None:
+        """Stop every live key this user has, keeping the rows. Safe to repeat."""
+
 
 def _today() -> str:
     return datetime.date.today().isoformat()
@@ -82,22 +85,31 @@ class MemoryKeyStore:
     def revoke_id(self, user_id: str, key_id: str) -> bool:
         if not is_key_id(key_id):
             return False
-        for h, (owner, _, _) in tuple(self._keys.items()):
-            if owner == user_id and h.startswith(key_id):
-                del self._keys[h]
-                return True
+        with self._lock:
+            for h, (owner, _, _) in tuple(self._keys.items()):
+                if owner == user_id and h.startswith(key_id):
+                    del self._keys[h]
+                    return True
         return False
 
     def delete_user(self, user_id: str) -> None:
-        for h in [h for h, (owner, _, _) in self._keys.items() if owner == user_id]:
-            del self._keys[h]
+        with self._lock:
+            for h in [h for h, (owner, _, _) in self._keys.items() if owner == user_id]:
+                del self._keys[h]
+
+    def revoke_all(self, user_id: str) -> None:
+        # in memory a revoked key is simply gone
+        with self._lock:
+            for h in [h for h, (owner, _, _) in self._keys.items() if owner == user_id]:
+                del self._keys[h]
 
     def revoke(self, user_id: str, key_hash: str) -> bool:
-        entry = self._keys.get(key_hash)
-        if entry is None or entry[0] != user_id:
-            return False
-        del self._keys[key_hash]
-        return True
+        with self._lock:
+            entry = self._keys.get(key_hash)
+            if entry is None or entry[0] != user_id:
+                return False
+            del self._keys[key_hash]
+            return True
 
 
 _KEY_CHARS = re.compile(r"[A-Za-z0-9_-]+")

@@ -245,6 +245,14 @@ class SupabaseKeys:
         )
         return bool(rows)
 
+    def revoke_all(self, user_id: str) -> None:
+        # rows stay (revoked_at is set), so a wrong allow-list can be undone by hand; the filter is always this user's id
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        self._rest.request(
+            "PATCH", "api_keys", {"user_id": f"eq.{user_id}", "revoked_at": "is.null"},
+            body={"revoked_at": now}, prefer="return=minimal",
+        )
+
     def delete_user(self, user_id: str) -> None:
         # live and revoked rows alike; the filter is always this user's id
         self._rest.request("DELETE", "api_keys", {"user_id": f"eq.{user_id}"}, prefer="return=minimal")

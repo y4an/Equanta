@@ -566,7 +566,11 @@ class _Site:
         """For the API: may this key's owner still use the site? When not, their keys are revoked."""
         if self.gate.allows(user_id):
             return True
-        self.keys.delete_user(user_id)
+        # revoke, never delete: a wrong allow-list must not wipe keys. If the store is down the answer is still no.
+        try:
+            self.keys.revoke_all(user_id)
+        except Exception as exc:  # the log line has the type, status and code only
+            _LOG.warning("revoking keys of a removed user failed: %s", _failure(exc))
         return False
 
     def is_owner(self, user_id: str, email: str) -> bool:
@@ -660,9 +664,12 @@ class _Site:
                 self._set_session(req, fresh)
                 user, token = (fresh.user_id, fresh.email), fresh.access_token
         if user is not None and not self.is_allowed(*user):
-            self.auth.sign_out(token)
-            self.keys.delete_user(user[0])  # their personal keys stop too
-            self._clear_session(req)
+            self._clear_session(req)  # first, so an outage below still ends in the sign-out, not a 502 loop
+            try:
+                self.auth.sign_out(token)
+                self.keys.revoke_all(user[0])  # their personal keys stop too (revoked, not deleted)
+            except Exception as exc:  # the log line has the type, status and code only
+                _LOG.warning("sign-out of a removed user failed: %s", _failure(exc))
             raise _Stop(self.message(req, 403, "Not available", NOT_ALLOWED, ("/signin", "Sign in")))
         if user is None:
             if at or rt:

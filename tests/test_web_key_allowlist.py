@@ -183,6 +183,62 @@ def test_a_session_for_a_removed_user_revokes_their_keys():
     assert w.keys.list("alice") == []
 
 
+def test_a_removed_users_keys_are_revoked_not_deleted_so_a_bad_list_can_be_undone():
+    from equanta.web.supabase import SupabaseKeys
+    from test_web_supabase import FakeRest
+    rest = FakeRest()
+    keys = SupabaseKeys(rest)
+    keys.add("alice", hash_key(KEY), "laptop")
+    keys.add("bob", hash_key("eq_bobkey"), "phone")
+    keys.revoke_all("alice")
+    rows = {r["user_id"]: r for r in rest.tables["api_keys"]}
+    assert len(rest.tables["api_keys"]) == 2  # no row is deleted
+    assert rows["alice"]["revoked_at"] and rows["bob"].get("revoked_at") is None
+    assert keys.user_for(hash_key(KEY)) is None and keys.user_for(hash_key("eq_bobkey")) == "bob"
+    patch = [c for c in rest.calls if c[0] == "PATCH"][-1]
+    assert patch[2]["user_id"] == "eq.alice" and patch[2]["revoked_at"] == "is.null"
+
+
+def test_the_api_revokes_and_does_not_delete_when_the_list_says_no():
+    w = World()
+    calls = []
+    w.keys.delete_user = lambda uid: calls.append(("delete", uid))
+    w.site.allowed.discard(EMAIL)
+    w.clock.now += DEFAULT.site.allow_check_seconds + 1
+    assert w.get()[0] == 403
+    assert calls == [] and w.keys.list("alice") == []
+
+
+def test_the_api_still_says_403_when_the_key_store_is_down(caplog):
+    w = World()
+
+    def down(uid):
+        raise RuntimeError("SECRET-DB-DETAIL")
+
+    w.keys.revoke_all = down
+    w.site.allowed.discard(EMAIL)
+    w.clock.now += DEFAULT.site.allow_check_seconds + 1
+    assert w.get()[0] == 403
+    assert "SECRET-DB-DETAIL" not in caplog.text
+
+
+def test_a_removed_user_is_signed_out_even_when_the_key_store_is_down(caplog):
+    w = World(allowed=("someone.else@mail.test",))
+    s = w.auth.password(EMAIL, "pw-123456")
+    from test_web_site import Browser
+
+    def down(uid):
+        raise RuntimeError("SECRET-DB-DETAIL")
+
+    w.keys.revoke_all = down
+    b = Browser(w.site, host="localhost", scheme="http")
+    b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token})
+    r = b.get("/portfolio")
+    assert r.status == 403  # not a 502 that repeats on every click
+    assert sum("Max-Age=0" in c for c in r.set_cookies) >= 2  # the session cookies are cleared
+    assert "SECRET-DB-DETAIL" not in caplog.text and "RuntimeError" in caplog.text
+
+
 # --- the sign-in admin lookup ---
 
 def test_admin_reads_the_email_with_the_service_key():
