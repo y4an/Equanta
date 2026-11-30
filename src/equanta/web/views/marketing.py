@@ -60,9 +60,6 @@ def _head(*, nonce: str, title: str, description: str, og_title: str, og_descrip
 <meta property="og:type" content="website">
 <meta property="og:title" content="{e(og_title)}">
 <meta property="og:description" content="{e(og_description)}">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="{e(og_title)}">
-<meta name="twitter:description" content="{e(og_description)}">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/mk-site.css">
 <script nonce="{n}">{BOOT}</script>

@@ -13,7 +13,7 @@ from conftest import DEFAULT
 from equanta.ingest import read_listings
 from equanta.report import DISCLAIMER
 from equanta.scoring import factor_parts, score_all
-from equanta.web.views import marketing, privacy
+from equanta.web.views import marketing, privacy, seo
 from equanta.web.views.layout import STATEMENT
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -392,7 +392,9 @@ def test_head_text_is_direction_a(home):
     assert marketing.TITLE == "Equanta · Is this business worth a call?"
     assert marketing.DESCRIPTION == desc and marketing.OG_DESCRIPTION == og_desc
     assert marketing.OG_TITLE == "Is this business worth a call?"
-    heads = {k: htmllib.unescape(v) for k, v in re.findall(r'<meta (?:name|property)="([^"]+)" content="([^"]*)"', home)}
+    # the link-preview tags (og and twitter) are filled in from these same constants by seo.decorate
+    served = seo.decorate(home, "https://example.test", "/")
+    heads = {k: htmllib.unescape(v) for k, v in re.findall(r'<meta (?:name|property)="([^"]+)" content="([^"]*)"', served)}
     assert heads["description"] == desc
     assert heads["og:title"] == heads["twitter:title"] == marketing.OG_TITLE
     assert heads["og:description"] == heads["twitter:description"] == og_desc
