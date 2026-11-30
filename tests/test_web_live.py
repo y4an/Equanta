@@ -24,6 +24,8 @@ GOOD = {
     **SECRETS,
 }
 NAMES = sorted(GOOD)
+OPTIONAL = {"ANTHROPIC_API_KEY"}  # the site works without it (screening on the site is then off)
+REQUIRED = [n for n in NAMES if n not in OPTIONAL]
 
 
 @pytest.fixture(autouse=True)
@@ -90,7 +92,7 @@ def test_only_the_given_mapping_is_read(monkeypatch):
 
 # --- every missing variable is named ---
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", REQUIRED)
 def test_a_missing_variable_is_named(name):
     env = {k: v for k, v in GOOD.items() if k != name}
     err = problem_names(env)
@@ -100,14 +102,76 @@ def test_a_missing_variable_is_named(name):
 
 def test_every_problem_is_named_at_once():
     err = problem_names({})
-    assert err.names == NAMES
-    assert all(n in str(err) for n in NAMES)
+    assert err.names == REQUIRED
+    assert all(n in str(err) for n in REQUIRED)
 
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", REQUIRED)
 def test_a_blank_variable_counts_as_missing(name):
     err = problem_names({**GOOD, name: "   "})
     assert err.names == [name]
+
+
+# --- the Anthropic key is optional: no key means screening on the site is off ---
+
+def _never_built(monkeypatch):
+    def refuse(**kw):
+        raise AssertionError("an Anthropic client was built")
+    monkeypatch.setattr(live.anthropic, "Anthropic", refuse)
+
+
+@pytest.mark.parametrize("env", [
+    {k: v for k, v in GOOD.items() if k != "ANTHROPIC_API_KEY"},
+    {**GOOD, "ANTHROPIC_API_KEY": ""},
+    {**GOOD, "ANTHROPIC_API_KEY": "   "},
+], ids=["absent", "empty", "blank"])
+def test_the_site_builds_without_an_anthropic_key_and_builds_no_client(monkeypatch, env):
+    _never_built(monkeypatch)
+    app = build_live_app(env, DEFAULT, "")
+    status, _, body = call(app)
+    assert status.startswith("200")
+    assert "Screening on the site isn't switched on yet" in body  # the public page says so, not that it happens now
+    assert "through Anthropic" not in body
+
+
+def test_a_live_app_without_a_key_answers_screen_with_503_and_the_plain_message(monkeypatch):
+    # through the real wiring: a real key store, no reader, a valid personal key
+    import json
+    from equanta.web import keys as keys_mod
+    from equanta.web.api import SCREEN_OFF
+    store = keys_mod.MemoryKeyStore()
+    store.add("alice", keys_mod.hash_key("eq_live_key"), "test")
+    monkeypatch.setattr(live, "SupabaseKeys", lambda rest: store)
+    _never_built(monkeypatch)
+    env = {k: v for k, v in GOOD.items() if k != "ANTHROPIC_API_KEY"}
+    app = build_live_app(env, DEFAULT, "")
+    body = b'{"page_text": "x", "source_url": "https://example.com/a"}'
+    seen = {}
+    environ = {"REQUEST_METHOD": "POST", "PATH_INFO": "/api/screen", "QUERY_STRING": "", "HTTP_HOST": "equanta.example",
+               "SERVER_NAME": "equanta.example", "SERVER_PORT": "443", "wsgi.url_scheme": "https",
+               "wsgi.input": io.BytesIO(body), "CONTENT_LENGTH": str(len(body)), "REMOTE_ADDR": "203.0.113.5",
+               "HTTP_AUTHORIZATION": "Bearer eq_live_key"}
+    out = b"".join(app(environ, lambda s, h: seen.update(status=s)))
+    assert seen["status"].startswith("503")
+    assert json.loads(out)["error"] == SCREEN_OFF
+    assert "/equanta" not in SCREEN_OFF and "Equanta connector" in SCREEN_OFF
+
+
+def test_the_public_page_describes_site_screening_when_a_key_is_given():
+    status, _, body = call(build_live_app(GOOD, DEFAULT, ""))
+    assert status.startswith("200") and "through Anthropic" in body
+
+
+def test_a_malformed_anthropic_key_is_still_an_error_and_is_not_echoed():
+    # a pasted typo must not quietly switch the feature off
+    err = problem_names({**GOOD, "ANTHROPIC_API_KEY": "sk-ant bad\nkey"})
+    assert err.names == ["ANTHROPIC_API_KEY"]
+    assert "sk-ant" not in str(err)
+
+
+def test_a_missing_key_does_not_hide_other_problems():
+    env = {k: v for k, v in GOOD.items() if k not in OPTIONAL}
+    assert problem_names({**env, "SUPABASE_URL": "nope"}).names == ["SUPABASE_URL"]
 
 
 # --- bad values are refused, and never echoed ---
@@ -310,8 +374,9 @@ def test_an_empty_environment_answers_500_with_the_fixed_line(capsys):
     assert headers["Content-Type"] == "text/plain; charset=utf-8"
     assert headers["Cache-Control"] == "no-store"
     err = capsys.readouterr().err
-    for name in NAMES:
+    for name in REQUIRED:
         assert name in err
+    assert "ANTHROPIC_API_KEY" not in err  # optional, so never reported as missing
 
 
 def test_the_log_has_names_only_never_values(capsys):

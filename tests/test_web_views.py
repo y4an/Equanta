@@ -729,3 +729,28 @@ def test_static_files_ship():
     assert "confirmSeconds" in js
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     assert "url(http" not in css and "@import" not in css and "@font-face" not in css
+
+
+# --- the empty states steer to the extension only when the site can screen ---
+
+MAC_STEP = "Screen a listing with Claude on your Mac (the Equanta connector)."
+
+
+def test_empty_home_and_portfolio_point_to_the_extension_when_the_site_can_screen():
+    for out in (home.render([], DEFAULT, TODAY, **KW), portfolio_view.render([], [], DEFAULT, TODAY, **KW)):
+        assert "from the extension or with Claude on your Mac" in text(out)
+    assert "Connect the extension" in home.render([], DEFAULT, TODAY, **KW)
+
+
+def test_empty_home_and_portfolio_point_only_to_the_mac_when_screening_is_off():
+    off = home.render([], DEFAULT, TODAY, screening=False, **KW)
+    assert text(off).count(MAC_STEP) == 2  # the lead and the shortlist box
+    assert "Connect the extension" not in off and 'href="/settings">Connect your Mac<' in off
+    pf = portfolio_view.render([], [], DEFAULT, TODAY, screening=False, **KW)
+    assert MAC_STEP in text(pf) and "extension" not in text(pf).lower()
+
+
+def test_pages_with_listings_are_the_same_in_both_screening_states(results):
+    assert home.render(results, DEFAULT, TODAY, screening=False, **KW) == home.render(results, DEFAULT, TODAY, **KW)
+    assert (portfolio_view.render(results, [], DEFAULT, TODAY, screening=False, **KW)
+            == portfolio_view.render(results, [], DEFAULT, TODAY, **KW))

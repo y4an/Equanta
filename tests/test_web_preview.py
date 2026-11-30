@@ -87,14 +87,31 @@ def test_changes_go_to_the_folder_not_anywhere_else(folder):
     assert portfolio.load(folder / portfolio.FILE_NAME)["archived"][0]["id"] == 1
 
 
-def test_screen_says_plainly_that_the_preview_cannot_read_pages(folder):
-    p = preview.build_preview(folder, DEFAULT, "")
+def _screen(p):
     p.keys.add("local", hash_key("eq_preview"), "t")
     data = json.dumps({"page_text": "A business for sale", "source_url": "https://example.test/x"})
-    status, _, body, _ = call(p.app, "POST", "/api/screen", host="127.0.0.1:8765",
-                              headers={"HTTP_AUTHORIZATION": "Bearer eq_preview", "CONTENT_TYPE": "application/json",
-                                       "wsgi.input": io.BytesIO(data.encode()), "CONTENT_LENGTH": str(len(data))})
+    return call(p.app, "POST", "/api/screen", host="127.0.0.1:8765",
+                headers={"HTTP_AUTHORIZATION": "Bearer eq_preview", "CONTENT_TYPE": "application/json",
+                         "wsgi.input": io.BytesIO(data.encode()), "CONTENT_LENGTH": str(len(data))})
+
+
+def test_screen_says_plainly_that_the_preview_cannot_read_pages(folder):
+    status, _, body, _ = _screen(preview.build_preview(folder, DEFAULT, "", screening=True))
     assert status == 502 and "preview" in json.loads(body)["error"].lower()
+
+
+def test_by_default_the_preview_has_no_reader_so_screening_is_off(folder):
+    status, _, body, _ = _screen(preview.build_preview(folder, DEFAULT, ""))
+    assert status == 503 and "isn't switched on" in json.loads(body)["error"]
+
+
+@pytest.mark.parametrize("flag,claims", [([], False), (["--screening", "off"], False), (["--screening", "on"], True)])
+def test_the_screening_flag_picks_how_the_preview_runs(folder, monkeypatch, flag, claims):
+    started = {}
+    monkeypatch.setattr(preview, "serve", lambda app, port, cfg: started.update(app=app) or 0)
+    assert preview.main(["--dir", str(folder), *flag]) == 0
+    home = call(started["app"], "GET", "/")[2]
+    assert ("through Anthropic" in home) is claims and ("isn't switched on yet" in home) is not claims
 
 
 def test_only_local_hosts_are_answered(folder):

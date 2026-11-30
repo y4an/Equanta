@@ -17,6 +17,12 @@ from ...verdict import CALL, MOVE, WATCH
 DELETE_ACCOUNT_PHRASE = "delete my account"
 
 NEXT_STEP = "Screen a listing from the extension or with Claude on your Mac (the Equanta connector)."
+# when the site has no field reader the extension cannot screen, so only the Mac route is offered
+NEXT_STEP_MAC = "Screen a listing with Claude on your Mac (the Equanta connector)."
+
+
+def next_step(screening: bool = True) -> str:
+    return NEXT_STEP if screening else NEXT_STEP_MAC
 
 _WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 _VERDICT_KEY = {MOVE: "move", CALL: "call", WATCH: "watch"}  # anything else is "pass"

@@ -23,6 +23,8 @@ from .reader import ReaderError, read_fields
 from .usage import Usage
 
 AUTH_ERROR = "Sign in again: the key is missing or not valid."
+SCREEN_OFF = ("Screening on the site isn't switched on yet. Screen this tab with Claude on your Mac instead "
+              "(the Equanta connector).")
 LIMIT_ERROR = "Monthly limit reached. Screen with Claude on your Mac (the Equanta connector)."
 TOO_LARGE = "That request is too large."
 IMPORT_TOO_LARGE = "The portfolio is too large to upload in one go."
@@ -39,7 +41,7 @@ NOT_READ = (
 _STATUS_TEXT = {
     200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed",
     409: "Conflict", 413: "Payload Too Large", 415: "Unsupported Media Type",
-    429: "Too Many Requests", 500: "Internal Server Error", 502: "Bad Gateway",
+    429: "Too Many Requests", 500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable",
 }
 
 
@@ -191,6 +193,9 @@ class _App:
             user = authenticate(environ.get("HTTP_AUTHORIZATION"), self.keys)
             if user is None:
                 raise _Refuse(401, AUTH_ERROR)
+            if handler == self.screen and self.client is None:
+                # no reader: refuse before the body is read or any use is counted (only a signed-in caller gets here)
+                raise _Refuse(503, SCREEN_OFF)
             body = {}
             if method == "POST":
                 if handler == self.upload:  # a whole portfolio gets a bigger limit

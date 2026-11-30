@@ -708,6 +708,23 @@ def test_settings_chrome():
         assert f'id="{anchor[1:]}"' in out
 
 
+def test_settings_says_when_screening_on_the_site_is_off_and_is_silent_when_it_is_on():
+    line = "Screening on the site: off (screen on your Mac with Claude Code)"
+    assert line in text(settings_page(screening=False))
+    assert "Screening on the site" not in text(settings_page())
+    assert "The extension screens the page you are reading" not in text(settings_page(screening=False))
+    assert "The extension screens the page you are reading" in text(settings_page())
+    assert settings_page() == settings_page(screening=True)
+    note = "The extension's Screen this page button works once screening on the site is switched on."
+    assert note in text(settings_page(screening=False)) and note not in text(settings_page())
+    assert "Install the Equanta extension in your browser" in text(settings_page(screening=False))  # steps stay
+    off, on = text(settings_page(screening=False)), text(settings_page())
+    assert "Connect the extension (for later)" in off and "for later" not in on.lower()
+    assert "Later: open a listing and press the Equanta button." in off
+    assert "Open a listing and press the Equanta button." in on
+    assert "/equanta" not in settings_page(screening=False) and "Claude (the Equanta connector)" in off
+
+
 def test_settings_values_are_the_configs():
     out = settings_page()
     t = text(out)

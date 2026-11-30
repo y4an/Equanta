@@ -286,14 +286,26 @@ def _keys(keys: list[tuple[str, str, str]], csrf: str) -> str:
     return listing
 
 
-def _connect(keys: list[tuple[str, str, str]], new_key: str | None, csrf: str) -> str:
+SCREEN_OFF_LINE = "Screening on the site: off (screen on your Mac with Claude Code)"
+
+
+def _connect(keys: list[tuple[str, str, str]], new_key: str | None, csrf: str, screening: bool = True) -> str:
+    if screening:
+        lead = "The extension screens the page you are reading. Your Mac runs research with Claude and shows the results here."
+        status = card_note = ""
+        ext_title, ext_step = "Connect the extension", "Open a listing and press the Equanta button."
+    else:
+        ext_title, ext_step = "Connect the extension (for later)", "Later: open a listing and press the Equanta button."
+        lead = "Your Mac screens and researches with Claude (the Equanta connector) and shows the results here."
+        card_note = '<p class="small muted">The extension\'s Screen this page button works once screening on the site is switched on.</p>'
+        status = f'\n        <p class="small muted" id="screening-status">{SCREEN_OFF_LINE}</p>'
     return f"""<section class="block" id="connect" aria-labelledby="c-h">
         <h2 id="c-h">Connect the extension and your Mac.</h2>
-        <p class="lead">The extension screens the page you are reading. Your Mac runs research with Claude and shows the results here.</p>
+        <p class="lead">{lead}</p>{status}
         <div class="setcards">
           <article class="setcard">
-            <h3>{icon("browser")}Connect the extension</h3>
-            <ol class="steps"><li>Install the Equanta extension in your browser.</li><li>Create a key below and paste it into the extension.</li><li>Open a listing and press the Equanta button.</li></ol>
+            <h3>{icon("browser")}{ext_title}</h3>
+            <ol class="steps"><li>Install the Equanta extension in your browser.</li><li>Create a key below and paste it into the extension.</li><li>{ext_step}</li></ol>{card_note}
           </article>
           <article class="setcard">
             <h3>{icon("laptop")}Connect your Mac</h3>
@@ -355,7 +367,8 @@ def _account(account: str, csrf: str, cfg: Config) -> str:
 
 
 def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *, notes: Notes | None = None,
-           notice: str = "", nonce: str, csrf: str, account: str, tag: str = "", owner: bool = False) -> str:
+           notice: str = "", nonce: str, csrf: str, account: str, tag: str = "", owner: bool = False,
+           screening: bool = True) -> str:
     """Settings. `keys` is (key id, name, created date); `new_key` is shown once. `owner` adds the early-access download."""
     body = f"""<section class="phead" data-enter aria-labelledby="s-h">
   <div class="wrap">
@@ -371,7 +384,7 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
     <nav class="sidenav" aria-label="On this page"><a href="#assumptions">Assumptions</a><a href="#connect">Connect</a><a href="#data">Your data</a><a href="#account">Account</a></nav>
     <div>
       {_assumptions(cfg, notes)}
-      {_connect(keys, new_key, csrf)}
+      {_connect(keys, new_key, csrf, screening)}
       {_data(csrf, cfg, owner)}
       {_account(account, csrf, cfg)}
     </div>

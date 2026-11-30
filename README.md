@@ -105,6 +105,8 @@ The check also requires the same sign (a loss stays a loss) and a written percen
 
 If you have your own Equanta site, your portfolio can live there instead of in `~/Equanta/`. The portfolio lives on your private site. Your local `portfolio.json` stays as it was when you uploaded it. Each time this Mac reads the online portfolio it saves the latest copy in `online-backup.json` in the same folder, and keeps the one before it in `online-backup.prev.json`. (If the site ever answers with no listings, the backup is not replaced.) Scores are worked out the same way, from the saved listing text and your current settings.
 
+The site runs without an Anthropic key. Leave `ANTHROPIC_API_KEY` unset (or empty) and screening on the site is off: the site says so, and you screen on your Mac with Claude (the Equanta connector, see above) instead. Everything else works the same. A key that is set but malformed stops the site from starting.
+
 Connect this Mac once:
 
 ```sh
@@ -121,7 +123,7 @@ uv run equanta upload
 
 Upload needs a connection and refuses an empty local portfolio. The site takes it into an empty online portfolio. Your local file is left as it is, so keep it as a backup.
 
-While connected, these commands use the site: `list`, `status`, `gone`, `clear`, `remove`, `restore` and `open` (which opens your portfolio on the site). `add`, `import` and `report` are not available. Add listings with the Chrome extension or the Claude connector, and see the report on the site. `list --removed` also points you to the site.
+While connected, these commands use the site: `list`, `status`, `gone`, `clear`, `remove`, `restore` and `open` (which opens your portfolio on the site). `add`, `import` and `report` are not available. Add listings with the Claude connector (or the Chrome extension, which needs screening on the site; see above), and see the report on the site. `list --removed` also points you to the site.
 
 Disconnect:
 
@@ -138,7 +140,7 @@ This removes this folder's key and connection. The Mac goes back to the local fi
 **Deploy on Vercel.** Deploy only by importing the GitHub repo as a new Vercel project (the free Hobby plan works). Never run the `vercel` CLI from a working folder. Vercel finds the root `app.py` by itself, so leave the build command empty, and set the environment variables listed at the top of `src/equanta/web/live.py` (`SUPABASE_URL`, `EQUANTA_SECRET` and so on).
 The `anthropic` package is only needed once `ANTHROPIC_API_KEY` is set. Adding the key later also means adding the package to the install (exact step to be decided then). Until then visitors see "The site is not set up yet."
 
-**Chrome extension.** In Chrome, open `chrome://extensions`, turn on Developer mode, click Load unpacked and choose `src/equanta/web/extension`. Open the extension's Options, enter your site address and a personal key (create one in the site's Settings), then save. Chrome asks permission to reach that site. On a listing page, click the Equanta icon and press **Screen this page**. It reads only the active tab, and only when you click.
+**Chrome extension.** In Chrome, open `chrome://extensions`, turn on Developer mode, click Load unpacked and choose `src/equanta/web/extension`. Open the extension's Options, enter your site address and a personal key (create one in the site's Settings), then save. Chrome asks permission to reach that site. On a listing page, click the Equanta icon and press **Screen this page** (needs screening on the site; see above). It reads only the active tab, and only when you click.
 
 ## Input CSV
 

@@ -25,6 +25,8 @@ def route(api_app, site_app):
 
 def make_server_app(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, usage: Usage,
                     reader_client, **site_options):
-    """The whole hosted app. site_options go to make_site (secret=, secure_cookies=, ...)."""
+    """The whole hosted app. site_options go to make_site (secret=, secure_cookies=, ...).
+    reader_client None means the site has no field reader: screening on the site is off."""
     return route(make_api(cfg, stores, keys, usage, reader_client),
-                 make_site(cfg, stores, auth, keys, usage=usage, **site_options))
+                 make_site(cfg, stores, auth, keys, usage=usage, screening=reader_client is not None,
+                           **site_options))

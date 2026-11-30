@@ -4,7 +4,9 @@ Settings, all read from the environment and never from a file:
   SUPABASE_URL               the project address, https://<ref>.supabase.co (no path)
   SUPABASE_ANON_KEY          the public (anon) key, used for sign-in
   SUPABASE_SERVICE_ROLE_KEY  the service key the server uses for the database
-  ANTHROPIC_API_KEY          the key for the field reader
+  ANTHROPIC_API_KEY          OPTIONAL: the key for the field reader. Left out (or empty), screening on the
+                             site is off and the site says so; screening then runs on the owner's Mac with
+                             Claude Code. A value that is present but malformed is an error, not a switch-off
   EQUANTA_SECRET             the signing secret, written as hex (for example from
                              `python -c "import secrets; print(secrets.token_hex(32))"`);
                              at least [site].secret_min_bytes bytes once decoded.
@@ -110,11 +112,12 @@ def _settings(env: Mapping[str, str], cfg: Config) -> dict:
     need("SUPABASE_URL", base)
     need("SUPABASE_ANON_KEY", token)
     need("SUPABASE_SERVICE_ROLE_KEY", token)
-    need("ANTHROPIC_API_KEY", token)
     need("EQUANTA_SECRET", lambda v: _secret(v, cfg.site.secret_min_bytes))
     need("EQUANTA_PUBLIC_ORIGIN", _origin)
     need("EQUANTA_ALLOWED_USERS", _users)
     need("EQUANTA_OWNER_EMAILS", _users)
+    if _text(env, "ANTHROPIC_API_KEY"):  # optional: absent or empty means no reader; a malformed one is a mistake
+        need("ANTHROPIC_API_KEY", token)
     allowed = {u.casefold() for u in got.get("EQUANTA_ALLOWED_USERS", [])}
     if "EQUANTA_OWNER_EMAILS" in got:
         got["EQUANTA_OWNER_EMAILS"] = [u.casefold() for u in got["EQUANTA_OWNER_EMAILS"]]
@@ -136,12 +139,14 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
                               max_response_bytes=cfg.online.auth_max_response_bytes)
     except ValueError:  # the messages never hold a value; the checks above make this unlikely
         raise LiveConfigError(["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) from None
-    if anthropic is None:
-        raise MissingPackageError()
-    reader = anthropic.Anthropic(api_key=s["ANTHROPIC_API_KEY"], timeout=cfg.online.reader_timeout_seconds,
-                                 max_retries=cfg.online.reader_max_retries,
-                                 # like the other clients: no proxy settings from the environment
-                                 http_client=anthropic.DefaultHttpxClient(trust_env=False))
+    reader = None  # no key: no reader, and /api/screen says screening on the site is off
+    if s.get("ANTHROPIC_API_KEY"):
+        if anthropic is None:  # the package is only needed once a key is set
+            raise MissingPackageError()
+        reader = anthropic.Anthropic(api_key=s["ANTHROPIC_API_KEY"], timeout=cfg.online.reader_timeout_seconds,
+                                     max_retries=cfg.online.reader_max_retries,
+                                     # like the other clients: no proxy settings from the environment
+                                     http_client=anthropic.DefaultHttpxClient(trust_env=False))
 
     def stores(user_id: str) -> Store:
         return SupabaseStore(rest, user_id)

@@ -266,6 +266,33 @@ def test_privacy_says_exactly_how_unsubscribing_works(priv):
     assert "Copies the owner already downloaded as a CSV export aren't touched by the link." in t
 
 
+def test_the_data_section_claims_site_screening_only_when_the_site_has_a_reader():
+    on, off = text(page()), text(page(screening=False))
+    assert "sends that tab's text to your Equanta site" in on and "through Anthropic's API" in on
+    assert "Screening on the site isn't switched on yet" in off and "Claude on your Mac (the Equanta connector)" in off
+    assert "through Anthropic" not in off and "sends that tab's text" not in off
+    assert "Click Screen this page in Chrome" in on and "Click Screen this page in Chrome" not in off
+
+
+def test_when_off_the_page_shows_no_extension_popup_and_no_chrome_promise():
+    on, off_html = page(), page(screening=False)
+    off = text(off_html)
+    assert "popup__btn" in on and "after screening Sample Co B" in on
+    assert "popup__btn" not in off_html and "extension popup" not in off_html  # no picture of it working
+    assert "For Chrome and Mac." in on
+    assert "For Chrome and Mac." not in off and "For Mac. Chrome extension soon." in off
+    assert 'aria-label="Equanta connector: adding a listing from Claude on your Mac"' in off_html
+
+
+@pytest.mark.parametrize("screening", [True, False])
+def test_the_public_page_never_names_the_internal_skill(screening):
+    assert "/equanta" not in page(screening=screening)
+
+
+def test_the_default_page_is_the_screening_on_page():
+    assert page() == page(screening=True)
+
+
 def test_privacy_keeps_the_removal_and_screening_sections(priv):
     assert "Removing your email" in priv and "Screening only" in priv
 
