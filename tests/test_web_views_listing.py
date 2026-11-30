@@ -305,6 +305,7 @@ def test_cushion_gauge_is_driven_by_the_real_numbers(results):
     assert exact(m.breakeven_sde / top * 100) in box and exact(r.listing.sde / top * 100) in box
     assert f"{abs(m.sde_cushion):.0%}" in box
     assert f"Loan payments are {money(m.total_debt_service)} a year" in box
+    assert "Loan cover (DSCR) " in box and ". DSCR " not in box  # plain words first, the short name in brackets
     assert "Display only; it never changes a score." in box
     assert 'class="gauge"' in box
 
@@ -583,7 +584,7 @@ def test_notice_is_shown_escaped_and_dismissable(results):
 
 def test_listing_page_chrome(results):
     out, *_ = page(results, "B", tag="Local preview")
-    assert "<title>Equanta: Test Business B - Residential Plumbing</title>" in out
+    assert "<title>Test Business B - Residential Plumbing · Equanta</title>" in out
     assert ">Local preview<" in out
     assert 'aria-current="page"' not in out  # a listing is not one of the three nav pages
     assert "not financial advice" in out.lower()
@@ -753,6 +754,17 @@ def test_settings_follow_a_changed_config():
     assert '<dd class="v">No</dd>' in kv(out, "Counted in DSCR") and "81 and up" in t
 
 
+def test_the_seller_note_sentence_follows_the_config_value():
+    for on in (True, False):
+        cfg = replace(DEFAULT, seller_note=replace(DEFAULT.seller_note, include_in_dscr=on))
+        row = text(kv(settings_page(cfg), "Counted in DSCR"))
+        assert "The original spec left the note out." in row
+        if on:
+            assert "now counts it once its standby period ends" in row and "still leaves it out" not in row
+        else:
+            assert "still leaves it out" in row and "now counts" not in row
+
+
 def test_settings_weights_come_from_config_and_add_up():
     out = settings_page()
     box = acc(out, "Weights")
@@ -829,7 +841,8 @@ def test_a_setting_note_does_not_repeat_the_description():
             assert not (w and w <= d), (name, desc, sentence)  # a sentence that says more may stay
     row = kv(out, "Cash down")
     assert row.count("paid in cash") == 1 and "Share of the price paid in cash." in row
-    assert "SBA 7(a) minimum equity injection is 10% of total project cost (SOP 50 10 8.1" in row and "Your choice" in row
+    assert "SBA 7(a) minimum equity injection is 10% of total project cost (in the SBA&#x27;s lending rulebook)" in row and "SOP 50" not in row
+    assert "Your choice" in row
     row = kv(out, "Years in business flag")
     assert row.count("Fewer years in business is a risk flag") == 1 and "From the spec" in row
     assert "srcnote" not in kv(out, "Years in business flag")  # nothing new to add beyond the tag

@@ -21,8 +21,30 @@ ACRONYMS = frozenset({"hvac", "it"})  # industry names shown in capitals
 Notes = dict[str, tuple[str, str]]
 
 
+# The notes are read from the settings file's own comments, which name raw keys and file terms. These swap
+# those for plain words on the page only; the file and its keys are not touched.
+PLAIN = (
+    (re.compile(r'"prime_plus" \(tiered by loan size\) or "fixed"\.?\s*'), ""),
+    (re.compile(r'"scaled" or "fixed"\.?\s*'), ""),
+    (re.compile(r"Tiers are checked in order; the first with loan <= up_to wins\."),
+     "A loan gets the first tier it fits, working up from the smallest (loans up to the amount shown)."),
+    (re.compile(r"\(SOP 50 10 8(?:\.1)?(?:,[^)]*)?\)"), "(in the SBA's lending rulebook)"),
+    (re.compile(r"(?:SBA )?SOP 50 10 8(?:\.1)?(?:, Appendix \d+(?: \([^)]*\))?)?"), "the SBA's lending rulebook"),
+    (re.compile(r"The v0\.1 spec left the note out \(false\); v0\.2 counts it\. true: DSCR counts the note's payments "
+                r"\(after standby\)\. Memo also shows bank-only DSCR\."),
+     "The original spec left the note out."),  # the rest of the sentence follows the real setting (_seller_note)
+    (re.compile(r'Used when mode = "fixed"\.?'), "Used only when a fixed rate is chosen."),
+)
+
+
+def _plain(text: str) -> str:
+    for pattern, words in PLAIN:
+        text = pattern.sub(words, text)
+    return text
+
+
 def _sentence(text: str) -> str:
-    text = text.strip().rstrip(":;,").strip()
+    text = _plain(text).strip().rstrip(":;,").strip()
     if not text:
         return ""
     text = text[0].upper() + text[1:]
@@ -108,9 +130,9 @@ def _bank_loan(cfg: Config, notes: Notes | None) -> str:
     ]
     tiers = ""
     if lr.mode == "fixed":
-        rows.append(_row("Interest rate", f"{lr.fixed_rate:.2%}", "One rate for every loan size.", notes, "loan_rate.fixed_rate"))
+        rows.append(_row("Fixed interest rate", f"{lr.fixed_rate:.2%}", "One rate for every loan size.", notes, "loan_rate.fixed_rate"))
     else:
-        rows.append(_row("Interest rate", "Prime + spread", "Prime plus a spread that depends on the loan size (below).",
+        rows.append(_row("Interest rate", "Prime plus a spread", "Prime plus a spread that depends on the loan size (below).",
                          notes, "loan_rate.mode"))
         checked = f" Last checked {_when(str(lr.prime_checked))}; every memo shows that date." if lr.prime_checked else ""
         rows.append(_row("Prime rate", f"{lr.prime_rate:.2%}", checked.strip(), notes, "loan_rate.prime_rate"))
@@ -133,6 +155,11 @@ def _bank_loan(cfg: Config, notes: Notes | None) -> str:
 
 def _seller_note(cfg: Config, notes: Notes | None) -> str:
     s = cfg.seller_note
+    key = "seller_note.include_in_dscr"
+    if notes and notes.get(key, ("", ""))[0]:  # the plain sentence follows the real value, not a fixed claim
+        tag, text = notes[key]
+        notes = {**notes, key: (tag, f"{text} " + ("This setting now counts it once its standby period ends." if s.include_in_dscr
+                                                  else "This setting still leaves it out."))}
     rows = [
         _row("Seller note rate", f"{s.annual_rate:.2%}", "Yearly interest on the seller's note.", notes, "seller_note.annual_rate"),
         _row("Seller note term", f"{s.term_years:g} years", "Amortized like the bank loan.", notes, "seller_note.term_years"),
@@ -392,5 +419,5 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
     </div>
   </div>
 </section>"""
-    return page("the assumptions behind every score", "settings", body, nonce=nonce, csrf=csrf,
+    return page("The assumptions behind every score", "settings", body, nonce=nonce, csrf=csrf,
                 account=account, tag=tag)

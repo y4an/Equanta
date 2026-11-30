@@ -141,6 +141,13 @@ class StressSettings:
 
     concern_below: float  # a cushion under this fraction is worth checking
     good_at: float  # at or above this fraction is in the listing's favour
+    haircuts: tuple[float, ...]  # "If earnings are lower": SDE cut by each of these fractions
+
+
+@dataclass(frozen=True)
+class _StressCutoffs:
+    concern_below: float
+    good_at: float
 
 
 @dataclass(frozen=True)
@@ -594,10 +601,20 @@ def _glance(data: dict) -> GlanceSettings:
 
 
 def _stress(data: dict) -> StressSettings:
-    s = _section(data, "stress", StressSettings)
+    t = _table(data, "stress")
+    if "haircuts" not in t:
+        raise ConfigError("missing stress.haircuts")
+    h = t["haircuts"]
+    if not (isinstance(h, list) and h and all(_is_number(x) and 0 < x < 1 for x in h)
+            and all(a < b for a, b in zip(h, h[1:]))):
+        raise ConfigError("stress.haircuts must be a list of fractions above 0 and below 1, smallest first, "
+                          "such as [0.10, 0.20, 0.30]")
+    # the two cut-offs are plain numbers; _section reads them from a copy without the list
+    rest = {"stress": {k: v for k, v in t.items() if k != "haircuts"}}
+    s = _section(rest, "stress", _StressCutoffs)
     if not 0 <= s.concern_below < s.good_at <= 1:
         raise ConfigError("stress needs 0 <= concern_below < good_at <= 1")
-    return s
+    return StressSettings(s.concern_below, s.good_at, tuple(h))
 
 
 def _verdict(data: dict) -> VerdictSettings:

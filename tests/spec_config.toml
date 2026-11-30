@@ -95,6 +95,7 @@ max_points = 5            # most points per list
 concern_below = 0.15      # a cushion under 15% is worth checking: a small
                           # miss in the seller's SDE would break the loan
 good_at = 0.30            # a cushion of 30% or more is a plus
+haircuts = [0.10, 0.20, 0.30]   # "If earnings are lower" steps. ASSUMPTION; shown only
 
 [sba]                     # SBA 7(a) rules behind the "SBA 7(a) notes" in each memo and listing page.
                           # Shown only; they never change a score or add a red flag. Source: SBA SOP

@@ -421,7 +421,7 @@ textarea.txt { padding: 12px; min-height: 108px; width: 100%; resize: vertical; 
 .count { font-size: .9375rem; color: var(--g600); margin-bottom: 12px; }
 
 /* ranked rows */
-.rows__head, .row { display: grid; align-items: center; column-gap: 14px; grid-template-columns: 40px minmax(240px, 1fr) 92px 128px 128px 128px 72px 56px 56px 76px; }
+.rows__head, .row { display: grid; align-items: center; column-gap: 14px; grid-template-columns: 40px minmax(240px, 1fr) 92px 128px 128px 128px 124px 84px 84px 76px; }
 .rows__head { padding: 10px 16px; border-bottom: 2px solid var(--ink); font-size: .8125rem; font-weight: 500; color: var(--g600); }
 .rows__head .r, .row .r { text-align: right; }
 .row { padding: 16px; border-bottom: 1px solid var(--g200); text-decoration: none; position: relative; transition: background-color var(--m-in), transform 180ms var(--ease); }
@@ -444,7 +444,7 @@ textarea.txt { padding: 12px; min-height: 108px; width: 100%; resize: vertical; 
 .empty { padding: 48px 16px; border-bottom: 1px solid var(--g200); }
 .rows__divider { padding: 14px 16px 8px; font-size: .875rem; color: var(--g600); border-bottom: 1px solid var(--g200); background: var(--g50); }
 @media (max-width: 1179px) {
-  .rows__head, .row { grid-template-columns: 40px minmax(150px, 1fr) 110px 110px 112px 66px 50px 74px; column-gap: 10px; }
+  .rows__head, .row { grid-template-columns: 40px minmax(150px, 1fr) 110px 110px 112px 122px 80px 74px; column-gap: 10px; }
   .rows__head .c-pr, .row .c-pr, .rows__head .c-status, .row .c-status { display: none; }
   .row .status-inline { display: inline-flex !important; }
 }
@@ -581,6 +581,7 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 @media (max-width: 1023px) { .side { position: static; } }
 .card { border: 1px solid var(--ink); border-radius: var(--r-lg); padding: 24px; background: #fff; }
 .card h2 { font-size: 1.5rem; margin-bottom: 12px; }
+.emailbox { margin-top: 12px; padding: 16px; border: 1px solid var(--g300); border-radius: var(--r-btn); background: var(--g50); font: .9375rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .gauge { margin-top: 24px; position: relative; height: 112px; }
 .gauge .rail, .gauge i { position: absolute; top: 40px; height: 16px; }
 .gauge .rail { left: 0; right: 0; background: var(--g100); }
@@ -631,7 +632,8 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .sidenav { position: sticky; top: calc(var(--nav) + 24px); display: grid; gap: 2px; }
 .sidenav a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; text-decoration: none; font-weight: 500; border-left: 2px solid var(--g200); transition: background-color var(--m-in), border-color var(--m-in); }
 .sidenav a:hover { background: var(--blue-l); border-color: var(--blue); }
-@media (max-width: 899px) { .settings { grid-template-columns: 1fr; gap: 32px; } .sidenav { position: static; grid-auto-flow: column; overflow-x: auto; grid-auto-columns: max-content; gap: 8px; } .sidenav a { border: 1px solid var(--ink); border-radius: var(--r-btn); } }
+/* the tabs wrap onto a second line on a narrow phone, so none is cut off */
+@media (max-width: 899px) { .settings { grid-template-columns: 1fr; gap: 32px; } .sidenav { position: static; display: flex; flex-wrap: wrap; gap: 8px; } .sidenav a { border: 1px solid var(--ink); border-radius: var(--r-btn); } }
 .block { padding-bottom: var(--s8); scroll-margin-top: calc(var(--nav) + 16px); }
 .block > h2 { margin-bottom: 8px; }
 .block > .lead { margin-bottom: 32px; }
@@ -728,6 +730,8 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .signin .back { display: flex; width: fit-content; align-items: center; min-height: 44px; margin-bottom: var(--s2); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .signin__sub { max-width: 60ch; margin: calc(var(--s3) * -1) 0 var(--s6); }
 .signin__sub .link { text-decoration: underline; }
+.signin__privacy { margin-top: var(--s3); }
+.signin__privacy .link { text-decoration: underline; text-underline-offset: 3px; }
 .check { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .check input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--ink); cursor: pointer; }
 .check label { cursor: pointer; font-weight: 500; line-height: 1.3; }

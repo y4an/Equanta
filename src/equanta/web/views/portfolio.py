@@ -15,6 +15,11 @@ from .common import (badge_chip, e, fill, flag_count, icon, listing_id, next_ste
 from .layout import page
 
 SCALE_TICKS = (0, 25, 50, 75, 100)  # the scale is always 0 to 100
+# Plain words first; the usual abbreviation sits in the hover text of the column headers.
+MULTIPLE, PRICE_SALES, LOAN_COVER = "Price ÷ earnings", "Price ÷ sales", "Loan cover"
+MULTIPLE_HEAD = f'<abbr title="Multiple: asking price ÷ SDE (the owner\'s yearly earnings)">{MULTIPLE}</abbr>'
+PRICE_SALES_HEAD = f'<abbr title="P/R: asking price ÷ yearly revenue">{PRICE_SALES}</abbr>'
+LOAN_COVER_HEAD = f'<abbr title="DSCR: how many times earnings cover the yearly loan payments">{LOAN_COVER}</abbr>'
 CHIPS = (("all", "All"), ("move", MOVE), ("call", CALL), ("watch", WATCH), ("pass", PASS), ("data", "Needs better data"))
 
 
@@ -101,9 +106,9 @@ def _row(rank: int, r: ScoreResult, cfg: Config, today: str) -> str:
   </span>
   <span class="c-verdict">{verdict_chip(v.label)}</span>
   <span class="nums">
-    {num("c-mult", "Multiple", ratio(m.multiple, "×"))}
-    {num("c-pr", "Price/revenue", ratio(m.price_to_revenue))}
-    {num("c-dscr", "DSCR", dscr_text(r))}
+    {num("c-mult", MULTIPLE, ratio(m.multiple, "×"))}
+    {num("c-pr", PRICE_SALES, ratio(m.price_to_revenue))}
+    {num("c-dscr", LOAN_COVER, dscr_text(r))}
     {num("c-flags", "Red flags", plural(n_flags, "flag"), red=n_flags > 0)}
   </span>
 </a>"""
@@ -128,8 +133,8 @@ def _filters(results: list[ScoreResult], two: bool) -> str:
     if seen:
         industry = f'<div class="field"><label for="f-industry">Industry</label><select class="sel" id="f-industry"><option value="all">All industries</option>{industries}</select></div>'
     sorts = [("rank", "Ranked order")] + ([("full", "Full picture")] if two else []) + [
-        ("paper", "On paper"), ("multiple", "Multiple, lowest first"),
-        ("dscr", "DSCR, highest first"), ("flags", "Red flags, fewest first")]
+        ("paper", "On paper"), ("multiple", f"{MULTIPLE}, lowest first"),
+        ("dscr", f"{LOAN_COVER}, highest first"), ("flags", "Red flags, fewest first")]
     sort_opts = "".join(f'<option value="{k}">{e(v)}</option>' for k, v in sorts)
     return f"""<div class="filters">
       <div class="chips" role="group" aria-label="Filter by verdict">{chips}</div>
@@ -198,7 +203,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
     <h2 class="vh" id="list-h">The ranked list</h2>
     {_filters(results, two)}
     <p class="count" aria-live="polite">Showing {n} of {n}</p>
-    <div class="rows__head" aria-hidden="true"><span>#</span><span>Business</span><span class="c-status">Status</span><span>Full picture</span><span>On paper</span><span>Verdict</span><span class="r">Multiple</span><span class="r c-pr">P/R</span><span class="r">DSCR</span><span class="r">Flags</span></div>
+    <div class="rows__head" aria-hidden="true"><span>#</span><span>Business</span><span class="c-status">Status</span><span>Full picture</span><span>On paper</span><span>Verdict</span><span class="r">{MULTIPLE_HEAD}</span><span class="r c-pr">{PRICE_SALES_HEAD}</span><span class="r">{LOAN_COVER_HEAD}</span><span class="r">Flags</span></div>
     <div class="rows rows__list">{"".join(rows)}</div>
     <div class="empty" hidden><h3>Nothing matches those filters.</h3><p class="muted">Try All, or clear the status and industry.</p></div>
     <p class="small muted rows__note">{e(legend)}</p>
@@ -219,5 +224,5 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
 {listing}
 {_removed(removed, csrf)}
 {_toast(undo, csrf)}"""
-    return page("your businesses ranked on a 0 to 100 scale", "portfolio", body,
+    return page("Your businesses ranked on a 0 to 100 scale", "portfolio", body,
                 nonce=nonce, csrf=csrf, account=account, tag=tag)
