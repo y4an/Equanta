@@ -12,7 +12,7 @@ import pytest
 from equanta import portfolio
 from equanta.portfolio import PortfolioError
 from equanta.store import ConflictError
-from equanta.web.keys import hash_key, new_key
+from equanta.web.keys import TooManyKeysError, hash_key, new_key
 from equanta.web.supabase import (KeyExistsError, Rest, RestError, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore,
                                   SupabaseUsage)
 
@@ -61,6 +61,15 @@ class FakeRest:
                 return [hit[0]["screens"]]
             rows.append({**key, "screens": 1})
             return [1]
+        if table == "rpc/add_key":  # like the SQL function: add the key unless the user is at the limit
+            rows = self.tables["api_keys"]
+            live = [r for r in rows if r["user_id"] == body["p_user"] and r.get("revoked_at") is None]
+            if len(live) >= body["p_max"]:
+                return [False]
+            if any(r["key_hash"] == body["p_hash"] for r in rows):
+                raise ConflictError("duplicate")
+            rows.append({"key_hash": body["p_hash"], "user_id": body["p_user"], "label": body["p_label"]})
+            return [True]
         if table == "rpc/bump_counter":  # like the SQL function: add one, and drop rows older than p_oldest
             rows = self.tables["site_counters"]
             hit = [r for r in rows if (r["day"], r["kind"]) == (body["p_day"], body["p_kind"])]
@@ -564,6 +573,31 @@ def test_keys_list_copes_with_a_missing_label_and_date():
     rest = FakeRest()
     rest.tables["api_keys"].append({"key_hash": "ab" * 32, "user_id": "alice", "label": None, "created_at": None})
     assert SupabaseKeys(rest).list("alice") == [("ab" * 8, "", "")]
+
+
+def test_keys_add_with_a_limit_is_one_database_call():
+    rest = FakeRest()
+    keys = SupabaseKeys(rest)
+    for i in range(2):
+        keys.add("alice", hash_key(f"eq_k{i}"), f"k{i}", limit=2)
+    with pytest.raises(TooManyKeysError):
+        keys.add("alice", hash_key("eq_over"), "over", limit=2)
+    assert len(keys.list("alice")) == 2
+    posts = [c for c in rest.calls if c[0] == "POST"]
+    assert {c[1] for c in posts} == {"rpc/add_key"}  # never a separate count and insert
+    assert posts[0][3] == {"p_user": "alice", "p_hash": hash_key("eq_k0"), "p_label": "k0", "p_max": 2}
+    with pytest.raises(KeyExistsError):
+        keys.add("alice", hash_key("eq_k1"), "again", limit=5)  # the same key again
+
+
+def test_schema_add_key_counts_and_inserts_under_one_lock():
+    sql = re.sub(r"[ \t]+", " ", _schema().lower())
+    fn = sql[sql.index("function add_key"):]
+    assert "p_user text, p_hash text, p_label text, p_max int" in fn and "returns boolean" in fn
+    assert "pg_advisory_xact_lock" in fn  # one add per user at a time
+    assert fn.index("pg_advisory_xact_lock") < fn.index("count(*)") < fn.index("insert into public.api_keys")
+    assert "revoked_at is null" in fn
+    assert re.search(r"revoke all on function (?:public\.)?add_key\(text, text, text, int\) from [^;]*anon[^;]*authenticated", sql)
 
 
 def test_schema_keeps_created_at_on_keys():

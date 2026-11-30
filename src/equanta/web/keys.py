@@ -4,6 +4,7 @@ import datetime
 import hashlib
 import re
 import secrets
+import threading
 from collections.abc import Callable
 from typing import Protocol
 
@@ -29,11 +30,17 @@ def is_key_id(text: object) -> bool:
     return isinstance(text, str) and _KEY_ID.fullmatch(text) is not None
 
 
+class TooManyKeysError(Exception):
+    """The user already holds the most keys allowed."""
+
+
 class KeyStore(Protocol):
     def user_for(self, key_hash: str) -> str | None:
         """The key's owner, or None if unknown or revoked."""
 
-    def add(self, user_id: str, key_hash: str, label: str) -> None: ...
+    def add(self, user_id: str, key_hash: str, label: str, limit: int | None = None) -> None:
+        """Store a key. With a limit, the count and the insert are one atomic step, and a user
+        already holding `limit` live keys gets TooManyKeysError instead."""
 
     def revoke(self, user_id: str, key_hash: str) -> bool:
         """Revoke one of this user's own keys. False if there is no such key."""
@@ -57,13 +64,17 @@ class MemoryKeyStore:
         # key_hash -> (user_id, label, created date)
         self._keys: dict[str, tuple[str, str, str]] = {}
         self._today = today
+        self._lock = threading.Lock()
 
     def user_for(self, key_hash: str) -> str | None:
         entry = self._keys.get(key_hash)
         return entry[0] if entry else None
 
-    def add(self, user_id: str, key_hash: str, label: str) -> None:
-        self._keys[key_hash] = (user_id, label, self._today())
+    def add(self, user_id: str, key_hash: str, label: str, limit: int | None = None) -> None:
+        with self._lock:
+            if limit is not None and sum(1 for owner, _, _ in self._keys.values() if owner == user_id) >= limit:
+                raise TooManyKeysError()
+            self._keys[key_hash] = (user_id, label, self._today())
 
     def list(self, user_id: str) -> list[tuple[str, str, str]]:
         return [(key_id(h), label, created) for h, (owner, label, created) in self._keys.items() if owner == user_id]

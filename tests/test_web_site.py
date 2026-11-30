@@ -666,13 +666,30 @@ def test_a_page_that_fails_to_draw_does_not_leave_a_key_nobody_saw(env):
 
 def test_a_key_that_fails_to_save_is_never_shown(env):
     class Down(MemoryKeyStore):
-        def add(self, *a):
+        def add(self, *a, **k):
             raise RestError(503, "PGRST000")
     e = Env()
     e.keys.add = Down().add
     b = e.signed_in()
     r = b.post("/settings/keys", {"label": "x"})
     assert r.status == 502 and "newkey=eq_" not in r.body and "eq_" not in r.body.replace("eq_csrf", "")
+
+
+def test_two_key_creations_at_the_same_moment_cannot_pass_the_cap(env, me):
+    # both pass the page's own count, then both store: the store itself refuses the one over the cap
+    limit = DEFAULT.site.keys_max
+    for i in range(limit - 1):
+        env.keys.add("alice", hash_key(f"eq_fill{i}"), f"k{i}")
+    real_add = env.keys.add
+
+    def racing_add(uid, key_hash, label, limit=None):
+        real_add("alice", hash_key("eq_other_request"), "Other", limit=limit)  # the other request stored first
+        real_add(uid, key_hash, label, limit=limit)
+
+    env.keys.add = racing_add
+    r = me.post("/settings/keys", {"label": "mine"})
+    assert r.status == 409 and "most keys allowed" in r.body and "eq_" not in r.body.replace("eq_csrf", "")
+    assert len(env.keys.list("alice")) == limit and "mine" not in [l for _, l, _ in env.keys.list("alice")]
 
 
 def test_key_label_is_cleaned_and_capped(env, me):

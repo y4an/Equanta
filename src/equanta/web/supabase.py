@@ -22,7 +22,7 @@ from ..portfolio import PortfolioError
 from ..store import ConflictError, _dump
 from .counters import valid_row
 from .early_access import EarlyAccessFull, is_unsub_key
-from .keys import is_key_id, key_id
+from .keys import TooManyKeysError, is_key_id, key_id
 
 
 class RestError(PortfolioError):
@@ -195,9 +195,17 @@ class SupabaseKeys:
         )
         return rows[0]["user_id"] if rows else None
 
-    def add(self, user_id: str, key_hash: str, label: str) -> None:
+    def add(self, user_id: str, key_hash: str, label: str, limit: int | None = None) -> None:
         # the primary key refuses a repeated hash (a 409 from the database)
         try:
+            if limit is not None:
+                # one SQL function counts and inserts under a per-user lock, so parallel calls can't pass the limit
+                rows = self._rest.request(
+                    "POST", "rpc/add_key", {},
+                    body={"p_user": user_id, "p_hash": key_hash, "p_label": label, "p_max": limit})
+                if rows != [True]:
+                    raise TooManyKeysError()
+                return
             self._rest.request(
                 "POST", "api_keys", {},
                 body={"key_hash": key_hash, "user_id": user_id, "label": label},

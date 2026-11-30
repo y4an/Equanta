@@ -5,7 +5,6 @@ page holds is the point: the key may only sit in one hidden input of one page.
 """
 
 import http.client
-import logging
 import re
 import threading
 import urllib.parse
@@ -337,55 +336,38 @@ def test_handoff_form_from_the_site_is_accepted_by_a_real_listener(env, me, orig
 
 
 def test_two_approvals_at_the_same_moment_cannot_pass_the_key_limit(env, me):
-    # both pass the limit check, then both store: the second to store sees it went over
+    # both pass the page's own count, then both store: the store itself refuses the one over the limit
     limit = DEFAULT.site.keys_max
     for i in range(limit - 1):
         env.keys.add("alice", hash_key(f"eq_fill{i}"), f"k{i}")
     real_add = env.keys.add
 
-    def racing_add(uid, key_hash, label):
-        real_add("alice", hash_key("eq_other_request"), "Mac (other)")  # the other approval stored first
-        real_add(uid, key_hash, label)
+    def racing_add(uid, key_hash, label, limit=None):
+        real_add("alice", hash_key("eq_other_request"), "Mac (other)", limit=limit)  # the other approval stored first
+        real_add(uid, key_hash, label, limit=limit)
 
     env.keys.add = racing_add
     r = approve(me)
     assert r.status == 409 and "Too many keys" in r.body and 'name="key"' not in r.body and "eq_" not in r.body
     assert "127.0.0.1" not in r.csp
     labels = [label for _, label, _ in env.keys.list("alice")]
-    assert len(labels) == limit and "Mac (2026-11-27)" not in labels  # this request's key was revoked again
+    assert len(labels) == limit and "Mac (2026-11-27)" not in labels  # this request's key was never stored
 
 
-@pytest.mark.parametrize("fails", ["list", "revoke"])
-def test_a_failing_recount_still_gives_the_too_many_keys_page(env, me, caplog, fails):
-    # the recount or the undo fails after the key is stored: no bare 500, no key shown, only the type is logged
-    for i in range(DEFAULT.site.keys_max - 1):
-        env.keys.add("alice", hash_key(f"eq_fill{i}"), f"k{i}")
-    real_list, real_add, real_revoke = env.keys.list, env.keys.add, env.keys.revoke
-    state = {"added": False}
+def test_the_key_is_stored_with_the_limit_so_the_store_can_check_it(env, me):
+    seen = {}
+    real_add = env.keys.add
 
-    def add(uid, key_hash, label):
-        real_add(uid, key_hash, label)
-        state["added"] = True
-        if fails == "revoke":  # make the count look over the limit so the undo runs
-            real_add(uid, hash_key("eq_other_request"), "Mac (other)")
+    def spy(uid, key_hash, label, limit=None):
+        seen["limit"] = limit
+        real_add(uid, key_hash, label, limit=limit)
 
-    def lst(uid):
-        if state["added"] and fails == "list":
-            raise RuntimeError("SECRET-DB-DETAIL")
-        return real_list(uid)
-
-    def revoke(uid, key_hash):
-        raise RuntimeError("SECRET-DB-DETAIL")
-
-    env.keys.add, env.keys.list, env.keys.revoke = add, lst, revoke
-    with caplog.at_level(logging.WARNING):
-        r = approve(me)
-    assert r.status == 409 and "Too many keys" in r.body
-    assert 'name="key"' not in r.body and not KEY.search(r.body) and "127.0.0.1" not in r.csp
-    assert "SECRET-DB-DETAIL" not in caplog.text and "RuntimeError" in caplog.text
+    env.keys.add = spy
+    assert approve(me).status == 200
+    assert seen["limit"] == DEFAULT.site.keys_max
 
 
-def test_a_key_under_the_limit_is_kept_after_the_second_check(env, me):
+def test_a_key_under_the_limit_is_kept(env, me):
     for i in range(DEFAULT.site.keys_max - 1):
         env.keys.add("alice", hash_key(f"eq_fill{i}"), f"k{i}")
     r = approve(me)

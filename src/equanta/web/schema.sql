@@ -151,3 +151,19 @@ begin
 end;
 $$;
 revoke all on function bump_counter(date, text, date) from public, anon, authenticated;
+
+-- Add a key unless the user already holds p_max live keys. The count and the insert happen under a
+-- per-user lock, so two requests at the same moment cannot both pass the limit. Returns false when full.
+-- Like the other functions, it is not security definer: it runs with the server's own rights.
+create or replace function add_key(p_user text, p_hash text, p_label text, p_max int) returns boolean
+language plpgsql set search_path = '' as $$
+begin
+    perform pg_advisory_xact_lock(hashtextextended('api_keys:' || p_user, 0));
+    if (select count(*) from public.api_keys where user_id = p_user and revoked_at is null) >= p_max then
+        return false;
+    end if;
+    insert into public.api_keys (key_hash, user_id, label) values (p_hash, p_user, p_label);
+    return true;
+end;
+$$;
+revoke all on function add_key(text, text, text, int) from public, anon, authenticated;

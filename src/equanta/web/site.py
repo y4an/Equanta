@@ -41,7 +41,7 @@ from .nextpath import decode_cookie, encode_cookie
 from .views.common import DELETE_ACCOUNT_PHRASE, mailto, plural, reset_chrome, use_chrome
 from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
                            MemoryEarlyAccess, tag_ok, unsubscribe_key)
-from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
+from .keys import KeyStore, TooManyKeysError, hash_key, is_key_id, key_id, new_key
 from .counters import MemoryCounterStore, SiteCounters, since_day, summarize
 from .failure import failure_text
 from .usage import Usage
@@ -985,7 +985,12 @@ class _Site:
         # a key that fails to store is never shown
         out = self._settings_out(req, new_key_text=raw, extra_key=row,
                                  notice="Your new key is shown once. Copy it now; it can't be shown again.")
-        self.keys.add(uid, hash_key(raw), label)  # only the hash is kept
+        try:
+            # only the hash is kept; the store checks the cap and stores in one atomic step, so parallel requests can't pass it
+            self.keys.add(uid, hash_key(raw), label, limit=self.cfg.site.keys_max)
+        except TooManyKeysError:
+            return self._settings_out(req, notice=f"You have the most keys allowed ({self.cfg.site.keys_max}). "
+                                                  "Revoke one you no longer use.", status=409)
         return out
 
     # --- connect this Mac ---
@@ -1037,15 +1042,11 @@ class _Site:
         # as in create_key: the key is stored only once its page is ready, and a key that fails to store is never shown
         page = self.views.connect.handoff(port=port, state=state, key=raw, label=self._mac_label(),
                                           csrf=req.csrf, nonce=req.nonce)
-        self.keys.add(uid, hash_key(raw), self._mac_label())  # only the hash is kept
-        # two approvals at the same moment can both pass the check above, so look again now that this key is stored;
-        # if the limit was passed, undo this key (its page is never shown). Both may undo theirs: safe, and a re-run fixes it
         try:
-            if len(self.keys.list(uid)) > self.cfg.site.keys_max:
-                self.keys.revoke(uid, hash_key(raw))
-                return self._too_many_keys(req)
-        except Exception as exc:  # the key is never shown: the page says too many, and the log line has the type, status and code only
-            _LOG.warning("connect approval recount failed: %s", _failure(exc))
+            # the cap is checked inside the store, in the same atomic step as the insert: two approvals at the
+            # same moment can't both pass it
+            self.keys.add(uid, hash_key(raw), self._mac_label(), limit=self.cfg.site.keys_max)
+        except TooManyKeysError:
             return self._too_many_keys(req)
         return _Out(200, page.encode("utf-8"), form_to=f"{_LOOPBACK}:{port}")
 

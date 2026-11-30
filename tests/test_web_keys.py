@@ -1,6 +1,6 @@
 import pytest
 
-from equanta.web.keys import MemoryKeyStore, authenticate, hash_key, new_key
+from equanta.web.keys import MemoryKeyStore, TooManyKeysError, authenticate, hash_key, new_key
 from equanta.web.usage import MemoryUsage
 
 
@@ -107,3 +107,44 @@ def test_revoke_by_id_refuses_odd_ids(bad):
     store.add("alice", hash_key("eq_x"), "laptop")
     assert store.revoke_id("alice", bad) is False
     assert len(store.list("alice")) == 1
+
+
+# --- the per-user cap is checked when the key is stored, not before ---
+
+def test_add_with_a_limit_refuses_the_key_over_it():
+    store = MemoryKeyStore()
+    for i in range(3):
+        store.add("alice", hash_key(f"eq_k{i}"), f"k{i}", limit=3)
+    with pytest.raises(TooManyKeysError):
+        store.add("alice", hash_key("eq_over"), "over", limit=3)
+    assert len(store.list("alice")) == 3
+    store.add("bob", hash_key("eq_bob"), "bob", limit=3)  # another user has their own room
+
+
+def test_a_revoked_key_makes_room_under_the_limit():
+    store = MemoryKeyStore()
+    store.add("alice", hash_key("eq_a"), "a", limit=1)
+    assert store.revoke_id("alice", hash_key("eq_a")[:16])
+    store.add("alice", hash_key("eq_b"), "b", limit=1)
+
+
+def test_parallel_adds_cannot_pass_the_limit():
+    import threading
+    limit = 5
+    store = MemoryKeyStore()
+    gate = threading.Barrier(40)
+    refused = []
+
+    def one(i):
+        gate.wait()
+        try:
+            store.add("alice", hash_key(f"eq_p{i}"), "p", limit=limit)
+        except TooManyKeysError:
+            refused.append(i)
+
+    threads = [threading.Thread(target=one, args=(i,)) for i in range(40)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert len(store.list("alice")) == limit and len(refused) == 40 - limit
