@@ -872,9 +872,7 @@ def test_schema_text_has_the_delete_trigger_the_truncate_guard_and_a_locked_sear
     assert "drop trigger if exists early_access_remember_unsub on early_access" in sql
     # the function names the schema, has an empty search_path and is deliberately not security definer
     assert "set search_path = '' as" in sql and "insert into public.do_not_email" in sql
-    # comments are stripped by _schema: this is the code only. The one definer function is the counter bump.
-    assert sql.count("security definer") == 1 and "security definer" in sql.split("function bump_counter")[1]
-    assert "security definer" not in sql.split("function bump_counter")[0]
+    assert "security definer" not in sql  # comments are stripped by _schema: this is the code only
     assert "deliberately not security definer" in re.sub(r"\s+", " ", re.sub(r"\n--", "", SCHEMA.read_text().lower()))
     # truncate skips row triggers, so it is refused before it runs; safe to run again
     assert "create or replace function early_access_no_truncate() returns trigger" in sql
