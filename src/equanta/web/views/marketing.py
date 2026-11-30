@@ -328,6 +328,7 @@ def _verdicts() -> str:
           </div>
         </div>
       </div>
+      <p class="sample-link"><a class="link" href="/sample">See the full sample memo</a> (a made-up listing, no sign-up needed)</p>
     </div>
   </div>
 </section>"""

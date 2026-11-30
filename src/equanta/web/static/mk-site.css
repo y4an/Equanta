@@ -616,3 +616,51 @@ html.m-enter.m-enter-done .hero[data-enter]:not(.is-entering, .is-entered) .hero
 @media (max-width: 639px) { .nav__sheet-cta { display: inline-flex; margin-top: 24px; justify-content: center; } }
 .doc__actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: var(--s-6); }
 .doc .t-lead { max-width: 52ch; }
+
+/* ---------------------------------------------------------------- /sample: one made-up memo, read in full */
+.doc__wrap--wide { max-width: 960px; }
+.doc--sample .doc__back { margin: 0 0 var(--s-5); }
+.doc--sample h1 { max-width: 20ch; }
+.doc--sample h2 { margin-top: var(--s-8); padding-top: var(--s-4); border-top: 2px solid var(--ink); }
+.doc--sample h3 { font-size: 20px; letter-spacing: -.02em; margin: var(--s-6) 0 var(--s-2); }
+.sx-badge { display: inline-block; font: 500 13px/1 var(--mono); color: #fff; background: var(--ink); padding: 8px 10px; border-radius: var(--r-sm); margin-bottom: var(--s-4); }
+.sx-head { margin-top: var(--s-6); padding: var(--s-5); border: 2px solid var(--ink); border-radius: var(--r-lg); background: var(--g50); }
+.sx-name { font-size: 24px; font-weight: 500; letter-spacing: -.025em; line-height: 1.2; }
+.sx-verdict { margin-top: var(--s-2); font-size: 18px; }
+.sx-scores { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-6); margin-top: var(--s-3); color: var(--g700); }
+.sx-scores b { font-size: 40px; font-weight: 500; letter-spacing: -.04em; line-height: 1; color: var(--ink); margin-right: 8px; }
+.doc p.sx-note { margin-top: var(--s-2); font-size: 14px; color: var(--g700); max-width: 70ch; }
+.sx-disc { margin: var(--s-6) 0 0; padding: var(--s-3) var(--s-4); border-left: 4px solid var(--blue); background: var(--blue-t); font-weight: 500; }
+.sx-wrap { overflow-x: auto; margin-top: var(--s-3); border-top: 2px solid var(--ink); }
+.sx-wrap:focus-visible { outline-offset: 4px; }
+.sx { width: 100%; border-collapse: collapse; font-size: 15px; }
+.sx-cap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sx th, .sx td { padding: 10px 14px 10px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--g200); font-weight: 400; }
+.sx thead th { font-size: 13px; font-weight: 500; color: var(--g700); white-space: nowrap; }
+.sx tbody th { font-weight: 500; min-width: 190px; }
+.sx .sx-n { text-align: right; font-family: var(--mono); font-size: 14px; }
+.sx thead th.sx-n { font-family: var(--sans); }
+.sx td { min-width: 70px; }
+.sx td:not(.sx-n) { color: var(--g700); min-width: 200px; max-width: 46ch; }
+.sx-why { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; font-weight: 400; color: var(--g700); max-width: 48ch; }
+.sx tfoot th, .sx tfoot td { border-bottom: 0; border-top: 2px solid var(--ink); font-weight: 500; font-size: 17px; }
+.sx-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-6); }
+.sx-list li { display: grid; grid-template-columns: 24px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--g200); }
+.sx-mark { font-weight: 700; color: var(--blue-d); }
+.sx-mark--red { color: var(--red); }
+.sx-list--flags { border: 2px solid var(--red); border-radius: var(--r-lg); background: var(--red-l); padding: 4px var(--s-4); }
+.doc p.sx-none { padding: var(--s-4); border: 2px solid var(--g300); border-radius: var(--r-lg); background: var(--g50); }
+.sx-qs { counter-reset: q; margin-top: var(--s-3); }
+.sx-qs li { counter-increment: q; position: relative; padding: var(--s-3) 0 var(--s-3) 44px; border-bottom: 1px solid var(--g200); }
+.sx-qs li::before { content: counter(q); position: absolute; left: 0; top: var(--s-3); width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: #fff; font: 500 14px/28px var(--mono); text-align: center; }
+.doc p.sx-q { font-weight: 500; margin: 0; }
+.doc .sx-qs .sx-why { margin-top: 4px; }
+.sample-link { margin-top: var(--s-4); font-size: 16px; font-weight: 500; }
+@media (max-width: 767px) { .sx-two { grid-template-columns: 1fr; gap: 0; } .sx-scores b { font-size: 34px; } }
+@media (max-width: 639px) {
+  .sx { font-size: 14px; }
+  .sx tbody th { min-width: 150px; }
+  .sx td:not(.sx-n) { min-width: 160px; }
+  .sx-head { padding: var(--s-4); }
+  .sx-name { font-size: 20px; }
+}
