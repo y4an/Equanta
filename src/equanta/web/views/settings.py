@@ -31,7 +31,7 @@ PLAIN = (
     (re.compile(r"\(SOP 50 10 8\)"), "(in the SBA's lending rulebook)"),
     (re.compile(r"The v0\.1 spec left the note out \(false\); v0\.2 counts it\. true: DSCR counts the note's payments "
                 r"\(after standby\)\. Memo also shows bank-only DSCR\."),
-     "The original spec left the note out; it now counts once its standby period ends."),
+     "The original spec left the note out."),  # the rest of the sentence follows the real setting (_seller_note)
     (re.compile(r'Used when mode = "fixed"\.?'), "Used only when a fixed rate is chosen."),
 )
 
@@ -154,6 +154,11 @@ def _bank_loan(cfg: Config, notes: Notes | None) -> str:
 
 def _seller_note(cfg: Config, notes: Notes | None) -> str:
     s = cfg.seller_note
+    key = "seller_note.include_in_dscr"
+    if notes and notes.get(key, ("", ""))[0]:  # the plain sentence follows the real value, not a fixed claim
+        tag, text = notes[key]
+        notes = {**notes, key: (tag, f"{text} " + ("This setting now counts it once its standby period ends." if s.include_in_dscr
+                                                  else "This setting still leaves it out."))}
     rows = [
         _row("Seller note rate", f"{s.annual_rate:.2%}", "Yearly interest on the seller's note.", notes, "seller_note.annual_rate"),
         _row("Seller note term", f"{s.term_years:g} years", "Amortized like the bank loan.", notes, "seller_note.term_years"),

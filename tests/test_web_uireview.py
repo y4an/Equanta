@@ -152,9 +152,9 @@ def test_the_real_settings_page_shows_no_raw_file_text():
 
 # ---- 9, 10. gift shop and price wording
 
-def test_gift_shop_text_says_only_on_paper_is_held(home_page):
+def test_gift_shop_text_does_not_imply_full_picture_is_never_capped(home_page):
     t = text(section(home_page, "verdicts"))
-    assert "holds the On paper score to 50" in t and "holds both scores" not in t
+    assert "Here Equanta caps the scores at 50" in t and "holds the On paper score" not in t
 
 
 def test_the_price_line_is_plain(home_page):

@@ -331,10 +331,12 @@ def test_gift_shop_figures_match_the_pipeline(results, home):
     assert "<b>45</b>" in home and "50*" in home and "90 before the cap" in home
     # the sample says it plain-words first and names only the score that is capped here; the rest is the real flag
     shown = (r.flags[0].replace("multiple and DSCR", "the price multiple and loan cover (DSCR)")
-             .replace("SDE is", "The owner's earnings (SDE) are").replace("scores capped at 50", "On paper capped at 50"))
+             .replace("SDE is", "The owner's earnings (SDE) are"))  # the flag keeps the app's own "scores capped at 50"
     assert shown in text(home)
     # the margin flag shows once on the page (the prose above it says it in plain words)
     assert text(home).count("are 57% of revenue (over 50%; default limit)") == 1
+    assert "scores capped at 50" in text(home) and "On paper capped at 50" not in text(home)
+    assert "Here Equanta caps the scores at 50" in text(home) and "holds the On paper score" not in text(home)
 
 
 # ---- footer: the big name must never overrun the links under it
@@ -474,7 +476,7 @@ def test_verdicts_lead_with_the_gift_shop_flag(home):
     t = text(section(home, "verdicts"))
     assert "Earnings that look too high get flagged." in t
     assert ("This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, "
-            "we flag anything over 50%, because the earnings may be overstated. Here Equanta holds the On paper score to 50 "
+            "we flag anything over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 "
             "and shows the 90 it would have had. First thing to ask the seller for: the tax returns.") in t
     assert "Labels sort listings. They don't tell you to buy." in t
     assert "(business only; lenders also look at you)" in t

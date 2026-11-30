@@ -753,6 +753,17 @@ def test_settings_follow_a_changed_config():
     assert '<dd class="v">No</dd>' in kv(out, "Counted in DSCR") and "81 and up" in t
 
 
+def test_the_seller_note_sentence_follows_the_config_value():
+    for on in (True, False):
+        cfg = replace(DEFAULT, seller_note=replace(DEFAULT.seller_note, include_in_dscr=on))
+        row = text(kv(settings_page(cfg), "Counted in DSCR"))
+        assert "The original spec left the note out." in row
+        if on:
+            assert "now counts it once its standby period ends" in row and "still leaves it out" not in row
+        else:
+            assert "still leaves it out" in row and "now counts" not in row
+
+
 def test_settings_weights_come_from_config_and_add_up():
     out = settings_page()
     box = acc(out, "Weights")

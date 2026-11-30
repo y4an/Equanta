@@ -295,7 +295,7 @@ def _verdicts() -> str:
     <div class="group">
       <h2 id="verdicts-h">Earnings that look too high get flagged.</h2>
       <div class="grid cols2 vhead">
-        <p class="cols2__a">This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, we flag anything over 50%, because the earnings may be overstated. Here Equanta holds the On paper score to 50 and shows the 90 it would have had. First thing to ask the seller for: the tax returns.</p>
+        <p class="cols2__a">This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, we flag anything over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 and shows the 90 it would have had. First thing to ask the seller for: the tax returns.</p>
         <p class="cols2__b">Every listing also gets one plain label, so you can see at a glance where to spend your time. Labels sort listings. They don't tell you to buy. Each one comes with a short memo: the numbers, the red flags and what to ask the seller.</p>
       </div>
       <ul class="vlabels mo-lt__type" data-moment="liquid-type" data-moment-opts='{{"strength": 0.8}}'>{rows}</ul>
@@ -315,7 +315,7 @@ def _verdicts() -> str:
                 <p class="flagbox__h"><span>Red flags</span><span class="flagbox__n">2 flags</span></p>
                 <p class="flagbox__sub">Check each one with the seller before going further.</p>
                 <ul>
-                  <li><span class="flagbox__ic">⚠</span>The owner's earnings (SDE) are 57% of revenue (over 50%; default limit), so the price multiple and loan cover (DSCR) may be inflated; On paper capped at 50</li>
+                  <li><span class="flagbox__ic">⚠</span>The owner's earnings (SDE) are 57% of revenue (over 50%; default limit), so the price multiple and loan cover (DSCR) may be inflated; scores capped at 50</li>
                   <li><span class="flagbox__ic">⚠</span>Only 2 years in business (under 3)</li>
                 </ul>
               </div>
