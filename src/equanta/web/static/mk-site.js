@@ -41,6 +41,9 @@ function enter() {
   const done = () => hero.classList.add('is-entered');
   if (!html.classList.contains('m-enter') || reduced() || !h1) return done();
   if (html.classList.contains('m-enter-done')) return done();   // too late: CSS has already shown it
+  // coming back from the early-access form: no entrance, so the words don't slide 12px after the page has
+  // scrolled the thank-you to just below the bar
+  if (location.hash.startsWith('#access-')) return done();
   const original = h1.innerHTML;
   const text = h1.textContent;
   const words = text.trim().split(/\s+/);

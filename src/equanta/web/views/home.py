@@ -388,5 +388,5 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
 {_moment(top, cfg) if top else ""}
 {_assumptions(cfg)}
 {_statement(len(results), len(shortlist))}"""
-    return page("what changed in your saved businesses", "home", body,
+    return page("What changed in your saved businesses", "home", body,
                 nonce=nonce, csrf=csrf, account=account, tag=tag)

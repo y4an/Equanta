@@ -1302,8 +1302,10 @@ class _Site:
 
     # --- sign-in ---
 
-    def _signin_out(self, req: _Req, error: str = "", status: int = 200) -> _Out:
-        page = self.views.signin.render(error=error, google=self.auth.google_enabled, csrf=req.csrf, nonce=req.nonce)
+    def _signin_out(self, req: _Req, error: str = "", status: int = 200, email: str = "") -> _Out:
+        # `email` is what was typed in the email field (never the password); the page escapes it
+        page = self.views.signin.render(error=error, google=self.auth.google_enabled, email=email,
+                                        csrf=req.csrf, nonce=req.nonce)
         return self.html(page, status)
 
     def signin_page(self, req: _Req) -> _Out:
@@ -1315,18 +1317,18 @@ class _Site:
         # fixed words only: the flag picks a message, nothing from the address reaches the page
         return self._signin_out(req, SESSION_ENDED if req.query().get("expired") == "1" else "")
 
-    def _finish_signin(self, req: _Req, s: Session | None, error: str, keep: bool) -> _Out:
+    def _finish_signin(self, req: _Req, s: Session | None, error: str, keep: bool, email: str = "") -> _Out:
         # Counted as sign_in_failed: a wrong password or a Google code that did not work (401), and an account
         # that may not use the site (403). Not counted: a lockout (429), bad input (400: an over-long email, a
         # callback with no code or no verifier cookie) and a CSRF refusal (403 before this runs). Those are not
         # a person failing to sign in, and counting a lockout would let one script fill the number.
         if s is None:
             self.counters.add("sign_in_failed")
-            return self._signin_out(req, error, 401)
+            return self._signin_out(req, error, 401, email)
         if not self.is_allowed(s.user_id, s.email):
             self.counters.add("sign_in_failed")
             self.auth.sign_out(s.access_token)
-            return self._signin_out(req, NOT_ALLOWED, 403)
+            return self._signin_out(req, NOT_ALLOWED, 403, email)
         self.counters.add("sign_in_ok")
         self._set_session(req, s, login=True, keep=keep)
         return self.redirect(self._landing(req))
@@ -1372,7 +1374,7 @@ class _Site:
         wait, stamp = self.limiter.attempt(limits)
         if wait:  # locked: the password is not even checked
             minutes = max(1, math.ceil(wait / SECONDS_PER_MINUTE))
-            return self._signin_out(req, f"Too many tries. Wait {plural(minutes, 'minute')} and try again.", 429)
+            return self._signin_out(req, f"Too many tries. Wait {plural(minutes, 'minute')} and try again.", 429, email)
         try:
             s = self.auth.password(email, form.get("password", ""))
         except BaseException:  # an outage is not a wrong password
@@ -1381,7 +1383,7 @@ class _Site:
         if s is not None:  # right: the try does not count, and the owner's own typos are forgiven
             self.limiter.refund([pair, by_address, by_email], stamp)
             self.limiter.cleared(pair)
-        return self._finish_signin(req, s, BAD_SIGNIN, req.keep_choice())
+        return self._finish_signin(req, s, BAD_SIGNIN, req.keep_choice(), email)
 
     def google_start(self, req: _Req) -> _Out:
         try:
