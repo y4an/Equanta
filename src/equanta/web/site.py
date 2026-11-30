@@ -40,6 +40,7 @@ from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyA
                            MemoryEarlyAccess, tag_ok, unsubscribe_key)
 from .keys import KeyStore, hash_key, is_key_id, key_id, new_key
 from .counters import MemoryCounterStore, SiteCounters, since_day, summarize
+from .failure import failure_text
 from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
 from .views.layout import MARK, STATEMENT, bare
@@ -216,9 +217,12 @@ def _unsub_path(path: str) -> bool:
     return path == "/unsubscribe" or path.startswith("/unsubscribe/")
 
 
+_QUERY_SECRET_PATHS = ("/connect/mac", "/auth/callback")  # their address holds a one-time value (state, code)
+
+
 def _private_address(path: str) -> bool:
     # addresses that hold a private code, so no page-view counter may see them
-    return _unsub_path(path) or path == "/connect/mac" or path == "/auth/callback"
+    return _unsub_path(path) or path in _QUERY_SECRET_PATHS
 
 
 def _today() -> str:
@@ -232,15 +236,7 @@ class _RealViews:
         return importlib.import_module(f"equanta.web.views.{name}")
 
 
-def _failure(exc: BaseException) -> str:
-    # what may be logged about a store error: its type, and a database status and code (never its text)
-    parts = [type(exc).__name__]
-    status, code = getattr(exc, "status", None), getattr(exc, "code", None)
-    if isinstance(status, int) and not isinstance(status, bool):
-        parts.append(f"status {status}")
-    if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_]{1,20}", code):
-        parts.append(f"code {code}")
-    return " ".join(parts)
+_failure = failure_text  # what may be logged about a store error: its type, and a database status and code
 
 
 def _stamp(seconds: float) -> str:
@@ -647,6 +643,13 @@ class _Site:
             out = _Out(500, SERVER_ERROR.encode(), "text/plain; charset=utf-8")
         if out.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             self.counters.add("error_5xx")
+        if req.path in _QUERY_SECRET_PATHS and req.environ.get("QUERY_STRING") and not out.referrer:
+            # A later page must not learn ?port=..&state=.. or ?code=.. from the referrer (document.referrer).
+            # (The approve reply is a POST: its address has no query, so it keeps the site's own policy.)
+            # "origin" gives only the site's address. "no-referrer" would be stricter but makes Chrome send
+            # Origin: null on a same-origin form post, and the forms on these pages (sign-in retry, Approve) would
+            # be refused.
+            out.referrer = "origin"
         self._count_page_view(req, out)
         body = b"" if req.method == "HEAD" else out.body
         headers = [
@@ -969,7 +972,7 @@ class _Site:
             return out
         key = self.unsub_key(email)
         try:
-            self._keep_sign_up(email, key)
+            stored = self._keep_sign_up(email, key)
         except EarlyAccessFull:  # at the size cap: nothing is stored
             _LOG.warning("early access list is full")
             self.early_limiter.refund(keys, stamp)
@@ -978,11 +981,13 @@ class _Site:
             _LOG.warning("early access store failed: %s", _failure(exc))
             self.early_limiter.refund(keys, stamp)
             return self._marketing(req, error=EARLY_DOWN, status=502)
-        self.counters.add("early_access_signup")
+        if stored:  # a repeat address or an unsubscribed one is not a new sign-up
+            self.counters.add("early_access_signup")
         return self.redirect("/?requested=1")
 
-    def _keep_sign_up(self, email: str, key: str) -> None:
+    def _keep_sign_up(self, email: str, key: str) -> bool:
         """Store the sign-up unless this key is on do_not_email. The visitor sees the same page either way.
+        Returns True only when a new row was stored and kept (not a repeat, not an unsubscribed address).
 
         A listed address keeps nothing, but it does real store work of the same kinds as a new one (on
         Supabase, three reads and a write each), so the reply time does not say who unsubscribed: look
@@ -1000,10 +1005,12 @@ class _Site:
                 self.early_access.remove_key(key)
             if self.early_access.full():
                 raise EarlyAccessFull()
-            return
-        self.early_access.add(email, when, key)  # a repeat is quietly a success
+            return False
+        added = self.early_access.add(email, when, key)  # a repeat is quietly a success
         if self.do_not_email.has(key):
             self.early_access.remove_key(key)
+            return False
+        return bool(added)
 
     def unsub_key(self, email: str) -> str:
         return unsubscribe_key(self.secret, email)
@@ -1124,6 +1131,10 @@ class _Site:
         return self._signin_out(req)
 
     def _finish_signin(self, req: _Req, s: Session | None, error: str) -> _Out:
+        # Counted as sign_in_failed: a wrong password or a Google code that did not work (401), and an account
+        # that may not use the site (403). Not counted: a lockout (429), bad input (400: an over-long email, a
+        # callback with no code or no verifier cookie) and a CSRF refusal (403 before this runs). Those are not
+        # a person failing to sign in, and counting a lockout would let one script fill the number.
         if s is None:
             self.counters.add("sign_in_failed")
             return self._signin_out(req, error, 401)

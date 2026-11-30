@@ -160,6 +160,8 @@ class Browser:
         """
         if self.page is not None and re.search(r'<meta\s+name="referrer"\s+content="no-referrer"', self.page.body):
             return "null"
+        if self.page is not None and self.page.header("Referrer-Policy") == "no-referrer":  # the header does the same
+            return "null"
         return self.origin
 
     def request(self, method, path, form=None, *, raw=None, ctype=FORM, headers=None, drop=(), query=""):
