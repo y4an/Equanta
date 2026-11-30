@@ -144,6 +144,20 @@ class StressSettings:
 
 
 @dataclass(frozen=True)
+class SbaSettings:
+    """SBA 7(a) rules shown as notes. Display only; nothing here changes a score."""
+
+    sop: str  # which SBA rulebook edition, e.g. "50 10 8.1"
+    effective: datetime.date  # when that edition took effect
+    min_equity_injection: float  # least cash the buyer puts in, share of project cost
+    min_dscr: float  # least historical debt coverage for buying a business
+    qoe_price_threshold: float  # price at or above which a quality of earnings report is required
+    appraisal_price_threshold: float  # price above which an independent appraisal is required
+    max_term_years_business: float  # longest loan term for the business part of a purchase
+    seller_consultant_max_months: int  # longest the seller may consult after the sale
+
+
+@dataclass(frozen=True)
 class VerdictSettings:
     """Score cut-offs for the action verdict."""
 
@@ -179,6 +193,7 @@ class Config:
     online: "OnlineSettings"
     site: "SiteSettings"
     usage: "UsageSettings"
+    sba: SbaSettings
 
 
 @dataclass(frozen=True)
@@ -409,7 +424,33 @@ def parse_config(data: dict) -> Config:
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
+        _sba(data),
     )
+
+
+def _sba(data: dict) -> SbaSettings:
+    t = _table(data, "sba")
+    for key in SbaSettings.__dataclass_fields__:
+        if key not in t:
+            raise ConfigError(f"missing sba.{key}")
+    sop, eff = t["sop"], t["effective"]
+    if not (isinstance(sop, str) and sop.strip()):
+        raise ConfigError("sba.sop must be text like \"50 10 8.1\"")
+    if not isinstance(eff, datetime.date) or isinstance(eff, datetime.datetime):
+        raise ConfigError("sba.effective must be a date like 2026-10-01")
+    for key in ("min_equity_injection", "min_dscr", "qoe_price_threshold", "appraisal_price_threshold",
+                "max_term_years_business"):
+        if not _is_number(t[key]) or t[key] <= 0:
+            raise ConfigError(f"sba.{key} must be a number above 0")
+    if t["min_equity_injection"] > 1:
+        raise ConfigError("sba.min_equity_injection must be a share between 0 and 1")
+    months = t["seller_consultant_max_months"]
+    if not (isinstance(months, int) and not isinstance(months, bool) and months > 0):
+        raise ConfigError("sba.seller_consultant_max_months must be a whole number above 0")
+    if t["appraisal_price_threshold"] >= t["qoe_price_threshold"]:
+        raise ConfigError("sba.appraisal_price_threshold must be below sba.qoe_price_threshold")
+    return SbaSettings(sop.strip(), eff, t["min_equity_injection"], t["min_dscr"], t["qoe_price_threshold"],
+                       t["appraisal_price_threshold"], t["max_term_years_business"], months)
 
 
 def _usage(data: dict) -> UsageSettings:

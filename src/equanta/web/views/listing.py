@@ -17,6 +17,7 @@ from ...page import FIELD_NAMES
 from ...portfolio import STATUSES, safe_url
 from ...ratings import NOT_RATED, footnote
 from ...report import dscr_text, money
+from ...sba import sba_footer, sba_notes
 from ...research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from ...stress import stress_cell, stress_sentence
 from ...verdict import verdict, verdict_sources
@@ -170,6 +171,15 @@ def _flags(r: ScoreResult) -> str:
     lis = "".join(f'<li>{icon("alert")}<span>{e(f)}</span></li>' for f in flags)
     return (f'<section class="flagbox" aria-labelledby="rf"><h2 id="rf">Red flags <span class="tag">{plural(len(flags), "flag")}</span></h2>'
             f'<p class="small">Check each one with the seller before going further.</p><ul>{lis}</ul></section>')
+
+
+def _sba(r: ScoreResult, cfg: Config) -> str:
+    # display only: plain checks against SBA 7(a) rules, never scored
+    marks = {"ok": icon("check"), "check": icon("alert"), "info": ""}
+    lis = "".join(f'<li>{marks[n.kind]}<span>{e(n.text)}</span></li>' for n in sba_notes(r, cfg))
+    return (f'<section class="card" aria-labelledby="sba"><h2 id="sba">SBA 7(a) notes</h2>'
+            f'<p class="small muted">If you finance this with an SBA 7(a) loan. Display only; it never changes a score.</p>'
+            f'<ul class="small">{lis}</ul><p class="small muted">{e(sba_footer(cfg))}</p></section>')
 
 
 # --- accordions -------------------------------------------------------------------------
@@ -473,6 +483,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
     <div>
       {glance_html}
       {_flags(r)}
+      {_sba(r, cfg)}
       {_numbers(r)}
       {_why(r, cfg, numbers)}
       {_research(r, numbers)}

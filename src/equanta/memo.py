@@ -10,6 +10,7 @@ from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
 from .ratings import footnote
+from .sba import sba_footer, sba_notes
 from .stress import stress_cell, stress_sentence
 from .verdict import verdict, verdict_sources
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
@@ -113,6 +114,15 @@ def _stress_line(result: ScoreResult, cfg: Config) -> list[str]:
     # plain-words line under the metrics table (SDE cushion, display only)
     s = stress_sentence(result.metrics, cfg)
     return ["", f"{s} (SDE cushion; display only, not scored)"] if s else []
+
+
+def _sba_lines(result: ScoreResult, cfg: Config) -> list[str]:
+    # display only: plain checks against SBA 7(a) rules, never scored
+    marks = {"ok": "✓ ", "check": "! ", "info": ""}
+    lines = ["", "## SBA 7(a) notes", "",
+             "If you finance this with an SBA 7(a) loan. Display only; it never changes a score.", ""]
+    lines += [f"- {marks[n.kind]}{md(n.text)}" for n in sba_notes(result, cfg)]
+    return [*lines, "", f"_{md(sba_footer(cfg))}_"]
 
 
 def _score_rows(result: ScoreResult) -> list[str]:
@@ -277,6 +287,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         "",
         *_score_rows(result),
         *factor_part,
+        *_sba_lines(result, cfg),
         "",
         "## Red flags to verify",
         "",

@@ -829,7 +829,7 @@ def test_a_setting_note_does_not_repeat_the_description():
             assert not (w and w <= d), (name, desc, sentence)  # a sentence that says more may stay
     row = kv(out, "Cash down")
     assert row.count("paid in cash") == 1 and "Share of the price paid in cash." in row
-    assert "SBA 7(a) minimum equity injection is 10% (SOP 50 10 8)" in row and "Your choice" in row
+    assert "SBA 7(a) minimum equity injection is 10% of total project cost (SOP 50 10 8.1" in row and "Your choice" in row
     row = kv(out, "Years in business flag")
     assert row.count("Fewer years in business is a risk flag") == 1 and "From the spec" in row
     assert "srcnote" not in kv(out, "Years in business flag")  # nothing new to add beyond the tag
@@ -967,3 +967,19 @@ def test_rate_column_is_headed_rate_used():
     out = settings_page()
     assert "Spread over prime" in out
     assert '<th class="r">Rate used</th>' in out and "Rate today" not in out
+
+
+# --- SBA 7(a) notes -----------------------------------------------------------------------------------------
+
+def test_listing_page_has_sba_notes():
+    from equanta.sba import sba_footer, sba_notes
+    fields = {"name": "Big Co", "asking_price": "3500000", "revenue": "4000000", "sde": "1200000",
+              "industry": "HVAC", "years_in_business": "12", "reason_for_sale": "retiring"}
+    r = build([(fields, {})])[0]
+    html = listing.render(1, 1, r, DEFAULT, TODAY, **KW)
+    sec = text(section(html, "SBA 7(a) notes"))
+    assert "A quality of earnings report will be required" in sec
+    assert "An independent appraisal will be required" in sec
+    assert sba_footer(DEFAULT) in sec
+    for n in sba_notes(r, DEFAULT):
+        assert n.text in sec

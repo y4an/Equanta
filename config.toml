@@ -3,15 +3,22 @@
 # marks values with no outside source that the owner has reviewed and
 # confirmed; "ASSUMPTION" marks anything not yet confirmed; "FROM THE SPEC"
 # marks values taken from the original v0.1 screening spec.
+# SBA rules cited below: SOP 50 10 8.1 (effective 2026-10-01), Appendix 15
+# "7(a) Changes of Ownership" and Appendix 18 (interest rates).
 # Last researched: 2026-11-26.
 
 [assumptions]
 down_payment = 0.20       # share of price paid in cash. SBA 7(a) minimum
-                          # equity injection is 10% (SOP 50 10 8); 20% is
+                          # equity injection is 10% of total project cost
+                          # (SOP 50 10 8.1, Appendix 15, Equity Requirements); it cannot
+                          # be reduced for an initial acquisition. 20% is
                           # your more conservative choice.
 term_years = 10           # SBA 7(a) business acquisition max is 10 years
-dscr_threshold = 1.25     # red flag below this. SBA minimum is 1.15
-                          # (1.10 for small loans); lenders often want 1.25+
+                          # (SOP 50 10 8.1, Appendix 15, Loan Maturities)
+dscr_threshold = 1.25     # red flag below this. SBA minimum for an Initial Acquisition
+                          # or Owner Buyout is 1.25 (SOP 50 10 8.1, Appendix 15, Credit
+                          # Standards; 1.15 is for Business Expansion only). No lower
+                          # standard applies to small loans buying a business
 
 [loan_rate]
 mode = "prime_plus"       # "prime_plus" (tiered by loan size) or "fixed". The default
@@ -20,11 +27,16 @@ fixed_rate = 0.10         # FROM THE SPEC: the original v0.1 screening spec.
                           # Used when mode = "fixed"
 prime_rate = 0.07         # WSJ prime, 7.00% since 2026-09-17. Verify often.
 prime_checked = 2026-11-26  # when prime_rate was last verified; shown in
-                            # every memo so a stale rate is easy to spot
+                            # every memo so a stale rate is easy to spot. Rate
+                            # checked: 7.00%, Federal Reserve H.15 series DPRIME,
+                            # 2026-11-23. SBA reads prime on the first business day
+                            # of the month the application arrives (SOP 50 10 8.1,
+                            # Appendix 18)
 
 # Spread over prime by bank loan size. These are prime plus the highest SBA 7(a)
-# variable-rate spreads; a lender's quote may be lower or higher. Checked
-# 2026-11-26 via NerdWallet / Lendio summaries of SBA caps. Tiers are
+# variable-rate spreads; a lender's quote may be lower or higher. Source: SBA
+# SOP 50 10 8.1, Appendix 18 (General Policy on Interest Rates), the same table as
+# on SBA's 7(a) terms page; checked 2026-11-30. Tiers are
 # checked in order; the first with loan <= up_to wins.
 [[loan_rate.tiers]]
 up_to = 50000
@@ -43,8 +55,10 @@ spread = 0.03
 annual_rate = 0.07        # OWNER'S CHOICE (2026-11-26). Seller notes are
                           # negotiated; use the real terms per deal
 term_years = 7            # OWNER'S CHOICE (2026-11-26)
-standby_years = 2         # lenders typically require 24-36 months of no
-                          # payments on non-equity seller notes
+standby_years = 2         # ASSUMPTION: a lender practice, not an SBA rule. SOP 50 10 8.1
+                          # (Appendix 15, Source of Equity Injections) counts a seller
+                          # note as equity only on full standby for the term of the
+                          # 7(a) loan, so a 2-year standby does not make it equity
 include_in_dscr = true    # OWNER'S CHOICE (2026-11-26): the v0.1 spec left the note out
                           # (false); v0.2 counts it. true: DSCR counts the note's
                           # payments (after standby). Memo also shows bank-only DSCR.
@@ -144,6 +158,26 @@ max_points = 5            # most points per list
 concern_below = 0.15      # a cushion under 15% is worth checking: a small
                           # miss in the seller's SDE would break the loan
 good_at = 0.30            # a cushion of 30% or more is a plus
+
+[sba]                     # SBA 7(a) rules behind the "SBA 7(a) notes" in each memo and listing page.
+                          # Shown only; they never change a score or add a red flag. Source: SBA SOP
+                          # 50 10 8.1, "Lender and Development Company Loan Programs", checked
+                          # 2026-11-30. Appendix 15 ("7(a) Changes of Ownership") governs a purchase
+sop = "50 10 8.1"         # the SBA rulebook edition these notes follow (SBA SOP numbering)
+effective = 2026-10-01    # SBA SOP 50 10 8.1 effective date (from its summary page)
+min_equity_injection = 0.10  # SBA: 10% of total project cost, cannot be reduced for an initial
+                          # acquisition (SOP 50 10 8.1, Appendix 15, Equity Requirements)
+min_dscr = 1.25           # SBA: historical DSCR of 1.25 for an Initial Acquisition or Owner Buyout
+                          # (SOP 50 10 8.1, Appendix 15, Credit Standards, Underwriting)
+qoe_price_threshold = 3000000  # SBA: a quality of earnings report is required at a business price of
+                          # $3 million or more (SOP 50 10 8.1, Appendix 15, Financial Due Diligence)
+appraisal_price_threshold = 350000  # SBA: above a $350,000 business price an independent valuation is
+                          # required; at or below it the lender may do its own (SOP 50 10 8.1,
+                          # Appendix 15, Business Valuation Requirements)
+max_term_years_business = 10  # SBA: a change of ownership must not amortize over 10 years, except the
+                          # real estate part (SOP 50 10 8.1, Appendix 15, Loan Maturities)
+seller_consultant_max_months = 24  # SBA: an outgoing seller may consult for up to 24 months in total
+                          # (SOP 50 10 8.1, Appendix 15, A.1)
 
 [verdict]                 # the action label on each listing. All ASSUMPTION
 move_at = 75              # Strong on paper: score at or above this (and clean)
