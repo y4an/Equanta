@@ -252,7 +252,8 @@ def test_site_settings_loaded():
         assert (s.early_access_max_per_window_total, s.early_access_max_rows) == (200, 20000)
         assert (s.early_access_local_max_chars, s.ipv6_prefix_bits) == (64, 64)
         assert (s.early_access_email_max_chars, s.early_access_page_rows) == (254, 1000)
-        assert s.contact_email == "hello@equanta.example"
+        # the shipped config has the owner's address; the frozen spec keeps its placeholder
+        assert s.contact_email == ("hello@equanta.example" if cfg is SPEC else "ayaan@equanta.co")
         assert (s.unsubscribe_max_per_window, s.unsubscribe_window_seconds) == (120, 3600)
         assert s.postal_address == ""  # blank until the owner supplies one: nothing can be sent
 
