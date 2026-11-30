@@ -209,7 +209,7 @@ class Browser:
 
     def follow(self, resp):
         """GET the page a redirect points to, query string and all."""
-        path, _, query = resp.location.partition("?")
+        path, _, query = resp.location.partition("#")[0].partition("?")  # a browser keeps the #part to itself
         return self.get(path, query=query)
 
     def post(self, path, form=None, csrf="auto", **kw):
@@ -222,7 +222,7 @@ class Browser:
 
     def token(self):
         # the csrf value a page would put in its forms
-        for path in ("/settings", "/signin"):
+        for path in ("/signin", "/settings"):  # the sign-in page first: a signed-out visit to /settings is remembered
             r = self.get(path)
             if r.status == 200:
                 return r.csrf()
@@ -386,14 +386,14 @@ def test_refresh_failing_sends_to_signin_and_clears_cookies(env, me):
     env.clock.now += 101
     me.jar["eq_rt"] = "not-a-real-refresh-token"
     r = me.get("/portfolio")
-    assert (r.status, r.location) == (303, "/signin")
+    assert (r.status, r.location) == (303, "/signin?expired=1")  # a sign-in that ended says so
     assert "eq_at" not in me.jar and "eq_rt" not in me.jar
 
 
 def test_garbage_cookies_are_ignored(env):
     b = env.browser()
     b.jar.update({"eq_at": "bad value;<x>", "eq_rt": "../../etc"})
-    assert b.get("/portfolio").location == "/signin"
+    assert b.get("/portfolio").location == "/signin?expired=1"
 
 
 def test_signout_clears_cookies_and_revokes(env, me):
@@ -405,7 +405,7 @@ def test_signout_clears_cookies_and_revokes(env, me):
     assert env.auth.user(at) is None and env.auth.refresh(rt) is None
     # the old cookies no longer work
     me.jar.update({"eq_at": at, "eq_rt": rt})
-    assert me.get("/portfolio").location == "/signin"
+    assert me.get("/portfolio").location == "/signin?expired=1"
 
 
 def test_signout_with_expired_access_still_revokes(env, me):
@@ -1726,3 +1726,255 @@ def test_the_real_pages_follow_the_flag_end_to_end():
                 data["listings"].clear()
             body = b.get(path).body
             assert ("Claude on your Mac (the Equanta connector)" in body and "from the extension" not in body) is mac_only, (path, mac_only)
+
+
+# --- keep me signed in ---
+
+def _cookie(resp, name):
+    return next((c for c in resp.set_cookies if c.startswith(f"{name}=")), None)
+
+
+def _has_age(cookie):
+    return cookie is not None and "Max-Age=" in cookie
+
+
+AGE = f"Max-Age={DEFAULT.site.cookie_max_age_seconds}"
+
+
+def test_ticked_box_keeps_the_long_cookies(env):
+    b = env.browser()
+    r = b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
+    assert r.status == 303
+    for name in ("eq_at", "eq_rt", "eq_csrf"):
+        assert AGE in _cookie(r, name)
+    assert _cookie(r, "eq_ses").startswith("eq_ses=0;") and AGE in _cookie(r, "eq_ses")  # 0 = kept
+
+
+def test_unticked_box_gives_browser_session_cookies(env):
+    b = env.browser()
+    r = b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "0"})
+    assert r.status == 303
+    for name in ("eq_at", "eq_rt", "eq_csrf", "eq_ses"):
+        c = _cookie(r, name)
+        assert c and "Max-Age" not in c and "Expires" not in c and "HttpOnly" in c
+    assert _cookie(r, "eq_ses").startswith("eq_ses=1;")  # 1 = session only
+    assert b.get("/").status == 200
+
+
+def _raw_signin(b, body, path="/signin"):
+    """Post a raw body, as a browser sends it: a ticked box and the hidden 0 give keep=1&keep=0."""
+    return b.post(path, None, raw=f"csrf={b.token()}&{body}".encode())
+
+
+def test_a_ticked_box_sends_both_values_and_counts_as_kept(env):
+    b = env.browser()
+    r = _raw_signin(b, f"email={EMAIL}&password={PASSWORD}&keep=1&keep=0")
+    assert r.status == 303 and AGE in _cookie(r, "eq_at") and AGE in _cookie(r, "eq_rt")
+    assert _cookie(r, "eq_ses").startswith("eq_ses=0;")
+
+
+def test_an_unticked_box_sends_only_the_zero(env):
+    b = env.browser()
+    r = _raw_signin(b, f"email={EMAIL}&password={PASSWORD}&keep=0")
+    assert r.status == 303 and not _has_age(_cookie(r, "eq_at")) and _cookie(r, "eq_ses").startswith("eq_ses=1;")
+
+
+def test_google_start_reads_both_values_too(goog):
+    b = goog.browser()
+    r = _raw_signin(b, "keep=1&keep=0", "/signin/google")
+    assert r.status == 303 and _cookie(r, "eq_pkeep").startswith("eq_pkeep=1;")
+    r = _raw_signin(goog.browser(), "keep=0", "/signin/google")
+    assert _cookie(r, "eq_pkeep").startswith("eq_pkeep=0;")
+
+
+def test_no_keep_field_is_the_old_behaviour(env):
+    b = env.browser()
+    r = b.login()
+    assert AGE in _cookie(r, "eq_at") and _cookie(r, "eq_ses").startswith("eq_ses=0;")
+
+
+def test_a_later_ticked_login_replaces_the_marker(env):
+    b = env.browser()
+    b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "0"})
+    assert b.jar["eq_ses"] == "1"
+    b.post("/signout")
+    assert "eq_ses" not in b.jar
+    r = b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
+    assert AGE in _cookie(r, "eq_at") and b.jar["eq_ses"] == "0"
+
+
+def test_refresh_keeps_the_long_cookies_when_ticked(env):
+    b = env.browser()
+    b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
+    env.clock.now += 101
+    r = b.get("/portfolio")
+    assert r.status == 200
+    assert AGE in _cookie(r, "eq_at") and AGE in _cookie(r, "eq_rt")
+
+
+def test_refresh_keeps_a_session_cookie_when_unticked(env):
+    b = env.browser()
+    b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "0"})
+    old = b.jar["eq_at"]
+    env.clock.now += 101
+    r = b.get("/portfolio")
+    assert r.status == 200 and b.jar["eq_at"] != old
+    for name in ("eq_at", "eq_rt"):
+        assert _cookie(r, name) and not _has_age(_cookie(r, name))
+
+
+def test_a_refresh_with_no_marker_is_session_only(env):
+    # fail-safe: only an explicit 0 keeps the long life. A missing or odd marker never lengthens a session.
+    b = env.browser()
+    b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
+    for value in (None, "garbage", "1"):
+        if value is None:
+            b.jar.pop("eq_ses", None)
+        else:
+            b.jar["eq_ses"] = value
+        env.clock.now += 101
+        r = b.get("/portfolio")
+        assert r.status == 200 and not _has_age(_cookie(r, "eq_at")) and not _has_age(_cookie(r, "eq_rt"))
+    b.jar["eq_ses"] = "0"
+    env.clock.now += 101
+    assert AGE in _cookie(b.get("/portfolio"), "eq_at")
+
+
+def test_a_refresh_renews_the_marker_with_the_session_cookies(env):
+    b = env.browser()
+    b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
+    env.clock.now += 101
+    r = b.get("/portfolio")
+    assert _cookie(r, "eq_ses").startswith("eq_ses=0;") and AGE in _cookie(r, "eq_ses")
+
+
+def test_secure_site_marker_and_choice_cookies_are_host_locked():
+    e = Env(secure_cookies=True, auth=MemoryAuth(EMAIL, PASSWORD, user_id="alice", google_enabled=True,
+                                                 clock=Clock(), ttl_seconds=100))
+    b = e.browser()
+    r = b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "0"})
+    assert r.status == 303
+    g = e.browser()
+    g.get("/signin")
+    start = g.post("/signin/google", {"keep": "0"}, headers={"Origin": "https://site.test"})
+    assert start.status == 303
+    for name, resp in (("__Host-eq_ses", r), ("__Host-eq_pkeep", start), ("__Host-eq_pkce", start)):
+        c = _cookie(resp, name)
+        assert c, name
+        assert "; Secure" in c and "HttpOnly" in c and "Path=/" in c and "Domain" not in c
+
+
+def test_signout_clears_the_marker_too(env):
+    b = env.browser()
+    b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "0"})
+    r = b.post("/signout")
+    assert "Max-Age=0" in _cookie(r, "eq_ses") and "eq_ses" not in b.jar
+
+
+def _google_round_trip(goog, keep, extra=""):
+    b = goog.browser()
+    b.get("/signin")
+    r = b.post("/signin/google", {} if keep is None else {"keep": keep})
+    assert r.status == 303
+    path, _, query = r.location.removeprefix("http://localhost").partition("?")
+    return b, r, b.get(path, query=query + extra)
+
+
+def test_google_start_remembers_the_choice_in_a_short_cookie(goog):
+    for keep in ("1", "0"):
+        b, start, _ = _google_round_trip(goog, keep)
+        c = _cookie(start, "eq_pkeep")
+        assert c.startswith(f"eq_pkeep={keep};") and "HttpOnly" in c
+        assert f"Max-Age={DEFAULT.site.google_verifier_seconds}" in c
+
+
+def test_google_ticked_gives_long_cookies(goog):
+    b, _, done = _google_round_trip(goog, "1")
+    assert done.status == 303
+    assert AGE in _cookie(done, "eq_at") and AGE in _cookie(done, "eq_rt")
+    assert "eq_pkeep" not in b.jar and b.jar["eq_ses"] == "0"
+
+
+def test_google_unticked_gives_session_cookies(goog):
+    b, _, done = _google_round_trip(goog, "0")
+    assert done.status == 303
+    for name in ("eq_at", "eq_rt", "eq_ses"):
+        assert _cookie(done, name) and not _has_age(_cookie(done, name))
+    assert "eq_pkeep" not in b.jar  # used once
+    goog.clock.now += 101  # a refresh later stays a session cookie
+    assert not _has_age(_cookie(b.get("/portfolio"), "eq_at"))
+
+
+def test_google_without_the_choice_cookie_takes_the_shorter_life(goog):
+    # the choice cookie lives as long as the verifier; if it is missing, take the shorter lifetime
+    b = goog.browser()
+    b.get("/signin")
+    r = b.post("/signin/google", {"keep": "1"})
+    b.jar.pop("eq_pkeep")
+    path, _, query = r.location.removeprefix("http://localhost").partition("?")
+    done = b.get(path, query=query)
+    assert done.status == 303 and not _has_age(_cookie(done, "eq_at"))
+
+
+def test_google_callback_ignores_a_choice_in_the_query(goog):
+    # only the cookie counts: ?keep=1 in the address never lengthens a session
+    _, _, done = _google_round_trip(goog, "0", extra="&keep=1")
+    assert done.status == 303 and not _has_age(_cookie(done, "eq_at"))
+
+
+def test_error_page_has_a_way_back(env):
+    r = env.browser().get("/nope")
+    assert 'href="/"' in r.body
+
+
+def test_google_cancelled_says_so_and_clears_the_cookies(goog):
+    b = goog.browser()
+    b.get("/signin")
+    b.post("/signin/google", {"keep": "1"})
+    r = b.get("/auth/callback", query="error=access_denied&error_description=User+denied")
+    assert r.status == 400 and "was cancelled" in r.body and "eq_at" not in b.jar
+    assert "eq_pkce" not in b.jar and "eq_pkeep" not in b.jar
+
+
+def test_google_signup_disabled_says_the_account_is_not_set_up(goog):
+    r = goog.browser().get("/auth/callback", query="error=access_denied&error_code=signup_disabled")
+    assert r.status == 403 and "not set up to use Equanta" in r.body
+
+
+@pytest.mark.parametrize("query", [
+    "error=access_denied&error_code=bad_oauth_callback",  # an error code means it did not just get cancelled
+    "error=server_error", "error_code=flow_state_not_found",
+])
+def test_google_other_errors_say_expired_or_used(goog, query):
+    b = goog.browser()
+    b.jar["eq_pkce"] = "v" * 43
+    r = b.get("/auth/callback", query=query)
+    assert r.status == 400 and "expired or was already used" in r.body and "cancelled" not in r.body
+
+
+def test_posting_a_password_to_google_start_uses_none_of_it(goog):
+    calls = []
+    real = goog.auth.password
+    goog.auth.password = lambda *a: calls.append(a) or real(*a)
+    b = goog.browser()
+    b.get("/signin")
+    for _ in range(DEFAULT.site.signin_max_failures + 3):  # past the lockout, if it were counted
+        r = b.post("/signin/google", {"email": EMAIL, "password": "hunter2-secret", "keep": "1"})
+        assert r.status == 303 and "hunter2" not in (r.location or "") and "hunter2" not in r.body
+        assert not any("hunter2" in c for c in r.set_cookies)
+    assert calls == []
+    assert b.login().status == 303  # no wrong try was counted against this email or address
+
+
+def test_google_used_link_says_expired_or_used(goog):
+    b, _, done = _google_round_trip(goog, "1")
+    assert done.status == 303
+    b2 = goog.browser()
+    b2.jar["eq_pkce"] = "x" * 43
+    r = b2.get("/auth/callback", query="code=abc123")
+    assert r.status == 401 and "expired or was already used" in r.body
+
+
+def test_signin_failure_page_keeps_the_form_and_the_way_back(env):
+    r = env.browser().post("/signin", {"email": EMAIL, "password": "wrong", "keep": "0"})
+    assert r.status == 401 and "do not match" in r.body and "eq_at" not in r.set_cookies.__str__()

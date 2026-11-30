@@ -297,6 +297,18 @@
     if (box.classList.contains('toast')) box.classList.remove('is-on'); else box.remove();
   }));
 
+  /* ---- one send: a form in the sign-in card turns its buttons off after the first submit, so a double click sends once.
+          The delay lets the browser read which button was pressed first. The buttons come back after RETRY_MS (a stuck
+          request must not lock the page; 5 seconds is a presentation choice, not a product setting) and when the page is
+          shown again from the browser's back/forward cache. ---- */
+  const RETRY_MS = 5000;
+  $$('.signin__card form:not([data-autosubmit])').forEach((f) => {
+    const buttons = () => $$('button[type="submit"]', f);
+    const busy = (on) => buttons().forEach((b) => { b.disabled = on; if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); });
+    f.addEventListener('submit', () => { setTimeout(() => busy(true), 0); setTimeout(() => busy(false), RETRY_MS); });
+    addEventListener('pageshow', () => busy(false));
+  });
+
   /* ---- connect handoff: the form with data-autosubmit posts itself once; its button is the fallback ---- */
   $$('[data-autosubmit]').forEach((f) => { if (f.tagName === 'FORM') f.submit(); });
 

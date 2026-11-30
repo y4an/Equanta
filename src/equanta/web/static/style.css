@@ -722,6 +722,13 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .signin__or { text-align: center; font: 500 .8125rem/1 var(--mono); color: var(--g600); }
 .signin__error { border: 1px solid var(--red); background: var(--red-l); color: var(--red); border-radius: var(--r-btn); padding: 12px 14px; font-weight: 500; }
 .signin .confirm { max-width: 440px; }
+.signin .back { display: flex; width: fit-content; align-items: center; min-height: 44px; margin-bottom: var(--s2); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.signin__sub { max-width: 60ch; margin: calc(var(--s3) * -1) 0 var(--s6); }
+.signin__sub .link { text-decoration: underline; }
+.check { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.check input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.check label { cursor: pointer; font-weight: 500; line-height: 1.3; }
+.btn[aria-busy="true"] { opacity: .6; cursor: progress; pointer-events: none; }
 .signin__legal { max-width: 440px; margin-top: var(--s6); display: grid; gap: 8px; }
 .signin__legal .small { color: rgba(255, 255, 255, .9); }
 .signin__legal .big { font-size: 1.125rem; font-weight: 500; letter-spacing: -.02em; }
@@ -838,3 +845,8 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 }
 
 .bare { padding-top: 0; }
+
+/* ---------- short pages (an error or a refusal) inside the app's bar and footer ---------- */
+.errpage { padding-block: var(--s9) var(--s8); }
+.errpage h1 { font-size: clamp(2.5rem, 6vw, 4.5rem); margin-bottom: var(--s5); }
+.errpage .btn-row { margin-top: var(--s6); }

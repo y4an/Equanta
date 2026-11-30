@@ -165,8 +165,8 @@ def test_scripts_carry_the_nonce(results):
         tags = re.findall(r"<script\b[^>]*>", out)
         assert tags, name
         assert all(f'nonce="{NONCE}"' in t for t in tags), name
-        # only the boot script and app.js
-        assert sum(1 for t in tags if "src=" in t) == 1, name
+        # only the boot script, app.js and the account menu's script
+        assert sum(1 for t in tags if "src=" in t) == 2, name
 
 
 def test_no_inline_styles_or_handlers(results):
@@ -670,9 +670,9 @@ def test_portfolio_nav_marker(results):
 
 def test_signin_with_google():
     out = signin.render(csrf=CSRF, nonce=NONCE)
-    assert '<form method="post" action="/signin/google">' in out
     assert '<form method="post" action="/signin">' in out
-    assert out.count(f'<input type="hidden" name="csrf" value="{CSRF}">') == 2
+    assert 'formaction="/signin/google"' in out  # one form, so the sign-in choice reaches both buttons
+    assert out.count(f'<input type="hidden" name="csrf" value="{CSRF}">') == 1
     assert 'autocomplete="username"' in out and 'autocomplete="current-password"' in out
     assert 'type="email"' in out and 'type="password"' in out
     assert re.search(r'<label for="si-email">', out) and 'id="si-email"' in out
@@ -754,3 +754,44 @@ def test_pages_with_listings_are_the_same_in_both_screening_states(results):
     assert home.render(results, DEFAULT, TODAY, screening=False, **KW) == home.render(results, DEFAULT, TODAY, **KW)
     assert (portfolio_view.render(results, [], DEFAULT, TODAY, screening=False, **KW)
             == portfolio_view.render(results, [], DEFAULT, TODAY, **KW))
+
+
+def test_signin_keep_me_signed_in_checkbox():
+    out = signin.render(csrf=CSRF, nonce=NONCE)
+    box = re.search(r'<input[^>]*id="si-keep"[^>]*>', out).group(0)
+    assert 'type="checkbox"' in box and 'name="keep"' in box and 'value="1"' in box and " checked" in box
+    assert re.search(r'<label[^>]*for="si-keep"', out) and "Keep me signed in" in out
+    # the hidden zero comes after the box, so an unticked box still says so
+    assert out.index('id="si-keep"') < out.index('name="keep" value="0"')
+
+
+def test_signin_has_a_back_link_and_the_logo_goes_home():
+    out = signin.render(csrf=CSRF, nonce=NONCE)
+    assert re.search(r'<a class="back" href="/">.*Back to Equanta</a>', out)
+    assert out.index("Back to Equanta") < out.index("<h1")
+    assert '<a class="brand" href="/"' in out and 'href="/signin" aria-label' not in out
+
+
+def test_connect_pages_have_a_back_link():
+    from equanta.web.views import connect
+    a = connect.ask(port=1234, state="s" * 8, label="Mac", account="a@b.c", csrf=CSRF, nonce=NONCE, confirm_seconds=3)
+    h = connect.handoff(port=1234, state="s" * 8, key="k", label="Mac", csrf=CSRF, nonce=NONCE)
+    for out in (a, h):
+        assert re.search(r'<a class="back" href="/">.*Back to Equanta</a>', out)
+
+
+def test_signin_points_people_without_an_account_to_early_access():
+    out = signin.render(csrf=CSRF, nonce=NONCE)
+    assert re.search(r'<a class="link" href="/#access-hero">Request early access</a>', out)
+    assert "For early-access members." in out
+
+
+def test_back_link_has_no_arrow():
+    out = signin.render(csrf=CSRF, nonce=NONCE)
+    assert "←" not in out and "&larr;" not in out
+
+
+def test_signin_script_stops_double_sends():
+    js = (Path(__file__).parent.parent / "src/equanta/web/static/app.js").read_text()
+    assert "signin__card form" in js and "aria-busy" in js and "'submit'" in js
+    assert "RETRY_MS" in js and "pageshow" in js  # the buttons come back after a few seconds and on a cached page

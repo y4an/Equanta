@@ -7,7 +7,7 @@ input, and nowhere else.
 
 from ...report import DISCLAIMER
 from .common import e
-from .layout import MARK, STATEMENT, bare
+from .layout import BACK, MARK, STATEMENT, bare
 
 
 def _legal() -> str:
@@ -23,6 +23,7 @@ def ask(*, port: int, state: str, label: str, account: str, csrf: str, nonce: st
     token = f'<input type="hidden" name="csrf" value="{e(csrf)}">'
     body = f"""<main id="top" class="signin ground-blue on-blue">
   <div class="wrap">
+    {BACK}
     <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
     <h1>Connect this Mac to Equanta?</h1>
     <div class="win signin__card">
@@ -49,6 +50,7 @@ def handoff(*, port: int, state: str, key: str, label: str, csrf: str, nonce: st
     the button is the fallback. No csrf value goes in the form: the Mac never sees it."""
     body = f"""<main id="top" class="signin ground-blue on-blue">
   <div class="wrap">
+    {BACK}
     <a class="brand" href="/" aria-label="Equanta">{MARK}Equanta</a>
     <h1>Finishing the connection.</h1>
     <div class="win signin__card">
