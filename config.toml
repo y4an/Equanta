@@ -302,9 +302,6 @@ permissions_denied = ["accelerometer", "camera", "display-capture", "geolocation
                       "magnetometer", "microphone", "midi", "payment", "serial", "usb"]  # browser features
                           # the site switches off (Permissions-Policy). ASSUMPTION: no page uses any of them;
                           # clipboard and fullscreen are left on
-sample_seller_note_pct = 0.10  # the public /sample page shows a "what if the seller financed this share" table,
-                          # since its made-up listing has no seller note. ASSUMPTION: 10%, the share Sample Co A
-                          # carries in fixtures/sample_listings.csv; illustration only, never scored
 cookie_max_age_seconds = 2592000  # how long a sign-in cookie lasts (30 days).
                           # ASSUMPTION: a personal tool; you stay signed in for a
                           # month on one browser, then sign in again

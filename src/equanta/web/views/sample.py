@@ -7,7 +7,7 @@ comes from those functions and from the settings (config.toml), so the page cann
 the product shows.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from ...config import Config
@@ -44,6 +44,7 @@ PLAIN_NAMES = {  # the score's own part names, with the plain words first
     DEBT: "Debt safety (loan cover, DSCR)",
 }
 
+NO_NOTE = "No seller note in this listing, so bank-only cover is the same."
 NUM = ' class="sx-n"'  # right-aligns a column of figures
 
 # One question per buyer factor that has not been rated yet (words only; no figures).
@@ -64,7 +65,6 @@ class Sample:
     listing: Listing
     result: ScoreResult  # the real result, with the Full picture parts filled in
     full_total: float
-    what_if: ScoreResult | None  # same listing with a seller note, when it has none
 
 
 def whole(x: float) -> str:
@@ -78,10 +78,7 @@ def build(cfg: Config) -> Sample:
     result = score_listing(listing, cfg)
     result.factors = factor_parts(listing, result.total, cfg)  # unrated factors count as cautious
     full = result.full_total
-    what_if = None
-    if not (result.metrics.seller_financing or 0):
-        what_if = score_listing(replace(listing, seller_financing_pct=cfg.site.sample_seller_note_pct), cfg)
-    return Sample(listing, result, full, what_if)
+    return Sample(listing, result, full)
 
 
 # ---------------------------------------------------------------- pieces
@@ -200,39 +197,26 @@ def _stress(s: Sample, cfg: Config) -> str:
             + '<p class="sx-note">Display only. The cushion never changes a score and is not a red flag.</p>')
 
 
-def _what_if(s: Sample, cfg: Config) -> str:
+def _standby(s: Sample, cfg: Config) -> str:
     sn = cfg.seller_note
+    m = s.result.metrics
     intro = (f'<p>A seller note is a loan from the seller for part of the price. Banks usually want it left unpaid '
              f'for the first {sn.standby_years:g} years (a standby period), so during that time only the bank is '
              f'paid and the loan cover looks stronger. Then the note starts to be paid back, over '
              f'{sn.term_years:g} years at {sn.annual_rate:.2%}.</p>')
-    base = s.result.metrics
-    cols = [("As listed", base)]
-    if s.what_if is None:
-        lead = (f'<p>This listing includes a seller note, so the numbers below are the real ones.</p>')
-    else:
-        pct = cfg.site.sample_seller_note_pct
-        lead = (f'<p>This made-up listing has no seller note, so both columns of loan cover are the same. '
-                f'To show how a note changes the picture, the second column asks: what if the seller had '
-                f'financed {pct:.0%} of the price? That column is an illustration, not part of the listing '
-                f'or its scores.</p>')
-        cols.append((f"If the seller financed {pct:.0%}", s.what_if.metrics))
+    same = "" if m.seller_financing else f"<p>{NO_NOTE}</p>"
     items = (
-        ("Seller note", lambda m: money(m.seller_financing), ""),
-        ("Bank loan", lambda m: money(m.loan), ""),
-        ("Bank interest rate", lambda m: "n/a" if m.annual_rate is None else f"{m.annual_rate:.2%}",
-         "A smaller loan can fall in a cheaper size band."),
-        ("Bank payments per year", lambda m: money(m.annual_debt_service), ""),
-        ("Seller note payments per year, after standby", lambda m: money(m.seller_annual_debt_service), ""),
-        ("Loan cover while the note is on standby (bank only)", lambda m: ratio(m.dscr_bank_only), ""),
-        ("Loan cover once the note is being paid (DSCR)", lambda m: ratio(m.dscr),
+        ("Seller note", money(m.seller_financing), ""),
+        ("Bank loan", money(m.loan), ""),
+        ("Bank payments per year", money(m.annual_debt_service), ""),
+        ("Seller note payments per year, after standby", money(m.seller_annual_debt_service), ""),
+        ("Loan cover while the note is on standby (bank only)", ratio(m.dscr_bank_only), ""),
+        ("Loan cover once the note is being paid (DSCR)", ratio(m.dscr),
          "This is the figure the score uses." if sn.include_in_dscr else
          "The settings leave the note out of this figure."),
-        ("Earnings cushion after standby", stress_cell, ""),
     )
-    rows = [_row(name, *(f(m) for _, m in cols), why=why) for name, f, why in items]
-    table = _table("Seller note standby, bank only against every payment", ["Measure", *[c for c, _ in cols]], rows)
-    return intro + lead + table
+    rows = [_row(name, value, why=why) for name, value, why in items]
+    return intro + same + _table("Seller note standby, bank only against every payment", ["Measure", "As listed"], rows)
 
 
 def _score_rows(parts: list[ScorePart], cfg: Config, *, factor: bool) -> list[str]:
@@ -354,8 +338,8 @@ def render(*, nonce: str, cfg: Config, contact: str, analytics: str = "") -> str
       {_metrics(s, cfg)}
       <h2>Can the business cover the loan?</h2>
       {_stress(s, cfg)}
-      <h2>If the seller carries part of the price</h2>
-      {_what_if(s, cfg)}
+      <h2>Seller note and bank-only cover</h2>
+      {_standby(s, cfg)}
       <h2>The score, part by part</h2>
       {_scores(s, cfg)}
       <h2>At a glance</h2>

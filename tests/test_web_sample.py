@@ -3,14 +3,12 @@
 import csv
 import html as htmllib
 import re
-import tomllib
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 
 import pytest
 
-from conftest import DEFAULT, ROOT, SPEC
-from equanta.config import ConfigError, parse_config
+from conftest import DEFAULT, ROOT
 from equanta.ingest import parse_row, read_listings
 from equanta.report import DISCLAIMER, money, ratio
 from equanta.scoring import factor_parts, score_listing
@@ -34,7 +32,7 @@ def sample_of(row: dict) -> "sample.Sample":
     l = parse_row(1, row)
     r = score_listing(l, DEFAULT)
     r.factors = factor_parts(l, r.total, DEFAULT)
-    return sample.Sample(l, r, r.full_total, None)
+    return sample.Sample(l, r, r.full_total)
 
 
 @pytest.fixture(scope="module")
@@ -108,7 +106,7 @@ def test_is_clearly_labelled_as_made_up(shown):
 def test_has_every_section_of_a_memo(doc):
     heads = re.findall(r"<h2>([^<]+)</h2>", doc)
     assert heads == ["The listing's numbers", "Every figure and its formula", "Can the business cover the loan?",
-                     "If the seller carries part of the price", "The score, part by part", "At a glance",
+                     "Seller note and bank-only cover", "The score, part by part", "At a glance",
                      "Red flags to verify", "What to ask the seller"]
 
 
@@ -184,24 +182,24 @@ def test_both_score_tables_show_each_part_and_it_adds_up(built, doc, shown):
     assert f"Unrated, counted as {DEFAULT.factors.unrated_score:g}" in shown
 
 
-def test_standby_section_shows_bank_only_cover_and_the_what_if(built, shown):
-    base = built.result.metrics
-    alt = built.what_if.metrics
-    pct = DEFAULT.site.sample_seller_note_pct
-    assert built.listing.seller_financing_pct is None and built.what_if.listing.seller_financing_pct == pct
-    assert "has no seller note" in shown and f"financed {pct:.0%}" in shown
-    for figure in (ratio(base.dscr_bank_only), ratio(alt.dscr_bank_only), ratio(alt.dscr), money(alt.seller_financing),
-                   money(alt.loan), money(alt.seller_annual_debt_service), f"{alt.annual_rate:.2%}"):
+def test_standby_section_shows_bank_only_cover_as_listed(built, shown):
+    m = built.result.metrics
+    assert built.listing.seller_financing_pct is None and m.seller_financing == 0
+    assert "No seller note in this listing, so bank-only cover is the same." in shown
+    assert shown.count("No seller note in this listing") == 1  # said once
+    assert "hypothetical" not in shown and "what if" not in shown.lower()
+    assert ratio(m.dscr_bank_only) == ratio(m.dscr)
+    for figure in (ratio(m.dscr_bank_only), ratio(m.dscr), money(m.loan), money(m.annual_debt_service)):
         assert figure in shown, figure
-    assert alt.dscr_bank_only > base.dscr  # the standby cover really is higher
     assert f"{DEFAULT.seller_note.standby_years:g} years (a standby period)" in shown
 
 
-def test_a_listing_with_its_own_note_has_no_what_if(monkeypatch):
+def test_a_listing_with_its_own_note_does_not_say_there_is_none(monkeypatch):
     monkeypatch.setattr(sample, "SAMPLE_ROW", dict(sample.SAMPLE_ROW, seller_financing_pct="10%"))
-    assert sample.build(DEFAULT).what_if is None
+    m = sample.build(DEFAULT).result.metrics
     page = text(sample.render(nonce="n", cfg=DEFAULT, contact="a@b.co"))
-    assert "includes a seller note" in page and "If the seller financed" not in page
+    assert "No seller note in this listing" not in page
+    assert ratio(m.dscr_bank_only) in page and money(m.seller_financing) in page
 
 
 def test_red_flags_and_questions(built, doc, shown):
@@ -264,20 +262,12 @@ def test_phone_rules_exist():
     assert "overflow-x: auto" in sx and "@media (max-width: 639px)" in sx and "@media (max-width: 767px)" in sx
 
 
-# ---------------------------------------------------------------- the new setting
+# ---------------------------------------------------------------- the footer link
 
-def _data():
-    with (ROOT / "config.toml").open("rb") as f:
-        return tomllib.load(f)
-
-
-def test_the_seller_note_share_is_a_setting():
-    assert DEFAULT.site.sample_seller_note_pct == 0.10 and SPEC.site.sample_seller_note_pct == 0.10
-
-
-@pytest.mark.parametrize("bad", [0, 1, -0.1, 1.5, "10%", True, None])
-def test_the_seller_note_share_must_be_a_share(bad):
-    data = _data()
-    data["site"]["sample_seller_note_pct"] = bad
-    with pytest.raises(ConfigError, match="site.sample_seller_note_pct"):
-        parse_config(data)
+def test_footer_links_to_the_sample_memo_on_the_public_pages(site, doc):
+    from equanta.web.views.layout import footer_links
+    assert ("/sample", "Sample memo") in footer_links(False, "")
+    assert ("/sample", "Sample memo") not in footer_links(True, "")  # signed-in app pages carry no sample data
+    home = site.browser().get("/").body
+    for page in (home, doc):
+        assert '<a class="foot-link" href="/sample">Sample memo</a>' in page

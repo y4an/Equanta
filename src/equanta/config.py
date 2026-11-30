@@ -235,7 +235,6 @@ class SiteSettings:
     sitemap_paths: tuple[str, ...]  # public pages listed in sitemap.xml
     hsts_max_age_seconds: int  # how long browsers insist on https
     permissions_denied: tuple[str, ...]  # browser features switched off by Permissions-Policy
-    sample_seller_note_pct: float  # seller note share used by the /sample page's "what if" (a share, 0 to 1)
 
 
 @dataclass(frozen=True)
@@ -503,10 +502,6 @@ def _site(data: dict) -> SiteSettings:
             if blocked:  # robots.txt keeps crawlers out of these, so listing them would contradict it
                 raise ConfigError(f"site.sitemap_paths lists {blocked[0]}, which robots.txt disallows")
             v = tuple(v)
-        elif key == "sample_seller_note_pct":
-            if not (isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < 1):
-                raise ConfigError("site.sample_seller_note_pct must be a share between 0 and 1, like 0.10")
-            v = float(v)
         elif key == "permissions_denied":
             if not (isinstance(v, list) and v and all(isinstance(f, str) and _FEATURE.fullmatch(f) for f in v)
                     and len(set(v)) == len(v)):
