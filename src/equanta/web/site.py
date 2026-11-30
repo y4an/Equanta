@@ -31,6 +31,7 @@ from html import escape
 from .. import portfolio
 from ..actions import ActionError, Actions
 from ..config import Config, analytics_path_ok, is_https_origin
+from ..export import FORMULA_START, ranked_csv
 from ..portfolio import PortfolioError, to_listings
 from ..report import DISCLAIMER
 from ..scoring import score_all
@@ -83,7 +84,7 @@ _MK_FILE = re.compile(rf"mk-[a-z0-9-]+\.({'|'.join(_MK_TYPES)})")
 _LOCAL = r"[a-z0-9][a-z0-9.!#$%&'*+/=?^_`{|}~-]*"
 _LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 _EMAIL = re.compile(rf"{_LOCAL}@(?:{_LABEL}\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?")
-_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+_FORMULA_START = FORMULA_START
 
 BAD_SIGNIN = "That email and password do not match. Check them and try again."
 EMAIL_TOO_LONG = "That email address is too long."
@@ -472,6 +473,7 @@ class _Site:
             (re.compile(rf"/unsubscribe/({UNSUB_KEY.pattern})/({UNSUB_TAG.pattern})"),
              {"GET": self.unsubscribe_page, "POST": self.unsubscribe_now}, False),
             (re.compile(r"/portfolio"), {"GET": self.portfolio_page}, True),
+            (re.compile(r"/portfolio\.csv"), {"GET": self.portfolio_csv}, True),
             (re.compile(rf"/listing/{ints}"), {"GET": self.listing_page}, True),
             (re.compile(rf"/listing/{ints}/status"), {"POST": self.status}, True),
             (re.compile(rf"/listing/{ints}/remove"), {"POST": self.remove}, True),
@@ -917,6 +919,13 @@ class _Site:
     def portfolio_page(self, req: _Req) -> _Out:
         results, removed = self._snapshot(req)
         return self.html(self._portfolio_html(req, results, removed, undo_id=req.query().get("undo", "")))
+
+    def portfolio_csv(self, req: _Req) -> _Out:
+        """The signed-in user's own ranked portfolio as a spreadsheet file, in the page's order."""
+        results, _ = self._snapshot(req)
+        name = f"equanta-portfolio-{self.today()}.csv"
+        return _Out(200, ranked_csv(results, self.cfg).encode("utf-8"), "text/csv; charset=utf-8",
+                    headers=[("Content-Disposition", f'attachment; filename="{name}"')])
 
     def _portfolio_html(self, req: _Req, results, removed, undo_id: str = "", notice: str = "") -> str:
         extra = {}

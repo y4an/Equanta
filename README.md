@@ -53,6 +53,7 @@ uv run equanta restore 3                  # undo a removal
 uv run equanta list --removed             # see what you've removed
 uv run equanta open                       # your portfolio in the browser, with Remove and Undo buttons
 uv run equanta report                     # write ranked.md + memos
+uv run equanta export                     # the ranked portfolio as a CSV for Excel or Sheets
 ```
 
 - Removing a listing archives it with its status, note, research and ratings. Its ID is never reused, and `restore` brings it back.
@@ -68,11 +69,12 @@ uv run equanta report                     # write ranked.md + memos
 - `gone` marks a saved listing as no longer for sale (it keeps its rank and its history). Adding its link again clears the mark, or run `equanta gone 3 --undo`.
 - `status` keeps your own progress on a listing: `new` (the default), `contacted`, `nda` (under NDA) or `passed`, plus an optional note. `--note ""` clears the note. It shows in `list`, the memos and the page, and it never changes the score or the rank.
 - `report` writes to `~/Equanta/output/`, including `portfolio.html`: a page ranking every saved business, with each score explained. It works offline and runs no scripts. Open the link `report` prints.
+- `export` writes one CSV row per saved listing, in the same order as `list` (removed listings are left out; no-longer-listed ones stay). It goes to `<folder>/equanta-portfolio-YYYY-MM-DD.csv`; `--out FILE` picks another file and `--out -` prints it. Columns: rank, id, name, verdict, full_picture, on_paper, data_issues (yes/no), asking_price, revenue, sde, industry, years_in_business, multiple, price_to_revenue, dscr, cash_return, red_flags (a count), status, note, link, date_added. Numbers are plain (no `$` or commas), and an n/a is an empty cell. Text that starts with `=`, `+`, `-`, `@`, a tab or a return gets a leading `'`, so a spreadsheet never runs it as a formula. On the website, the portfolio page has a Download CSV link with the same file.
 - Only `http://` or `https://` links are accepted as a source. Tracking parameters such as `utm_*` (also `gclid`, `fbclid`, `mc_cid`, `mc_eid`, `_hsenc`, `_hsmi` and `mkt_tok`) and the `#part` are removed from saved links, so a link from an alert email matches the listing you already saved. Listing text is escaped in the memos, so it can't create links or HTML.
 - If another user can open the portfolio folder, Equanta warns you but doesn't change it. A folder Equanta creates is private.
 - A CSV file named like a command (`list`, `add`, ...) needs a path: `equanta ./list`.
 
-Exit codes: `0` ok, `1` empty portfolio for `report` (nothing written), `2` bad input (duplicate, unknown ID (also for `gone` and `clear`), unknown `clear` field, bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
+Exit codes: `0` ok, `1` empty portfolio for `report` or `export` (nothing written), `2` bad input (duplicate, unknown ID (also for `gone` and `clear`), unknown `clear` field, bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
 
 ## Connector: use Equanta from Claude
 
@@ -123,7 +125,7 @@ uv run equanta upload
 
 Upload needs a connection and refuses an empty local portfolio. The site takes it into an empty online portfolio. Your local file is left as it is, so keep it as a backup.
 
-While connected, these commands use the site: `list`, `status`, `gone`, `clear`, `remove`, `restore` and `open` (which opens your portfolio on the site). `add`, `import` and `report` are not available. Add listings with the Claude connector (or the Chrome extension, which needs screening on the site; see above), and see the report on the site. `list --removed` also points you to the site.
+While connected, these commands use the site: `list`, `status`, `gone`, `clear`, `remove`, `restore` and `open` (which opens your portfolio on the site). `add`, `import`, `report` and `export` are not available. Add listings with the Claude connector (or the Chrome extension, which needs screening on the site; see above), and see the report on the site; the portfolio page there has Download CSV. `list --removed` also points you to the site.
 
 Disconnect:
 

@@ -1,7 +1,7 @@
 """Command line entry point.
 
 equanta <csv>          screen a CSV (as in v0.1)
-equanta add|import|list|remove|restore|status|gone|clear|report|open   work with your saved portfolio
+equanta add|import|list|remove|restore|status|gone|clear|report|export|open   work with your saved portfolio
 equanta login|logout|upload   use the online portfolio from this Mac
 """
 
@@ -23,6 +23,7 @@ from .connection import (
     load_connection,
     save_connection,
 )
+from .export import ranked_csv
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_MARKER, MEMO_NAME, memo_filename, render_memo
 from .models import FIELDS, ScoreResult
@@ -54,11 +55,13 @@ from .verdict import verdict
 # exit codes
 OK, EMPTY, BAD_INPUT = 0, 1, 2
 
-COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "clear", "report", "open",
+COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "clear", "report", "export", "open",
             "login", "logout", "upload")
 
 ONLINE_NOT_HERE = ("This Mac uses your online portfolio. Add listings with the Chrome extension "
                    "or Claude on your Mac (the Equanta connector), and see the report on the website.")
+EXPORT_ONLINE = ("This Mac uses your online portfolio, and export reads the local file only. "
+                 "Use Download CSV on your portfolio page on the website: {site}/portfolio")
 NOT_CONNECTED = "This Mac is not connected to an online portfolio. Run `equanta login --site <address>` first."
 # said after any login that did not finish: the Mac keeps whatever it had before
 UNCHANGED = ("Your previous connection is unchanged. If the site issued a new Mac key, "
@@ -213,6 +216,15 @@ def portfolio_parser() -> argparse.ArgumentParser:
     c.add_argument("fields", nargs="+", metavar="FIELD", help=f"one or more of: {', '.join(FIELDS)}")
 
     sub.add_parser("report", parents=[common], help="write the ranked table and memos")
+
+    ex = sub.add_parser("export", parents=[common], help="write the ranked portfolio as a CSV for a spreadsheet",
+                        description="One row per saved listing, in the same order as list. Removed listings "
+                        "are left out. Like report, it reads the local portfolio file only: while this Mac "
+                        "is connected to your online portfolio it is refused, and the website's "
+                        "Download CSV link (on the portfolio page) gives the same file.")
+    ex.add_argument("--out", metavar="FILE", default=None,
+                    help="where to write it, or - to print it (default: equanta-portfolio-YYYY-MM-DD.csv "
+                    "in the portfolio folder)")
 
     li = sub.add_parser("login", parents=[common], help="connect this Mac to your online portfolio",
                         description="Opens your browser to approve this Mac, then keeps the key in the "
@@ -491,6 +503,8 @@ def _online_main(args, cfg: Config, folder: Path, site: str, services: Services)
     """Commands while this Mac is connected. Nothing here touches portfolio.json."""
     if args.command in ("add", "import", "report"):
         return _fail(ONLINE_NOT_HERE)
+    if args.command == "export":
+        return _fail(EXPORT_ONLINE.format(site=site))
     if args.command == "open":
         url = f"{site}/portfolio"
         print(f"Opening {url}")
@@ -533,6 +547,20 @@ def _online_main(args, cfg: Config, folder: Path, site: str, services: Services)
     else:
         raise AssertionError(args.command)
     print(_terminal(done))
+    return OK
+
+
+def _export(args, cfg: Config, results: list[ScoreResult], folder: Path, today: str) -> int:
+    text = ranked_csv(results, cfg)
+    if args.out == "-":
+        sys.stdout.write(text)
+        return OK
+    target = args.out or folder / f"equanta-portfolio-{today}.csv"
+    try:
+        Path(target).write_text(text, encoding="utf-8")
+    except OSError as e:
+        return _fail(f"can't write {target}: {e.strerror}")
+    print(f"Wrote {len(results)} listings to {target}")
     return OK
 
 
@@ -584,6 +612,9 @@ def portfolio_main(argv: list[str], services: Services | None = None) -> int:
             print(ranked_table(results, cfg, source=str(path), ids=[r.listing.row for r in results],
                                show_status=True))
             return OK
+
+        if args.command == "export":
+            return _export(args, cfg, results, folder, today)
 
         # report
         out = folder / "output"

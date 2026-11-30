@@ -1,0 +1,57 @@
+"""The ranked portfolio as CSV text, for a spreadsheet.
+
+Pure: scored results in, text out. The caller passes results already in rank
+order (score_all), and this keeps that order. Nothing here ranks or scores.
+"""
+
+import csv
+import io
+
+from .config import Config
+from .models import ScoreResult
+from .portfolio import STATUSES
+from .verdict import verdict
+
+COLUMNS = (
+    "rank", "id", "name", "verdict", "full_picture", "on_paper", "data_issues",
+    "asking_price", "revenue", "sde", "industry", "years_in_business", "multiple",
+    "price_to_revenue", "dscr", "cash_return", "red_flags", "status", "note", "link",
+    "date_added",
+)
+
+# A spreadsheet reads a cell starting with one of these as a formula.
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def guard(text: str) -> str:
+    """Text from a listing or a user, made safe to open in a spreadsheet."""
+    return "'" + text if text.startswith(FORMULA_START) else text
+
+
+def _num(x: float | None) -> str:
+    # raw number, no $ or commas; n/a is an empty cell. These come from our own
+    # math, never from anyone's text, so they are not guarded: a negative stays a number.
+    if x is None:
+        return ""
+    return str(int(x)) if float(x).is_integer() else repr(float(x))
+
+
+def _row(rank: int, r: ScoreResult, cfg: Config) -> list[str]:
+    l, m = r.listing, r.metrics
+    return [
+        str(rank), str(l.row), guard(l.label), guard(verdict(r, cfg).label),
+        _num(r.full_total), _num(r.total), "yes" if r.has_data_issues else "no",
+        _num(l.asking_price), _num(l.revenue), _num(l.sde), guard(l.industry or ""),
+        _num(l.years_in_business), _num(m.multiple), _num(m.price_to_revenue), _num(m.dscr),
+        _num(m.cash_return), str(len(r.flags)), guard(STATUSES.get(l.status, "")),
+        guard(l.note), guard(l.source_url), guard(l.added),
+    ]
+
+
+def ranked_csv(results: list[ScoreResult], cfg: Config) -> str:
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(COLUMNS)
+    for rank, r in enumerate(results, 1):
+        writer.writerow(_row(rank, r, cfg))
+    return out.getvalue()

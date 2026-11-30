@@ -201,6 +201,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
         listing = f"""<section aria-labelledby="list-h">
   <div class="wrap">
     <h2 class="vh" id="list-h">The ranked list</h2>
+    <p><a class="btn btn--secondary" href="/portfolio.csv">{icon("dl")}Download CSV</a></p>
     {_filters(results, two)}
     <p class="count" aria-live="polite">Showing {n} of {n}</p>
     <div class="rows__head" aria-hidden="true"><span>#</span><span>Business</span><span class="c-status">Status</span><span>Full picture</span><span>On paper</span><span>Verdict</span><span class="r">{MULTIPLE_HEAD}</span><span class="r c-pr">{PRICE_SALES_HEAD}</span><span class="r">{LOAN_COVER_HEAD}</span><span class="r">Flags</span></div>
