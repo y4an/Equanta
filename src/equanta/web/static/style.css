@@ -581,6 +581,7 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 @media (max-width: 1023px) { .side { position: static; } }
 .card { border: 1px solid var(--ink); border-radius: var(--r-lg); padding: 24px; background: #fff; }
 .card h2 { font-size: 1.5rem; margin-bottom: 12px; }
+.emailbox { margin-top: 12px; padding: 16px; border: 1px solid var(--g300); border-radius: var(--r-btn); background: var(--g50); font: .9375rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .gauge { margin-top: 24px; position: relative; height: 112px; }
 .gauge .rail, .gauge i { position: absolute; top: 40px; height: 16px; }
 .gauge .rail { left: 0; right: 0; background: var(--g100); }
