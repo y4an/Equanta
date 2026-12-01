@@ -110,6 +110,22 @@ class ResearchLimits:
 
 
 @dataclass(frozen=True)
+class DossierLimits:
+    """Limits on the buyer's dossier Claude saves for a listing. Display only."""
+
+    point_max_chars: int  # one point
+    line_max_chars: int  # a verdict line, a "what it means" line, a point's working
+    cell_max_chars: int  # a table cell, column name or title
+    max_points_per_section: int
+    max_rows_per_table: int
+    max_columns: int  # per table
+    max_tables: int
+    max_deciders: int
+    max_meaning_lines: int  # per section
+    max_total_chars: int  # all the text in one dossier
+
+
+@dataclass(frozen=True)
 class OutsideSettings:
     """Figures found outside the listing: how much each kind counts, and the limits on saving them."""
 
@@ -224,6 +240,7 @@ class Config:
     export: "ExportSettings"
     chart: "ChartSettings"
     outside: OutsideSettings
+    dossier: DossierLimits
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -487,7 +504,7 @@ def parse_config(data: dict) -> Config:
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
-        _sba(data), _export(data), _chart(data), _outside(data),
+        _sba(data), _export(data), _chart(data), _outside(data), _dossier(data),
     )
 
 
@@ -507,6 +524,17 @@ def _outside(data: dict) -> OutsideSettings:
         if not (isinstance(v, int) and v > 0):
             raise ConfigError(f"outside.{key} must be a whole number above 0")
     return o
+
+
+def _dossier(data: dict) -> DossierLimits:
+    t = _table(data, "dossier")
+    vals = {}
+    for key in DossierLimits.__dataclass_fields__:
+        v = t.get(key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"dossier.{key} must be a whole number above 0")
+        vals[key] = v
+    return DossierLimits(**vals)
 
 
 def _sba(data: dict) -> SbaSettings:

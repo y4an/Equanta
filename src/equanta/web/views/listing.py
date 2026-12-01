@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 
 from ...changes import nice_date, pieces
 from ...config import Config
+from ...dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
+                        ordered_sections, tables_for)
 from ...glance import glance
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
@@ -430,6 +432,73 @@ def _research(r: ScoreResult, numbers: dict[str, int]) -> str:
     return _acc("Research", plural(len(run["findings"]), "finding"), body)
 
 
+# --- the buyer's dossier ----------------------------------------------------------------------
+
+# the class for each label and answer, written out so the stylesheet check can see them
+LABEL_CLASS = {"reported": "dlabel--reported", "derived": "dlabel--derived", "estimate": "dlabel--estimate",
+               "benchmark": "dlabel--benchmark", "assumption": "dlabel--assumption"}
+ANSWER_CLASS = {"buy": "dverdict--buy", "buy_if": "dverdict--buy_if",
+                "turnaround_only": "dverdict--turnaround_only", "pass": "dverdict--pass"}
+
+
+def _dossier_links(sources) -> str:
+    links = "".join(_link(s["url"], s["title"]) for s in sources if safe_url(s["url"]))
+    return f'<div class="find__links">{links}</div>' if links else ""
+
+
+def _dossier_table(tb: dict) -> str:
+    head = "".join(f'<th scope="col">{e(c)}</th>' for c in tb["columns"])
+    rows = "".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in row) + "</tr>" for row in tb["rows"])
+    return (f'<div class="dtable"><p class="subh">{e(tb["title"])}</p>'
+            f'<div class="tblwrap" tabindex="0" role="region" aria-label="{e(tb["title"])}, scrolls sideways">'
+            f'<table class="tbl dtbl"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
+            f'{_dossier_links(tb["sources"])}</div>')
+
+
+def _dossier_point(p: dict) -> str:
+    chip = (f'<span class="chip chip--src dlabel {LABEL_CLASS[p["label"]]}">{e(LABEL_WORDS[p["label"]])}</span>'
+            if p["label"] else "")
+    work = f'<p class="small muted">Working: {e(p["note"])}</p>' if p.get("note") else ""
+    return (f'<li class="find">{chip}<p>{e(p["text"])}</p>{work}{_dossier_links(p["sources"])}</li>')
+
+
+def _dossier_section(s: dict, tables: list[dict]) -> str:
+    meaning = "".join(f"<li>{e(m)}</li>" for m in s["buyer_meaning"])
+    points = "".join(_dossier_point(p) for p in s["points"])
+    n = len(s["points"])
+    return (f'<div class="dsec"><h3>{e(s["title"])}</h3>'
+            f'<div class="dmean"><p class="label">{e(MEANING_HEADING)}</p><ul>{meaning}</ul></div>'
+            f'<details class="dtog"><summary>The evidence<span class="tag">{plural(n, "point")}</span>'
+            f'<span class="chev">{icon("chev")}</span></summary>'
+            f'<div class="dtog__body"><ul class="dpoints">{points}</ul>'
+            f'{"".join(_dossier_table(tb) for tb in tables)}</div></details></div>')
+
+
+def _dossier(r: ScoreResult) -> str:
+    # saved by Claude from public sources; display only, never scored. Verdict first, sections folded.
+    d = r.listing.dossier
+    if not d:
+        return ""
+    v = d["verdict"]
+    meta = [f"Saved {e(nice_date(d['date']))}", e(one_line_summary(d))]
+    if d.get("brand"):
+        meta.append(f"Brand researched: {e(d['brand'])}")
+    deciders = "".join(f"<li>{e(x)}</li>" for x in v["deciders"])
+    card = (f'<div class="dverdict {ANSWER_CLASS[v["answer"]]}">'
+            f'<p class="label">Would we buy it?</p>'
+            f'<p class="dverdict__ans">{e(ANSWERS[v["answer"]])}</p>'
+            f'<p class="dverdict__sum">{e(v["summary"])}</p>'
+            f'<p class="dverdict__price"><b>Price.</b> {e(v["price_note"])}</p>'
+            f'<p class="label mt-12">The things that decide it</p><ol class="dverdict__list">{deciders}</ol></div>')
+    sections = "".join(_dossier_section(s, tables_for(d, s["key"])) for s in ordered_sections(d))
+    loose = "".join(_dossier_table(tb) for tb in tables_for(d, None))
+    return (f'<section class="card mt-24 dossier" aria-labelledby="bd"><h2 id="bd">Buyer\'s dossier</h2>'
+            f'<p class="measure">{e(DOSSIER_HEADER)}</p>'
+            f'<p class="small muted">{" · ".join(meta)}</p>{card}{sections}{loose}'
+            '<p class="small muted mt-12">Display only; it never changes a score, a rank or a red flag. '
+            'Ratings and outside figures do.</p></section>')
+
+
 # --- changes and the price line ------------------------------------------------------
 
 def _price_points(r: ScoreResult) -> list[tuple[str, float]]:
@@ -602,6 +671,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
   <div class="wrap cols">
     <div>
       {glance_html}
+      {_dossier(r)}
       {_flags(r)}
       {_haircut(r, cfg)}
       {_questions(r)}

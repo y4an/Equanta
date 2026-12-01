@@ -53,6 +53,10 @@ carries a kind (reported, derived, estimate, benchmark), a source link and the e
 Equanta labels it, weighs it by kind and age, and caps the scores when price, revenue or SDE rests on \
 an estimate or benchmark. Never invent or compute a figure. Never include personal data about people.
 
+Buyer's dossier: after a deep dive, save the buyer's dossier (save_dossier): a verdict (would we \
+buy, at what price, the 3 things that decide it), up to 7 sections and 3 tables, each point sourced \
+and labelled. It is display only and never changes a score. Never include personal data about people.
+
 Two scores: On paper uses only the listing's own numbers. Full picture adds factor ratings \
 for a hands-off, low-risk buyer (save_ratings). Ratings need evidence: each cites the \
 listing's own link or a saved research source. Unrated factors count as cautious.
@@ -253,6 +257,32 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         """
         with guard():
             return actions().save_outside_figures(listing_id, figures)
+
+    @server.tool(
+        title="Save the buyer's dossier for an Equanta listing",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
+    )
+    def save_dossier(listing_id: int, dossier: dict) -> str:
+        """Save a buyer's dossier on a saved listing: desk research a buyer can open section by section.
+
+        Only when the user asked for the research. A new dossier replaces the old one. Display only:
+        it never changes a score, a rank or a red flag (save_ratings and save_outside_figures do).
+        dossier is {"researchers": int, "brand": optional text, "verdict": {...}, "sections": [...], "tables": [...]}.
+        - verdict: {"answer": "buy" | "buy_if" | "turnaround_only" | "pass", "summary": one line,
+          "price_note": one line (a range may be written as text), "deciders": 1 to 3 lines}.
+        - sections: each {"key", "title", "points", "buyer_meaning"}. key is one of country, competitors,
+          market, valuation, risks, questions, gaps. buyer_meaning is 1 to 5 plain lines for the buyer.
+          points are {"text": one line, "label": "reported" | "derived" | "estimate" | "benchmark" |
+          "assumption", "sources": [{"title", "url"}], "note": the working}. Every point needs an http(s)
+          source, unless it is derived or assumption: then it needs a note showing the working.
+          In questions and gaps, a point may have no label and no source.
+        - tables (up to 3): {"title", "columns": [text], "rows": [[text]], "sources": [{"title", "url"}],
+          "section": optional key of a section to show it in}. Cells are short text.
+        Never include personal details about people (no emails, phone numbers or personal profile links).
+        Desk research from public sources: say what is unverified. Label each point honestly.
+        """
+        with guard():
+            return actions().save_dossier(listing_id, dossier)
 
     @server.tool(
         title="Mark an Equanta listing as no longer listed",

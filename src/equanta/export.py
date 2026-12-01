@@ -16,7 +16,7 @@ COLUMNS = (
     "rank", "id", "name", "verdict", "full_picture", "on_paper", "data_issues",
     "asking_price", "revenue", "sde", "industry", "years_in_business", "multiple",
     "price_to_revenue", "dscr", "cash_return", "red_flags", "status", "gone", "note", "link",
-    "date_added", "figures_from",
+    "date_added", "figures_from", "dossier",
 )
 
 # Excel needs this at the start of a UTF-8 file to show non-ASCII text right.
@@ -50,6 +50,12 @@ def figures_from(r: ScoreResult) -> str:
     return "; ".join(f"{f.target}: {f.chip}" for f in r.listing.outside_used.values())
 
 
+def dossier_cell(r: ScoreResult) -> str:
+    """The dossier's verdict answer and date, e.g. "turnaround_only 2026-12-01"; blank if none."""
+    d = r.listing.dossier
+    return f"{d['verdict']['answer']} {d['date']}" if d else ""
+
+
 def _row(rank: int, r: ScoreResult, cfg: Config) -> list[str]:
     l, m = r.listing, r.metrics
     sc, ra = cfg.export.score_decimals, cfg.export.ratio_decimals
@@ -61,6 +67,7 @@ def _row(rank: int, r: ScoreResult, cfg: Config) -> list[str]:
         _num(m.cash_return, ra), str(len(r.flags)), guard(STATUSES.get(l.status, "")),
         "yes" if l.gone else "no",
         guard(l.note), guard(l.source_url), guard(l.added), guard(figures_from(r)),
+        guard(dossier_cell(r)),
     ]
 
 

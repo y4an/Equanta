@@ -44,7 +44,7 @@ def save_quick(data, findings=None, **kw):
 # --- storage -------------------------------------------------------------------
 
 def test_constants():
-    assert TOPICS == ("market", "claims", "comparables", "brand", "risks")
+    assert TOPICS == ("market", "claims", "comparables", "brand", "risks", "country", "competitors", "valuation")
     assert DEPTHS == ("quick", "deep")
 
 
@@ -78,7 +78,7 @@ def test_limits_enforced(bad, key):
 
 def test_researcher_count_limited():
     with pytest.raises(PortfolioError, match="max_researchers"):
-        set_research(one(), 1, "deep", [finding()], 5, "2026-11-27", limits=LIMITS)
+        set_research(one(), 1, "deep", [finding()], LIMITS.max_researchers + 1, "2026-11-27", limits=LIMITS)
     with pytest.raises(PortfolioError):
         set_research(one(), 1, "deep", [finding()], 0, "2026-11-27", limits=LIMITS)
 
@@ -182,7 +182,7 @@ def test_research_never_changes_score():
 
 
 def test_research_limits_from_config(tmp_path):
-    assert LIMITS.max_findings == 12 and LIMITS.max_researchers == 4
+    assert LIMITS.max_findings == 12 and LIMITS.max_researchers == 7
     bad = tmp_path / "c.toml"
     bad.write_text(CONFIG.read_text().replace("max_findings = ", "max_findings = -"))
     with pytest.raises(ConfigError, match="research.max_findings"):

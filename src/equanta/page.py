@@ -18,6 +18,8 @@ from .config import Config
 from .models import FIELD_NAMES, ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
+from .dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
+                      ordered_sections, tables_for)
 from .glance import glance
 from .verdict import MOVE, CALL, WATCH, verdict, verdict_sources
 from .ratings import RATED_FACTORS, footnote, rated_count
@@ -356,6 +358,55 @@ def _research(l, pid: int | None, numbers: dict[str, int]) -> str:
     )
 
 
+def _dossier_links(sources) -> str:
+    return "".join(f'<a href="{e(s["url"])}" rel="noopener noreferrer" target="_blank">{e(s["title"])}</a> '
+                   for s in sources)
+
+
+def _dossier_table(tb: dict) -> str:
+    head = "".join(f'<th scope="col">{e(c)}</th>' for c in tb["columns"])
+    rows = "".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in row) + "</tr>" for row in tb["rows"])
+    links = f'<p class="quiet small">Sources: {_dossier_links(tb["sources"])}</p>' if tb["sources"] else ""
+    return (f'<div class="dtable"><h5>{e(tb["title"])}</h5><div class="dscroll">'
+            f'<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{links}</div>')
+
+
+def _dossier(l) -> str:
+    # the saved buyer's dossier: the verdict first, every section folded; display only
+    d = l.dossier
+    if not d:
+        return ""
+    v = d["verdict"]
+    deciders = "".join(f"<li>{e(x)}</li>" for x in v["deciders"])
+    meta = [f"Saved {_date(d['date'])}", e(one_line_summary(d))]
+    if d.get("brand"):
+        meta.append(f"Brand researched: {e(d['brand'])}")
+    parts = []
+    for s in ordered_sections(d):
+        pts = []
+        for p in s["points"]:
+            chip = f'<span class="dchip">{e(LABEL_WORDS[p["label"]])}</span> ' if p["label"] else ""
+            work = f'<span class="quiet small"> Working: {e(p["note"])}</span>' if p.get("note") else ""
+            links = f' <span class="quiet small">{_dossier_links(p["sources"])}</span>' if p["sources"] else ""
+            pts.append(f"<li>{chip}{e(p['text'])}{work}{links}</li>")
+        tables = "".join(_dossier_table(tb) for tb in tables_for(d, s["key"]))
+        meaning = "".join(f"<li>{e(m)}</li>" for m in s["buyer_meaning"])
+        parts.append(f'<div class="dsec"><h5>{e(s["title"])}</h5>'
+                     f'<p class="meaning"><b>{e(MEANING_HEADING)}</b></p><ul>{meaning}</ul>'
+                     f'<details><summary>The evidence ({len(s["points"])})</summary><ul>{"".join(pts)}</ul>'
+                     f'{tables}</details></div>')
+    loose = "".join(_dossier_table(tb) for tb in tables_for(d, None))
+    return (
+        '<section class="research dossier"><h4>Buyer\'s dossier</h4>'
+        f'<p class="quiet">{e(DOSSIER_HEADER)}</p>'
+        f'<p class="rmeta">{" · ".join(meta)}</p>'
+        f'<p><b>Would we buy it? {e(ANSWERS[v["answer"]])}.</b> {e(v["summary"])}</p>'
+        f'<p><b>Price:</b> {e(v["price_note"])}</p><p><b>The things that decide it:</b></p><ol>{deciders}</ol>'
+        f'{"".join(parts)}{loose}'
+        '<p class="quiet small">Desk research. It never changes a score; ratings and outside figures do.</p></section>'
+    )
+
+
 def _note(l) -> str:
     if not l.note:
         return ""
@@ -383,7 +434,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     glance_html = _glance(r, cfg, numbers)
     vd = verdict(r, cfg)
     factors_html = _factors(r, numbers)
-    research_html = _research(l, pid, numbers)
+    research_html = _research(l, pid, numbers) + _dossier(l)
     n_flags = len(r.flags)
     links = []
     if memo:
@@ -650,6 +701,17 @@ summary:hover .name { text-decoration: underline; text-decoration-color: var(--b
 .src { font-size: 11px; line-height: 0; white-space: nowrap; }
 .src a { color: var(--brass-text); text-decoration: none; font-weight: 600; padding: 0 1px; }
 .src a:hover { text-decoration: underline; }
+.dossier ol, .dossier ul { margin: 0 0 12px; padding-left: 20px; overflow-wrap: anywhere; }
+.dsec { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.dsec h5, .dtable h5 { margin: 0 0 4px; font: 600 16px/1.3 var(--text); }
+.dsec summary { cursor: pointer; font-size: 15px; color: var(--soft); }
+.dchip { display: inline-block; padding: 0 6px; border: 1px solid var(--rule); border-radius: 3px;
+  font-size: 12px; color: var(--soft); }
+.dscroll { overflow-x: auto; max-width: 100%; }
+.dscroll table { border-collapse: collapse; font-size: 14px; }
+.dscroll th, .dscroll td { padding: 6px 12px 6px 0; text-align: left; vertical-align: top;
+  border-bottom: 1px solid var(--rule); }
+.dscroll th { color: var(--soft); font-weight: 500; white-space: nowrap; }
 .research .quiet { margin: 0 0 8px; font-size: 15px; }
 .research .quiet.small { font-size: 13px; margin: 0; }
 .note { margin: 0 0 22px; padding-left: 14px; border-left: 2px solid var(--brass); max-width: 60ch; overflow-wrap: anywhere; }

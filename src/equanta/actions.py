@@ -19,6 +19,7 @@ from .portfolio import (
     STATUSES, PortfolioError, clear_fields, mark_gone, remove, restore, save_listing, set_status,
     to_listings,
 )
+from .dossier import ANSWERS, one_line_summary, set_dossier
 from .outside import label as outside_label, set_outside
 from .ratings import set_ratings
 from .report import DISCLAIMER, ranked_table, score_summary
@@ -208,6 +209,12 @@ class Actions:
                          + ", ".join(outside_label(f.field) for f in idle) + ".")
         lines.append(f"{score_summary(r)}. {_verdict_line(r, self.cfg)}")
         return " ".join(lines)
+
+    def save_dossier(self, listing_id: int, dossier: dict) -> str:
+        with self._changing("Not saved: ") as data:
+            saved = set_dossier(data, listing_id, dossier, self.today(), self.cfg)
+        return (f"Saved the buyer's dossier for ID {listing_id}: {ANSWERS[saved['verdict']['answer']]}; "
+                f"{one_line_summary(saved)}. It is display only and never changes a score.")
 
     def mark_gone(self, listing_id: int, gone: bool = True) -> str:
         with self._changing("Not changed: ") as data:

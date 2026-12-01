@@ -163,6 +163,7 @@ class Listing:
     status_changed: str = ""  # date the status last changed
     research: dict = field(default_factory=dict)  # "quick"/"deep" -> saved run
     ratings: dict = field(default_factory=dict)  # factor -> saved rating
+    dossier: dict = field(default_factory=dict)  # the saved buyer's dossier; blank if none
     added: str = ""  # date it was saved (portfolio only)
     history: list = field(default_factory=list)  # [{"date", "changes"}], oldest first
     gone: str = ""  # date it was marked no longer listed; blank if still listed

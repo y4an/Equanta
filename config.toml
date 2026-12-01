@@ -198,7 +198,23 @@ finding_max_chars = 400   # one finding is one line, at most this long
 max_findings = 12         # findings per run (quick read or deep dive)
 max_sources_per_finding = 4
 source_title_max_chars = 120
-max_researchers = 4       # researchers in one deep dive (charter cap)
+max_researchers = 7       # researchers in one deep dive or dossier (Chairman, 2026-12-01: up to 7)
+
+[dossier]                 # the buyer's dossier Claude saves next to a listing (save_dossier):
+                          # a verdict, up to 7 sections and 3 tables, each point sourced. It never
+                          # changes a score, a rank or a red flag. Chairman, 2026-12-01 (spec:
+                          # buyer dossier). The limits below are ASSUMPTIONs sized from the
+                          # Maristo worked example (about 15,000 characters in all).
+point_max_chars = 600     # one point is one line, at most this long. ASSUMPTION
+line_max_chars = 400      # ASSUMPTION: a verdict line, a "what it means" line or a point's working
+cell_max_chars = 200      # a table cell, column name or title. ASSUMPTION
+max_points_per_section = 25  # ASSUMPTION: the country section of the example has about 20
+max_rows_per_table = 20   # ASSUMPTION: the example's risk register has 12
+max_columns = 6           # per table. ASSUMPTION: the example has at most 5
+max_tables = 3            # competitor comparison, comparables, risk register (the spec's limit)
+max_deciders = 3          # the "three things that decide it" (the spec's limit)
+max_meaning_lines = 5     # "what it means for you" lines per section (the spec's limit)
+max_total_chars = 40000   # all the text in one dossier. ASSUMPTION: about 2.5x the example
 
 [outside]                 # real figures found outside the listing (filings, registries,
                           # press, databases) that fill its blanks and count in its score,

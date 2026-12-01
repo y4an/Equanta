@@ -130,6 +130,9 @@ def _check_shape(data) -> None:
         from .outside import check_outside
 
         check_outside(e.get("outside", []))
+        from .dossier import check_dossier
+
+        check_dossier(e.get("dossier", {}))
         ids.append(e["id"])
     if any(not isinstance(e.get("removed"), str) for e in archived):
         raise bad  # an archived entry must say when it was removed
@@ -495,6 +498,7 @@ def to_listings(data: dict, sanity=None, today: str | None = None, outside=None)
         listing.status_changed = e.get("status_changed", "")
         listing.research = dict(e.get("research", {}))
         listing.ratings = dict(e.get("ratings", {}))
+        listing.dossier = dict(e.get("dossier", {}))
         listing.added = e.get("added", "")
         listing.history = list(e.get("history", []))
         listing.gone = e.get("gone", "")

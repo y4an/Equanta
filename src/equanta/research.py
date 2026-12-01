@@ -10,7 +10,7 @@ import re
 from .config import ResearchLimits
 from .portfolio import PortfolioError, safe_url
 
-TOPICS = ("market", "claims", "comparables", "brand", "risks")
+TOPICS = ("market", "claims", "comparables", "brand", "risks", "country", "competitors", "valuation")
 DEPTHS = ("quick", "deep")
 SIGNALS = ("good", "concern", "info")  # good or bad for a buyer, or just background
 

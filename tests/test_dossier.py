@@ -1,0 +1,620 @@
+"""The buyer's dossier: desk research saved next to a listing. Display only: it never changes a score,
+a rank or a red flag. The limits are pinned to SPEC; the shipped config must carry the same ones."""
+
+import copy
+import csv
+import io
+import json
+import re
+
+import pytest
+
+from conftest import DEFAULT, ROOT, SPEC
+from equanta import portfolio
+from equanta.actions import ActionError, Actions
+from equanta.config import ConfigError, parse_config
+from equanta.dossier import ANSWERS, LABELS, SECTION_KEYS, check_dossier
+from equanta.export import ranked_csv
+from equanta.importcheck import check_import
+from equanta.page import render_page
+from equanta.portfolio import PortfolioError, to_listings
+from equanta.report import DISCLAIMER
+from equanta.research import TOPICS
+from equanta.scoring import score_all
+from equanta.store import FileStore, MemoryStore
+from equanta.web.views import listing as listing_view
+from equanta.web.views.common import e
+
+TODAY = "2026-12-01"
+URL = "https://example.com/listing/1"
+SRC = [{"title": "Companies House", "url": "https://find-and-update.company-information.service.gov.uk/c/1"}]
+EVIL = '<script>alert(1)</script> "q" & more'
+BASE = dict(name="Harbor HVAC", asking_price="$600,000", sde="200k", revenue="1.5M", industry="hvac",
+            years_in_business="12", reason_for_sale="Retiring")
+QUOTES = {"asking_price": "Asking price: $600,000", "sde": "SDE: 200k", "revenue": "Revenue: 1.5M",
+          "years_in_business": "12 years"}
+
+
+def actions(cfg=SPEC) -> Actions:
+    return Actions(MemoryStore(), cfg, today=lambda: TODAY)
+
+
+def add(a: Actions, source_url: str = URL, **over) -> int:
+    return a.add_listing({**BASE, **over}, QUOTES, source_url).listing_id
+
+
+def point(text="Corporate tax is 9% above AED 375,000.", label="reported", sources=None, **kw) -> dict:
+    # a fresh copy of the source list each time: tests edit what they build
+    return {"text": text, "label": label, "sources": copy.deepcopy(SRC) if sources is None else sources, **kw}
+
+
+def section(key="country", points=None, meaning=("Tax is not the problem.",), **kw) -> dict:
+    return {"key": key, "title": kw.pop("title", ""), "points": [point()] if points is None else points,
+            "buyer_meaning": list(meaning), **kw}
+
+
+def table(title="Risk register", **kw) -> dict:
+    return {"title": title, "columns": ["Risk", "Check"], "rows": [["Loans", "Ask for the loan terms"]],
+            "sources": copy.deepcopy(SRC), **kw}
+
+
+def dossier(**over) -> dict:
+    d = {"researchers": 4, "brand": "Harbor Heating",
+         "verdict": {"answer": "turnaround_only", "summary": "Only as a turnaround, at a token price.",
+                     "price_note": "Target 0 to 1m cash; walk away above 3m.",
+                     "deciders": ["Who carries the loans", "Franchise consent", "2026 trading"]},
+         "sections": [section("country", [point(), point("Staff gratuity is accrued.", "derived", [],
+                                                         note="21 days a year, 5 years")]),
+                      section("questions", [{"text": "What is for sale?", "label": "", "sources": []}]),
+                      section("risks", [point("Funding gap.", "estimate")], ("Ask first.",))],
+         "tables": [table(section="risks"), table("Comparables")]}
+    d.update(over)
+    if "tables" not in over:  # a table may only name a section the dossier has
+        have = {s["key"] for s in d["sections"]}
+        d["tables"] = [{k: v for k, v in t.items() if k != "section" or v in have} for t in d["tables"]]
+    return d
+
+
+def saved(a: Actions, lid: int, **over) -> dict:
+    a.save_dossier(lid, dossier(**over))
+    return a.store.read()["listings"][0]["dossier"]
+
+
+def refused(d, match, cfg=SPEC):
+    a = actions(cfg)
+    lid = add(a)
+    with pytest.raises(ActionError, match=match):
+        a.save_dossier(lid, d)
+    assert "dossier" not in a.store.read()["listings"][0]  # a refused save changes nothing
+
+
+# --- config ---
+
+def test_spec_has_the_dossier_limits():
+    d = SPEC.dossier
+    assert (d.point_max_chars, d.line_max_chars, d.cell_max_chars) == (600, 400, 200)
+    assert (d.max_points_per_section, d.max_rows_per_table, d.max_columns) == (25, 20, 6)
+    assert (d.max_tables, d.max_deciders, d.max_meaning_lines, d.max_total_chars) == (3, 3, 5, 40000)
+
+
+def test_researchers_cap_is_seven_on_the_shipped_config_and_four_in_the_frozen_spec():
+    assert DEFAULT.research.max_researchers == 7 and SPEC.research.max_researchers == 4
+    assert DEFAULT.research.max_findings == SPEC.research.max_findings == 12
+
+
+def test_the_three_new_research_topics():
+    assert {"country", "competitors", "valuation"} <= set(TOPICS)
+
+
+def _data():
+    import tomllib
+    return tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("key,value", [
+    ("point_max_chars", 0), ("line_max_chars", -1), ("cell_max_chars", 1.5), ("max_points_per_section", True),
+    ("max_rows_per_table", "20"), ("max_columns", 0), ("max_tables", 0), ("max_deciders", 0),
+    ("max_meaning_lines", 0), ("max_total_chars", 0),
+])
+def test_bad_dossier_settings_are_refused(key, value):
+    data = _data()
+    data["dossier"][key] = value
+    with pytest.raises(ConfigError, match=key):
+        parse_config(data)
+
+
+def test_dossier_section_is_required_and_every_key_is_needed():
+    data = _data()
+    del data["dossier"]
+    with pytest.raises(ConfigError, match="dossier"):
+        parse_config(data)
+    data = _data()
+    del data["dossier"]["max_tables"]
+    with pytest.raises(ConfigError, match="max_tables"):
+        parse_config(data)
+
+
+def test_every_dossier_number_has_a_source_or_assumption_marker():
+    text = (ROOT / "config.toml").read_text(encoding="utf-8")
+    block = text[text.index("[dossier]"):text.index("[outside]")]
+    keys = [l for l in block.splitlines() if "=" in l and not l.lstrip().startswith("#")]
+    assert len(keys) == 10
+    for line in keys:
+        assert "ASSUMPTION" in line or "spec" in line, line
+
+
+def test_shipped_config_gives_the_same_dossier_limits_as_the_spec_file():
+    assert DEFAULT.dossier == SPEC.dossier
+
+
+# --- the store ---
+
+def test_a_dossier_is_stored_next_to_the_listing_never_in_its_text():
+    a = actions()
+    lid = add(a)
+    d = saved(a, lid)
+    entry = a.store.read()["listings"][0]
+    assert d["date"] == TODAY and d["researchers"] == 4 and d["brand"] == "Harbor Heating"
+    assert "dossier" not in entry["fields"] and entry["fields"]["name"] == "Harbor HVAC"
+    assert [s["key"] for s in d["sections"]] == ["country", "risks", "questions"]  # fixed order
+    assert d["sections"][0]["title"] == "Country: tax, law and costs"  # a blank title gets the standard one
+
+
+def test_a_new_save_replaces_the_old_dossier():
+    a = actions()
+    lid = add(a)
+    saved(a, lid)
+    d = saved(a, lid, sections=[section("market", [point("Market is crowded.", "benchmark")])], tables=[])
+    assert [s["key"] for s in d["sections"]] == ["market"] and d["tables"] == []
+
+
+def test_a_dossier_never_changes_a_score_a_rank_or_a_flag():
+    a = actions()
+    lid = add(a)
+    a.add_listing({**BASE, "name": "Beta Co"}, QUOTES, URL + "/2")
+    before = [(r.listing.row, r.total, r.full_total, r.red_flags, r.has_data_issues, r.flags) for r in a.results()]
+    saved(a, lid)
+    after = [(r.listing.row, r.total, r.full_total, r.red_flags, r.has_data_issues, r.flags) for r in a.results()]
+    assert before == after
+
+
+def test_a_portfolio_without_a_dossier_loads_as_before():
+    a = actions()
+    add(a)
+    doc = a.store.read()
+    assert "dossier" not in doc["listings"][0]
+    portfolio.validate(doc)
+    assert to_listings(doc)[0].dossier == {}
+
+
+def test_a_file_store_round_trip(tmp_path):
+    store = FileStore(tmp_path / "portfolio.json")
+    a = Actions(store, SPEC, today=lambda: TODAY)
+    lid = add(a)
+    a.save_dossier(lid, dossier())
+    assert FileStore(tmp_path / "portfolio.json").read()["listings"][0]["dossier"]["verdict"]["answer"] == "turnaround_only"
+
+
+def test_a_hand_edited_file_with_a_bad_dossier_is_refused_on_load():
+    a = actions()
+    lid = add(a)
+    saved(a, lid)
+    for edit in (lambda d: d.update(verdict="x"),
+                 lambda d: d["verdict"].update(answer="maybe"),
+                 lambda d: d["sections"][0].update(key="weather"),
+                 lambda d: d["sections"][0]["points"][0]["sources"][0].update(url="javascript:alert(1)"),
+                 lambda d: d["sections"][0]["points"][0].update(sources=[]),  # reported with no source
+                 lambda d: d["tables"][0]["rows"][0].pop(),
+                 lambda d: d.update(researchers=True)):
+        doc = copy.deepcopy(a.store.read())
+        edit(doc["listings"][0]["dossier"])
+        with pytest.raises(PortfolioError, match="dossier"):
+            portfolio.validate(doc)
+
+
+# --- saving: the checks ---
+
+def test_the_answer_must_be_one_of_the_four():
+    assert set(ANSWERS) == {"buy", "buy_if", "turnaround_only", "pass"}
+    bad = dossier()
+    bad["verdict"]["answer"] = "maybe"
+    refused(bad, "answer must be one of")
+    for answer in ANSWERS:
+        a = actions()
+        lid = add(a)
+        assert saved(a, lid, verdict={**dossier()["verdict"], "answer": answer})["verdict"]["answer"] == answer
+
+
+def test_unknown_parts_are_refused_at_every_level():
+    for edit in (lambda d: d.update(secret="x"),
+                 lambda d: d["verdict"].update(secret="x"),
+                 lambda d: d["sections"][0].update(secret="x"),
+                 lambda d: d["sections"][0]["points"][0].update(secret="x"),
+                 lambda d: d["sections"][0]["points"][0]["sources"][0].update(secret="x"),
+                 lambda d: d["tables"][0].update(secret="x")):
+        d = dossier()
+        edit(d)
+        refused(d, "unknown parts")
+
+
+def test_a_point_needs_a_label_and_a_source_unless_it_is_our_maths_or_an_assumption():
+    refused(dossier(sections=[section("market", [point(label="")])]), "needs a label")
+    refused(dossier(sections=[section("market", [point(label="rumour")])]), "needs a label")
+    for label in ("reported", "estimate", "benchmark"):
+        refused(dossier(sections=[section("market", [point(label=label, sources=[])])]), "at least one source")
+    for label in ("derived", "assumption"):  # no source is fine, but the working is needed
+        refused(dossier(sections=[section("market", [point(label=label, sources=[])])]), "note with the working")
+        a = actions()
+        lid = add(a)
+        d = saved(a, lid, sections=[section("market", [point(label=label, sources=[], note="2m x 10%")])])
+        assert d["sections"][0]["points"][0]["note"] == "2m x 10%"
+    assert set(LABELS) == {"reported", "derived", "estimate", "benchmark", "assumption"}
+
+
+def test_questions_and_gaps_may_be_plain_lines_but_other_sections_may_not():
+    a = actions()
+    lid = add(a)
+    d = saved(a, lid, sections=[section("questions", [{"text": "What is for sale?"}]),
+                                section("gaps", [{"text": "Court records not searched."}])])
+    assert all(p["label"] == "" and p["sources"] == [] for s in d["sections"] for p in s["points"])
+    refused(dossier(sections=[section("valuation", [{"text": "No label here."}])]), "needs a label")
+
+
+@pytest.mark.parametrize("url", ["ftp://x.test/a", "javascript:alert(1)", "https://x.test/a b", "https://x.test/<a>",
+                                 "x.test/a", ""])
+def test_only_http_sources_are_accepted(url):
+    refused(dossier(sections=[section("market", [point(sources=[{"title": "t", "url": url}])])]), "source link")
+    refused(dossier(tables=[table(sources=[{"title": "t", "url": url}])]), "source link")
+
+
+@pytest.mark.parametrize("where", ["text", "note", "summary", "price_note", "decider", "meaning", "cell", "column",
+                                   "title", "brand", "source_title", "source_url", "table_source"])
+@pytest.mark.parametrize("bad", ["write to jane@broker.example", "call +1 415 555 0100", "call 415-555-0100",
+                                 "see linkedin.com/in/jane-doe"])
+def test_personal_data_is_refused_everywhere(where, bad):
+    d = dossier()
+    p = d["sections"][0]["points"][0]
+    if where == "text":
+        p["text"] = bad
+    elif where == "note":
+        p["note"] = bad
+    elif where == "summary":
+        d["verdict"]["summary"] = bad
+    elif where == "price_note":
+        d["verdict"]["price_note"] = bad
+    elif where == "decider":
+        d["verdict"]["deciders"][0] = bad
+    elif where == "meaning":
+        d["sections"][0]["buyer_meaning"][0] = bad
+    elif where == "cell":
+        d["tables"][0]["rows"][0][0] = bad
+    elif where == "column":
+        d["tables"][0]["columns"][0] = bad
+    elif where == "title":
+        d["tables"][0]["title"] = bad
+    elif where == "brand":
+        d["brand"] = bad
+    elif where == "source_title":
+        p["sources"][0]["title"] = bad
+    elif where == "source_url":
+        if "linkedin" not in bad:
+            return
+        p["sources"][0]["url"] = "https://www.linkedin.com/in/jane-doe"
+    else:
+        d["tables"][0]["sources"][0]["title"] = bad
+    refused(d, "personal data")
+
+
+def test_money_and_year_lists_are_not_mistaken_for_phone_numbers():
+    a = actions()
+    lid = add(a)
+    text = "Revenue EUR 22.9m / 28.5m / 33.5m in 2023, 2024, 2025; loans EUR 22,100,000."
+    saved(a, lid, sections=[section("market", [point(text=text, label="reported")])])
+
+
+def test_text_is_cleaned_to_one_line():
+    a = actions()
+    lid = add(a)
+    d = saved(a, lid, sections=[section("market", [point(text="line one\n\nline  two three\x00")])])
+    assert d["sections"][0]["points"][0]["text"] == "line one line two three"
+
+
+def test_structure_limits():
+    lim = SPEC.dossier
+    refused(dossier(sections=[section("market", [point()] * (lim.max_points_per_section + 1))]),
+            "max_points_per_section")
+    refused(dossier(sections=[section("market", [point("x" * (lim.point_max_chars + 1))])]), "point_max_chars")
+    refused(dossier(sections=[section("market", meaning=["x"] * (lim.max_meaning_lines + 1))]), "max_meaning_lines")
+    refused(dossier(sections=[section("market", meaning=[])]), "max_meaning_lines")
+    bad = dossier()
+    bad["verdict"]["deciders"] = ["x"] * (lim.max_deciders + 1)
+    refused(bad, "max_deciders")
+    bad = dossier()
+    bad["verdict"]["deciders"] = []
+    refused(bad, "max_deciders")
+    bad = dossier()
+    bad["verdict"]["summary"] = "x" * (lim.line_max_chars + 1)
+    refused(bad, "line_max_chars")
+    refused(dossier(tables=[table()] * (lim.max_tables + 1)), "max_tables")
+    refused(dossier(tables=[table(rows=[["a", "b"]] * (lim.max_rows_per_table + 1))]), "max_rows_per_table")
+    refused(dossier(tables=[table(rows=[])]), "max_rows_per_table")
+    refused(dossier(tables=[table(columns=list("abcdefg"), rows=[list("abcdefg")])]), "max_columns")
+    refused(dossier(tables=[table(rows=[["x" * (lim.cell_max_chars + 1), "b"]])]), "cell_max_chars")
+    refused(dossier(tables=[table(rows=[["only one cell"]])]), "one per column")
+    refused(dossier(tables=[table(rows=[["a", 5]])]), "must be text")
+
+
+def test_total_size_is_limited():
+    big = [point("x" * SPEC.dossier.point_max_chars)] * SPEC.dossier.max_points_per_section  # 15,000 characters
+    sections = [section(k, big) for k in SECTION_KEYS[:3]]  # 45,000 characters
+    refused(dossier(sections=sections), "max_total_chars")
+
+
+def test_sections_need_a_known_key_used_once_and_the_dossier_needs_one():
+    refused(dossier(sections=[section("weather")]), "key must be one of")
+    refused(dossier(sections=[section("market"), section("market")]), "once")
+    refused(dossier(sections=[]), "at least one section")
+    refused(dossier(sections=[section("market", [])]), "at least one point")
+    refused(dossier(sections="x", tables=[]), "must be a list")
+
+
+def test_a_table_may_name_a_section_only_when_the_dossier_has_it():
+    refused(dossier(tables=[table(section="valuation")]), "its section must be")
+    a = actions()
+    lid = add(a)
+    d = saved(a, lid)
+    assert [t.get("section") for t in d["tables"]] == ["risks", None]
+
+
+def test_researchers_and_shape_of_the_whole():
+    refused(dossier(researchers=0), "researchers must be")
+    refused(dossier(researchers=SPEC.research.max_researchers + 1), "max_researchers")
+    refused(dossier(researchers="4"), "researchers must be")
+    refused(dossier(researchers=True), "researchers must be")
+    a = actions()
+    lid = add(a)
+    with pytest.raises(ActionError, match="must be an object"):
+        a.save_dossier(lid, "x")
+    with pytest.raises(ActionError, match="no listing #9"):
+        a.save_dossier(9, dossier())
+    saved(a, lid, researchers=SPEC.research.max_researchers)
+
+
+def test_every_dossier_check_accepts_what_it_saved():
+    a = actions()
+    lid = add(a)
+    d = saved(a, lid)
+    check_dossier(d)
+    check_dossier({})
+
+
+# --- display: the memo ---
+
+def test_the_memo_has_a_buyers_dossier_with_the_header_the_verdict_and_the_exact_disclaimer():
+    a = actions()
+    lid = add(a)
+    saved(a, lid)
+    memo = a.get_memo(lid)
+    assert "## Buyer's dossier" in memo
+    assert "Desk research from public sources. Not verified with the seller." in memo
+    assert "**Would we buy it? Only as a turnaround.**" in memo and "Target 0 to 1m cash" in memo
+    assert "1. Who carries the loans" in memo and "3. 2026 trading" in memo
+    assert "[Reported] Corporate tax is 9%" in memo and "[Our maths] Staff gratuity" in memo
+    assert "Working: 21 days a year, 5 years" in memo
+    assert "<https://find-and-update.company-information.service.gov.uk/c/1>" in memo
+    assert "**What it means for you:**" in memo and "| Risk | Check |" in memo
+    assert memo.index("### Country") < memo.index("### Risk register") < memo.index("### Questions for the seller")
+    assert memo.index("**Risk register**") < memo.index("### Questions")  # a table sits in its own section
+    assert "**Comparables**" in memo.split("### Questions for the seller")[1]  # no section: after them all
+    assert memo.rstrip().endswith(DISCLAIMER)
+
+
+def test_a_memo_without_a_dossier_has_no_dossier_section():
+    a = actions()
+    lid = add(a)
+    assert "dossier" not in a.get_memo(lid).lower()
+
+
+def test_hostile_text_is_escaped_in_the_memo():
+    a = actions()
+    lid = add(a)
+    saved(a, lid, sections=[section("market", [point(text=EVIL, sources=[{"title": EVIL, "url": SRC[0]["url"]}])],
+                                    meaning=[EVIL])],
+          tables=[table(rows=[[EVIL, "x | y"]])])
+    memo = a.get_memo(lid)
+    assert "<script>" not in memo and "\\<script\\>" in memo
+    assert "x \\| y" in memo
+
+
+# --- display: the listing page, the portfolio page file, the export ---
+
+def _kw():
+    return dict(nonce="n0nce", csrf="csrf", account="me@x.test")
+
+
+def _page(a: Actions) -> str:
+    results = a.results()
+    return listing_view.render(1, len(results), results[0], SPEC, TODAY, **_kw())
+
+
+def test_the_listing_page_shows_the_verdict_card_and_folded_sections():
+    a = actions()
+    lid = add(a)
+    saved(a, lid)
+    html = _page(a)
+    assert "Buyer&#x27;s dossier" in html or "Buyer's dossier" in html
+    card = html[html.index('class="dverdict'):html.index("</ol>", html.index('class="dverdict')) + 5]
+    assert "Only as a turnaround" in card and "Target 0 to 1m cash" in card and "Who carries the loans" in card
+    assert "Desk research from public sources. Not verified with the seller." in html
+    assert html.index("Working in its favour") < html.index("Buyer") and html.index("dossier") < html.index(">Red flags")
+    # every section is folded; its "What it means for you" lines sit outside the fold
+    folds = re.findall(r'<details class="dtog"[^>]*>', html)
+    assert len(folds) == 3 and all("open" not in f for f in folds)
+    assert html.count("What it means for you") == 3
+    assert html.index("Tax is not the problem.") < html.index("<details class=\"dtog\"")
+    # the label chips, in plain words
+    for word in ("Reported", "Our maths", "Estimate"):
+        assert f'>{word}</span>' in html
+    # a table is its own scrolling, keyboard-reachable box
+    assert 'class="tblwrap" tabindex="0" role="region"' in html and "Risk register, scrolls sideways" in html
+    assert "never changes a score, a rank or a red flag" in html
+
+
+def test_a_dossier_adds_no_inline_style_script_or_handler_and_hostile_text_is_text():
+    a = actions()
+    lid = add(a)
+    saved(a, lid, sections=[section("market", [point(text=EVIL, sources=[{"title": EVIL, "url": SRC[0]["url"]}])],
+                                    meaning=[EVIL])], tables=[table(rows=[[EVIL, EVIL]])],
+          verdict={**dossier()["verdict"], "summary": EVIL, "price_note": EVIL, "deciders": [EVIL]}, brand=EVIL)
+    html = _page(a)
+    assert "<script>alert(1)</script>" not in html and e(EVIL) in html
+    part = html[html.index('class="card mt-24 dossier"'):]
+    part = part[:part.index("</section>")]
+    assert "style=" not in part and "onclick" not in part and "<script" not in part
+
+
+def test_a_page_without_a_dossier_is_unchanged():
+    a = actions()
+    add(a)
+    assert "dossier" not in _page(a).lower()
+
+
+def test_the_portfolio_page_file_shows_the_dossier_without_a_script():
+    a = actions()
+    lid = add(a)
+    saved(a, lid, sections=[section("market", [point(text=EVIL)])])
+    html = render_page(a.results(), SPEC, today=TODAY)
+    assert "Buyer&#x27;s dossier" in html or "Buyer's dossier" in html
+    assert "Only as a turnaround" in html and "Desk research from public sources" in html
+    assert "<script>alert(1)</script>" not in html and e(EVIL) in html
+    assert "<script" not in html.lower().replace("<script>alert(1)</script>", "")
+
+
+def test_the_csv_has_a_dossier_column_with_the_answer_and_date():
+    a = actions()
+    one = add(a, name="Alpha Co")
+    a.add_listing({**BASE, "name": "Beta Co"}, QUOTES, URL + "/2")
+    saved(a, one)
+    text = ranked_csv(a.results(), SPEC)
+    assert text.splitlines()[0].split(",")[-1] == "dossier"
+    rows = {r["name"]: r for r in csv.DictReader(io.StringIO(text))}
+    assert rows["Alpha Co"]["dossier"] == f"turnaround_only {TODAY}" and rows["Beta Co"]["dossier"] == ""
+
+
+# --- the connector, the web API, the online path, an upload ---
+
+def test_connector_round_trip(tmp_path):
+    import asyncio
+    pytest.importorskip("mcp")
+    from equanta.connector import build_server
+
+    server = build_server(ROOT / "config.toml", tmp_path / "equanta")
+
+    def call(tool, **args):
+        result = asyncio.run(server.call_tool(tool, args))
+        assert not result.is_error, result.content
+        return result.content[0].text
+
+    tools = {t.name: t for t in asyncio.run(server.list_tools())}
+    assert "save_dossier" in tools
+    desc = tools["save_dossier"].description
+    assert "Never include personal details" in desc and "never changes a score" in desc
+    assert tools["save_dossier"].annotations.destructive_hint is False
+    call("add_listing", **{k: v for k, v in BASE.items()}, source_url=URL, quotes=QUOTES)
+    text = call("save_dossier", listing_id=1, dossier=dossier())
+    assert "Saved the buyer's dossier for ID 1: Only as a turnaround" in text and "3 sections" in text
+    memo = call("get_memo", listing_id=1)
+    assert "## Buyer's dossier" in memo and DISCLAIMER in memo
+    from mcp.server.mcpserver.exceptions import ToolError
+    bad = dossier()
+    bad["sections"][0]["points"][0]["sources"] = [{"title": "t", "url": "ftp://x"}]
+    with pytest.raises(ToolError, match="source link"):
+        asyncio.run(server.call_tool("save_dossier", {"listing_id": 1, "dossier": bad}))
+
+
+def test_the_api_saves_a_dossier_and_refuses_bad_ones():
+    from test_web_api import World
+    w = World()
+    status, body, _ = w.add()
+    assert status == 200
+    lid = body["id"]
+    status, body, _ = w.post(f"/api/listings/{lid}/dossier", {"dossier": dossier()})
+    assert status == 200 and "Saved the buyer's dossier" in body["message"]
+    _, one_listing, _ = w.get(f"/api/listings/{lid}")
+    assert "## Buyer's dossier" in one_listing["memo"]
+    assert w.stores["alice"].read()["listings"][0]["dossier"]["date"]
+    assert w.stores["bob"].read()["listings"] == []
+    bad = dossier()
+    bad["sections"][0]["points"][0]["text"] = "mail me at a@b.example"
+    status, body, _ = w.post(f"/api/listings/{lid}/dossier", {"dossier": bad})
+    assert status == 400 and "personal data" in body["error"]
+    assert w.post(f"/api/listings/{lid}/dossier", {"dossier": "x"})[0] == 400
+    assert w.post(f"/api/listings/{lid}/dossier", {})[0] == 400
+    assert w.send("GET", f"/api/listings/{lid}/dossier")[0] == 405
+    assert w.post(f"/api/listings/{lid}/dossier", {"dossier": dossier()}, user=None)[0] == 401
+    assert w.post("/api/listings/999/dossier", {"dossier": dossier()})[0] == 400
+
+
+def test_a_dossier_fits_in_the_api_body_limit():
+    size = len(json.dumps({"dossier": dossier()}).encode())
+    assert size < DEFAULT.online.max_body_bytes
+    full = dossier(sections=[section(k, [point("x" * DEFAULT.dossier.point_max_chars)] * 20) for k in SECTION_KEYS[:3]])
+    assert len(json.dumps({"dossier": full}).encode()) < DEFAULT.online.max_body_bytes
+
+
+def test_remote_actions_save_a_dossier_through_the_api_and_match_file_mode(tmp_path):
+    import test_remote as tr
+    w = tr.World(tmp_path)
+    local = Actions(MemoryStore(), DEFAULT)
+    w.remote.add_listing(tr.FIELDS, tr.QUOTES, tr.URL)
+    local.add_listing(tr.FIELDS, tr.QUOTES, tr.URL)
+    online_text = w.remote.save_dossier(1, dossier())
+    local_text = local.save_dossier(1, dossier())
+    assert online_text == local_text and "Saved the buyer's dossier for ID 1" in online_text
+    sent = [c for c in w.opener.calls if c.path == "/api/listings/1/dossier"]
+    assert len(sent) == 1 and sent[0].method == "POST" and json.loads(sent[0].body) == {"dossier": dossier()}
+    assert "## Buyer's dossier" in w.remote.get_memo(1)
+    assert [r.total for r in w.remote.results()] == [r.total for r in local.results()]
+    backup = json.loads((w.backup / "online-backup.json").read_text())
+    assert backup["listings"][0]["dossier"]["verdict"]["answer"] == "turnaround_only"
+    bad = dossier()
+    bad["sections"][0]["points"][0]["sources"] = []
+    with pytest.raises(ActionError, match="at least one source"):
+        w.remote.save_dossier(1, bad)
+
+
+def _doc():
+    a = actions(DEFAULT)
+    lid = add(a)
+    a.save_dossier(lid, dossier())
+    return a.store.read()
+
+
+def test_an_uploaded_portfolio_keeps_its_dossier_when_clean():
+    doc = _doc()
+    assert check_import(portfolio.validate(copy.deepcopy(doc)), DEFAULT) == doc
+
+
+def test_an_uploaded_portfolio_with_a_bad_dossier_or_unknown_key_is_refused():
+    for edit in (lambda d: d.update(secret="x"),
+                 lambda d: d["verdict"].update(secret="x"),
+                 lambda d: d["sections"][0]["points"][0].update(secret="x"),
+                 lambda d: d["tables"][0]["sources"][0].update(secret="x"),
+                 lambda d: d["sections"][0]["points"][0].update(text="mail jane@broker.example"),
+                 lambda d: d.update(researchers=DEFAULT.research.max_researchers + 1),
+                 lambda d: d["sections"][0]["points"][0].update(text="x" * (DEFAULT.dossier.point_max_chars + 1)),
+                 lambda d: d["verdict"].update(summary="a\x00b")):
+        doc = _doc()
+        edit(doc["listings"][0]["dossier"])
+        with pytest.raises(PortfolioError) as err:
+            check_import(portfolio.validate(doc), DEFAULT)
+        assert "jane@broker" not in str(err.value) and "secret" not in str(err.value)  # fixed text
+
+
+def test_research_can_use_the_new_topics_and_seven_researchers():
+    a = actions(DEFAULT)
+    lid = add(a)
+    for topic in ("country", "competitors", "valuation"):
+        a.save_research(lid, "deep", [{"topic": topic, "text": "A fact.", "sources": SRC}], researchers=7)
+    with pytest.raises(ActionError, match="max_researchers"):
+        a.save_research(lid, "deep", [{"topic": "country", "text": "A fact.", "sources": SRC}], researchers=8)

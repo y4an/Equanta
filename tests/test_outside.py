@@ -611,7 +611,7 @@ def test_csv_has_a_figures_from_column():
     results = a.results()
     text = ranked_csv(results, SPEC)
     header, *rows = [line for line in text.splitlines()]
-    assert header.split(",")[-1] == "figures_from" and COLUMNS[-1] == "figures_from"
+    assert header.split(",")[-2] == "figures_from" and COLUMNS[-2] == "figures_from"  # dossier comes after it
     import csv
     parsed = {r["name"]: r for r in csv.DictReader(io.StringIO(text))}
     assert parsed["Alpha Co"]["figures_from"] == "revenue: Reported 2025 · Companies House"
