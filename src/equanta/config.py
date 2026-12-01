@@ -305,7 +305,7 @@ class OnlineSettings:
     db_timeout_seconds: int  # wait for one database call
     auth_timeout_seconds: int  # wait for one sign-in call
     auth_max_response_bytes: int  # biggest sign-in reply read
-    shortlist_size: int  # businesses on Home's shortlist
+    shortlist_size: int  # businesses on the dashboard's shortlist
     lead_names_max: int  # most names in one line of Home's lead
     client_timeout_seconds: int  # wait for one API call from the Mac
     login_wait_seconds: int  # how long `equanta login` waits for the approval

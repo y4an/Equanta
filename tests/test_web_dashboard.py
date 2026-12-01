@@ -1,0 +1,219 @@
+"""The signed-in front page (dashboard): shortlist first, a changes strip only when something changed,
+quick actions, one next step when empty, and a plain link to the public page at /about."""
+
+import re
+from dataclasses import replace
+
+import pytest
+
+from conftest import DEFAULT
+from equanta.report import DISCLAIMER
+from equanta.verdict import verdict
+from equanta.web.views import home
+from equanta.web.views.layout import e
+from test_web_early_access import make
+from test_web_views import KW, TODAY, build, fixture_entries, numbered, section, text
+
+DOWN = {"history": [{"date": "2026-11-24", "changes": {"asking_price": ["400000", "360000"]}}], "price": "360000"}
+
+
+def render(res, **kw):
+    return home.render(res, DEFAULT, TODAY, **KW, **kw)
+
+
+def cards(out):
+    """The shortlist cards in page order: (listing id, name)."""
+    return [(int(i), n) for i, n in re.findall(r'<a class="rank" href="/listing/(\d+)">.*?<h3>([^<]*)</h3>', out, re.S)]
+
+
+def card_of(out, row):
+    """The HTML of one shortlist card."""
+    start = out.index(f'<a class="rank" href="/listing/{row}">')
+    return out[start: out.index("</a>", start)]
+
+
+# --- 0, 1, 5 and 32 listings --------------------------------------------------
+
+def test_zero_listings_gives_one_next_step_and_no_essay():
+    out = render([])
+    assert "Add your first listing." in text(out)
+    assert out.count('<a class="btn"') == 1 and 'href="/settings#connect">Connect your Mac<' in out
+    for absent in ('class="rank"', 'id="short-h"', "New and changed", "Download CSV", "Assumptions in use", "data-pin"):
+        assert absent not in out, absent
+    assert len(re.findall(r"<p\b", section(out, 'id="empty-h"'))) == 1  # one short paragraph, not an essay
+    assert DISCLAIMER in out and 'href="/about"' in out
+
+
+def test_one_listing_is_one_card_with_score_and_verdict():
+    res = build(numbered(1))
+    out = render(res)
+    assert cards(out) == [(res[0].listing.row, "Biz 0")]
+    assert "Top 5 in ranked order." in out and "See all 1 ranked" in out
+    card = card_of(out, res[0].listing.row)
+    assert verdict(res[0], DEFAULT).label in card
+    shown = res[0].full_total if res[0].full_total is not None else res[0].total
+    assert f"{shown:.1f}" in card
+
+
+def test_five_listings_fill_the_shortlist():
+    res = build(numbered(5))
+    out = render(res)
+    assert [n for _, n in cards(out)] == [r.listing.label for r in res]
+
+
+def test_thirty_two_listings_show_the_top_five_in_ranked_order_and_link_to_all():
+    res = build(numbered(32))
+    out = render(res)
+    assert [i for i, _ in cards(out)] == [r.listing.row for r in res[:5]]
+    assert "See all 32 ranked" in out and 'href="/portfolio"' in out
+    assert re.search(r"<b>32</b><span>saved</span>", out)
+
+
+def test_shortlist_is_clean_rows_first():
+    res = build(fixture_entries())
+    clean = [r for r in res if not r.has_data_issues and not r.listing.gone]
+    messy = [r for r in res if r.has_data_issues and not r.listing.gone]
+    assert clean and messy
+    out = render(res)
+    assert [n for _, n in cards(out)] == [r.listing.label for r in [*clean, *messy][:5]]
+
+
+def test_shortlist_size_is_the_config_number():
+    cfg = replace(DEFAULT, online=replace(DEFAULT.online, shortlist_size=2))
+    out = home.render(build(numbered(6), cfg), cfg, TODAY, **KW)
+    assert len(cards(out)) == 2 and "Top 2 in ranked order." in out
+
+
+# --- badges and the changes strip ---------------------------------------------
+
+def test_cards_carry_new_and_price_down_badges():
+    res = build(fixture_entries(A={"added": TODAY}, F=DOWN))
+    out = render(res)
+    new = next(r for r in res if r.listing.label.endswith("A") or "Test Business A" in r.listing.label)
+    down = next(r for r in res if "Test Business F" in r.listing.label)
+    shown = {row for row, _ in cards(out)}
+    assert new.listing.row in shown and down.listing.row in shown
+    assert "chip--new" in card_of(out, new.listing.row)
+    assert "chip--down" in card_of(out, down.listing.row)
+    quiet = next(r for r in res if r.listing.row in shown and r not in (new, down))
+    assert "chip--new" not in card_of(out, quiet.listing.row) and "chip--down" not in card_of(out, quiet.listing.row)
+
+
+def test_changes_strip_lists_new_down_and_gone():
+    res = build(fixture_entries(A={"added": TODAY}, D={"gone": "2026-11-26", "status": "passed"}, F=DOWN))
+    out = render(res)
+    strip = section(out, "New and changed")
+    assert "chip--new" in strip and "chip--down" in strip and "chip--gone" in strip
+    assert f"last {DEFAULT.recent_days} days" in strip
+    gone = next(r for r in res if r.listing.gone)
+    assert f'href="/listing/{gone.listing.row}"' in strip
+    # a listing no longer listed is never on the shortlist
+    assert f'class="rank" href="/listing/{gone.listing.row}"' not in out
+
+
+def test_no_changes_means_no_strip():
+    out = render(build(fixture_entries()))
+    assert "New and changed" not in out and "dash-changes" not in out
+
+
+def test_shortlist_comes_first_then_the_strip():
+    out = render(build(fixture_entries(A={"added": TODAY})))
+    assert out.index('id="dash-h"') < out.index('id="short-h"') < out.index("New and changed")
+
+
+# --- quick actions and the public link ----------------------------------------
+
+def test_quick_actions_are_real_links():
+    out = render(build(numbered(3)))
+    bar = re.search(r'<div class="btn-row dash__actions">(.*?)</div>', out, re.S).group(1)
+    links = re.findall(r'<a class="btn[^"]*" href="([^"]+)">([^<]+)</a>', bar)
+    assert links == [("/portfolio", "View full portfolio"), ("/portfolio.csv", "Download CSV"),
+                     ("/settings#connect", "Connect your Mac"), ("/settings", "Settings")]
+
+
+@pytest.mark.parametrize("n", [0, 1, 5, 32])
+def test_link_to_the_public_page_is_on_every_dashboard(n):
+    out = render(build(numbered(n)))
+    assert re.search(r'<a class="link link--tap" href="/about">About Equanta</a>', out)
+
+
+def test_dashboard_is_not_the_public_page():
+    out = render(build(numbered(3)))
+    assert "early-access" not in out and "Request early access" not in out
+    assert "<title>Your dashboard" in out
+
+
+# --- plain words, the shell, the security rules -------------------------------
+
+def test_sde_and_dscr_come_with_a_gloss():
+    res = build([(dict(numbered(1)[0][0], sde=""), {})])  # a missing SDE puts the word in the to-do list
+    out = render(res)
+    assert "SDE" in text(section(out, 'id="todo-h"'))
+    assert home.GLOSS in text(out)
+
+
+def test_no_gloss_when_neither_word_shows():
+    out = render(build(numbered(2)))
+    assert "SDE" not in text(section(out, 'id="todo-h"')) and "DSCR" not in text(section(out, 'id="todo-h"'))
+    assert home.GLOSS not in text(out)
+
+
+@pytest.mark.parametrize("n", [0, 3, 32])
+def test_shell_and_rules_hold(n):
+    out = render(build(numbered(n)))
+    assert DISCLAIMER in out and '<main id="top">' in out and 'class="foot' in out
+    assert 'class="nav' in out and "aria-controls" in out  # the mobile menu button
+    assert not re.search(r"\sstyle=|\son[a-z]+=|<style|javascript:", out)
+    assert not re.search(r'(src|href|action)="https?://', out)
+    assert all(f'nonce="{KW["nonce"]}"' in t for t in re.findall(r"<script\b[^>]*>", out))
+
+
+def test_listing_text_is_escaped_on_the_dashboard():
+    evil = "<script>alert(1)</script>"
+    entries = numbered(2, new=2)
+    entries[0][0]["name"] = evil
+    out = render(build(entries))
+    assert "<script>alert" not in out and e(evil) in out
+
+
+# --- the site: / is the dashboard when signed in, /about is the public page ---
+
+def test_signed_in_root_is_the_dashboard_and_about_is_the_public_page():
+    env, _ = make()
+    b = env.signed_in()
+    assert "<h1>home</h1>" in b.get("/").body
+    r = b.get("/about")
+    assert r.status == 200 and "<h1>marketing</h1>" in r.body and "<h1>home</h1>" not in r.body
+    assert r.header("Vary") == "Cookie" and r.header("Cache-Control") == "no-store"
+
+
+def test_about_works_signed_out_too():
+    env, _ = make()
+    r = env.browser().get("/about")
+    assert r.status == 200 and "<h1>marketing</h1>" in r.body
+
+
+def test_signed_out_root_is_unchanged():
+    env, _ = make()
+    r = env.browser().get("/")
+    assert r.status == 200 and "<h1>marketing</h1>" in r.body
+
+
+# --- a big import is not a wall -------------------------------------------------
+
+def test_strip_stops_at_the_shortlist_size_and_links_to_the_rest():
+    res = build(numbered(32, new=32))
+    out = render(res)
+    strip = section(out, "New and changed")
+    assert strip.count('class="item"') == DEFAULT.online.shortlist_size
+    assert "and 27 more changed." in strip and 'href="/portfolio"' in strip
+
+
+def test_strip_puts_price_moves_and_gone_before_plain_new_ones():
+    entries = numbered(12, new=12)
+    entries[11][1].update(DOWN)  # the lowest-ranked listing has a price drop
+    entries[11][1]["price"] = "360000"
+    res = build(entries)
+    strip = section(render(res), "New and changed")
+    down = next(r for r in res if r.listing.label == "Biz 11")
+    assert strip.index(f'href="/listing/{down.listing.row}"') < strip.index(f'href="/listing/{res[0].listing.row}"')

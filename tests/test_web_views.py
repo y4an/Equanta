@@ -221,7 +221,7 @@ def test_listing_text_is_escaped_everywhere():
 # --- Home ------------------------------------------------------------------
 
 def headline(out):
-    return text(re.search(r'<h1 class="hero__h".*?</h1>', out, re.S).group(0))
+    return text(re.search(r'<h1 class="dash__h".*?</h1>', out, re.S).group(0))
 
 
 @pytest.mark.parametrize("n,first", [(0, "Nothing new this week."), (1, "One new this week."),
@@ -267,42 +267,31 @@ def test_home_sentence_eleven_worth_a_call():
     assert headline(home.render(res, cfg, TODAY, **KW)).endswith("11 worth a call.")
 
 
-def test_home_quote_line_matches_the_no_quote_card(results):
-    # a hand-typed listing has no quote, so the step text must not claim every figure has one
-    out = home.render(results, DEFAULT, TODAY, **KW)
-    assert "A listing typed in by hand has no quote." in out
-    assert "A number with no matching quote is refused" not in out
-
-
 def test_home_counts(results):
     out = home.render(results, DEFAULT, TODAY, **KW)
     clean = sum(1 for r in results if not r.has_data_issues)
     counts = re.findall(r"<div><b>(\d+)</b><span>([^<]+)</span></div>", section(out, 'id="todo-h"'))
     assert counts == [(str(len(results)), "saved"), (str(clean), "clean"), (str(len(results) - clean), "need data")]
-    facts = re.findall(r"<dt>([^<]+)</dt><dd>(\d+)</dd>", out)
-    assert (f"businesses saved", str(len(results))) in facts
-    assert ("screened clean", str(clean)) in facts
-    assert ("need better data", str(len(results) - clean)) in facts
 
 
 def names_in(html):
     return [htmllib.unescape(n) for n in re.findall(r"<h3>([^<]*)</h3>", html)]
 
 
-def test_shortlist_is_top_three_active(results):
+def test_shortlist_is_top_five_active(results):
     out = home.render(results, DEFAULT, TODAY, **KW)
     box = section(out, 'id="short-h"')
     active = [r for r in results if not r.listing.gone]
-    expected = [r.listing.label for r in active[:3]]
+    expected = [r.listing.label for r in active[:5]]
     assert names_in(box.split('class="todo"')[0]) == expected
     gone = next(r for r in results if r.listing.gone)
     assert gone.listing.label not in box.split('class="todo"')[0]
     # each links to its page, shows verdict and both scores
-    for r in active[:3]:
+    for r in active[:5]:
         assert f'href="/listing/{r.listing.row}"' in box
         assert verdict(r, DEFAULT).label in box
         assert f"{r.full_total:.1f}" in box and f"On paper {r.total:.1f}" in box
-    assert "Top 3 in ranked order." in box and "by Full picture" not in box
+    assert "Top 5 in ranked order." in box and "by Full picture" not in box
 
 
 def test_shortlist_size_comes_from_config(results):
@@ -341,12 +330,12 @@ def test_new_and_changed_window(results):
 
 def test_old_gone_listing_is_not_this_weeks_news():
     res = build(fixture_entries(D={"gone": OLD}))
-    win = section(home.render(res, DEFAULT, TODAY, **KW), "New and changed")
-    assert "No longer listed" not in win
+    out = home.render(res, DEFAULT, TODAY, **KW)
+    assert "New and changed" not in out and "No longer listed" not in out  # nothing new: no strip at all
 
 
 def lead_of(out):
-    return text(re.search(r'<p class="lead fade">(.*?)</p>', out, re.S).group(1))
+    return text(re.search(r'<p class="lead dash__lead">(.*?)</p>', out, re.S).group(1))
 
 
 def test_hero_lead_shows_three_names_then_how_many_more():
@@ -427,7 +416,7 @@ def test_to_do_lists_checks_and_nda_without_deep_dive(results):
     out = home.render(results, DEFAULT, TODAY, **KW)
     todo = section(out, 'id="todo-h"')
     from equanta.glance import glance
-    shortlist = [r for r in results if not r.listing.gone][:3]
+    shortlist = [r for r in results if not r.listing.gone][:5]
     for r in shortlist:
         _, checking = glance(r, DEFAULT)
         if checking:
@@ -444,40 +433,6 @@ def test_to_do_lists_checks_and_nda_without_deep_dive(results):
     assert n and n.group(1).split()[0].isdigit()
 
 
-def test_moment_uses_the_top_listings_real_numbers(results):
-    out = home.render(results, DEFAULT, TODAY, **KW)
-    top = next(r for r in results if not r.listing.gone)
-    m = top.metrics
-    moment = section(out, "data-pin")
-    assert e(top.listing.label) in moment
-    assert f"{m.multiple:.2f}×" in moment
-    assert money(m.loan) in moment
-    assert money(m.total_debt_service) in moment
-    assert money(m.cash_flow_for_debt) in moment
-    assert f"{m.dscr:.2f}" in moment
-    assert f"{top.total:.1f}" in moment
-    for p in top.parts:
-        assert f"{p.points:.1f}" in moment and e(p.name) in moment
-    assert "quote found" in moment or "no quote" in moment
-
-
-def test_moment_shows_quotes_only_when_saved():
-    # no quotes saved: the figures are shown as typed, never as "quote found"
-    top = build(fixture_entries(B={"added": TODAY}))[0].listing.name
-    plain = section(home.render(build(fixture_entries()), DEFAULT, TODAY, **KW), "data-pin")
-    assert "quote found" not in plain and "no quote saved" in plain and "saved without quotes" in plain
-    # with quotes: the quote is shown, the figure marked inside it, and the quote is escaped
-    entries = fixture_entries()
-    for fields, extra in entries:
-        if fields["name"] == top:
-            extra["quotes"] = {"asking_price": f"Asking <b>Price</b>: {fields['asking_price']}"}
-    res = build(entries)
-    moment = section(home.render(res, DEFAULT, TODAY, **KW), "data-pin")
-    assert "quote found" in moment
-    assert f"<mark>{res[0].listing.raw['asking_price']}</mark>" in moment
-    assert "&lt;b&gt;Price&lt;/b&gt;" in moment and "<b>Price</b>" not in moment
-
-
 def test_assumptions_are_real_config_values(results):
     out = home.render(results, DEFAULT, TODAY, **KW)
     box = section(out, 'id="as-h"')
@@ -492,7 +447,7 @@ def test_assumptions_are_real_config_values(results):
     # manager salary and the seller note come from the same line the memo uses
     from equanta.report import assumptions_line
     assert e(assumptions_line(DEFAULT)) in box
-    assert f"{lr.prime_rate:.2%}" in out  # also in the hero facts
+    assert f"{lr.prime_rate:.2%}" in out  # also in the assumptions strip
 
 
 def test_fixed_rate_mode_shows_the_fixed_rate(results):
@@ -501,20 +456,11 @@ def test_fixed_rate_mode_shows_the_fixed_rate(results):
     assert "9.25%" in section(out, 'id="as-h"')
 
 
-def test_statement_band_has_real_counts(results):
-    out = home.render(results, DEFAULT, TODAY, **KW)
-    band = section(out, 'id="st-h"')
-    assert re.search(r'data-letters data-hl="shortlisted">Ten saved\. Three shortlisted\.</h2>', band)
-    res = build(numbered(2))
-    band = section(home.render(res, DEFAULT, TODAY, **KW), 'id="st-h"')
-    assert "Two saved. Two shortlisted." in band
-
-
 def test_home_empty_state():
     out = home.render([], DEFAULT, TODAY, **KW)
     assert "Screen a listing from the extension or with Claude on your Mac (the Equanta connector)" in out
     assert "data-pin" not in out
-    assert headline(out).startswith("Nothing new this week. None worth a call yet.")
+    assert headline(out) == "Nothing saved yet."
     assert "Nothing saved yet" in out
     assert DISCLAIMER in out
 
@@ -524,7 +470,6 @@ def test_gone_listings_are_not_active_on_home():
     out = home.render(res, DEFAULT, TODAY, **KW)
     assert headline(out).endswith("None worth a call yet.")
     assert "Nothing to shortlist" in out
-    assert "data-pin" in out  # the portfolio isn't empty; the moment uses the best listing
 
 
 def test_home_links_are_routes(results):
@@ -737,13 +682,13 @@ MAC_STEP = "Screen a listing with Claude on your Mac (the Equanta connector)."
 def test_empty_home_and_portfolio_point_to_the_extension_when_the_site_can_screen():
     for out in (home.render([], DEFAULT, TODAY, **KW), portfolio_view.render([], [], DEFAULT, TODAY, **KW)):
         assert "from the extension or with Claude on your Mac" in text(out)
-    assert "Connect the extension" in home.render([], DEFAULT, TODAY, **KW)
+    assert 'href="/settings#connect">Connect your Mac<' in home.render([], DEFAULT, TODAY, **KW)
 
 
 def test_empty_home_and_portfolio_point_only_to_the_mac_when_screening_is_off():
     off = home.render([], DEFAULT, TODAY, screening=False, **KW)
-    assert text(off).count(MAC_STEP) == 2  # the lead and the shortlist box
-    assert "Connect the extension" not in off and 'href="/settings">Connect your Mac<' in off
+    assert text(off).count(MAC_STEP) == 1  # the one next step
+    assert "Connect the extension" not in off and 'href="/settings#connect">Connect your Mac<' in off
     pf = portfolio_view.render([], [], DEFAULT, TODAY, screening=False, **KW)
     assert MAC_STEP in text(pf) and "extension" not in text(pf).lower()
 

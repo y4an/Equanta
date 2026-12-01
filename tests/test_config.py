@@ -183,7 +183,7 @@ def test_online_settings_loaded():
         assert o.db_timeout_seconds == 10
         assert (o.reader_timeout_seconds, o.reader_max_retries) == (30, 0)
         assert (o.auth_timeout_seconds, o.auth_max_response_bytes) == (10, 100000)
-        assert (o.shortlist_size, o.lead_names_max) == (3, 3)
+        assert (o.shortlist_size, o.lead_names_max) == ((3 if cfg is SPEC else 5), 3)  # SPEC is the frozen v0.1 copy
 
 
 @pytest.mark.parametrize("key", ["reader_max_tokens", "reader_timeout_seconds", "page_text_max_chars", "max_body_bytes", "import_max_bytes", "monthly_screens_max", "db_timeout_seconds", "auth_timeout_seconds", "auth_max_response_bytes", "shortlist_size", "lead_names_max", "client_timeout_seconds", "login_wait_seconds"])
