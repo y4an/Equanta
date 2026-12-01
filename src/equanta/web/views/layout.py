@@ -42,6 +42,8 @@ MARK = ('<svg class="mark" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13
         'stroke="currentColor" stroke-width="3"/><circle cx="21.5" cy="13" r="3.5" fill="#8ea0ff"/></svg>')
 
 STATEMENT = "Screening only, not financial advice."
+NOT_AFFILIATED = "Claude and Anthropic are not affiliated with Equanta and do not endorse it."
+COPYRIGHT = "© 2026 Equanta"
 
 # the way home at the top of the sign-in style pages (sign-in, connect, error pages)
 BACK = '<a class="back" href="/">Back to Equanta</a>'
@@ -144,6 +146,8 @@ def _footer(big: bool) -> str:
     <div class="foot__legal">
       <p class="big">{STATEMENT}</p>
       <p class="small">{e(DISCLAIMER)}</p>
+      <p class="small">{NOT_AFFILIATED}</p>
+      <p class="small">{COPYRIGHT}</p>
     </div>
   </div>
 </footer>"""

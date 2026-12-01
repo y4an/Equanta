@@ -16,7 +16,7 @@ shows its finished state, and nothing waits for a script.
 
 from ...report import DISCLAIMER
 from .common import chrome, e, mailto
-from .layout import MARK, STATEMENT, account_menu, footer_links, sheet_sign_out, sheet_usage
+from .layout import COPYRIGHT, MARK, NOT_AFFILIATED, STATEMENT, account_menu, footer_links, sheet_sign_out, sheet_usage
 from .seo import ICON_LINKS
 
 TITLE = "Equanta · Is this business worth a call?"
@@ -26,8 +26,6 @@ OG_TITLE = "Is this business worth a call?"
 OG_DESCRIPTION = "Check a listing's price, loan and red flags before you call the broker. Early access is open."
 
 ACTION = "Join the early-access list"
-NOT_AFFILIATED = "Claude and Anthropic are not affiliated with Equanta and do not endorse it."
-COPYRIGHT = "© 2026 Equanta"
 DONE_HEAD = "You're on the list."
 DONE_LINE = "We'll only email you about Equanta's early access and launch."
 FORM_NOTE = "We'll email only about early access and launch, with an unsubscribe link in every email."

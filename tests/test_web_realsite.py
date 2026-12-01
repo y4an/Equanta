@@ -5,6 +5,7 @@ real shell; only the sign-in service and the stores are the in-memory ones."""
 import base64
 import dataclasses
 import re
+from pathlib import Path
 from html.parser import HTMLParser
 
 import pytest
@@ -89,6 +90,26 @@ def test_footer_has_privacy_contact_and_the_statement(who):
         assert "/privacy" in hrefs(foot), p
         assert f"mailto:{CONTACT}" in foot, p
         assert STATEMENT in foot, p
+
+
+@pytest.mark.parametrize("who", ["out", "in"])
+def test_footer_has_the_copyright_and_the_not_affiliated_line_signed_in_and_out(who):
+    e = real_env()
+    b = e.browser() if who == "out" else e.signed_in()
+    for p in ("/privacy", "/nope") + (("/portfolio", "/settings") if who == "in" else ()):
+        foot = footer_of(b.get(p).body)
+        assert "© 2026 Equanta" in foot, p
+        assert "Claude and Anthropic are not affiliated with Equanta and do not endorse it." in foot, p
+
+
+def test_signed_in_footer_word_leaves_room_for_the_q_tail_when_the_links_wrap_under_it():
+    # the q hangs about .18em below the word's box: the row gap under the word must scale with the word
+    css = (Path(__file__).resolve().parent.parent / "src" / "equanta" / "web" / "static" / "style.css").read_text()
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    top = re.search(r"\.foot__top\s*\{([^}]*)\}", css).group(1)
+    assert re.search(r"(?<![-\w])gap:\s*calc\(var\(--word\)\s*\*\s*\.(?:2\d*|[3-9]\d*)\s*\+", top)
+    word = re.search(r"\.foot__word\s*\{([^}]*)\}", css).group(1)
+    assert "font-size: var(--word)" in word
 
 
 def test_footer_signed_out_offers_sign_in_not_settings():

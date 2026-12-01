@@ -350,10 +350,12 @@ mark { background: var(--blue-l); color: var(--ink); box-shadow: inset 0 -2px 0 
 /* ---------- footer (statement: the lit ground) ---------- */
 .foot { position: relative; isolation: isolate; background: var(--blue); color: #fff; overflow: hidden; padding-block: var(--s8) var(--s6); }
 .foot::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(60% 90% at 100% 0%, rgba(255, 255, 255, .2), transparent 60%), linear-gradient(rgba(255, 255, 255, .06) 1px, transparent 1px) 0 0 / 48px 48px, linear-gradient(90deg, rgba(255, 255, 255, .06) 1px, transparent 1px) 0 0 / 48px 48px; }
-.foot__top { display: flex; justify-content: space-between; align-items: end; gap: 32px; flex-wrap: wrap; margin-bottom: var(--s7); }
-.foot__word { font-size: clamp(3.25rem, 10vw, 9rem); font-weight: 500; letter-spacing: -.07em; line-height: .8; margin-left: -.04em; white-space: nowrap; }
-.foot--big .foot__word { font-size: clamp(4.5rem, 27vw, 25rem); }
-.foot__links { display: flex; gap: 24px; flex-wrap: wrap; }
+.foot__top { --word: clamp(3.25rem, 10vw, 9rem); display: flex; justify-content: space-between; align-items: end; gap: calc(var(--word) * .2 + 24px) 32px; flex-wrap: wrap; margin-bottom: var(--s7); }
+.foot--big .foot__top { --word: clamp(4.5rem, 27vw, 25rem); }
+/* the q's tail hangs about .18em below the word's box; when the links wrap under the word, the row gap (.2em + 24px) keeps them clear of it */
+.foot__word { font-size: var(--word); font-weight: 500; letter-spacing: -.07em; line-height: .8; margin-left: -.04em; white-space: nowrap; }
+.foot__links { display: flex; gap: 0 24px; flex-wrap: wrap; }   /* no row gap: each wrapped row is already 44px tall */
+@media (max-width: 639px) { .foot__links { column-gap: 10px; } .foot__links a { font-size: .9375rem; } }   /* the five links fit one row on a 360px phone */
 .foot__links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 calc(100% - 10px) / 0 1px no-repeat; transition: background-size var(--m-in) var(--ease); }
 .foot__links a:hover, .foot__links a:focus-visible { background-size: 100% 1px; }
 .foot__legal { border-top: 1px solid rgba(255, 255, 255, .35); padding-top: 20px; margin-top: var(--s7); display: grid; gap: 8px; }
