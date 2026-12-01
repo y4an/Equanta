@@ -77,6 +77,23 @@ def test_shortlist_data_issues_use_plain_labels():
     assert not RAW_NAME.search(issues)
 
 
+def test_friendly_keeps_the_quoted_listing_value_word_for_word():
+    assert friendly('Data: seller_financing_pct not a number ("sde revenue_x")') == \
+        'Data: seller financing not a number ("sde revenue_x")'
+    assert friendly('Data: sde not a number ("sde")') == 'Data: SDE not a number ("sde")'
+
+
+def test_connector_reply_uses_plain_labels():
+    from types import SimpleNamespace
+    from equanta.actions import Actions
+    r = messy()
+    lines = Actions._screen_lines(SimpleNamespace(cfg=SPEC), 1, r, 1)
+    flags = [l for l in lines if l.startswith("- ")]
+    assert "- Cash flow for debt: missing SDE" in flags
+    assert '- Data: seller financing not a number ("abc")' in flags
+    assert not [l for l in flags if RAW_NAME.search(l.split(' ("')[0])]
+
+
 def test_friendly_leaves_a_clean_flag_alone():
     assert friendly("Only 1 year in business (under 3)") == "Only 1 year in business (under 3)"
 

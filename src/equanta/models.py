@@ -43,8 +43,13 @@ def friendly(text: str) -> str:
     def plain(m: re.Match) -> str:
         label = FIELD_NAMES[m.group(1)]
         return label if label.isupper() else label.lower()  # SDE stays in capitals
+    # a Data: flag ends with the listing's own value in quotes; it stays word for word
+    quoted = ""
+    cut = text.find(' ("')
+    if cut != -1 and text.endswith('")'):
+        text, quoted = text[:cut], text[cut:]
     text = _METRIC_LEAD.sub(lambda m: METRIC_NAMES[m.group(1)] + ":", text)
-    return _FIELD_WORD.sub(plain, text)
+    return _FIELD_WORD.sub(plain, text) + quoted
 
 PCT_PLACES = 2  # display only: most decimals shown for a percent
 

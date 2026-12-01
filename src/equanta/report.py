@@ -135,7 +135,7 @@ def ranked_table(
             lines += ["", f"**{i}. {md(r.listing.label)}** ({md(r.listing.where)})"]
             for issue in r.listing.issues:
                 raw = f': "{md(issue.raw)}"' if issue.raw.strip() else ""
-                lines.append(f"- {FIELD_NAMES[issue.field]} {issue.message}{raw}")
+                lines.append(f"- {FIELD_NAMES.get(issue.field, issue.field)} {issue.message}{raw}")
 
     lines += ["", f"_{DISCLAIMER}_", ""]
     return "\n".join(lines)
