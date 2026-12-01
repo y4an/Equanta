@@ -166,8 +166,10 @@ def _row(rank: int, r: ScoreResult, cfg: Config, today: str) -> str:
     inline = f'<span class="chip chip--src status-inline">{e(status)}</span>' if status else ""
     chips = "".join(badge_chip(b, cfg) for b in badges(l, today, cfg.recent_days))
     # one chip for each number filled from outside, with its kind and source
-    chips += "".join(f'<span class="chip chip--data" title="Found outside the listing">{OUTSIDE_MARK} '
-                     f'{e(outside_label(f.target))}: {e(f.chip)}</span>' for f in l.outside_used.values())
+    # the long source name is cut here; the full chip text stays in the hover title
+    cut = cfg.outside.chip_title_max_chars
+    chips += "".join(f'<span class="chip chip--data" title="Found outside the listing: {e(f.chip)}">{OUTSIDE_MARK} '
+                     f'{e(outside_label(f.target))}: {e(f.short_chip(cut))}</span>' for f in l.outside_used.values())
     industry = f"<span>{e(l.industry)}</span>" if l.industry else ""
     full = r.full_total
 

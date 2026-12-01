@@ -121,6 +121,7 @@ class OutsideSettings:
     stale_years: float  # a figure older than this counts one kind lower
     max_figures: int  # saved figures per listing
     title_max_chars: int  # a figure's source title
+    chip_title_max_chars: int  # the source title shown in a portfolio row chip
     note_max_chars: int  # a derived figure's arithmetic
 
     def weight(self, kind: str) -> float:
@@ -501,7 +502,7 @@ def _outside(data: dict) -> OutsideSettings:
         raise ConfigError("outside.estimate_cap must be between 0 and 100")
     if not math.isfinite(o.stale_years) or o.stale_years < 0:
         raise ConfigError("outside.stale_years cannot be negative")
-    for key in ("max_figures", "title_max_chars", "note_max_chars"):
+    for key in ("max_figures", "title_max_chars", "chip_title_max_chars", "note_max_chars"):
         v = getattr(o, key)
         if not (isinstance(v, int) and v > 0):
             raise ConfigError(f"outside.{key} must be a whole number above 0")

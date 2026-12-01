@@ -148,6 +148,7 @@ estimate_cap = 60         # ASSUMPTION: both scores stop here when price, revenu
 stale_years = 3           # a figure older than this counts one kind lower. ASSUMPTION
 max_figures = 20          # saved figures per listing. ASSUMPTION: room for a few per field
 title_max_chars = 120     # a figure's source name. ASSUMPTION: same as research
+chip_title_max_chars = 40 # source name shown in a portfolio row chip (full name on hover). ASSUMPTION: keeps the chip to about one line on a phone
 note_max_chars = 200      # the arithmetic behind a derived figure. ASSUMPTION
 
 [sanity]

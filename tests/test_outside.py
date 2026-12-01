@@ -10,7 +10,7 @@ from wsgiref.util import setup_testing_defaults
 
 import pytest
 
-from conftest import DEFAULT, SPEC
+from conftest import DEFAULT, ROOT, SPEC
 from equanta import portfolio
 from equanta.actions import ActionError, Actions
 from equanta.config import ConfigError, parse_config
@@ -80,7 +80,7 @@ def _data(path="config.toml"):
 @pytest.mark.parametrize("key,value", [
     ("weight_reported", 1.5), ("weight_benchmark", -0.1), ("weight_estimate", 0.9),  # rises above derived
     ("estimate_cap", 101), ("stale_years", -1), ("max_figures", 0), ("title_max_chars", 1.5),
-    ("note_max_chars", True),
+    ("chip_title_max_chars", 0), ("note_max_chars", True),
 ])
 def test_bad_outside_settings_are_refused(key, value):
     data = _data()
@@ -101,7 +101,7 @@ def test_every_outside_number_has_a_source_or_assumption_marker():
     text = (ROOT / "config.toml").read_text(encoding="utf-8")
     block = text[text.index("[outside]"):text.index("[sanity]")]
     keys = [l for l in block.splitlines() if "=" in l and not l.lstrip().startswith("#")]
-    assert len(keys) == 9
+    assert len(keys) == 10
     for line in keys:
         if not line.startswith("weight_reported"):  # a filing counts in full: the section note says so
             assert "ASSUMPTION" in line, line
@@ -647,7 +647,50 @@ def test_listing_and_portfolio_pages_show_chips_and_the_marker():
     assert "marks a number found outside the listing" in port
 
 
-def test_pages_say_what_an_outside_cap_is_for():
+def test_a_long_source_title_is_cut_in_the_portfolio_chip_but_whole_on_hover():
+    a = actions()
+    lid = add(a)
+    long = "Annual accounts " + "x" * (SPEC.outside.title_max_chars - 16)
+    assert len(long) == SPEC.outside.title_max_chars
+    a.save_outside_figures(lid, [fig(title=long)])
+    page, port = _html(a, "Harbor HVAC")
+    cut = SPEC.outside.chip_title_max_chars
+    shown = long[: cut - 1] + "…"
+    assert f"Reported 2025 · {shown}</span>" in port
+    assert long not in port.replace(f"Reported 2025 · {long}", "", 1)  # whole only in the hover title
+    assert f'title="Found outside the listing: Reported 2025 · {long}"' in port
+    assert long in page  # the listing page still shows it whole
+
+
+def test_a_short_source_title_is_not_cut():
+    a = actions()
+    lid = add(a)
+    a.save_outside_figures(lid, [fig(title="Companies House")])
+    _, port = _html(a, "Harbor HVAC")
+    assert "Reported 2025 · Companies House</span>" in port
+
+
+CSS = (ROOT / "src" / "equanta" / "web" / "static" / "style.css").read_text(encoding="utf-8")
+
+
+def _rule(selector: str) -> str:
+    """The body of the first CSS rule that starts with this exact selector."""
+    start = CSS.index(selector + " {")
+    return CSS[start:CSS.index("}", start)]
+
+
+def test_data_chips_wrap_so_a_long_source_cannot_push_the_page_sideways():
+    wrap = [r for r in CSS.split("\n") if r.startswith(".chip--data { height: auto")]
+    assert wrap and all(t in wrap[0] for t in ("white-space: normal", "overflow-wrap: anywhere", "max-width: 100%"))
+    assert "min-width: 0" in _rule(".row__main, .row__sub")
+
+
+def test_every_chip_in_a_portfolio_row_wraps_inside_the_business_column():
+    rule = _rule(".row__sub .chip")
+    assert "white-space: normal" in rule and "max-width: 100%" in rule and "height: auto" in rule
+
+
+
     a = actions()
     lid = add(a, **STRONG)
     a.save_outside_figures(lid, [fig(kind="estimate", title="ZoomInfo", url=ZI)])

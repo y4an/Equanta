@@ -127,8 +127,15 @@ class OutsideFigure:
     @property
     def chip(self) -> str:
         """e.g. "Reported 2024 · Companies House"; an old figure says so."""
+        return self.short_chip(len(self.source_title))
+
+    def short_chip(self, title_chars: int) -> str:
+        """The chip with a long source title cut to title_chars, ending in an ellipsis."""
         old = f" · {OLD_FIGURE}" if self.stale else ""
-        return f"{KIND_WORDS[self.kind]} {self.as_of[:4]} · {self.source_title}{old}"
+        title = self.source_title
+        if len(title) > title_chars:
+            title = title[: max(title_chars - 1, 0)].rstrip() + "…"
+        return f"{KIND_WORDS[self.kind]} {self.as_of[:4]} · {title}{old}"
 
 
 @dataclass
