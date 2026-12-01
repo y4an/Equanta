@@ -52,10 +52,13 @@ def test_the_form_and_its_thank_you_land_below_the_fixed_bar():
 
 # ---- 2. the hero says what it reads, without the badge
 
-def test_hero_sub_copy_names_the_listing_and_stays_short(home_page):
-    hero = section(home_page, "hero")
-    lead = re.search(r'<p class="hero__lead">(.*?)</p>', hero).group(1)
-    assert "business-for-sale listing" in lead
+@pytest.mark.parametrize("which", ["a", "b"])
+def test_hero_sub_copy_stays_short_and_says_what_equanta_does(which):
+    hero = section(marketing.render(csrf=CSRF, nonce=NONCE, hero=which), "hero")
+    leads = re.findall(r'<p class="hero__lead">(.*?)</p>', hero)
+    assert len(leads) == 1  # one lead only, so the sample window still peeks above the fold
+    lead = htmllib.unescape(leads[0])
+    assert "memo of questions for the seller" in lead
     assert len(lead.split()) <= 35
 
 
@@ -64,7 +67,8 @@ def test_hero_sub_copy_names_the_listing_and_stays_short(home_page):
 def test_nav_labels_are_plain_and_follow_the_sections(home_page):
     bar = re.search(r'<nav class="nav__links".*?</nav>', home_page, flags=re.S).group(0)
     links = re.findall(r'<a class="nav__link" href="#([a-z-]+)">([^<]+)</a>', bar)
-    assert [label for _, label in links] == ["How it checks", "What you get", "How scoring works"]
+    assert [label for _, label in links] == ["Your shortlist", "How it checks", "The memo", "Questions"]
+    assert [k for k, _ in links] == ["where", "lender", "verdicts", "faq"]
     ids = [k for k, _ in links]
     positions = [home_page.index(f'id="{k}"') for k in ids]
     assert positions == sorted(positions)
@@ -79,9 +83,8 @@ def test_plain_words_come_before_the_jargon(home_page):
     assert "Owner's yearly earnings (SDE), as listed" in t and "SDE (owner's yearly earnings" not in t
     assert "The owner's earnings (SDE) are 57% of revenue" in t
     assert "the price multiple and loan cover (DSCR) may be inflated" in t
-    assert "today's prime" not in t
-    # the base rate is explained once, in plain words
-    assert t.count("the bank base rate (prime)") == 1
+    # the bank's base rate is named once in the lender's small print, and the proof line gives the date it was checked
+    assert t.count("today's prime rate") == 1 and "the bank base rate (prime)" not in t
 
 
 def test_portfolio_columns_use_plain_words_with_the_acronym_in_the_hover_text():
@@ -96,11 +99,12 @@ def test_portfolio_columns_use_plain_words_with_the_acronym_in_the_hover_text():
 
 # ---- 5. the disclaimer sits under the form note
 
-def test_the_disclaimer_comes_straight_after_the_hero_form(home_page):
+def test_the_disclaimer_comes_straight_after_the_hero_button(home_page):
     hero = section(home_page, "hero")
-    between = hero[hero.index("</form>"):hero.index('<p class="hero__statement"')]
-    assert "<p" not in between
-    assert "Screening only, not financial advice." in text(hero[hero.index("hero__statement"):][:200])
+    form = hero[hero.index("<form"):hero.index("</form>")]
+    between = form[form.index("</button>"):form.index('<p class="access__line"')]
+    assert "<p" not in between.replace('<p class="field__error"', "")  # only the (empty) error line sits between
+    assert "Screening only, not financial advice." in text(form[form.index("access__line"):][:200])
 
 
 # ---- 6. sign-in: Privacy link under the card
@@ -273,12 +277,12 @@ def test_the_cookie_paragraph_is_a_short_list_with_the_same_facts():
 def test_small_phones_get_a_tighter_hero_so_the_disclaimer_shows_without_scrolling():
     css = (STATIC / "mk-site.css").read_text()
     block = [c for c in css.split("@media (max-width: 400px) {") if c.lstrip().startswith("main > .hero")][0].split("\n}")[0]
-    for want in (".hero h1 { font-size: 34px; }", ".hero__lead {", ".hero .access__note {", ".hero__statement {"):
+    for want in (".hero h1 { font-size: 34px; }", ".hero__lead {", ".hero .access__note {", ".access__line {"):
         assert want in block, want
-    # the line sits right under the form note, before the availability line
+    # the line sits right under the button, before the form note
     doc = marketing.render(csrf=CSRF, nonce=NONCE)
     hero = doc[doc.index('id="hero"'):]
-    assert hero.index('class="access__note"') < hero.index('class="hero__statement"') < hero.index("hero__lead hero__for")
+    assert hero.index('class="access__row"') < hero.index('class="access__line"') < hero.index('class="access__note"')
 
 
 def test_the_thank_you_target_clears_the_bar_and_the_hero_entrance_does_not_move_it():

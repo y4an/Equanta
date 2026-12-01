@@ -14,22 +14,51 @@ The page works with JavaScript off: the forms post normally, every section
 shows its finished state, and nothing waits for a script.
 """
 
-from ...report import DISCLAIMER
+from dataclasses import dataclass
+from datetime import date
+from functools import cache
+from pathlib import Path
+from urllib.parse import urlparse
+
+from ...config import Config, load_config
+from ...haircut import haircut_table
+from ...report import DISCLAIMER, money, ratio
+from ...stress import stress_sentence
 from .common import chrome, e, mailto, with_code
 from .layout import COPYRIGHT, MARK, NOT_AFFILIATED, STATEMENT, account_menu, footer_links, sheet_sign_out, sheet_usage
 from .seo import ICON_LINKS
 
-TITLE = "Equanta · Is this business worth a call?"
-DESCRIPTION = ("Equanta checks a business-for-sale listing's price, loan and red flags, then tells you what to ask "
-               "the seller. Screening only, not financial advice.")
-OG_TITLE = "Is this business worth a call?"
-OG_DESCRIPTION = "Check a listing's price, loan and red flags before you call the broker. Early access is open."
+REPO_CONFIG = Path(__file__).resolve().parents[4] / "config.toml"  # the page's figures come from the shipped settings
 
-ACTION = "Join the early-access list"
+# Which hero the page opens with: "a" (the private-equity line) or "b" (the loan-first line). Only the
+# headline and the lead differ; render(hero=...) shows the other one for a preview.
+HERO = "a"
+HEROES = {
+    "a": ("Screen businesses for sale like a private-equity buyer.",
+          "Built for first-time buyers. Equanta scores and ranks the listings you save, shows what's left after a "
+          "manager and the loan are paid, and writes a memo of questions for the seller."),
+    "b": ("Check whether a listing's earnings cover the loan, before you call the broker.",
+          "Equanta pays a manager, adds the bank loan, and shows what happens if earnings come in {cut} lower. Every "
+          "listing you save is scored, ranked and given a memo of questions for the seller."),  # {cut}: the what-if cut
+}
+
+DESCRIPTION = ("Equanta scores and ranks the businesses for sale you save, checks the price and the loan, and writes "
+               "a memo of questions for the seller. Screening only, not financial advice.")
+OG_DESCRIPTION = "A ranked shortlist and a memo of questions for every listing you save. Early-access requests are open."
+OG_TITLE = HEROES[HERO][0].rstrip(".")  # the headline in use, without its full stop, is the share title
+TITLE = f"Equanta · {OG_TITLE}"
+
+ACTION = "Request early access"
 DONE_HEAD = "You're on the list."
 DONE_LINE = "We'll only email you about Equanta's early access and launch."
-FORM_NOTE = "We'll email only about early access and launch, with an unsubscribe link in every email."
+FORM_NOTE = "Early-access and launch emails only, with an unsubscribe link in every email."
 PLACEHOLDER = "Your email address"
+# the one small line right under each button (the Chrome words only when the site itself can screen)
+REQUIRES_OFF = f"{STATEMENT} Today it needs a Mac and your own Claude account."
+REQUIRES_ON = f"{STATEMENT} Works in Chrome or through Claude on your Mac."
+# The sample's "what if earnings are lower" row uses the configured cut nearest this one.
+# ASSUMPTION (a copy choice): 20% is the page's example; hero B's lead says "20% lower" too.
+WHAT_IF_CUT = 0.20
 
 # The taste-skill deal for this page, kept in a comment at the top of <body>.
 DEAL = ("software page (site-kind software). Deal: hero centred; house colours through start.mjs brand "
@@ -46,8 +75,8 @@ BOOT = (
 )
 
 
-# the bar's words, in page order; each matches its section's heading
-NAV_WORDS = (("lender", "How it checks"), ("verdicts", "What you get"), ("math", "How scoring works"))
+# the bar's words, in page order; each goes to its section
+NAV_WORDS = (("where", "Your shortlist"), ("lender", "How it checks"), ("verdicts", "The memo"), ("faq", "Questions"))
 
 
 def _head(*, nonce: str, title: str, description: str, og_title: str, og_description: str) -> str:
@@ -118,8 +147,67 @@ def _nav_signed_in(who) -> str:
 </header>"""
 
 
-def _form(*, key: str, csrf: str, state: str, error: str) -> str:
-    """The early-access form. key names this copy ("hero" or "close") so ids stay unique."""
+@dataclass(frozen=True)
+class Figures:
+    """The sample plumbing deal's numbers as the page words them, all from the real pipeline and the settings."""
+    sde: str
+    manager: str
+    cash_flow: str
+    debt_service: str
+    dscr: str
+    dscr_dollars: str  # "$1.54": what is left for each $1 due
+    rate: str
+    down: str
+    term: str
+    threshold: str  # the lender's cover, "1.25"
+    threshold_dollars: str  # "$1.25"
+    cushion: str
+    shortfall: str
+    breakeven: str  # the lowest earnings that still cover the payments
+    stress: str  # the cushion sentence the product prints
+    cut: str  # the what-if cut, "20%"
+    cut_dscr: str  # cover after that cut
+    cuts: str  # every configured cut, "10, 20 or 30%"
+    concern: str  # a cushion under this goes on the Worth checking list
+    labels: tuple[str, str, str]  # the verdict cut-offs: Strong on paper, Worth a call, Keep watching
+    prime: str
+    prime_date: str
+    unrated: str
+    site: str  # the site's own address, from the settings
+
+
+@cache
+def default_config() -> Config:
+    return load_config(REPO_CONFIG)
+
+
+def _pct_list(cuts: tuple[float, ...]) -> str:
+    words = [f"{c * 100:g}" for c in cuts]
+    return f"{', '.join(words[:-1])} or {words[-1]}%" if len(words) > 1 else f"{words[0]}%"
+
+
+def figures(cfg: Config) -> Figures:
+    from .sample import build  # sample.py imports this module, so only when the page is drawn
+    s = build(cfg)
+    m, a = s.result.metrics, cfg.assumptions
+    cut = min(haircut_table(s.result, cfg).rows[1:], key=lambda r: abs(r.cut - WHAT_IF_CUT))
+    when = date.fromisoformat(str(cfg.loan_rate.prime_checked))
+    return Figures(
+        sde=money(s.listing.sde), manager=money(m.manager_salary), cash_flow=money(m.cash_flow_for_debt),
+        debt_service=money(m.total_debt_service), dscr=ratio(m.dscr), dscr_dollars=f"${m.dscr:.2f}",
+        rate=f"{m.annual_rate:.2%}", down=f"{a.down_payment:.0%}", term=f"{a.term_years:g}",
+        threshold=f"{a.dscr_threshold:g}", threshold_dollars=f"${a.dscr_threshold:.2f}",
+        cushion=f"{m.sde_cushion:.0%}", shortfall=money(s.listing.sde - m.breakeven_sde), breakeven=money(m.breakeven_sde),
+        stress=stress_sentence(m, cfg) or "", cut=f"{cut.cut:.0%}", cut_dscr=ratio(cut.dscr),
+        cuts=_pct_list(cfg.stress.haircuts), concern=f"{cfg.stress.concern_below:.0%}",
+        labels=(f"{cfg.verdict.move_at:g}", f"{cfg.verdict.call_at:g}", f"{cfg.verdict.watch_at:g}"),
+        prime=f"{cfg.loan_rate.prime_rate:.2%}", prime_date=f"{when.day} {when:%b %Y}",
+        unrated=f"{cfg.factors.unrated_score:g}", site=urlparse(cfg.site.base_url).hostname or "")
+
+
+def _form(*, key: str, csrf: str, state: str, error: str, line: str = "") -> str:
+    """The early-access form. key names this copy ("hero" or "close") so ids stay unique.
+    `line` is the small line right under the button, before the privacy note."""
     if state == "done":
         return (f'<div class="access access--done" id="access-{key}" role="status">'
                 f'<p class="access__done-h">{DONE_HEAD}</p><p>{DONE_LINE}</p></div>')
@@ -137,6 +225,7 @@ def _form(*, key: str, csrf: str, state: str, error: str) -> str:
     </div>
     <p class="field__error" id="{fid}-error" data-field-error>{e(error)}</p>
   </div>
+  {f'<p class="access__line">{e(line)}</p>' if line else ""}
   <p class="access__note" id="{fid}-note">{FORM_NOTE} <a class="link" href="/privacy">Privacy</a></p>
 </form>"""
 
@@ -200,24 +289,24 @@ def _hero_window() -> str:
 </div>"""
 
 
-AVAILABLE_ON = "Runs in Chrome, or through the Claude AI assistant on your Mac."
-AVAILABLE_OFF = ("Runs through the Claude AI assistant on your Mac, with your own Claude account. Every number is "
-                 "checked against the listing's own words.")
+def _requires(screening: bool) -> str:
+    return REQUIRES_ON if screening else REQUIRES_OFF
 
 
-def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:
-    form = _form(key="hero", csrf=csrf, state=state, error=error)
-    return f"""<section class="hero hero--centred" id="hero" data-enter aria-labelledby="hero-h">
+def _hero(*, csrf: str, state: str, error: str, screening: bool, hero: str, fig: Figures) -> str:
+    h1, lead = HEROES[hero]
+    long_h1 = " hero--long" if len(h1) > 60 else ""  # a longer headline is set a size smaller
+    form = _form(key="hero", csrf=csrf, state=state, error=error, line=_requires(screening))
+    h1_html = e(h1).replace("private-equity", '<span class="nobr">private-equity</span>')  # never split at the hyphen
+    return f"""<section class="hero hero--centred{long_h1}" id="hero" data-enter aria-labelledby="hero-h">
   <div class="wrap"><div class="hero-text">
     <div class="hero__c">
       <p class="pill">Early access · For people buying a small business</p>
-      <h1 id="hero-h">Is this business worth a call?</h1>
-      <p class="hero__lead">Equanta checks a business-for-sale listing: price against earnings, whether earnings after a manager's pay cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.</p>
-      <p class="hero__lead">Built for the buyer: Equanta works for you, never the seller.</p>
+      <h1 id="hero-h">{h1_html}</h1>
+      <p class="hero__lead">{e(lead.format(cut=fig.cut))}</p>
       <div class="hero__form">
         {form}
-        <p class="hero__statement">{STATEMENT} <a class="link hero__math" href="#math">See how the score works</a></p>
-        <p class="hero__lead hero__for">{AVAILABLE_ON if screening else AVAILABLE_OFF}</p>
+        <p class="hero__demo"><a class="link" href="/sample">See a sample memo</a> <span class="hero__demo-note">(a made-up business, no email needed)</span></p>
       </div>
     </div>
     {_hero_window()}
@@ -225,52 +314,60 @@ def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:
 </section>"""
 
 
-def _lender() -> str:
-    return """<section class="section" id="lender" aria-labelledby="lender-h">
+def _lender(f: Figures) -> str:
+    return f"""<section class="section" id="lender" aria-labelledby="lender-h">
   <div class="wrap">
-    <h2 id="lender-h">The lender's first question, <span class="muted">in four lines.</span></h2>
+    <h2 id="lender-h">The listing says one thing. <span class="muted">The lender will see another.</span></h2>
     <div class="grid split">
       <div class="split__text">
-        <p class="lender__lead">A listing can look fine until you take out a manager's pay and the loan.</p>
-        <p class="t-lead">This made-up plumbing listing shows $160,000 in the owner's yearly earnings (SDE): the seller's figure, before tax and before any loan payment.</p>
-        <p class="t-lead">Equanta takes out a manager's pay and the yearly loan payments, using 20% down over 10 years at the bank base rate (prime) plus the highest spread that variable-rate, government-backed small-business loans (SBA 7(a)) allow (10.00% here). What's left covers the payments 1.54 times.</p>
-        <p class="t-lead">Below 1.25 times, Equanta raises a red flag. Many lenders look for 1.25 or more.</p>
-        <p>Not affiliated with the SBA.</p>
+        <p class="lender__lead">A listing can look great until someone has to run it and a loan has to be paid.</p>
+        <ol class="lender__steps">
+          <li>This made-up plumbing business lists {f.sde} a year in the owner's yearly earnings (SDE). Listings often call it "Cash Flow". It's the seller's figure, before tax and before any loan payment.</li>
+          <li>Equanta pays a manager to run it ({f.manager}, assumed), then takes out the yearly loan payments: {f.down} down, {f.term} years, {f.rate} interest.</li>
+          <li>What's left covers the payments {f.dscr} times, or {f.dscr_dollars} for every $1 due.</li>
+          <li>Now say the real earnings turn out {f.cut} lower than listed. The business no longer covers its loan: {f.cut_dscr} times. Equanta shows you this what-if before you sign an NDA. Your accountant checks the real books.</li>
+          <li>If the seller finances part of the price, Equanta counts that note too, and shows the bank's cover on its own while the note is on standby.</li>
+        </ol>
+        <p class="lender__small">The {f.rate} is today's prime rate plus the highest spread allowed on this size of variable-rate, government-backed small-business loans (SBA 7(a)). Your lender's quote may differ. Below {f.threshold} times, Equanta raises a red flag. Many lenders look for {f.threshold} or more. Not affiliated with the SBA.</p>
       </div>
-      <ol class="numline split__visual">
-        <li class="numline__row"><span class="numline__k">Owner's yearly earnings (SDE), as listed</span> <span class="numline__v">$160,000</span></li>
-        <li class="numline__row"><span class="numline__k">After paying a manager to run it ($72,000, assumed)</span> <span class="numline__v">$88,000</span></li>
-        <li class="numline__row"><span class="numline__k">Yearly loan payments (estimated)</span> <span class="numline__v">$57,089 <small>a year</small></span></li>
-        <li class="numline__row numline__row--end"><span class="numline__k">Earnings cover the payments (DSCR)</span> <span class="numline__v">1.54×</span></li>
-      </ol>
+      <div class="split__visual lender__visual">
+        <ol class="numline">
+          <li class="numline__row"><span class="numline__k">Owner's yearly earnings (SDE), as listed</span> <span class="numline__v">{f.sde}</span></li>
+          <li class="numline__row"><span class="numline__k">After paying a manager to run it ({f.manager}, assumed)</span> <span class="numline__v">{f.cash_flow}</span></li>
+          <li class="numline__row"><span class="numline__k">Yearly loan payments (estimated)</span> <span class="numline__v">{f.debt_service} <small>a year</small></span></li>
+          <li class="numline__row numline__row--key"><span class="numline__k">Earnings cover the payments (DSCR)</span> <span class="numline__v">{f.dscr}×</span></li>
+          <li class="numline__row numline__row--end"><span class="numline__k">If earnings are {f.cut} lower</span> <span class="numline__v">{f.cut_dscr}×</span></li>
+        </ol>
+        <p class="lender__cap">Made-up example. {STATEMENT}</p>
+      </div>
     </div>
   </div>
 </section>"""
 
 
-def _break_even() -> str:
-    return """<section class="section" id="break-even" aria-labelledby="be-h">
+def _break_even(f: Figures) -> str:
+    return f"""<section class="section" id="break-even" aria-labelledby="be-h">
   <div class="wrap">
-    <h2 id="be-h">How far can earnings fall before the loan gets tight?</h2>
+    <h2 id="be-h">How much room for error does the deal have?</h2>
     <div class="grid cols2">
-      <p class="cols2__a">Sellers' numbers can be generous. So Equanta works out how far earnings can drop before the loan payments are no longer covered 1.25 times. We call that the room to fall (the earnings cushion).</p>
-      <p class="cols2__b">Here the room is 10%. A $16,639 shortfall in the owner's earnings and the loan gets tight. That's the first number to check with the seller. Under 15% goes on the "Worth checking" list. If the listing is missing a number, Equanta says so instead of guessing.</p>
+      <p class="cols2__a">Sellers' numbers can be generous. So Equanta works out how far earnings can fall before the loan payments are no longer covered {f.threshold} times ({f.threshold_dollars} for every $1 due). We call it the earnings cushion.</p>
+      <p class="cols2__b">Here it's {f.cushion}. If the real earnings are {f.shortfall} lower than listed, the loan gets tight. That's the first number to check with the seller. By our default, a cushion under {f.concern} goes on the "Worth checking" list. If a number is missing, Equanta says so instead of guessing.</p>
     </div>
     <div class="lit frame frame-wide fill" data-loop-host>
-      <div class="app-frame app-frame--gauge" data-ui role="img" aria-label="Made-up example: earnings can drop 10%, to $143,361, before the loan gets tight">
-        """ + _bar() + """
+      <div class="app-frame app-frame--gauge" data-ui role="img" aria-label="Made-up example: earnings can drop {f.cushion}, to {f.breakeven}, before the loan gets tight">
+        {_bar()}
         <div class="ui-card ui-cushion">
           <p class="ui-card__h">Earnings cushion (room to fall)</p>
-          <p class="ui-cushion__line">Earnings can fall 10% (to $143,361) before the loan payments are no longer covered 1.25×.</p>
+          <p class="ui-cushion__line">{e(f.stress)}</p>
           <div class="gauge" data-m-loop>
             <span class="gauge__rail"></span>
             <span class="gauge__fill"></span>
             <span class="gauge__cushion"></span>
-            <span class="gauge__mark"><span class="gauge__lbl">Break-even $143,361</span></span>
-            <span class="gauge__listed">Listed $160,000</span>
+            <span class="gauge__mark"><span class="gauge__lbl">Break-even {f.breakeven}</span></span>
+            <span class="gauge__listed">Listed {f.sde}</span>
             <span class="gauge__zero">$0</span>
           </div>
-          <p class="ui-cushion__foot">Loan payments are $57,089 a year; a replacement manager costs $72,000. DSCR 1.54 (earnings cover the payments 1.54 times).</p>
+          <p class="ui-cushion__foot">Loan payments are {f.debt_service} a year; a replacement manager costs {f.manager}. DSCR {f.dscr} (earnings cover the payments {f.dscr} times).</p>
         </div>
       </div>
     </div>
@@ -278,11 +375,12 @@ def _break_even() -> str:
 </section>"""
 
 
-def _verdicts() -> str:
+def _verdicts(f: Figures) -> str:
+    strong, call, watch = f.labels
     labels = (
-        ("Strong on paper.", "75 or more, no red flags, and the listing's stated earnings cover the loan at least 1.25 times.", ""),
-        ("Worth a call.", "60 or more. Promising, with a few things to check first.", " vlabel--call"),
-        ("Keep watching.", "45 or more. Mixed. Wait for more facts or a lower price.", ""),
+        ("Strong on paper.", f"{strong} or more, no red flags, and the listing's stated earnings cover the loan at least {f.threshold} times.", ""),
+        ("Worth a call.", f"{call} or more. Promising, with a few things to check first.", " vlabel--call"),
+        ("Keep watching.", f"{watch} or more. Mixed. Wait for more facts or a lower price.", ""),
         ("Likely a pass.", "Weak numbers or serious red flags.", ""),
     )
     rows = "".join(f'<li class="vlabel{cls}"><span class="vlabel__w">{w}</span> <span class="vlabel__d">{d}</span></li>'
@@ -290,12 +388,13 @@ def _verdicts() -> str:
     return f"""<section class="section g2" id="verdicts" aria-labelledby="verdicts-h">
   <div class="wrap">
     <div class="group">
-      <h2 id="verdicts-h">Earnings that look too high get flagged.</h2>
+      <h2 id="verdicts-h">A verdict and a one-page memo for every listing.</h2>
       <div class="grid cols2 vhead">
-        <p class="cols2__a">This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, we flag anything over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 and shows the 90 it would have had. First thing to ask the seller for: the tax returns.</p>
-        <p class="cols2__b">Every listing also gets one plain label, so you can see at a glance where to spend your time. Each one comes with a short memo: the numbers, the red flags and what to ask the seller.</p>
+        <p class="cols2__a">Every listing you save gets the same fast first pass, on its own numbers: price against earnings, whether the loan is covered, earnings that look too high, and what to ask for before you sign an NDA. You decide what earns a call.</p>
+        <p class="cols2__b">This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, we flag anything over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 and shows the 90 it would have had. First thing to ask the seller for: the tax returns.</p>
       </div>
       <ul class="vlabels mo-lt__type" data-moment="liquid-type" data-moment-opts='{{"strength": 0.8}}'>{rows}</ul>
+      <p class="vnote">Labels sort listings. They don't tell you to buy. The cut-offs are our defaults.</p>
       <p class="vnote">Rate most of a saved listing's buyer factors and it can reach "Strong on paper".</p>
       <p class="vnote">{e(DISCLAIMER)}</p>
     </div>
@@ -337,6 +436,19 @@ def _verdicts() -> str:
 </section>"""
 
 
+def _cta_mid() -> str:
+    """A small band after the memo: one line, the main button (it goes to the hero's form), the legal line."""
+    return f"""<div class="cta on-blue" id="cta">
+  <div class="wrap cta__wrap">
+    <p class="cta__line">Want a memo like this for the listings you're eyeing?</p>
+    <div class="cta__act">
+      <a class="btn btn--primary" href="#access-hero" data-access-link>{ACTION}</a>
+      <p class="cta__small">{STATEMENT}</p>
+    </div>
+  </div>
+</div>"""
+
+
 def _sc_rows(rows: tuple[tuple[str, str, str, str, str], ...]) -> str:
     return "".join(
         f'<tr><th scope="row">{part}<span class="sc__why">{why}</span></th><td>{w}</td><td>{s}</td><td>{p}</td></tr>'
@@ -344,7 +456,7 @@ def _sc_rows(rows: tuple[tuple[str, str, str, str, str], ...]) -> str:
     )
 
 
-def _math() -> str:
+def _math(f: Figures) -> str:
     paper = _sc_rows((
         ("Price vs market (price ÷ yearly earnings)", "25%", "80", "20", "2.81x (default range: 100 at 2.00x, 0 at 6.00x). Where we have a sourced industry median, we score against that instead."),
         ("Cash return", "25%", "81", "20", "34% a year (cash after manager and all loan payments ÷ down payment), before taxes and other costs (made-up example)"),
@@ -364,10 +476,16 @@ def _math() -> str:
     return f"""<section class="section g2 ground-surface" id="math" aria-labelledby="math-h">
   <div class="wrap">
     <div class="group">
-      <h2 id="math-h">No black box. Every point is shown.</h2>
+      <h2 id="math-h">Check our work. <span class="muted">Every point is shown.</span></h2>
+      <ol class="proof">
+        <li><b>Read a finished memo first.</b> <a class="link" href="/sample">The sample memo</a> shows every figure with the formula behind it, so you can rebuild it in your own spreadsheet. No email needed.</li>
+        <li><b>Every number has its quote.</b> A number Claude saves must appear in a quote it copied from the listing, or Equanta refuses it. That proves the number was copied right, not that the seller's number is true. The "earnings {f.cut} lower" test and your accountant are for that.</li>
+        <li><b>The bank rate is dated.</b> It shows when prime was last checked ({f.prime}, {f.prime_date}), and every memo repeats that date. The other assumptions are listed on the Settings page; sourced ones name the source, the rest are marked as assumptions.</li>
+      </ol>
       <div class="grid split">
         <div class="split__text">
-          <p class="t-lead"><b>On paper</b> scores a listing on its own numbers: price, cash return, whether its earnings cover the loan payments, red flags and missing data. You see each part, its weight and the points it adds.</p>
+          <p class="t-lead"><b>On paper</b> scores a listing on its own numbers: price, cash return, whether earnings cover the loan, red flags and missing data. You see each part, its weight and the points it adds.</p>
+          <p class="proof__formulas"><b>The main formulas</b></p>
           <ul class="fields">
             <li>Price against earnings: multiple = price ÷ SDE</li>
             <li>Earnings against the loan: DSCR = (SDE − manager's pay) ÷ (bank + seller-note payments)</li>
@@ -388,8 +506,7 @@ def _math() -> str:
     <div class="group">
       <div class="grid split">
         <div class="split__text">
-          <p class="t-lead"><b>Full picture</b> adds what matters if you won't run it yourself. How hands-off is it? How risky? Will the sales last? Do the claims hold up? Ask Claude to rate these and every rating cites a source. Until you do, each counts as a cautious 40.</p>
-          <p>Every assumption is listed on the Settings page. Sourced ones name the source; the rest are marked as assumptions.</p>
+          <p class="t-lead"><b>Full picture</b> adds what matters if you won't run it yourself: how hands-off it is, how risky, whether sales will last, whether the claims hold up. These ratings come from Claude when you ask, each citing a source. They are judgement, not maths. Until you ask, each counts as a cautious {f.unrated}.</p>
         </div>
         <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, Full picture: 61 from On paper and five buyer factors">
           {bar}
@@ -464,15 +581,17 @@ def _where(screening: bool = True) -> str:
     first = (("Screen the page you're on.",
               "Click Screen this page in Chrome once the Equanta extension is added. Equanta reads the tab you're on when you click.")
              if screening else
-             ("Add a listing.",
-              "Give Claude on your Mac the listing page. Claude copies out each number with the exact words it came from, and Equanta checks every one."))
+             ("Save a listing by asking Claude.",
+              "On your Mac, ask Claude to add the listing page you're reading. Claude copies out each number with the exact words it came from, and Equanta refuses any number that isn't in those words."))
     first_visual = (
         f'<div class="ui-solo" role="img" aria-label="The Equanta extension popup after screening Sample Co B - Residential Plumbing">{_popup()}</div>'
         if screening else _connector_card())
     steps = (
         (*first, first_visual),
-        ("Get a ranked shortlist.",
-         "Every saved listing gets a score from 0 to 100, with your own status and notes. Add a link again to see a price drop.",
+        ("See the highest scores on top.",
+         "Every saved listing gets a score from 0 to 100 and a plain verdict, from \"Strong on paper\" to \"Likely a pass\". "
+         "Track each one with your own status (new, contacted, under NDA, passed) and notes. Ask Claude to re-check a saved link, "
+         "and Equanta records what changed: Price down, Price up or Changed. If the listing has come down, mark it No longer listed.",
          _diagram()),
         ("Dig deeper when one looks good.",
          "Ask Claude to research a listing. Every finding it saves comes with a source link.",
@@ -486,7 +605,8 @@ def _where(screening: bool = True) -> str:
     return f"""<section class="section where hm2" id="where" data-moment="pinned-chapters" aria-labelledby="where-h">
   <div class="wrap mo-pc__grid">
     <div class="mo-pc__text">
-      <h2 id="where-h">How it works</h2>
+      <h2 id="where-h">Every listing you save, scored and ranked.</h2>
+      <p class="where__intro">Bring listings from the sites you already browse. Equanta scores each one on the same yardstick, so the highest scores sit on top and the weak ones sink, with the reason written next to them.</p>
       <ol class="mo-pc__steps">{items}</ol>
     </div>
     <div class="mo-pc__visuals frame"></div>
@@ -531,6 +651,43 @@ def _data(screening: bool = True) -> str:
 </section>"""
 
 
+def _faq(screening: bool, f: Figures) -> str:
+    need = ("Chrome with the Equanta extension, or a Mac and your own Claude account. You add listings with a click "
+            f"in Chrome or by asking Claude, and your ranked shortlist also lives on {f.site}."
+            if screening else
+            f"A Mac and your own Claude account. You add listings by asking Claude, and your ranked shortlist also lives on {f.site}.")
+    qs = (
+        ("I've never bought a business. Is this for me?",
+         "Yes. Equanta is built for first-time buyers. Every number comes with plain words for what it means and what to ask next."),
+        ("Why not just use my own spreadsheet?",
+         "You can, and you should compare. The sample memo shows every figure with its formula, so check ours against yours. "
+         "What Equanta adds: the same maths for your fortieth listing as your first, numbers tied to quotes from the listing, "
+         "one ranked list, a memo you didn't have to write, and a record of price changes when you re-check. "
+         "It reads the listing, not the seller's financial statements."),
+        ("Does Equanta find listings for me?",
+         "No. Equanta doesn't search for listings. Save listings from the sites you already browse, and it scores and ranks the ones you save."),
+        ("Can I trust numbers an AI pulled off a page?",
+         "Each number Claude saves must appear in a quote it copied from the listing, or Equanta refuses it, so you can read the source "
+         "line beside every figure. That proves the number was copied right, not that the seller's number is true. The maths is fixed "
+         "code, not AI: the same saved numbers always give the same On paper score. Equanta can't see the page itself, so check "
+         "anything important against the listing."),
+        ("The seller's numbers might be padded. What good is a score on them?",
+         f"That's why Equanta tests them. It shows what happens if earnings come in {f.cuts} lower, flags earnings that look too "
+         "high, and lists what to verify. It can't see the real books. Your accountant can, and the memo tells you what to ask for."),
+        ("Is this financial advice? Will a bank accept it?",
+         "No. It is not financial advice, and a bank won't treat it as underwriting. It helps you pick which listings deserve your "
+         "time. Your lender, accountant and lawyer decide the rest."),
+        ("What do I need?", need),
+    )
+    items = "".join(f'<details class="faq__item"><summary>{q}</summary><p>{a}</p></details>' for q, a in qs)
+    return f"""<section class="section faq" id="faq" aria-labelledby="faq-h">
+  <div class="wrap">
+    <h2 id="faq-h">Questions</h2>
+    <div class="faq__list">{items}</div>
+  </div>
+</section>"""
+
+
 def footer(*, close: str = "", contact: str | None = None) -> str:
     """The blue closing band: the close (on the home page), the name across the page,
     the links and the legal lines. Shared with /privacy (no close there), the error pages
@@ -561,13 +718,13 @@ def footer(*, close: str = "", contact: str | None = None) -> str:
 </footer>"""
 
 
-def _close(*, csrf: str, state: str, error: str) -> str:
+def _close(*, csrf: str, state: str, error: str, screening: bool) -> str:
     return f"""<div class="closing__close" id="access">
       <div class="closing__head">
-        <h2 id="access-h">The listing broker is often paid by the seller. Equanta isn't.</h2>
-        <p class="t-lead">Join the early-access list.</p>
+        <h2 id="access-h">Have the memo written before you call the broker.</h2>
+        <p class="t-lead">Request early access.</p>
       </div>
-      {_form(key="close", csrf=csrf, state=state, error=error)}
+      {_form(key="close", csrf=csrf, state=state, error=error, line=_requires(screening))}
     </div>"""
 
 
@@ -613,26 +770,34 @@ def document(*, nonce: str, title: str, description: str, og_title: str, og_desc
 
 
 def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics: str = "",
-           screening: bool = True, where: str = "") -> str:
+           screening: bool = True, where: str = "", hero: str = "", cfg: Config | None = None) -> str:
     """The signed-out home page. state "done" shows the thank-you in place of both
     forms; error is shown (escaped) under the email field of the form named by `where`
-    ("close" for the one in the footer; anything else shows it under both)."""
+    ("close" for the one in the footer; anything else shows it under both). `hero` picks
+    the opening ("a" or "b"; the HERO setting when empty). `cfg` is the settings the
+    sample's figures come from (the shipped config.toml when not given)."""
     state = "done" if state == "done" else ""
     error = "" if state else error
+    hero = hero if hero in HEROES else HERO
     hero_error = "" if where == "close" else error
     close_error = error
+    fig = figures(cfg or default_config())
+    h1 = HEROES[hero][0].rstrip(".")
     main = f"""<main id="top">
-{_hero(csrf=csrf, state=state, error=hero_error, screening=screening)}
-{_lender()}
-{_break_even()}
-{_verdicts()}
-{_math()}
+{_hero(csrf=csrf, state=state, error=hero_error, screening=screening, hero=hero, fig=fig)}
 {_where(screening)}
+{_lender(fig)}
+{_break_even(fig)}
+{_verdicts(fig)}
+{_cta_mid()}
+{_math(fig)}
 {_data(screening)}
+{_faq(screening, fig)}
 </main>"""
-    return document(nonce=nonce, title=TITLE, description=DESCRIPTION, og_title=OG_TITLE,
+    return document(nonce=nonce, title=f"Equanta · {h1}", description=DESCRIPTION, og_title=h1,
                     og_description=OG_DESCRIPTION, page="home", main=main,
-                    foot=footer(close=_close(csrf=csrf, state=state, error=close_error)), analytics=analytics)
+                    foot=footer(close=_close(csrf=csrf, state=state, error=close_error, screening=screening)),
+                    analytics=analytics)
 
 
 def notice_page(*, nonce: str, title: str, text: str, links: list[tuple[str, str]], heading: str = "") -> str:

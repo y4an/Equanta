@@ -318,10 +318,10 @@ def test_stacked_rows_and_the_anchor_offset_are_in_the_stylesheet():
 
 def test_one_join_button_follows_the_header_block(doc):
     head_end = doc.index("</div>", doc.index('class="sx-head"'))
-    cta = doc.index('<a class="btn btn--primary" href="/#access-hero">Join the early-access list</a>')
+    cta = doc.index('<a class="btn btn--primary" href="/#access-hero">Request early access</a>')
     assert head_end < cta < doc.index("<h2>")
     assert doc.index('class="sx-intro"') < doc.index('class="sx-head"') < cta
-    assert doc.count('<a class="btn btn--primary" href="/#access-hero">Join the early-access list</a>') == 2  # top and bottom
+    assert doc.count('<a class="btn btn--primary" href="/#access-hero">Request early access</a>') == 2  # top and bottom
     near = text(doc[cta:doc.index("<h2>")])
     assert "Screening only, not financial advice." in near and FORM_NOTE in near
     assert "price" not in FORM_NOTE.lower()

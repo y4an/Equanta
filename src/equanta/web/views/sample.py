@@ -23,7 +23,7 @@ from ...stress import stress_cell, stress_sentence
 from ...verdict import verdict
 from .common import e
 from .layout import STATEMENT
-from .marketing import FORM_NOTE, document, footer
+from .marketing import ACTION, FORM_NOTE, document, footer
 
 TITLE = "Sample memo · Equanta"
 DESCRIPTION = ("Read a whole Equanta memo on a made-up business: the numbers, the loan math, both scores, "
@@ -366,7 +366,7 @@ def _top(s: Sample, cfg: Config) -> str:
         <p class="sx-note">Your first read on whether it deserves a call. {e(v.reason)}</p>
         <div class="sx-scores">{score("On paper", r.total)}{score("Full picture", s.full_total)}</div>
       </div>
-      <p class="doc__actions sx-cta"><a class="btn btn--primary" href="/#access-hero">Join the early-access list</a></p>
+      <p class="doc__actions sx-cta"><a class="btn btn--primary" href="/#access-hero">{ACTION}</a></p>
       <p class="sx-note sx-ask">{STATEMENT} {e(FORM_NOTE)} <a class="link" href="/privacy">Privacy</a></p>
       <blockquote class="sx-disc">{e(DISCLAIMER)}</blockquote>
     </div>"""
@@ -403,7 +403,7 @@ def render(*, nonce: str, cfg: Config, contact: str, analytics: str = "") -> str
       <p>Questions built from this listing's own results. Bring them to your first call.</p>
       {_questions(s, cfg)}
       <blockquote class="sx-disc">{e(DISCLAIMER)}</blockquote>
-      <p class="doc__actions"><a class="btn btn--primary" href="/#access-hero">Join the early-access list</a><a class="btn btn--line" href="/">Back to Equanta</a></p>
+      <p class="doc__actions"><a class="btn btn--primary" href="/#access-hero">{ACTION}</a><a class="btn btn--line" href="/">Back to Equanta</a></p>
     </div>
   </article>
 </main>"""
