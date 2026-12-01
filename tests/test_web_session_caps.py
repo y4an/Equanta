@@ -44,7 +44,7 @@ def sign_in(env, keep):
 
 
 def clock_of(b):
-    keep, start, seen, _ = b.jar["eq_ses"].split(".")
+    keep, start, seen, *_ = b.jar["eq_ses"].split(".")
     return keep == "1", int(start), int(seen)
 
 
@@ -211,13 +211,13 @@ def test_a_changed_clock_cookie_ends_the_signin(how):
     env, auth = make()
     b = sign_in(env, "0")  # unticked, so it has a 24 hour cap
     env.clock.now += 2 * DAY_CAP  # past every cap
-    keep, start, seen, mac = b.jar["eq_ses"].split(".")
+    keep, start, seen, uid, sid, mac = b.jar["eq_ses"].split(".")
     forged = {
-        "flip_keep": f"1.{start}.{seen}.{mac}",  # try to turn it into a kept sign-in
-        "later_start": f"0.{env.clock()}.{env.clock()}.{mac}",  # try to move the sign-in time forward
-        "later_seen": f"0.{start}.{env.clock()}.{mac}",
-        "no_mac": f"0.{start}.{seen}",
-        "bad_mac": f"0.{start}.{seen}.{'0' * 64}",
+        "flip_keep": f"1.{start}.{seen}.{uid}.{sid}.{mac}",  # try to turn it into a kept sign-in
+        "later_start": f"0.{env.clock()}.{env.clock()}.{uid}.{sid}.{mac}",  # try to move the sign-in time forward
+        "later_seen": f"0.{start}.{env.clock()}.{uid}.{sid}.{mac}",
+        "no_mac": f"0.{start}.{seen}.{uid}.{sid}",
+        "bad_mac": f"0.{start}.{seen}.{uid}.{sid}.{'0' * 64}",
         "empty": "",
         "junk": "<script>",
     }[how]
@@ -234,17 +234,96 @@ def test_a_clock_signed_with_another_secret_is_refused():
     assert b.get("/portfolio").location == "/signin?expired=1"
 
 
-def test_a_good_clock_cookie_from_another_signin_cannot_make_this_one_longer():
-    # an old cookie can only hold the earlier sign-in time, so it can only shorten a session
-    env, _ = make()
+# --- the clock is bound to the user and the login ---
+
+def test_a_fresh_clock_from_another_signin_of_the_same_user_does_not_fit_old_tokens():
+    # the attack: old tokens near the cap, plus the fresh clock cookie of a later sign-in
+    env, auth = make()
     old = sign_in(env, "1")
-    old_ses = old.jar["eq_ses"]
+    old_tokens = {"eq_at": old.jar["eq_at"], "eq_rt": old.jar["eq_rt"]}
     env.clock.now += 6 * DAY
+    newer = sign_in(env, "1")
+    thief = env.browser()
+    thief.jar.update(old_tokens)
+    thief.jar["eq_ses"] = newer.jar["eq_ses"]
+    r = thief.get("/portfolio")
+    assert (r.status, r.location) == (303, "/signin?expired=1")
+    assert not any(k in thief.jar for k in ("eq_at", "eq_rt", "eq_ses"))
+    assert auth.refresh(old_tokens["eq_rt"]) is None  # the old login is ended at the service
+    assert newer.get("/portfolio").status == 200  # the newer sign-in is not touched
+
+
+def test_a_fresh_clock_of_another_user_does_not_fit_these_tokens():
+    env, auth = make()
     b = sign_in(env, "1")
-    b.jar["eq_ses"] = old_ses
-    env.clock.now += 1
-    assert b.get("/portfolio").status == 200
-    assert clock_of(b)[1] == int(old_ses.split(".")[1])  # the earlier time stays
+    token = b.jar["eq_at"]
+    b.jar["eq_ses"] = env.life(token=token, uid="bob")  # fresh, correctly signed, but for someone else
+    r = b.get("/portfolio")
+    assert (r.status, r.location) == (303, "/signin?expired=1")
+    assert auth.user(token) is None and "eq_at" not in b.jar
+
+
+def test_a_clock_for_the_right_user_but_no_session_does_not_fit_a_login_with_one():
+    env, _ = make()
+    b = sign_in(env, "1")
+    b.jar["eq_ses"] = env.life(uid="alice")  # session id left empty
+    assert b.get("/portfolio").location == "/signin?expired=1"
+
+
+def test_a_matching_clock_still_fits_after_refreshes():
+    # a refresh keeps the login's session id, so the clock carries on through refreshes
+    env, _ = make()
+    b = sign_in(env, "1")
+    for _ in range(3):
+        env.clock.now += STEP
+        assert b.get("/portfolio").status == 200
+
+
+def test_the_binding_is_checked_when_the_access_token_is_still_good_too():
+    env, auth = make()
+    b = sign_in(env, "1")
+    env.clock.now += 5  # no refresh: the access token is good
+    b.jar["eq_ses"] = env.life(uid="bob", token=b.jar["eq_at"])
+    assert b.get("/portfolio").location == "/signin?expired=1"
+
+
+def test_the_cap_is_checked_before_any_service_call_when_the_clock_is_old():
+    clock = Clock()
+    auth = Spy(EMAIL, PASSWORD, user_id="alice", clock=clock, ttl_seconds=100)
+    env = Env(clock=clock, auth=auth)
+    b = sign_in(env, "1")
+    auth.calls.clear()
+    env.clock.now += CAP
+    b.get("/portfolio")
+    assert "user" not in auth.calls  # no look-up of a login already past its cap
+
+
+def test_session_id_comes_only_from_a_token_shaped_claim():
+    import base64
+    import json
+    from equanta.web.auth import session_id_of
+    assert session_id_of("plain-token") == "" and session_id_of(None) == "" and session_id_of("a.b.c") == ""
+
+    def tok(claims):
+        return "h." + base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=") + ".s"
+
+    assert session_id_of(tok({"session_id": "abc-123"})) == "abc-123"
+    for bad in ({"session_id": 5}, {"session_id": "a b"}, {"session_id": "x" * 65}, {}, [1]):
+        assert session_id_of(tok(bad)) == ""
+
+
+def test_ending_a_session_with_the_auth_budget_used_up_still_clears_the_cookies():
+    cfg = replace(DEFAULT, site=replace(SITE, auth_max_per_window=1, auth_window_seconds=2 * CAP))
+    env, auth = make(cfg=cfg)
+    b = sign_in(env, "1")
+    start = env.clock()
+    assert b.get("/portfolio").status == 200  # spends the one check in the window
+    env.clock.now = start + CAP
+    auth.signed_out.clear()
+    r = b.get("/portfolio")
+    assert (r.status, r.location) == (303, "/signin?expired=cap")
+    assert not any(k in b.jar for k in ("eq_at", "eq_rt", "eq_ses"))
+    assert auth.signed_out == []  # the server call was skipped, the cookies were not
 
 
 @pytest.mark.parametrize("old", ["0", "1", None])
@@ -327,12 +406,25 @@ def test_the_page_asked_for_is_still_remembered_after_a_cap():
     assert b.login().location == "/listing/1"
 
 
-def test_public_pages_do_not_break_when_a_signin_has_ended():
+def test_the_front_page_sends_an_ended_signin_to_the_signin_page_with_the_reason():
     env, _ = make()
     b = sign_in(env, "1")
     env.clock.now += CAP
-    assert b.get("/").status == 200
-    assert "eq_at" not in b.jar  # cleared on the way
+    r = b.get("/")
+    assert (r.status, r.location) == (303, "/signin?expired=cap")
+    assert r.header("Vary") == "Cookie"
+    assert "You were signed out after 30 days" in b.follow(r).body
+    assert "eq_at" not in b.jar
+
+
+def test_privacy_and_sample_stay_public_when_a_signin_has_ended():
+    from equanta.web.site import _RealViews
+    env = Env(views=_RealViews())
+    for path in ("/privacy", "/sample"):
+        b = sign_in(env, "1")
+        env.clock.now += CAP
+        assert b.get(path).status == 200
+        assert "eq_at" not in b.jar  # cleared on the way
 
 
 # --- the privacy page words the limits ---
@@ -388,3 +480,14 @@ def test_the_idle_limit_may_not_pass_the_cap():
 
 def test_the_shipped_numbers_are_the_owners_choice():
     assert (CAP, IDLE, DAY_CAP) == (30 * DAY, 7 * DAY, DAY)
+
+
+def test_the_privacy_page_csrf_lifetime_comes_from_the_config():
+    from equanta.web.views import privacy
+    env, _ = make()
+    assert "csrf=30 days" in env.browser().get("/privacy").body
+    cfg = replace(DEFAULT, site=replace(SITE, cookie_max_age_seconds=3 * DAY, signin_idle_seconds=2 * DAY))
+    assert "csrf=3 days" in Env(cfg=cfg).browser().get("/privacy").body
+    doc = privacy.render(nonce="n" * 16, contact="", csrf_lasts="3 days")
+    assert "no personal data, and it lasts 3 days." in " ".join(doc.split())
+    assert "lasts 30 days" not in " ".join(doc.split())  # no number is written into the page itself

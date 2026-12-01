@@ -38,7 +38,7 @@ def _marketing(*, csrf, nonce, state="", error=""):
             f'<input type="hidden" name="csrf" value="{csrf}"></main></body></html>')
 
 
-def _privacy(*, nonce, contact, limits=""):
+def _privacy(*, nonce, contact, limits="", csrf_lasts=""):
     SEEN.append({"nonce": nonce, "contact": contact})
     return f'<!doctype html><html><body><script nonce="{nonce}">1</script><h1>privacy</h1><p>{contact}</p></body></html>'
 
@@ -109,9 +109,18 @@ def test_after_signing_out_home_is_public_again():
 def test_stale_cookies_show_the_public_page():
     env, _ = make()
     b = env.browser()
-    b.jar.update({"eq_at": "stale", "eq_rt": "stale"})
+    b.jar.update({"eq_at": "stale!", "eq_rt": "stale!"})  # cannot be tokens: no call, no ended sign-in
     r = b.get("/")
     assert r.status == 200 and "<h1>marketing</h1>" in r.body
+
+
+def test_a_front_page_visit_with_an_ended_signin_goes_to_signin_with_the_reason():
+    env, _ = make()
+    b = env.browser()
+    b.jar.update({"eq_at": "stale", "eq_rt": "stale"})  # looks like tokens, but no good sign-in clock
+    r = b.get("/")
+    assert (r.status, r.location) == (303, "/signin?expired=1")
+    assert r.header("Vary") == "Cookie"
 
 
 def test_the_public_page_works_when_sign_in_is_down():
@@ -124,7 +133,7 @@ def test_the_public_page_works_when_sign_in_is_down():
 
     env, _ = make(auth=Broken(EMAIL, PASSWORD, ttl_seconds=100))
     b = env.browser()
-    b.jar.update({"eq_at": "something", "eq_rt": "something"})
+    b.jar.update({"eq_at": "something", "eq_rt": "something", "eq_ses": env.life()})
     assert b.get("/").status == 200 and SEEN[-1]["state"] == ""
 
 

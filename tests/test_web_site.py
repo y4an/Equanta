@@ -18,7 +18,7 @@ from conftest import DEFAULT, leaks_key
 from equanta import portfolio
 from equanta.report import DISCLAIMER
 from equanta.store import MemoryStore
-from equanta.web.auth import AuthError, MemoryAuth
+from equanta.web.auth import AuthError, MemoryAuth, session_id_of
 from equanta.web.early_access import MemoryDoNotEmail, MemoryEarlyAccess
 from equanta.web.keys import MemoryKeyStore, authenticate, hash_key
 from equanta.web.usage import MemoryUsage
@@ -87,8 +87,8 @@ def _marketing(*, csrf, nonce, state="", error=""):
     return _page("marketing", nonce, csrf, "", f"<p>state={state}</p><p class='error'>{error}</p>")
 
 
-def _privacy(*, nonce, contact, limits=""):
-    return _page("privacy", nonce, "", "", f"<p>contact={contact}</p><p>limits={limits}</p>")
+def _privacy(*, nonce, contact, limits="", csrf_lasts=""):
+    return _page("privacy", nonce, "", "", f"<p>contact={contact}</p><p>limits={limits}</p><p>csrf={csrf_lasts}</p>")
 
 
 def fake_views(**over):
@@ -110,9 +110,9 @@ class Clock:
         return self.now
 
 
-def life_cookie(secret, keep, start, seen):
+def life_cookie(secret, keep, start, seen, uid="alice", sid=""):
     """A signed sign-in clock cookie value, made the way the site makes it (for tests that plant cookies)."""
-    body = f"{int(keep)}.{start}.{seen}"
+    body = f"{int(keep)}.{start}.{seen}.{uid}.{sid}"
     return body + "." + hmac.new(secret, b"life|" + body.encode(), "sha256").hexdigest()
 
 
@@ -277,10 +277,12 @@ class Env:
     def store_for(self, user_id):
         return self.stores.setdefault(user_id, MemoryStore())
 
-    def life(self, keep=True, start=None, seen=None):
-        """A good sign-in clock cookie value for a planted session: signed in and last seen now by default."""
+    def life(self, keep=True, start=None, seen=None, token=None, uid="alice"):
+        """A good sign-in clock cookie value for a planted session: signed in and last seen now by default,
+        made for the login that `token` (an access token) belongs to."""
         now = self.clock()
-        return life_cookie(SECRET, keep, now if start is None else start, now if seen is None else seen)
+        return life_cookie(SECRET, keep, now if start is None else start, now if seen is None else seen,
+                           uid, session_id_of(token))
 
     def browser(self):
         return Browser(self.app, host="site.test" if self.secure else "localhost",
@@ -1063,7 +1065,7 @@ def test_a_session_for_a_user_not_on_the_list_is_signed_out():
     e = Env(allowed_users={"someone-else@mail.test"})
     s = e.auth.password(EMAIL, PASSWORD)
     b = e.browser()
-    b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token, "eq_ses": e.life()})
+    b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token, "eq_ses": e.life(token=s.access_token)})
     r = b.get("/portfolio")
     assert r.status == 403 and NOT_ALLOWED_TEXT in r.body
     assert e.auth.user(s.access_token) is None
@@ -1804,15 +1806,15 @@ AGE = f"Max-Age={DEFAULT.site.cookie_max_age_seconds}"
 def _clock_of(resp):
     """(keep, signed in, last seen) from the clock cookie a response sent, checked against the signature."""
     value = _cookie(resp, "eq_ses").partition("=")[2].split(";")[0]
-    keep, start, seen, mac = value.split(".")
-    assert value == life_cookie(SECRET, keep == "1", int(start), int(seen))
+    keep, start, seen, uid, sid, mac = value.split(".")
+    assert value == life_cookie(SECRET, keep == "1", int(start), int(seen), uid, sid)
     return keep == "1", int(start), int(seen)
 
 
 def _kept(env, b):
     value = b.jar["eq_ses"]
-    keep, start, seen, mac = value.split(".")
-    assert value == life_cookie(SECRET, keep == "1", int(start), int(seen))
+    keep, start, seen, uid, sid, mac = value.split(".")
+    assert value == life_cookie(SECRET, keep == "1", int(start), int(seen), uid, sid)
     return keep == "1"
 
 

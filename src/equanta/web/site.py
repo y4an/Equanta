@@ -37,7 +37,7 @@ from ..report import DISCLAIMER
 from ..scoring import score_all
 from ..store import ConflictError, Store
 from .allowed import AllowedUsers
-from .auth import _TOKEN, Auth, AuthError, Session
+from .auth import _TOKEN, Auth, AuthError, Session, session_id_of
 from .nextpath import decode_cookie, encode_cookie
 from .views.common import DELETE_ACCOUNT_PHRASE, mailto, plural, reset_chrome, use_chrome
 from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
@@ -115,8 +115,11 @@ UNSUB_DONE = ("We've deleted your email address from the early-access list. "
 SECONDS_PER_MINUTE = 60
 SECONDS_PER_HOUR = 3600
 SECONDS_PER_DAY = 86400
-# the sign-in clock cookie: keep flag, sign-in time, last-seen time (unix seconds) and an HMAC over those three
-_LIFE = re.compile(r"([01])\.([0-9]{1,12})\.([0-9]{1,12})\.([0-9a-f]{64})")
+# the sign-in clock cookie: keep flag, sign-in time, last-seen time (unix seconds), the user id, the login's
+# session id (empty when the access token has none) and an HMAC over those five. The user and session are
+# in the signature, so a clock made for one login does not fit another.
+_LIFE_ID = r"[A-Za-z0-9_-]"
+_LIFE = re.compile(rf"([01])\.([0-9]{{1,12}})\.([0-9]{{1,12}})\.({_LIFE_ID}{{1,64}})\.({_LIFE_ID}{{0,64}})\.([0-9a-f]{{64}})")
 # why a sign-in was ended, as the fixed word in /signin?expired=<word>; "1" is the general one: a sign-in with
 # no good clock (made before clocks were kept, or a changed or missing cookie) and a login the service dropped
 ENDED_GENERAL, ENDED_CAP, ENDED_IDLE, ENDED_DAY = "1", "cap", "idle", "day"
@@ -297,7 +300,8 @@ class _Req:
         # choice, the moment of sign-in and the last visit. A value that is missing, old-format or changed fails
         # the check and reads as None, and a sign-in with no good clock is ended (see _Site.session). A refresh
         # keeps the signed sign-in time, so nothing can lengthen a sign-in past its cap.
-        self.life = site.read_life(self.cookies.get(site.cookie_name("ses"), ""))  # (keep, signed in, seen) or None
+        # (keep, signed in, seen, user id, session id) or None
+        self.life = site.read_life(self.cookies.get(site.cookie_name("ses"), ""))
         self.keep = bool(self.life and self.life[0])
         # for the CSRF cookie only: a visitor with no clock keeps the long one
         self.session_only = bool(self.life and not self.life[0])
@@ -544,26 +548,26 @@ class _Site:
     def _life_mac(self, text: str) -> str:
         return hmac.new(self.secret, b"life|" + text.encode(), "sha256").hexdigest()
 
-    def life_value(self, keep: bool, start: int, seen: int) -> str:
-        body = f"{int(keep)}.{start}.{seen}"
+    def life_value(self, keep: bool, start: int, seen: int, user_id: str, session_id: str) -> str:
+        body = f"{int(keep)}.{start}.{seen}.{user_id}.{session_id}"
         return f"{body}.{self._life_mac(body)}"
 
-    def read_life(self, raw: str) -> tuple[bool, int, int] | None:
-        """(keep, signed in at, last seen) from a clock cookie, or None if it is missing, in an old format,
-        or does not match its signature."""
+    def read_life(self, raw: str) -> tuple[bool, int, int, str, str] | None:
+        """(keep, signed in at, last seen, user id, session id) from a clock cookie, or None if it is missing,
+        in an old format, or does not match its signature."""
         found = _LIFE.fullmatch(raw or "")
         if not found:
             return None
-        keep, start, seen, mac = found.groups()
-        if not hmac.compare_digest(mac.encode(), self._life_mac(f"{keep}.{start}.{seen}").encode()):
+        keep, start, seen, uid, sid, mac = found.groups()
+        if not hmac.compare_digest(mac.encode(), self._life_mac(f"{keep}.{start}.{seen}.{uid}.{sid}").encode()):
             return None
-        return keep == "1", int(start), int(seen)
+        return keep == "1", int(start), int(seen), uid, sid
 
-    def life_end(self, life: tuple[bool, int, int] | None, now: float) -> str:
+    def life_end(self, life: tuple[bool, int, int, str, str] | None, now: float) -> str:
         """Why this sign-in is over ("" if it is not). No clock, or a clock that fails its check, is over."""
         if life is None:
             return ENDED_GENERAL
-        keep, start, seen = life
+        keep, start, seen = life[:3]
         site = self.cfg.site
         if keep:
             if now - start >= site.cookie_max_age_seconds:
@@ -573,6 +577,12 @@ class _Site:
         elif now - start >= site.signin_session_cap_seconds:
             return ENDED_DAY
         return ""
+
+    @staticmethod
+    def _bound(life: tuple[bool, int, int, str, str] | None, user_id: str, access_token: str) -> bool:
+        """True when the signed clock was made for this user and this login. The service has just named both
+        (it accepted the token, or issued it), so they are not the browser's word."""
+        return life is not None and life[3] == user_id and life[4] == session_id_of(access_token)
 
     def _cookie_age(self, keep: bool, start: int, now: float) -> int | None:
         """Max-Age for a sign-in cookie: none for an unticked sign-in (gone when the browser closes), else what
@@ -717,23 +727,25 @@ class _Site:
         now = int(self.clock())
         if login:
             req.keep, req.session_only = keep, not keep
-            start = now
+            start, uid, sid = now, s.user_id, session_id_of(s.access_token)
+            if not re.fullmatch(_LIFE_ID + "{1,64}", uid):  # would not survive the clock cookie
+                raise AuthError(None, reason="odd user id")
         else:
             if req.life is None:  # session() ends a sign-in with no good clock before it gets here
                 raise AuthError(None, reason="no sign-in clock")
-            start = req.life[1]
+            start, uid, sid = req.life[1], req.life[3], req.life[4]  # session() has checked these are this login's
         age = self._cookie_age(req.keep, start, now)
-        self._send_life(req, start, now, age)
+        self._send_life(req, start, now, age, uid, sid)
         self.add_cookie(req, "at", s.access_token, age)
         self.add_cookie(req, "rt", s.refresh_token, age)
         if login:
             req.new_csrf()  # a new login gets a new CSRF pair
         req.user, req.access, req._checked = (s.user_id, s.email), s.access_token, True
 
-    def _send_life(self, req: _Req, start: int, now: int, age: int | None) -> None:
+    def _send_life(self, req: _Req, start: int, now: int, age: int | None, uid: str, sid: str) -> None:
         # the clock cookie is sent with the session cookies, so it lives exactly as long as they do
-        self.add_cookie(req, "ses", self.life_value(req.keep, start, now), age)
-        req.life, req.life_sent = (req.keep, start, now), True
+        self.add_cookie(req, "ses", self.life_value(req.keep, start, now, uid, sid), age)
+        req.life, req.life_sent = (req.keep, start, now, uid, sid), True
 
     def _clear_session(self, req: _Req) -> None:
         self.clear_cookie(req, "at")
@@ -754,11 +766,17 @@ class _Site:
             self._auth_budget(req)
         user = self.auth.user(at) if at_ok else None
         token = at
+        fresh = None
         if user is None and rt_ok:
             fresh = self.auth.refresh(rt)
             if fresh is not None:
-                self._set_session(req, fresh)
                 user, token = (fresh.user_id, fresh.email), fresh.access_token
+        # The service has now named the user and the login. The clock must have been made for them: a clock
+        # moved from another sign-in, or another user, is refused and this login is ended.
+        if user is not None and not self._bound(req.life, user[0], token):
+            return self._end_session(req, ENDED_GENERAL, at, rt, token)
+        if fresh is not None:
+            self._set_session(req, fresh)
         if user is not None and not self.is_allowed(*user):
             self._clear_session(req)  # first, so an outage below still ends in the sign-out, not a 502 loop
             try:
@@ -776,17 +794,22 @@ class _Site:
         if not req.life_sent:  # a visit with no refresh still moves the last-seen time
             start = req.life[1]
             now = int(self.clock())
-            self._send_life(req, start, now, self._cookie_age(req.keep, start, now))
+            self._send_life(req, start, now, self._cookie_age(req.keep, start, now), req.life[3], req.life[4])
         return user
 
-    def _end_session(self, req: _Req, why: str, at: str, rt: str) -> None:
-        """A sign-in past its cap or idle limit: end it on the server too, clear the cookies, say why."""
-        try:
-            self._auth_budget(req)  # an address over its limit skips the server call; the cookies still go
-        except _Busy:
-            pass
+    def _end_session(self, req: _Req, why: str, at: str, rt: str, token: str = "") -> None:
+        """A sign-in past its cap or idle limit, or with a clock that does not fit it: end it on the server too,
+        clear the cookies, say why. `token` is a live access token the service already gave (the check that found
+        the mismatch spent it), so it is signed out as is."""
+        if token:
+            self.auth.sign_out(token)  # best effort, never raises; the call was already counted
         else:
-            self._end_on_server(at, rt)
+            try:
+                self._auth_budget(req)  # an address over its limit skips the server call; the cookies still go
+            except _Busy:
+                pass
+            else:
+                self._end_on_server(at, rt)
         self._clear_session(req)
         req.ended = why
         return None
@@ -1003,6 +1026,10 @@ class _Site:
             user = self.session(req) if (req.cookie("at") or req.cookie("rt")) else None
         except (AuthError, _Busy):  # the public page must not depend on sign-in being up, or on the limit
             user = None
+        if req.ended:  # a sign-in that just ended says so on the sign-in page, not on the front page
+            out = self._to_signin(req, "GET")
+            out.headers.append(("Vary", "Cookie"))
+            return out
         out = self.home(req) if user is not None else self._marketing(
             req, state="done" if req.query().get("requested") == "1" else "")
         out.headers.append(("Vary", "Cookie"))
@@ -1023,7 +1050,8 @@ class _Site:
         except (AuthError, _Stop):  # the policy page is never refused: sign-in down, or an account no longer allowed
             pass  # (the refusal page is dropped; the stale cookies are already cleared)
         page = self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email,
-                                         limits=self._limits_words(), **self._analytics())
+                                         limits=self._limits_words(), csrf_lasts=_span(self.lifetime(False)),
+                                         **self._analytics())
         out = self.html(seo.decorate(page, self.cfg.site.base_url, "/privacy"))
         out.headers.append(("Vary", "Cookie"))
         return out

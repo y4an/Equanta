@@ -177,9 +177,10 @@ def test_a_session_for_a_removed_user_revokes_their_keys():
     w = World(allowed=("someone.else@mail.test",))
     s = w.auth.password(EMAIL, "pw-123456")
     from test_web_site import Browser, life_cookie
+    from equanta.web.auth import session_id_of
     b = Browser(w.site, host="localhost", scheme="http")
     b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token,
-                  "eq_ses": life_cookie(b"s" * 32, True, w.clock(), w.clock())})
+                  "eq_ses": life_cookie(b"s" * 32, True, w.clock(), w.clock(), "alice", session_id_of(s.access_token))})
     assert b.get("/portfolio").status == 403
     assert w.keys.list("alice") == []
 
@@ -227,6 +228,7 @@ def test_a_removed_user_is_signed_out_even_when_the_key_store_is_down(caplog):
     w = World(allowed=("someone.else@mail.test",))
     s = w.auth.password(EMAIL, "pw-123456")
     from test_web_site import Browser, life_cookie
+    from equanta.web.auth import session_id_of
 
     def down(uid):
         raise RuntimeError("SECRET-DB-DETAIL")
@@ -234,7 +236,7 @@ def test_a_removed_user_is_signed_out_even_when_the_key_store_is_down(caplog):
     w.keys.revoke_all = down
     b = Browser(w.site, host="localhost", scheme="http")
     b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token,
-                  "eq_ses": life_cookie(b"s" * 32, True, w.clock(), w.clock())})
+                  "eq_ses": life_cookie(b"s" * 32, True, w.clock(), w.clock(), "alice", session_id_of(s.access_token))})
     r = b.get("/portfolio")
     assert r.status == 403  # not a 502 that repeats on every click
     assert sum("Max-Age=0" in c for c in r.set_cookies) >= 2  # the session cookies are cleared
