@@ -330,6 +330,19 @@ score_decimals = 1        # OWNER'S CHOICE (2026-11-30): decimals for the two sc
 ratio_decimals = 2        # OWNER'S CHOICE (2026-11-30): decimals for multiple, price_to_revenue, dscr
                           # and cash_return. Money columns are never rounded
 
+[chart]                   # the score chart at the top of the Portfolio page. Display only:
+                          # nothing here changes a score, a rank or a verdict
+visible_rows = 10         # rows shown before "Show all". ASSUMPTION: ten fit on one screen
+                          # and cover the shortlist worth acting on
+zoom_pad = 2              # points of room added each side of the lowest and highest score
+                          # when the axis zooms to them. ASSUMPTION: enough that no dot
+                          # sits on the edge of the axis
+min_span = 10             # narrowest axis in points, so one business (or several with
+                          # the same score) is not stretched across the whole width.
+                          # ASSUMPTION: ten points reads as "about here", not as a gap
+tick_target = 5           # most labelled ticks on the axis. ASSUMPTION: five stay
+                          # readable on a phone
+
 [site]                    # the hosted pages (sign-in, cookies, Settings keys)
 base_url = "https://equanta.co"  # the site's public address: canonical links, share-card image and
                           # sitemap use it. No path or trailing slash. The owner's domain

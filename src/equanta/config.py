@@ -203,6 +203,7 @@ class Config:
     usage: "UsageSettings"
     sba: SbaSettings
     export: "ExportSettings"
+    chart: "ChartSettings"
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -214,6 +215,16 @@ class ExportSettings:
 
     score_decimals: int
     ratio_decimals: int
+
+
+@dataclass(frozen=True)
+class ChartSettings:
+    """The Portfolio score chart. Display only."""
+
+    visible_rows: int  # rows shown before "Show all"
+    zoom_pad: float  # points added each side when the axis zooms to the scores
+    min_span: float  # narrowest axis, in points
+    tick_target: int  # most labelled ticks on the axis
 
 
 @dataclass(frozen=True)
@@ -455,7 +466,7 @@ def parse_config(data: dict) -> Config:
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
-        _sba(data), _export(data),
+        _sba(data), _export(data), _chart(data),
     )
 
 
@@ -491,6 +502,21 @@ def _export(data: dict) -> ExportSettings:
         if not (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= EXPORT_MAX_DECIMALS):
             raise ConfigError(f"export.{key} must be a whole number from 0 to {EXPORT_MAX_DECIMALS}")
     return e
+
+
+def _chart(data: dict) -> ChartSettings:
+    c = _section(data, "chart", ChartSettings)
+    for key in ("visible_rows", "tick_target"):
+        v = getattr(c, key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"chart.{key} must be a whole number above 0")
+    if c.tick_target < 2:
+        raise ConfigError("chart.tick_target must be at least 2")
+    if c.zoom_pad < 0:
+        raise ConfigError("chart.zoom_pad cannot be negative")
+    if not 0 < c.min_span <= 100:
+        raise ConfigError("chart.min_span must be above 0 and at most 100")
+    return c
 
 
 def _usage(data: dict) -> UsageSettings:

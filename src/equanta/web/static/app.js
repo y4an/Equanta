@@ -114,18 +114,18 @@
     });
   }
 
-  /* ---- Portfolio: the 0-100 scale, filters, sort ---- */
-  const scale = $('[data-scale]');
-  if (scale) {
-    const track = $('.scale__track', scale);
-    const markers = $$('.marker', scale);
+  /* ---- Portfolio: the score chart, filters, sort ---- */
+  const chart = $('[data-scorechart]');
+  if (chart) {
     const rows = $$('.row');
     const list = $('.rows__list');
-    const readout = $('.readout');
-    const two = scale.dataset.two === 'yes';
+    const items = $$('.crow', chart);
+    const clist = $('.scorechart__list', chart);
+    const ticks = $$('[data-ticks]', chart);
+    const more = $('[data-more]', chart);
+    const cap = items.filter((li) => !li.hasAttribute('data-extra')).length;
+    const two = chart.dataset.two === 'yes';
     const state = { mode: two ? 'full' : 'paper', verdict: 'all', status: 'all', industry: 'all', sort: 'rank' };
-    const byId = (id) => rows.find((r) => r.dataset.id === id);
-    const mk = (id) => markers.find((m) => m.dataset.id === id);
     const num = (r, k) => { const v = parseFloat(r.dataset[k]); return isNaN(v) ? null : v; };
 
     const visible = (r) => {
@@ -137,51 +137,50 @@
       return true;
     };
 
-    const layout = () => {
-      const tw = track.getBoundingClientRect().width;
-      scale.style.setProperty('--tw', tw + 'px');
-      const mw = parseFloat(getComputedStyle(scale).getPropertyValue('--mw')) || 40;
-      const lanes = [];
-      let used = 0;
-      const items = markers.map((m, i) => {
-        const r = byId(m.dataset.id);
-        const v = r ? num(r, state.mode) : null;
-        const show = v !== null;
-        return { m, r, v, show, vis: show && visible(r), i };
+    // The chart: order the rows like the list below, put each dot on the
+    // axis range the server sent for this score, and draw the tick labels.
+    const draw = () => {
+      const m = state.mode;
+      chart.dataset.show = m;
+      const [lo, hi, step] = chart.dataset['axis' + m[0].toUpperCase() + m.slice(1)].split(' ').map(Number);
+      const key = (li) => num(li, m);
+      // the list's own order: Full picture is the rank order; On paper keeps clean rows first
+      const dirty = (li) => (li.dataset.dash === 'yes' ? 1 : 0);
+      const sorted = [...items].sort(m === 'full'
+        ? (p, q) => num(p, 'rank') - num(q, 'rank')
+        : (p, q) => dirty(p) - dirty(q) || (key(q) ?? -1) - (key(p) ?? -1) || num(p, 'rank') - num(q, 'rank'));
+      const span = hi - lo;
+      sorted.forEach((li, i) => {
+        clist.append(li);
+        const v = key(li);
+        li.classList.toggle('is-na', v === null);
+        li.style.setProperty('--x', v === null ? 0 : (((v - lo) / span) * 100).toFixed(2));
+        li.toggleAttribute('data-extra', i >= cap);
       });
-      items.filter((o) => o.show).sort((p, q) => p.v - q.v).forEach((o) => {
-        const x = (tw * o.v) / 100;
-        let l = 0;
-        while (lanes[l] !== undefined && x - lanes[l] < mw + 6) l++;
-        lanes[l] = x; o.lane = l; used = Math.max(used, l + 1);
+      // the divider goes before the first row that needs better data, and hides with that row
+      const div = $('.scorechart__divider', chart);
+      const firstDirty = sorted.findIndex((li) => dirty(li));
+      if (div && firstDirty >= 0) {
+        clist.insertBefore(div, sorted[firstDirty]);
+        div.toggleAttribute('data-extra', firstDirty >= cap);
+      }
+      const first = Math.ceil(lo / step) * step;
+      ticks.forEach((t) => {
+        t.replaceChildren();
+        for (let v = first; v <= hi; v += step) {
+          const s = document.createElement('span');
+          s.textContent = String(v);
+          s.style.setProperty('--x', (((v - lo) / span) * 100).toFixed(2));
+          t.append(s);
+        }
       });
-      scale.style.setProperty('--lanes', Math.max(1, used));
-      items.forEach((o) => {
-        const { m, r } = o;
-        if (!r) return;
-        m.classList.toggle('is-off', !o.show);
-        m.classList.toggle('is-dim', o.show && !o.vis);
-        // dashed: the listing needs better data, so its score may still move
-        m.classList.toggle('is-paper', r.dataset.clean === 'no');
-        m.classList.toggle('is-cap', r.dataset[state.mode === 'full' ? 'capfull' : 'cappaper'] === 'yes');
-        m.classList.toggle('is-top', r.dataset.rank === '1');
-        m.style.setProperty('--i', o.i);
-        m.style.setProperty('--x', o.show ? o.v : 0);
-        m.style.setProperty('--lane', o.lane || 0);
-        m.tabIndex = o.show && o.vis ? 0 : -1;
-      });
+      chart.style.setProperty('--off', (((first - lo) / span) * 100).toFixed(3));
+      chart.style.setProperty('--stp', ((step / span) * 100).toFixed(3));
+      $$('[data-info]', chart).forEach((d) => { d.hidden = d.dataset.info !== m; });
     };
-
-    const say = (id) => {
-      const first = rows.find((x) => !x.hidden);
-      const r = byId(id) || first;
-      if (!r || !readout) return;
-      readout.replaceChildren();
-      const add = (t, tag, cls) => { const s = document.createElement(tag || 'span'); s.textContent = t; if (cls) s.className = cls; readout.append(s); };
-      add(r.dataset.rank + '. ' + r.dataset.name, 'b');
-      if (two) add('Full picture ' + r.dataset.full + (r.dataset.capfull === 'yes' ? '*' : ''), 'span', 'num');
-      add('On paper ' + r.dataset.paper + (r.dataset.cappaper === 'yes' ? '*' : ''), 'span', 'num');
-      add(r.dataset.vlabel);
+    const measure = () => {
+      const t = ticks[0];
+      if (t) chart.style.setProperty('--tw', t.getBoundingClientRect().width + 'px');
     };
 
     const byRank = (a, b) => num(a, 'rank') - num(b, 'rank');
@@ -209,15 +208,20 @@
           if (firstWarn) list.insertBefore(div, firstWarn); else list.append(div);
         }
       }
-      layout();
     };
 
     // controls
-    $$('[data-mode]', scale).forEach((b) => b.addEventListener('click', () => {
+    $$('[data-mode]', chart).forEach((b) => b.addEventListener('click', () => {
       state.mode = b.dataset.mode;
-      $$('[data-mode]', scale).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      layout();
+      $$('[data-mode]', chart).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      draw();
     }));
+    if (more) more.addEventListener('click', () => {
+      const all = !chart.classList.contains('is-all');
+      chart.classList.toggle('is-all', all);
+      more.setAttribute('aria-expanded', String(all));
+      more.textContent = all ? more.dataset.top : more.dataset.all;
+    });
     $$('.fchip').forEach((b) => b.addEventListener('click', () => {
       state.verdict = b.dataset.v;
       $$('.fchip').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -226,19 +230,10 @@
     const sel = (id, key) => { const el = $(id); if (el) el.addEventListener('change', (e) => { state[key] = e.target.value; apply(); }); };
     sel('#f-status', 'status'); sel('#f-industry', 'industry'); sel('#f-sort', 'sort');
 
-    // linked hover: marker <-> row
-    const hot = (id, on) => { const r = byId(id), m = mk(id); if (r) r.classList.toggle('is-hot', on); if (m) m.classList.toggle('is-hot', on); if (on) say(id); };
-    markers.forEach((m) => { m.addEventListener('mouseenter', () => hot(m.dataset.id, true)); m.addEventListener('mouseleave', () => hot(m.dataset.id, false)); m.addEventListener('focus', () => hot(m.dataset.id, true)); m.addEventListener('blur', () => hot(m.dataset.id, false)); });
-    rows.forEach((r) => { r.addEventListener('mouseenter', () => hot(r.dataset.id, true)); r.addEventListener('mouseleave', () => hot(r.dataset.id, false)); r.addEventListener('focus', () => hot(r.dataset.id, true)); r.addEventListener('blur', () => hot(r.dataset.id, false)); });
-
-    // entrance: markers drop onto the scale one by one (the page's signature)
-    if (!reduce.matches) scale.classList.add('pre', 'drop');
-    apply(); say();
-    new ResizeObserver(layout).observe(track);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      scale.classList.remove('pre');
-      setTimeout(() => scale.classList.remove('drop'), 1800);
-    }));
+    draw(); apply(); measure();
+    new ResizeObserver(measure).observe(ticks[0]);
+    // dots slide out to their places once the first frame is painted
+    requestAnimationFrame(() => requestAnimationFrame(() => chart.classList.add('is-ready')));
   }
 
   /* ---- details: open on wide screens, closed on a phone ---- */
