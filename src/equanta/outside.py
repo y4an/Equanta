@@ -166,6 +166,9 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
         raise PortfolioError(f"{field}: {e}") from None
     if not url:
         raise PortfolioError(f"{field}: every figure needs a source link (http or https).")
+    if len(url) > o.url_max_chars:
+        raise PortfolioError(f"{field}: the source link is {len(url)} characters; the limit is "
+                             f"{o.url_max_chars} (outside.url_max_chars)")
     title = _text(f, "source_title", "source name") or urlsplit(url).netloc or url
     if len(title) > o.title_max_chars:
         raise PortfolioError(f"{field}: the source name is {len(title)} characters; the limit is "
