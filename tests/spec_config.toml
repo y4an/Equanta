@@ -186,6 +186,8 @@ shortlist_size = 3        # businesses on Home's shortlist. ASSUMPTION: the
                           # top three are enough to act on this week
 lead_names_max = 3        # most names in a line on Home ("New: A, B, C and 4 more").
                           # ASSUMPTION: three fit on a line; more is a wall of text
+name_max_chars = 40       # longest listing name shown on the dashboard's lead and links; longer ones end
+                          # in an ellipsis. ASSUMPTION: 40 fits a line on a phone and keeps names apart
 client_timeout_seconds = 20  # wait for one API call from the Mac. ASSUMPTION: a
                           # screen with a Claude read takes a few seconds
 login_wait_seconds = 300  # how long `equanta login` waits for you to sign in and

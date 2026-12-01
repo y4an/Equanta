@@ -307,6 +307,7 @@ class OnlineSettings:
     auth_max_response_bytes: int  # biggest sign-in reply read
     shortlist_size: int  # businesses on the dashboard's shortlist
     lead_names_max: int  # most names in one line of Home's lead
+    name_max_chars: int  # longest listing name on the dashboard before an ellipsis
     client_timeout_seconds: int  # wait for one API call from the Mac
     login_wait_seconds: int  # how long `equanta login` waits for the approval
 

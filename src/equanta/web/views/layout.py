@@ -9,7 +9,7 @@ from ...report import DISCLAIMER
 from .common import chrome, e, mailto, with_code
 from .seo import ICON_LINKS
 
-NAV = (("home", "/", "Home"), ("portfolio", "/portfolio", "Portfolio"), ("settings", "/settings", "Settings"))
+NAV = (("home", "/", "Dashboard"), ("portfolio", "/portfolio", "Portfolio"), ("settings", "/settings", "Settings"))
 
 # Runs before first paint: leaves no-JS mode, and turns on the entrance
 # motion unless the visitor asked for less motion.
@@ -126,7 +126,7 @@ def _nav(current: str, account: str, tag: str, csrf: str) -> str:
 def footer_links(signed_in: bool, contact: str) -> list[tuple[str, str]]:
     """(address, words) for the footer links; Contact only when there is an address to write to."""
     # TODO: add a Terms link here once the Terms are published (they need a lawyer's review first).
-    links = [("/", "Home"), ("/portfolio", "Portfolio"), ("/settings", "Settings")] if signed_in else [("/signin", "Sign in")]
+    links = [("/", "Dashboard"), ("/portfolio", "Portfolio"), ("/settings", "Settings")] if signed_in else [("/signin", "Sign in")]
     if not signed_in:  # the app pages carry no sample data
         links.append(("/sample", "Sample memo"))
     links.append(("/privacy", "Privacy"))

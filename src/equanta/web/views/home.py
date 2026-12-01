@@ -10,7 +10,6 @@ from ...changes import nice_date
 from ...config import Config
 from ...glance import glance
 from ...models import ScoreResult, friendly, pct_text
-from ...page import short_name
 from ...report import assumptions_line
 from ...verdict import CALL, MOVE, verdict
 from .common import (badge_chip, count_words, e, fill, flag_count, headline, is_active, listing_id,
@@ -42,6 +41,14 @@ def _long_date(today: str) -> str:
     return f"{d.strftime('%A')} {d.day} {d.strftime('%B')}"
 
 
+def _name(r: ScoreResult, cfg: Config) -> str:
+    """The full listing name, so two listings never read alike; an ellipsis only when it is long."""
+    name, limit = r.listing.label, cfg.online.name_max_chars
+    if len(name) <= limit:
+        return name
+    return name[: limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-|") + "…"
+
+
 def _names(names: list[str], cfg: Config) -> str:
     """A few names in a row, then how many more (a long list is a wall of text)."""
     limit = cfg.online.lead_names_max
@@ -56,7 +63,7 @@ def _lead(results: list[ScoreResult], cfg: Config, today: str, screening: bool =
     for r in results:
         for b in recent_badges(r, today, cfg):
             extra = f" ({b.text.removeprefix('Price ')})" if b.kind in ("down", "up") else ""
-            groups[b.kind].append(short_name(r.listing.label) + extra)
+            groups[b.kind].append(_name(r, cfg) + extra)
     titles = {"new": "New", "down": "Price down", "up": "Price up", "changed": "Changed", "gone": "No longer listed"}
     parts = [f"{titles[k]}: {_names(names, cfg)}." for k, names in groups.items() if names]
     return " ".join(parts) or f"Nothing new or changed in the last {cfg.recent_days} days."
@@ -133,12 +140,12 @@ def _todo_items(shortlist: list[ScoreResult], active: list[ScoreResult], cfg: Co
     return items
 
 
-def _todo(items: list[tuple[ScoreResult, str]], counts: str, gloss: str = "") -> str:
+def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config, gloss: str = "") -> str:
     if items:
         lis = "".join(
             '<li><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg></span><div>'
             f'<p><b>{e(r.listing.label)}:</b> {e(text)}</p>'
-            f'<a class="link link--tap small" href="/listing/{listing_id(r)}">Open {e(short_name(r.listing.label))}</a>'
+            f'<a class="link link--tap small" href="/listing/{listing_id(r)}">Open {e(_name(r, cfg))}</a>'
             "</div></li>"
             for r, text in items
         )
@@ -249,7 +256,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
     <div class="section__head"><h2 id="short-h">Your shortlist. <span class="muted">Top {size} in ranked order.</span></h2><a class="link link--tap" href="/portfolio">See all {len(results)} ranked</a></div>
     <div class="short">
       <div>{cards}</div>
-      {_todo(items, counts, _gloss([t for _, t in items]))}
+      {_todo(items, counts, cfg, _gloss([t for _, t in items]))}
     </div>
   </div>
 </section>"""

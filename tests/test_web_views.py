@@ -132,11 +132,11 @@ def test_layout_no_tag_no_pill():
     assert "tagpill" not in out
 
 
-@pytest.mark.parametrize("current,label", [("home", "Home"), ("portfolio", "Portfolio"), ("settings", "Settings")])
+@pytest.mark.parametrize("current,label", [("home", "Dashboard"), ("portfolio", "Portfolio"), ("settings", "Settings")])
 def test_nav_current_marker(current, label):
     out = layout.page("T", current, "", nonce=NONCE, csrf=CSRF, account="x")
     marked = re.findall(r'<a href="([^"]*)" aria-current="page">([^<]*)</a>', out)
-    assert marked == [({"Home": "/", "Portfolio": "/portfolio", "Settings": "/settings"}[label], label)]
+    assert marked == [({"Dashboard": "/", "Portfolio": "/portfolio", "Settings": "/settings"}[label], label)]
 
 
 def test_nav_no_marker_on_other_pages():
@@ -339,15 +339,25 @@ def lead_of(out):
 
 
 def test_hero_lead_shows_three_names_then_how_many_more():
-    from equanta.page import short_name
     entries = numbered(7, new=7)
     for i, (fields, _) in enumerate(entries):
         fields["name"] = f"Harbor {i} Heating and Cooling Service of the Greater Valley | Est. 1987 | Call now"
     res = build(entries)
     lead = lead_of(home.render(res, DEFAULT, TODAY, **KW))
-    shown = [short_name(r.listing.label) for r in res]
+    shown = [home._name(r, DEFAULT) for r in res]
     assert lead == f"New: {shown[0]}, {shown[1]}, {shown[2]} and 4 more."
-    assert "|" not in lead and "Call now" not in lead and len(shown[0]) < len(res[0].listing.label)
+    # long names are cut at a word with an ellipsis, and the cut keeps different listings apart
+    limit = DEFAULT.online.name_max_chars
+    assert all(len(n) <= limit and n.endswith("…") for n in shown) and len(set(shown)) == 3 + 4
+
+
+def test_names_are_whole_unless_long():
+    res = build(fixture_entries())
+    for r in res:
+        shown = home._name(r, DEFAULT)
+        assert shown == r.listing.label or shown.endswith("…")
+    two = [home._name(r, DEFAULT) for r in res if "Test Business B" in r.listing.label or "Test Business C" in r.listing.label]
+    assert len(set(two)) == 2
 
 
 def test_hero_lead_lists_every_name_up_to_three():
@@ -358,12 +368,13 @@ def test_hero_lead_lists_every_name_up_to_three():
     assert lead.count("Biz") == 3 and lead.endswith(" and 1 more.")
 
 
-def test_hero_lead_keeps_price_changes_beside_the_short_names():
+def test_hero_lead_keeps_price_changes_beside_the_names():
     res = build(fixture_entries(F={"history": [{"date": "2026-11-24", "changes": {"asking_price": ["400000", "360000"]}}],
                                   "price": "360000"}))
     lead = lead_of(home.render(res, DEFAULT, TODAY, **KW))
     badge = next(b for r in res for b in badges(r.listing, TODAY, DEFAULT.recent_days) if b.kind == "down")
-    assert f"Price down: Test Business F ({badge.text.removeprefix('Price ')})" in lead
+    down = next(r for r in res if "Test Business F" in r.listing.label)
+    assert f"Price down: {home._name(down, DEFAULT)} ({badge.text.removeprefix('Price ')})" in lead
 
 
 def test_hero_lead_name_limit_comes_from_config():
@@ -606,7 +617,7 @@ def test_portfolio_empty_still_lists_removed():
 def test_portfolio_nav_marker(results):
     out = portfolio_view.render(results, [], DEFAULT, TODAY, **KW)
     assert '<a href="/portfolio" aria-current="page">Portfolio</a>' in out
-    assert '<a href="/" aria-current="page">Home</a>' in home.render(results, DEFAULT, TODAY, **KW)
+    assert '<a href="/" aria-current="page">Dashboard</a>' in home.render(results, DEFAULT, TODAY, **KW)
 
 
 # --- Sign-in -----------------------------------------------------------------

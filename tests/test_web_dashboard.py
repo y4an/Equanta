@@ -12,6 +12,7 @@ from equanta.verdict import verdict
 from equanta.web.views import home
 from equanta.web.views.layout import e
 from test_web_early_access import make
+from test_web_site import Env, fake_views
 from test_web_views import KW, TODAY, build, fixture_entries, numbered, section, text
 
 DOWN = {"history": [{"date": "2026-11-24", "changes": {"asking_price": ["400000", "360000"]}}], "price": "360000"}
@@ -217,3 +218,30 @@ def test_strip_puts_price_moves_and_gone_before_plain_new_ones():
     strip = section(render(res), "New and changed")
     down = next(r for r in res if r.listing.label == "Biz 11")
     assert strip.index(f'href="/listing/{down.listing.row}"') < strip.index(f'href="/listing/{res[0].listing.row}"')
+
+
+# --- names, nav label, canonical -----------------------------------------------
+
+def test_lead_and_todo_links_use_the_full_name_so_listings_stay_apart():
+    res = build(fixture_entries(A={"added": TODAY}, B={"added": TODAY}))
+    out = render(res)
+    lead = text(re.search(r'<p class="lead dash__lead">(.*?)</p>', out, re.S).group(1))
+    b = next(r for r in res if r.listing.label.startswith("Test Business B"))
+    assert b.listing.label in lead and "Test Business B - " in lead
+    assert f"Open {b.listing.label}" in text(section(out, 'id="todo-h"'))
+
+
+def test_the_nav_calls_the_dashboard_the_dashboard():
+    out = render(build(numbered(2)))
+    assert '<a href="/" aria-current="page">Dashboard</a>' in out and ">Home<" not in out
+
+
+def test_about_has_the_front_page_as_its_canonical_link_and_is_not_in_the_sitemap():
+    def marketing(*, csrf, nonce, state="", error=""):
+        return ('<!doctype html><html><head><title>Equanta</title></head><body>'
+                f'<script nonce="{nonce}">1</script><h1>marketing</h1></body></html>')
+    env = Env(views=fake_views(marketing=marketing))  # the fake page has a head, so the canonical link can be added
+    for browser in (env.browser(), env.signed_in()):
+        r = browser.get("/about")
+        assert f'<link rel="canonical" href="{DEFAULT.site.base_url}/">' in r.body
+    assert "/about" not in DEFAULT.site.sitemap_paths
