@@ -149,7 +149,8 @@ max_columns = 6           # per table. ASSUMPTION: the example has at most 5
 max_tables = 3            # competitor comparison, comparables, risk register (the spec's limit)
 max_deciders = 3          # the "three things that decide it" (the spec's limit)
 max_meaning_lines = 5     # "what it means for you" lines per section (the spec's limit)
-max_total_chars = 40000   # all the text in one dossier. ASSUMPTION: about 2.5x the example
+max_total_chars = 40000   # all the text and links in one dossier. ASSUMPTION: about 2.5x the example
+url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filing or news link
 
 [outside]                 # real figures found outside the listing (filings, registries,
                           # press, databases) that fill its blanks and count in its score,

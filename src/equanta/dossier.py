@@ -13,6 +13,9 @@ Shape (what is saved):
   tables:   title, columns, rows, sources, section (optional: where it shows)
 """
 
+import datetime
+import re
+
 from .config import Config, DossierLimits
 from .outside import PERSONAL, _personal
 from .portfolio import PortfolioError, safe_url
@@ -34,7 +37,8 @@ SECTION_TITLES = {
     "questions": "Questions for the seller",
     "gaps": "Not found or unverified",
 }
-# lines to ask or check, not claims about the world: a point there needs no label or source
+# lines to ask or check, not claims about the world: a point there needs no label or source,
+# unless it holds a number
 PLAIN_KEYS = ("questions", "gaps")
 # how far a point can be trusted, best first
 LABELS = ("reported", "derived", "estimate", "benchmark", "assumption")
@@ -53,6 +57,10 @@ SECTION_PARTS = ("key", "title", "points", "buyer_meaning")
 POINT_KEYS = ("text", "label", "sources", "note")
 TABLE_KEYS = ("title", "columns", "rows", "sources", "section")
 SOURCE_KEYS = ("title", "url")
+ROW_KEYS = ("cells", "label", "sources", "note")
+# a number in a question or gap is a claim too, so it needs a label and a source like any other point
+DIGIT = re.compile(r"\d")
+DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def _unknown(obj: dict, allowed, what: str) -> None:
@@ -92,11 +100,14 @@ class _Tally:
             raise PortfolioError(f"{what} is {len(s)} characters; the limit is {max_chars} (dossier.{key})")
         if _personal(s):
             raise PortfolioError(f"{what}: {PERSONAL}")
-        self.chars += len(s)
-        if self.chars > self.limit:
-            raise PortfolioError(f"the dossier holds more than {self.limit} characters of text "
-                                 "(dossier.max_total_chars)")
+        self.add(len(s))
         return s
+
+    def add(self, n: int) -> None:
+        self.chars += n
+        if self.chars > self.limit:
+            raise PortfolioError(f"the dossier holds more than {self.limit} characters of text and links "
+                                 "(dossier.max_total_chars)")
 
 
 def _sources(raw, what: str, cfg: Config, t: _Tally, *, required: bool) -> list[dict]:
@@ -116,35 +127,47 @@ def _sources(raw, what: str, cfg: Config, t: _Tally, *, required: bool) -> list[
         url = str(s.get("url", "")).strip()
         if not safe_url(url):
             raise PortfolioError(f"{what}: source link must start with http:// or https:// and have no spaces or < >")
+        if len(url) > cfg.dossier.url_max_chars:
+            raise PortfolioError(f"{what}: a source link is {len(url)} characters; the limit is "
+                                 f"{cfg.dossier.url_max_chars} (dossier.url_max_chars)")
         if _personal(url):
             raise PortfolioError(f"{what}: {PERSONAL}")
+        t.add(len(url))
         title = t.text(s.get("title"), f"{what}: a source title", r.source_title_max_chars,
                        "source_title_max_chars", required=False) or url
         out.append({"title": title, "url": url})
     return out
 
 
-def _point(p, key: str, cfg: Config, t: _Tally) -> dict:
+def _backing(p: dict, where: str, cfg: Config, t: _Tally, *, plain_ok: bool) -> dict:
+    """The label, sources and note of a point or a table row. plain_ok: it may have none of them."""
     d = cfg.dossier
-    where = f"a {key} point"
-    p = _need_dict(p, where)
-    _unknown(p, POINT_KEYS, where)
-    text = t.text(p.get("text"), f"{where}'s text", d.point_max_chars, "point_max_chars")
     label = _one_line(str(p.get("label") or "")).lower()
     note = t.text(p.get("note"), f"{where}'s note", d.line_max_chars, "line_max_chars", required=False)
-    if not label and key in PLAIN_KEYS:
-        return {"text": text, "label": "", "sources": _sources(p.get("sources"), where, cfg, t, required=False),
+    if not label and plain_ok:
+        return {"label": "", "sources": _sources(p.get("sources"), where, cfg, t, required=False),
                 **({"note": note} if note else {})}
     if label not in LABELS:
         raise PortfolioError(f"{where} needs a label, one of: {', '.join(LABELS)}")
     if label in NEEDS_NOTE and not note:
         raise PortfolioError(f"{where} is {label}: add a note with the working, "
                              "e.g. \"revenue 33.5m less EBITDA loss 1.7m\".")
-    sources = _sources(p.get("sources"), where, cfg, t, required=label not in NEEDS_NOTE)
-    out = {"text": text, "label": label, "sources": sources}
+    out = {"label": label, "sources": _sources(p.get("sources"), where, cfg, t, required=label not in NEEDS_NOTE)}
     if note:
         out["note"] = note
     return out
+
+
+def _point(p, key: str, cfg: Config, t: _Tally) -> dict:
+    where = f"a {key} point"
+    p = _need_dict(p, where)
+    _unknown(p, POINT_KEYS, where)
+    text = t.text(p.get("text"), f"{where}'s text", cfg.dossier.point_max_chars, "point_max_chars")
+    plain = key in PLAIN_KEYS
+    if plain and DIGIT.search(text) and not p.get("label"):
+        raise PortfolioError(f"{where} holds a number, so it needs a label ({', '.join(LABELS)}) and a source "
+                             "(or, for derived and assumption, a note with the working)")
+    return {"text": text, **_backing(p, where, cfg, t, plain_ok=plain)}
 
 
 def _section(s, cfg: Config, t: _Tally) -> dict:
@@ -186,11 +209,14 @@ def _table(tb, keys: set[str], cfg: Config, t: _Tally) -> dict:
         raise PortfolioError(f"{where} needs 1 to {d.max_rows_per_table} rows (dossier.max_rows_per_table)")
     cells = []
     for row in rows:
-        row = _need_list(row, f"{where}: a row")
-        if len(row) != len(cols):
+        row = _need_dict(row, f"{where}: a row")
+        _unknown(row, ROW_KEYS, f"{where}: a row")
+        row_cells = _need_list(row.get("cells"), f"{where}: a row's cells")
+        if len(row_cells) != len(cols):
             raise PortfolioError(f"{where}: every row needs {len(cols)} cells, one per column")
-        cells.append([t.text(c, f"{where}: a cell", d.cell_max_chars, "cell_max_chars", required=False)
-                      for c in row])
+        cells.append({"cells": [t.text(c, f"{where}: a cell", d.cell_max_chars, "cell_max_chars", required=False)
+                                for c in row_cells],
+                      **_backing(row, f"{where}: a row", cfg, t, plain_ok=False)})
     out = {"title": title,
            "columns": [t.text(c, f"{where}: a column name", d.cell_max_chars, "cell_max_chars") for c in cols],
            "rows": cells, "sources": _sources(tb.get("sources"), where, cfg, t, required=False)}
@@ -258,13 +284,30 @@ def set_dossier(data: dict, listing_id: int, dossier, today: str, cfg: Config) -
     return saved
 
 
+def _date_ok(v) -> bool:
+    if not (isinstance(v, str) and DATE.fullmatch(v)):  # fromisoformat alone also takes "20261201"
+        return False
+    try:
+        datetime.date.fromisoformat(v)
+    except ValueError:
+        return False
+    return True
+
+
 def clean_saved(saved: dict, cfg: Config) -> None:
-    """Hold an already-saved dossier to the limits a new one meets (used for an uploaded portfolio)."""
-    clean({k: v for k, v in saved.items() if k != "date"}, cfg)
+    """Hold an already-saved dossier to the limits a new one meets (used for an uploaded portfolio).
+    What is stored is what would have been saved: a dossier that cleaning would change is refused."""
+    if not _date_ok(saved.get("date")):
+        raise PortfolioError("the dossier's date must be a date like 2026-12-01")
+    raw = {k: v for k, v in saved.items() if k != "date"}
+    if clean(raw, cfg) != raw:
+        raise PortfolioError("the dossier is not in the form Equanta saves it in")
 
 
 def check_dossier(obj) -> None:
-    """Check the shape of a listing's saved dossier. Missing is fine. A saved file may be hand-edited."""
+    """Check the shape of a listing's saved dossier. Missing is fine. A saved file may be hand-edited,
+    so every part is type-checked before it is compared or measured: a wrong type is "unreadable",
+    never a crash."""
     if obj == {}:
         return
     bad = PortfolioError("portfolio file has an unexpected dossier")
@@ -272,46 +315,58 @@ def check_dossier(obj) -> None:
     def text(v) -> bool:
         return isinstance(v, str)
 
+    def one_of(v, allowed) -> bool:
+        return isinstance(v, str) and v in allowed
+
+    def full_list(v, each) -> bool:
+        return isinstance(v, list) and bool(v) and all(each(x) for x in v)
+
     def sources_ok(v) -> bool:
         return isinstance(v, list) and all(
             isinstance(s, dict) and text(s.get("title")) and text(s.get("url")) and safe_url(s["url"]) for s in v)
 
-    def point_ok(p, key) -> bool:
-        if not (isinstance(p, dict) and text(p.get("text")) and text(p.get("note", "")) and sources_ok(p.get("sources"))):
+    def backing_ok(p, plain_ok: bool) -> bool:
+        # label, sources and note of a point or a row
+        if not (text(p.get("note", "")) and sources_ok(p.get("sources"))):
             return False
         label = p.get("label")
         if label == "":
-            return key in PLAIN_KEYS
-        return label in LABELS and (label in NEEDS_NOTE or bool(p["sources"]))
+            return plain_ok
+        return one_of(label, LABELS) and (bool(p["sources"]) if label not in NEEDS_NOTE else bool(p.get("note")))
+
+    def point_ok(p, key) -> bool:
+        if not (isinstance(p, dict) and set(p) <= set(POINT_KEYS) and text(p.get("text"))):
+            return False
+        # a number needs a label, so only a plain point without one may be unlabelled
+        return backing_ok(p, key in PLAIN_KEYS and not DIGIT.search(p["text"]))
 
     def section_ok(s) -> bool:
-        return (isinstance(s, dict) and s.get("key") in SECTION_KEYS and text(s.get("title"))
-                and isinstance(s.get("points"), list) and bool(s["points"])
-                and all(point_ok(p, s["key"]) for p in s["points"])
-                and isinstance(s.get("buyer_meaning"), list) and bool(s["buyer_meaning"])
-                and all(text(m) for m in s["buyer_meaning"]))
+        return (isinstance(s, dict) and one_of(s.get("key"), SECTION_KEYS) and text(s.get("title"))
+                and full_list(s.get("points"), lambda p: point_ok(p, s["key"]))
+                and full_list(s.get("buyer_meaning"), text))
 
     def table_ok(tb, keys) -> bool:
-        return (isinstance(tb, dict) and text(tb.get("title"))
-                and isinstance(tb.get("columns"), list) and bool(tb["columns"]) and all(text(c) for c in tb["columns"])
-                and isinstance(tb.get("rows"), list)
-                and all(isinstance(r, list) and len(r) == len(tb["columns"]) and all(text(c) for c in r)
-                        for r in tb["rows"])
-                and sources_ok(tb.get("sources"))
+        if not (isinstance(tb, dict) and text(tb.get("title")) and full_list(tb.get("columns"), text)
+                and sources_ok(tb.get("sources")) and isinstance(tb.get("rows"), list)):
+            return False
+        n = len(tb["columns"])
+        return (all(isinstance(r, dict) and set(r) <= set(ROW_KEYS) and isinstance(r.get("cells"), list)
+                    and len(r["cells"]) == n and all(text(c) for c in r["cells"]) and backing_ok(r, False)
+                    for r in tb["rows"])
                 and tb.get("section", "") in ("", *keys))
 
-    v = obj.get("verdict") if isinstance(obj, dict) else None
+    if not isinstance(obj, dict):
+        raise bad
+    v = obj.get("verdict")
     if not (
-        isinstance(obj, dict)
-        and set(obj) <= set(TOP_KEYS)
-        and text(obj.get("date"))
+        set(obj) <= set(TOP_KEYS)
+        and _date_ok(obj.get("date"))
         and isinstance(obj.get("researchers"), int) and not isinstance(obj.get("researchers"), bool)
         and text(obj.get("brand", ""))
         and isinstance(v, dict) and set(v) <= set(VERDICT_KEYS)
-        and v.get("answer") in ANSWERS and text(v.get("summary")) and text(v.get("price_note"))
-        and isinstance(v.get("deciders"), list) and v["deciders"] and all(text(x) for x in v["deciders"])
-        and isinstance(obj.get("sections"), list) and obj["sections"]
-        and all(section_ok(s) for s in obj["sections"])
+        and one_of(v.get("answer"), ANSWERS) and text(v.get("summary")) and text(v.get("price_note"))
+        and full_list(v.get("deciders"), text)
+        and full_list(obj.get("sections"), section_ok)
         and isinstance(obj.get("tables", []), list)
     ):
         raise bad

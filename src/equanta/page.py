@@ -364,8 +364,13 @@ def _dossier_links(sources) -> str:
 
 
 def _dossier_table(tb: dict) -> str:
-    head = "".join(f'<th scope="col">{e(c)}</th>' for c in tb["columns"])
-    rows = "".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in row) + "</tr>" for row in tb["rows"])
+    head = "".join(f'<th scope="col">{e(c)}</th>' for c in [*tb["columns"], "Basis", "Source"])
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{e(c)}</td>" for c in row["cells"])
+        + f'<td><span class="dchip">{e(LABEL_WORDS[row["label"]])}</span>'
+        + (f' <span class="quiet small">{e(row["note"])}</span>' if row.get("note") else "")
+        + f"</td><td>{_dossier_links(row['sources'])}</td></tr>"
+        for row in tb["rows"])
     links = f'<p class="quiet small">Sources: {_dossier_links(tb["sources"])}</p>' if tb["sources"] else ""
     return (f'<div class="dtable"><h5>{e(tb["title"])}</h5><div class="dscroll">'
             f'<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{links}</div>')

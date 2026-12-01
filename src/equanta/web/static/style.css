@@ -661,7 +661,9 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .dlabel--benchmark { background: #fff; box-shadow: inset 0 0 0 1px var(--g300); }
 .dlabel--assumption { background: #fff; box-shadow: inset 0 0 0 1px var(--g500); font-style: italic; }
 .dtable { margin-top: 20px; }
-.dtbl { min-width: 560px; }
+.dtbl { min-width: 760px; }
+.dnote { display: block; margin-top: 4px; }
+.dsrc a { display: block; }
 .dtbl td { vertical-align: top; }
 .setcards { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 @media (max-width: 1023px) { .setcards { grid-template-columns: 1fr; } }

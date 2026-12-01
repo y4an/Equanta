@@ -275,9 +275,11 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
           points are {"text": one line, "label": "reported" | "derived" | "estimate" | "benchmark" |
           "assumption", "sources": [{"title", "url"}], "note": the working}. Every point needs an http(s)
           source, unless it is derived or assumption: then it needs a note showing the working.
-          In questions and gaps, a point may have no label and no source.
-        - tables (up to 3): {"title", "columns": [text], "rows": [[text]], "sources": [{"title", "url"}],
-          "section": optional key of a section to show it in}. Cells are short text.
+          In questions and gaps, a point with no number in it may have no label and no source.
+        - tables (up to 3): {"title", "columns": [text], "rows": [row], "sources": [{"title", "url"}] (extra,
+          optional), "section": optional key of a section to show it in}. A row is {"cells": [short text, one
+          per column], "label", "sources", "note"}: every row has its own label and source, with the same
+          rules as a point (derived or assumption: a note with the working instead of a source).
         Never include personal details about people (no emails, phone numbers or personal profile links).
         Desk research from public sources: say what is unverified. Label each point honestly.
         """

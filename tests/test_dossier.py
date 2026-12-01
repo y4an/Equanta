@@ -15,6 +15,7 @@ from equanta.actions import ActionError, Actions
 from equanta.config import ConfigError, parse_config
 from equanta.dossier import ANSWERS, LABELS, SECTION_KEYS, check_dossier
 from equanta.export import ranked_csv
+from equanta.glance import glance
 from equanta.importcheck import check_import
 from equanta.page import render_page
 from equanta.portfolio import PortfolioError, to_listings
@@ -22,6 +23,7 @@ from equanta.report import DISCLAIMER
 from equanta.research import TOPICS
 from equanta.scoring import score_all
 from equanta.store import FileStore, MemoryStore
+from equanta.verdict import verdict, verdict_sources
 from equanta.web.views import listing as listing_view
 from equanta.web.views.common import e
 
@@ -53,9 +55,14 @@ def section(key="country", points=None, meaning=("Tax is not the problem.",), **
             "buyer_meaning": list(meaning), **kw}
 
 
+def row(*cells, label="reported", sources=None, **kw) -> dict:
+    # every table row has its own label and source
+    return {"cells": list(cells) or ["Loans", "Ask for the loan terms"], "label": label,
+            "sources": copy.deepcopy(SRC) if sources is None else sources, **kw}
+
+
 def table(title="Risk register", **kw) -> dict:
-    return {"title": title, "columns": ["Risk", "Check"], "rows": [["Loans", "Ask for the loan terms"]],
-            "sources": copy.deepcopy(SRC), **kw}
+    return {"title": title, "columns": ["Risk", "Check"], "rows": [row()], "sources": copy.deepcopy(SRC), **kw}
 
 
 def dossier(**over) -> dict:
@@ -95,6 +102,7 @@ def test_spec_has_the_dossier_limits():
     assert (d.point_max_chars, d.line_max_chars, d.cell_max_chars) == (600, 400, 200)
     assert (d.max_points_per_section, d.max_rows_per_table, d.max_columns) == (25, 20, 6)
     assert (d.max_tables, d.max_deciders, d.max_meaning_lines, d.max_total_chars) == (3, 3, 5, 40000)
+    assert d.url_max_chars == 500
 
 
 def test_researchers_cap_is_seven_on_the_shipped_config_and_four_in_the_frozen_spec():
@@ -114,7 +122,7 @@ def _data():
 @pytest.mark.parametrize("key,value", [
     ("point_max_chars", 0), ("line_max_chars", -1), ("cell_max_chars", 1.5), ("max_points_per_section", True),
     ("max_rows_per_table", "20"), ("max_columns", 0), ("max_tables", 0), ("max_deciders", 0),
-    ("max_meaning_lines", 0), ("max_total_chars", 0),
+    ("max_meaning_lines", 0), ("max_total_chars", 0), ("url_max_chars", 0),
 ])
 def test_bad_dossier_settings_are_refused(key, value):
     data = _data()
@@ -138,7 +146,7 @@ def test_every_dossier_number_has_a_source_or_assumption_marker():
     text = (ROOT / "config.toml").read_text(encoding="utf-8")
     block = text[text.index("[dossier]"):text.index("[outside]")]
     keys = [l for l in block.splitlines() if "=" in l and not l.lstrip().startswith("#")]
-    assert len(keys) == 10
+    assert len(keys) == 11
     for line in keys:
         assert "ASSUMPTION" in line or "spec" in line, line
 
@@ -168,14 +176,20 @@ def test_a_new_save_replaces_the_old_dossier():
     assert [s["key"] for s in d["sections"]] == ["market"] and d["tables"] == []
 
 
-def test_a_dossier_never_changes_a_score_a_rank_or_a_flag():
+def _everything(a: Actions) -> list:
+    # scores, rank order, flags, the action verdict and the At a glance lists
+    return [(r.listing.row, r.total, r.full_total, r.red_flags, r.has_data_issues, r.flags, r.shown_flags,
+             verdict(r, SPEC), verdict_sources(r, SPEC), glance(r, SPEC)) for r in a.results()]
+
+
+def test_a_dossier_never_changes_a_score_a_rank_a_flag_the_verdict_or_the_glance_lists():
     a = actions()
     lid = add(a)
     a.add_listing({**BASE, "name": "Beta Co"}, QUOTES, URL + "/2")
-    before = [(r.listing.row, r.total, r.full_total, r.red_flags, r.has_data_issues, r.flags) for r in a.results()]
+    before = _everything(a)
     saved(a, lid)
-    after = [(r.listing.row, r.total, r.full_total, r.red_flags, r.has_data_issues, r.flags) for r in a.results()]
-    assert before == after
+    assert _everything(a) == before
+    assert [r.listing.row for r in a.results()] == [r[0] for r in before]
 
 
 def test_a_portfolio_without_a_dossier_loads_as_before():
@@ -204,12 +218,72 @@ def test_a_hand_edited_file_with_a_bad_dossier_is_refused_on_load():
                  lambda d: d["sections"][0].update(key="weather"),
                  lambda d: d["sections"][0]["points"][0]["sources"][0].update(url="javascript:alert(1)"),
                  lambda d: d["sections"][0]["points"][0].update(sources=[]),  # reported with no source
-                 lambda d: d["tables"][0]["rows"][0].pop(),
+                 lambda d: d["tables"][0]["rows"][0]["cells"].pop(),
+                 lambda d: d["tables"][0]["rows"][0].update(sources=[]),
+                 lambda d: d["tables"][0]["rows"][0].update(label=""),
+                 lambda d: d["verdict"].update(answer=["buy"]),
+                 lambda d: d["sections"][0].update(key={"a": 1}),
+                 lambda d: d.update(date="not a date"),
                  lambda d: d.update(researchers=True)):
         doc = copy.deepcopy(a.store.read())
         edit(doc["listings"][0]["dossier"])
         with pytest.raises(PortfolioError, match="dossier"):
             portfolio.validate(doc)
+
+
+JUNK = (["x"], {"k": "v"}, 5, 1.5, True, None, [], {}, [[]], "")
+
+
+def _paths(node, path=()):
+    # every dict key and list position in a saved dossier
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield path + (k,)
+            yield from _paths(v, path + (k,))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield path + (i,)
+            yield from _paths(v, path + (i,))
+
+
+def test_a_wrong_type_in_any_saved_field_is_an_unreadable_portfolio_never_a_crash():
+    a = actions()
+    lid = add(a)
+    saved(a, lid)
+    base = a.store.read()
+    n = 0
+    for path in _paths(base["listings"][0]["dossier"]):
+        for junk in JUNK:
+            doc = copy.deepcopy(base)
+            node = doc["listings"][0]["dossier"]
+            for step in path[:-1]:
+                node = node[step]
+            node[path[-1]] = junk
+            n += 1
+            try:
+                portfolio.validate(doc)  # may pass (a harmless edit) or say "unreadable"; nothing else
+            except PortfolioError:
+                pass
+    assert n > 500
+    for junk in JUNK:  # the whole dossier as junk
+        doc = copy.deepcopy(base)
+        doc["listings"][0]["dossier"] = junk
+        try:
+            portfolio.validate(doc)
+        except PortfolioError:
+            pass
+
+
+def test_a_bad_dossier_in_the_file_is_exit_2_on_the_command_line(tmp_path):
+    from equanta import cli
+    a = Actions(FileStore(tmp_path), SPEC, today=lambda: TODAY)
+    lid = add(a)
+    a.save_dossier(lid, dossier())
+    path = tmp_path / portfolio.FILE_NAME
+    doc = json.loads(path.read_text())
+    doc["listings"][0]["dossier"]["verdict"]["answer"] = ["buy"]
+    path.write_text(json.dumps(doc))
+    assert cli.main(["list", "--dir", str(tmp_path)]) == 2
 
 
 # --- saving: the checks ---
@@ -260,6 +334,49 @@ def test_questions_and_gaps_may_be_plain_lines_but_other_sections_may_not():
     refused(dossier(sections=[section("valuation", [{"text": "No label here."}])]), "needs a label")
 
 
+def test_a_question_or_gap_with_a_number_needs_a_label_and_a_source_like_any_point():
+    for key in ("questions", "gaps"):
+        refused(dossier(sections=[section(key, [{"text": "What happens to the EUR 22.1m of loans?"}])]), "holds a number")
+        refused(dossier(sections=[section(key, [{"text": "Is it 2026 trading?", "label": "reported"}])]), "at least one source")
+        refused(dossier(sections=[section(key, [{"text": "Is the 5% fee right?", "label": "derived"}])]), "note with the working")
+        a = actions()
+        lid = add(a)
+        d = saved(a, lid, sections=[section(key, [
+            {"text": "Loans of EUR 22.1m are owed to Ring.", "label": "reported", "sources": copy.deepcopy(SRC)},
+            {"text": "About 40 stores?", "label": "derived", "sources": [], "note": "count of the list"},
+            {"text": "Is the loan waived?", "label": "", "sources": []}])])
+        assert [p["label"] for p in d["sections"][0]["points"]] == ["reported", "derived", ""]
+
+
+def test_every_table_row_needs_its_own_label_and_source_like_a_point():
+    refused(dossier(tables=[table(rows=[row(label="")])]), "needs a label")
+    refused(dossier(tables=[table(rows=[row(label="rumour")])]), "needs a label")
+    for label in ("reported", "estimate", "benchmark"):
+        refused(dossier(tables=[table(rows=[row(label=label, sources=[])])]), "at least one source")
+    for label in ("derived", "assumption"):
+        refused(dossier(tables=[table(rows=[row(label=label, sources=[])])]), "note with the working")
+    refused(dossier(tables=[table(rows=[row(sources=[{"title": "t", "url": "ftp://x"}])])]), "source link")
+    refused(dossier(tables=[table(rows=[row(secret="x")])]), "unknown parts")
+    # a table-level source is an extra: it does not stand in for a row's own
+    refused(dossier(tables=[table(rows=[row(sources=[])], sources=copy.deepcopy(SRC))]), "at least one source")
+    a = actions()
+    lid = add(a)
+    d = saved(a, lid, tables=[table(rows=[row(), row("x", "y", label="derived", sources=[], note="2 x 3"),
+                                          row("p", "q", label="assumption", sources=[], note="a guess")],
+                                    sources=[])])
+    assert [r["label"] for r in d["tables"][0]["rows"]] == ["reported", "derived", "assumption"]
+    assert d["tables"][0]["rows"][1]["note"] == "2 x 3"
+
+
+def test_source_links_have_a_length_cap_and_count_in_the_total_size():
+    lim = SPEC.dossier
+    long_url = "https://example.com/" + "a" * lim.url_max_chars
+    refused(dossier(sections=[section("market", [point(sources=[{"title": "t", "url": long_url}])])]), "url_max_chars")
+    url = "https://example.com/" + "a" * (lim.url_max_chars - 20)
+    pts = [point("x", sources=[{"title": "t", "url": url}] * 4)] * lim.max_points_per_section  # links only: 49,500
+    refused(dossier(sections=[section(k, pts) for k in SECTION_KEYS[:2]]), "max_total_chars")
+
+
 @pytest.mark.parametrize("url", ["ftp://x.test/a", "javascript:alert(1)", "https://x.test/a b", "https://x.test/<a>",
                                  "x.test/a", ""])
 def test_only_http_sources_are_accepted(url):
@@ -287,7 +404,7 @@ def test_personal_data_is_refused_everywhere(where, bad):
     elif where == "meaning":
         d["sections"][0]["buyer_meaning"][0] = bad
     elif where == "cell":
-        d["tables"][0]["rows"][0][0] = bad
+        d["tables"][0]["rows"][0]["cells"][0] = bad
     elif where == "column":
         d["tables"][0]["columns"][0] = bad
     elif where == "title":
@@ -336,12 +453,13 @@ def test_structure_limits():
     bad["verdict"]["summary"] = "x" * (lim.line_max_chars + 1)
     refused(bad, "line_max_chars")
     refused(dossier(tables=[table()] * (lim.max_tables + 1)), "max_tables")
-    refused(dossier(tables=[table(rows=[["a", "b"]] * (lim.max_rows_per_table + 1))]), "max_rows_per_table")
+    refused(dossier(tables=[table(rows=[row("a", "b")] * (lim.max_rows_per_table + 1))]), "max_rows_per_table")
     refused(dossier(tables=[table(rows=[])]), "max_rows_per_table")
-    refused(dossier(tables=[table(columns=list("abcdefg"), rows=[list("abcdefg")])]), "max_columns")
-    refused(dossier(tables=[table(rows=[["x" * (lim.cell_max_chars + 1), "b"]])]), "cell_max_chars")
-    refused(dossier(tables=[table(rows=[["only one cell"]])]), "one per column")
-    refused(dossier(tables=[table(rows=[["a", 5]])]), "must be text")
+    refused(dossier(tables=[table(columns=list("abcdefg"), rows=[row(*"abcdefg")])]), "max_columns")
+    refused(dossier(tables=[table(rows=[row("x" * (lim.cell_max_chars + 1), "b")])]), "cell_max_chars")
+    refused(dossier(tables=[table(rows=[row("only one cell")])]), "one per column")
+    refused(dossier(tables=[table(rows=[row("a", 5)])]), "must be text")
+    refused(dossier(tables=[table(rows=[["a", "b"]])]), "must be an object")
 
 
 def test_total_size_is_limited():
@@ -402,7 +520,7 @@ def test_the_memo_has_a_buyers_dossier_with_the_header_the_verdict_and_the_exact
     assert "[Reported] Corporate tax is 9%" in memo and "[Our maths] Staff gratuity" in memo
     assert "Working: 21 days a year, 5 years" in memo
     assert "<https://find-and-update.company-information.service.gov.uk/c/1>" in memo
-    assert "**What it means for you:**" in memo and "| Risk | Check |" in memo
+    assert "**What it means for you:**" in memo and "| Risk | Check | Basis | Source |" in memo
     assert memo.index("### Country") < memo.index("### Risk register") < memo.index("### Questions for the seller")
     assert memo.index("**Risk register**") < memo.index("### Questions")  # a table sits in its own section
     assert "**Comparables**" in memo.split("### Questions for the seller")[1]  # no section: after them all
@@ -420,7 +538,7 @@ def test_hostile_text_is_escaped_in_the_memo():
     lid = add(a)
     saved(a, lid, sections=[section("market", [point(text=EVIL, sources=[{"title": EVIL, "url": SRC[0]["url"]}])],
                                     meaning=[EVIL])],
-          tables=[table(rows=[[EVIL, "x | y"]])])
+          tables=[table(rows=[row(EVIL, "x | y")])])
     memo = a.get_memo(lid)
     assert "<script>" not in memo and "\\<script\\>" in memo
     assert "x \\| y" in memo
@@ -464,7 +582,7 @@ def test_a_dossier_adds_no_inline_style_script_or_handler_and_hostile_text_is_te
     a = actions()
     lid = add(a)
     saved(a, lid, sections=[section("market", [point(text=EVIL, sources=[{"title": EVIL, "url": SRC[0]["url"]}])],
-                                    meaning=[EVIL])], tables=[table(rows=[[EVIL, EVIL]])],
+                                    meaning=[EVIL])], tables=[table(rows=[row(EVIL, EVIL)])],
           verdict={**dossier()["verdict"], "summary": EVIL, "price_note": EVIL, "deciders": [EVIL]}, brand=EVIL)
     html = _page(a)
     assert "<script>alert(1)</script>" not in html and e(EVIL) in html
@@ -595,11 +713,32 @@ def test_an_uploaded_portfolio_keeps_its_dossier_when_clean():
     assert check_import(portfolio.validate(copy.deepcopy(doc)), DEFAULT) == doc
 
 
+def test_an_uploaded_dossier_must_already_be_in_the_cleaned_form_it_is_stored_in():
+    for edit in (lambda d: d["sections"][0]["points"][0].update(text="two  spaces\tand a tab"),
+                 lambda d: d["sections"][0]["points"][0].update(label="Reported"),
+                 lambda d: d["sections"][0].update(title=""),
+                 lambda d: d["sections"].reverse(),
+                 lambda d: d.update(brand=""),
+                 lambda d: d["tables"][0].update(section=""),
+                 lambda d: d["verdict"].update(answer="Pass")):
+        doc = _doc()
+        edit(doc["listings"][0]["dossier"])
+        with pytest.raises(PortfolioError):
+            check_import(portfolio.validate(doc), DEFAULT)
+    for date in ("yesterday", "2026-13-40", "", "20261201"):
+        doc = _doc()
+        doc["listings"][0]["dossier"]["date"] = date
+        with pytest.raises(PortfolioError):
+            check_import(portfolio.validate(doc), DEFAULT)
+
+
 def test_an_uploaded_portfolio_with_a_bad_dossier_or_unknown_key_is_refused():
     for edit in (lambda d: d.update(secret="x"),
                  lambda d: d["verdict"].update(secret="x"),
                  lambda d: d["sections"][0]["points"][0].update(secret="x"),
                  lambda d: d["tables"][0]["sources"][0].update(secret="x"),
+                 lambda d: d["tables"][0]["rows"][0].update(secret="x"),
+                 lambda d: d["tables"][0]["rows"][0].update(sources=[]),
                  lambda d: d["sections"][0]["points"][0].update(text="mail jane@broker.example"),
                  lambda d: d.update(researchers=DEFAULT.research.max_researchers + 1),
                  lambda d: d["sections"][0]["points"][0].update(text="x" * (DEFAULT.dossier.point_max_chars + 1)),
@@ -618,3 +757,24 @@ def test_research_can_use_the_new_topics_and_seven_researchers():
         a.save_research(lid, "deep", [{"topic": topic, "text": "A fact.", "sources": SRC}], researchers=7)
     with pytest.raises(ActionError, match="max_researchers"):
         a.save_research(lid, "deep", [{"topic": "country", "text": "A fact.", "sources": SRC}], researchers=8)
+
+
+# --- table rows show their own label, working and source ---
+
+def test_every_table_row_shows_its_label_working_and_source_in_the_memo_and_on_both_pages():
+    a = actions()
+    lid = add(a)
+    saved(a, lid, tables=[table(sources=[], rows=[
+        row("Loans", "Ask", label="reported"),
+        row("Gap", "Fund", label="derived", sources=[], note="2 x 3 = 6")])])
+    memo = a.get_memo(lid)
+    assert "| Loans | Ask | Reported | " in memo and SRC[0]["url"] in memo.split("| Loans | Ask |")[1].split("\n")[0]
+    assert "| Gap | Fund | Our maths (2 x 3 = 6) |" in memo
+    html = _page(a)
+    box = html[html.index('class="tblwrap"'):]
+    box = box[:box.index("</table>")]
+    assert ">Basis</th>" in box and ">Source</th>" in box
+    assert ">Reported</span>" in box and ">Our maths</span>" in box and "2 x 3 = 6" in box
+    assert f'href="{SRC[0]["url"]}"' in box and "Companies House" in box
+    page_file = render_page(a.results(), SPEC, today=TODAY)
+    assert "2 x 3 = 6" in page_file and ">Basis</th>" in page_file and SRC[0]["url"] in page_file

@@ -122,7 +122,8 @@ class DossierLimits:
     max_tables: int
     max_deciders: int
     max_meaning_lines: int  # per section
-    max_total_chars: int  # all the text in one dossier
+    max_total_chars: int  # all the text and links in one dossier
+    url_max_chars: int  # one source link
 
 
 @dataclass(frozen=True)

@@ -446,9 +446,18 @@ def _dossier_links(sources) -> str:
     return f'<div class="find__links">{links}</div>' if links else ""
 
 
+def _dossier_row_links(sources) -> str:
+    return "".join(_link(s["url"], s["title"]) for s in sources if safe_url(s["url"]))
+
+
 def _dossier_table(tb: dict) -> str:
-    head = "".join(f'<th scope="col">{e(c)}</th>' for c in tb["columns"])
-    rows = "".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in row) + "</tr>" for row in tb["rows"])
+    head = "".join(f'<th scope="col">{e(c)}</th>' for c in [*tb["columns"], "Basis", "Source"])
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{e(c)}</td>" for c in row["cells"])
+        + f'<td><span class="chip chip--src dlabel {LABEL_CLASS[row["label"]]}">{e(LABEL_WORDS[row["label"]])}</span>'
+        + (f'<span class="small muted dnote">{e(row["note"])}</span>' if row.get("note") else "")
+        + f'</td><td class="dsrc">{_dossier_row_links(row["sources"])}</td></tr>'
+        for row in tb["rows"])
     return (f'<div class="dtable"><p class="subh">{e(tb["title"])}</p>'
             f'<div class="tblwrap" tabindex="0" role="region" aria-label="{e(tb["title"])}, scrolls sideways">'
             f'<table class="tbl dtbl"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'

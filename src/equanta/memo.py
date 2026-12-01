@@ -281,9 +281,12 @@ def _dossier_sources(sources) -> list[str]:
 
 
 def _dossier_table(tb: dict) -> list[str]:
-    cols = [md(c) for c in tb["columns"]]
+    cols = [md(c) for c in [*tb["columns"], "Basis", "Source"]]
     lines = ["", f"**{md(tb['title'])}**", "", "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
-    lines += ["| " + " | ".join(md(c) for c in row) + " |" for row in tb["rows"]]
+    for row in tb["rows"]:
+        basis = LABEL_WORDS[row["label"]] + (f" ({md(row['note'])})" if row.get("note") else "")
+        links = "; ".join(_dossier_sources(row["sources"]))
+        lines.append("| " + " | ".join([*(md(c) for c in row["cells"]), basis, links]) + " |")
     if tb["sources"]:
         lines += ["", "Sources: " + "; ".join(_dossier_sources(tb["sources"]))]
     return lines
