@@ -23,7 +23,7 @@ def _price(r: ScoreResult, cfg: Config) -> str:
     m = r.metrics.multiple
     ind = industry_for(r.listing, cfg)
     if ind is not None and ind.multiple_median is not None:
-        bench = f"the typical {industry_name(r.listing.industry)} sale is {ind.multiple_median:.2f}×"
+        bench = f"the {ind.multiple_basis} {industry_name(r.listing.industry)} sale is {ind.multiple_median:.2f}×"
     else:
         best, worst, _ = multiple_range(None, cfg)
         bench = f"Equanta's default range is {best:g}–{worst:g}×"

@@ -136,7 +136,7 @@ def test_settings_page_has_no_bare_jargon_without_notes():
 def test_settings_rows_in_plain_words():
     out = text(settings.render(DEFAULT, [], None, notes=NOTES, **KW))
     assert "Counted in loan cover (DSCR)" in out
-    assert "Median price ÷ earnings (multiple)" in out
+    assert "Typical price ÷ earnings (multiple)" in out
     assert "A price ÷ earnings (multiple) outside this range" in out
 
 
@@ -195,3 +195,10 @@ def test_the_score_table_writes_the_price_multiple_like_the_rest_of_the_page(res
 def test_the_seller_email_says_owner_earnings_first(results):
     t = text(listing.render(1, len(results), results[0], DEFAULT, TODAY, **KW))
     assert "add-backs behind the owner earnings (SDE)" in t and "the owner earnings figure" not in t
+
+
+def test_settings_industries_mark_each_multiple_median_or_average():
+    out = text(settings.render(DEFAULT, [], None, notes=NOTES, **KW))
+    assert "Typical price ÷ earnings (multiple)" in out
+    assert "2.24× (median)" in out and "2.80× (average)" in out  # plumbing (BizBuySell) and HVAC (an average)
+    assert "Median multiple" not in out

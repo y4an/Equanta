@@ -26,7 +26,7 @@ from ...haircut import haircut_table
 from ...report import DISCLAIMER, money, ratio
 from ...stress import stress_sentence
 from ...verdict import verdict
-from .common import chrome, e, mailto, with_code
+from .common import chrome, e, mailto, verdict_key, with_code
 from .layout import COPYRIGHT, MARK, NOT_AFFILIATED, STATEMENT, account_menu, footer_links, sheet_sign_out, sheet_usage
 from .seo import ICON_LINKS
 
@@ -257,11 +257,11 @@ def _bar(extra: str = "") -> str:
 
 def _hero_window(f: Figures) -> str:
     rows = (
-        ("1", "Sample Co B - Residential Plumbing", f.full, f.verdict, "watch", True),
-        ("2", "Sample Co C - Commercial Cleaning", "57", "Keep watching", "watch", False),
-        ("3", "Sample Co A - HVAC Service", "47", "Keep watching", "watch", False),
-        ("4", "Sample Co G - Gift Shop", "45*", "Keep watching", "watch", False),
-        ("5", "Sample Co E - Online Pet Supplies", "38", "Likely a pass", "pass", False),
+        ("1", "Sample Co B - Residential Plumbing", f.full, f.verdict, verdict_key(f.verdict), True),
+        ("2", "Sample Co C - Commercial Cleaning", "57", "Keep watching", verdict_key("Keep watching"), False),
+        ("3", "Sample Co A - HVAC Service", "47", "Keep watching", verdict_key("Keep watching"), False),
+        ("4", "Sample Co G - Gift Shop", "45*", "Keep watching", verdict_key("Keep watching"), False),
+        ("5", "Sample Co D - Neighborhood Cafe", "40", "Likely a pass", verdict_key("Likely a pass"), False),
     )
     items = "".join(
         f'<li class="ui-list__row{" is-on" if on else ""}"><span class="ui-list__n">{n}</span>'
@@ -472,23 +472,33 @@ def _sc_rows(rows: tuple[tuple[str, str, str, str, str], ...]) -> str:
     )
 
 
-def _math(f: Figures) -> str:
-    paper = _sc_rows((
-        ("Price vs market (price ÷ yearly earnings)", "25%", "49", "12", "2.81x (industry median 2.24x: 100 at 1.68x, 0 at 3.92x). Where we have a sourced industry median, we score against that instead."),
-        ("Cash return", "25%", "81", "20", "34% a year (cash after manager and all loan payments ÷ down payment), before taxes and other costs (made-up example)"),
-        ("Debt safety (loan cover)", "25%", "54", "14", "1.54 (DSCR: earnings cover the payments 1.54 times)"),
-        ("Risk flags", "15%", "100", "15", "0 flags"),
-        ("Data completeness", "10%", "100", "10", "8/8 fields"),
-    ))
-    full = _sc_rows((
-        ("On paper", "50%", "71", "35.59", ""),
-        ("Hands-off", "15%", "40", "6.00", "Unrated, counted as 40"),
-        ("Risk exposure", "15%", "40", "6.00", "Unrated, counted as 40"),
-        ("Revenue durability", "10%", "40", "4.00", "Unrated, counted as 40"),
-        ("Claims hold up", "5%", "40", "2.00", "Unrated, counted as 40"),
-        ("Industry fit", "5%", "75", "3.75", "Industry fit 75, your setting for Plumbing"),
-    ))
-    bar = _bar('<span class="ui-bar__title">Why this score <b>57 and 71</b></span>')
+def _math(f: Figures, s) -> str:
+    """The score tables, built from the sample's real result (s is sample.Sample), not typed in."""
+    from .sample import whole
+    p = {x.name: x for x in s.result.parts}
+    price, cash, debt, risk, data = (p[n] for n in ("Price vs market", "Cash return", "Debt safety", "Risk flags",
+                                                    "Data completeness"))
+    why = {  # the words beside each part, with the part's own figure and note
+        "Price vs market": f"{price.raw} ({price.note}). Where we have a sourced industry benchmark, we score against that instead.",
+        "Cash return": f"{cash.raw} ({cash.note}), before taxes and other costs (made-up example)",
+        "Debt safety": f"{debt.raw} (DSCR: earnings cover the payments {debt.raw} times)",
+        "Risk flags": risk.raw,
+        "Data completeness": data.raw,
+    }
+    names = {"Price vs market": "Price vs market (price ÷ yearly earnings)", "Debt safety": "Debt safety (loan cover)"}
+    paper = _sc_rows(tuple(
+        (names.get(x.name, x.name), f"{x.weight:.0%}", whole(x.score), whole(x.points), why[x.name]) for x in s.result.parts))
+    rows = []
+    for x in s.result.factors:
+        if x.name == "On paper":
+            note = ""
+        elif x.name == "Industry fit":
+            note = f"Industry fit {whole(x.score)}, your setting for {x.raw}"
+        else:
+            note = f"Unrated, counted as {whole(x.score)}"
+        rows.append((x.name, f"{x.weight:.0%}", whole(x.score), f"{x.points:.2f}", note))
+    full = _sc_rows(tuple(rows))
+    bar = _bar(f'<span class="ui-bar__title">Why this score <b>{f.full} and {f.paper}</b></span>')
     return f"""<section class="section g2 ground-surface" id="math" aria-labelledby="math-h">
   <div class="wrap">
     <div class="group">
@@ -509,12 +519,12 @@ def _math(f: Figures) -> str:
           </ul>
           <p>L is the loan, r the monthly rate and n the number of monthly payments.</p>
         </div>
-        <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, On paper: 71 from five parts">
+        <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, On paper: {f.paper} from five parts">
           {bar}
           <div class="sc-wrap">
             <p class="sc__title">On paper: the listing's own numbers</p>
             <table class="sc"><thead><tr><th>Part</th><th>Weight</th><th>Part score</th><th>Points</th></tr></thead>
-            <tbody>{paper}</tbody><tfoot><tr><th scope="row">On paper</th><td></td><td></td><td>71</td></tr></tfoot></table>
+            <tbody>{paper}</tbody><tfoot><tr><th scope="row">On paper</th><td></td><td></td><td>{whole(s.result.total)}</td></tr></tfoot></table>
           </div>
         </div>
       </div>
@@ -524,12 +534,12 @@ def _math(f: Figures) -> str:
         <div class="split__text">
           <p class="t-lead"><b>Full picture</b> adds what matters if you won't run it yourself: how hands-off it is, how risky, whether sales will last, whether the claims hold up. These ratings come from Claude when you ask, each citing a source. They are judgement, not maths. Until you ask, each counts as a cautious {f.unrated}.</p>
         </div>
-        <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, Full picture: 57 from On paper and five buyer factors">
+        <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, Full picture: {f.full} from On paper and five buyer factors">
           {bar}
           <div class="sc-wrap">
             <p class="sc__title">Full picture: On paper plus how the business fits a hands-off, low-risk buyer</p>
             <table class="sc"><thead><tr><th>Part</th><th>Weight</th><th>Rating</th><th>Points</th></tr></thead>
-            <tbody>{full}</tbody><tfoot><tr><th scope="row">Full picture</th><td></td><td></td><td>57.34</td></tr></tfoot></table>
+            <tbody>{full}</tbody><tfoot><tr><th scope="row">Full picture</th><td></td><td></td><td>{s.full_total:.2f}</td></tr></tfoot></table>
           </div>
         </div>
       </div>
@@ -801,7 +811,10 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics
     hero = hero if hero in HEROES else HERO
     hero_error = "" if where == "close" else error
     close_error = error
-    fig = figures(cfg or default_config())
+    cfg = cfg or default_config()
+    fig = figures(cfg)
+    from .sample import build  # sample.py imports this module, so only when the page is drawn
+    sample = build(cfg)
     h1 = HEROES[hero][0].rstrip(".")
     main = f"""<main id="top">
 {_hero(csrf=csrf, state=state, error=hero_error, screening=screening, hero=hero, fig=fig)}
@@ -810,7 +823,7 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics
 {_break_even(fig)}
 {_verdicts(fig)}
 {_cta_mid()}
-{_math(fig)}
+{_math(fig, sample)}
 {_data(screening)}
 {_faq(screening, fig)}
 </main>"""

@@ -391,7 +391,10 @@ def test_price_sentence_uses_industry_median():
     cfg = replace(DEFAULT, industries={"hvac": Industry(fit=70, multiple_median=2.8)})
     r = result([ScorePart("Price vs market", "2.10x", 90.0, 0.25)], metrics=Metrics(multiple=2.1))
     favour, _ = glance(r, cfg)
-    assert texts(favour) == ["Price is 2.10× a year's earnings; the typical HVAC sale is 2.80×."]
+    assert texts(favour) == ["Price is 2.10× a year's earnings; the median HVAC sale is 2.80×."]
+    avg = replace(DEFAULT, industries={"hvac": Industry(fit=70, multiple_median=2.8, multiple_basis="average")})
+    favour, _ = glance(r, avg)  # an average is never called a median
+    assert texts(favour) == ["Price is 2.10× a year's earnings; the average HVAC sale is 2.80×."]
 
 
 def test_negative_cash_return_sentence():

@@ -91,10 +91,14 @@ class Sanity:
     min_established_year: int
 
 
+MULTIPLE_BASES = ("median", "average")
+
+
 @dataclass(frozen=True)
 class Industry:
     fit: float
-    multiple_median: float | None = None
+    multiple_median: float | None = None  # the typical multiple; multiple_basis says if it is a median or an average
+    multiple_basis: str = "median"
     sde_margin_typical: float | None = None
 
 
@@ -445,15 +449,22 @@ def _industries(data: dict) -> dict[str, Industry]:
         for field, v in entry.items():
             if field not in Industry.__dataclass_fields__:
                 raise ConfigError(f"{where}.{field} is not a known setting")
-            if not _is_number(v):
+            if field != "multiple_basis" and not _is_number(v):
                 raise ConfigError(f"{where}.{field} must be a number")
+        # a typical multiple must say whether it is a median or an average, and the basis needs a multiple
+        if "multiple_median" in entry and "multiple_basis" not in entry:
+            raise ConfigError(f"{where}.multiple_basis is needed with multiple_median (\"median\" or \"average\")")
+        if "multiple_basis" in entry and "multiple_median" not in entry:
+            raise ConfigError(f"{where}.multiple_basis needs a multiple_median")
+        if "multiple_basis" in entry and entry["multiple_basis"] not in MULTIPLE_BASES:
+            raise ConfigError(f"{where}.multiple_basis must be \"median\" or \"average\"")
         if not 0 <= entry["fit"] <= 100:
             raise ConfigError(f"{where}.fit must be 0-100")
         if entry.get("multiple_median", 1) <= 0:
             raise ConfigError(f"{where}.multiple_median must be above 0")
         if not 0 < entry.get("sde_margin_typical", 0.5) <= 1:
             raise ConfigError(f"{where}.sde_margin_typical must be between 0 and 1")
-        out[key.strip().lower()] = Industry(**{k: float(v) for k, v in entry.items()})
+        out[key.strip().lower()] = Industry(**{k: v if k == "multiple_basis" else float(v) for k, v in entry.items()})
     return out
 
 

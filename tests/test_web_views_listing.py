@@ -794,7 +794,8 @@ def test_settings_industries_table():
     assert f"{len(DEFAULT.industries)} listed" in box
     assert "<td>HVAC</td>" in box and "<td>IT services</td>" in box and "<td>Pest control</td>" in box
     assert "2.80×" in box and "27.8%" in box and "—" in box
-    assert "hyperresearch 2025" in box and "bigideasdb" in box
+    assert "bigideasdb" in box and "marked median or average" in box
+    assert "2.80× (average)" in box and "2.24× (median)" in box
     assert f"An industry not listed scores {DEFAULT.scoring.industry_default:g}." in box
 
 

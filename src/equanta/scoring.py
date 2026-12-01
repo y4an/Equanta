@@ -41,14 +41,14 @@ def industry_for(listing: Listing, cfg: Config) -> Industry | None:
 
 
 def multiple_range(ind: Industry | None, cfg: Config) -> tuple[float, float, str]:
-    """(best, worst, where from). Industry median if known, else defaults."""
+    """(best, worst, where from). The industry benchmark (median or average) if known, else defaults."""
     s = cfg.scoring
     if ind is not None and ind.multiple_median is not None:
         med = ind.multiple_median
         return (
             med * s.benchmark_best_ratio,
             med * s.benchmark_worst_ratio,
-            f"industry median {med:g}x",
+            f"industry {ind.multiple_basis} {med:g}x",
         )
     return s.multiple_best, s.multiple_worst, "default range"
 

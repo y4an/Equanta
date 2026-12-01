@@ -646,7 +646,7 @@ def test_the_score_section_shows_the_proof_and_the_formulas(home):
     assert ("adds what matters if you won't run it yourself: how hands-off it is, how risky, whether sales will last, "
             "whether the claims hold up. These ratings come from Claude when you ask, each citing a source. They are "
             "judgement, not maths. Until you ask, each counts as a cautious 40.") in t
-    assert "Where we have a sourced industry median, we score against that instead." in t
+    assert "Where we have a sourced industry benchmark, we score against that instead." in t
     assert "before taxes and other costs (made-up example)" in t
 
 
@@ -664,7 +664,7 @@ def test_scores_on_the_marketing_page_are_whole_numbers(results, home):
     for decimal_score in ("57.3", "71.2", "56.6", "47.1", "45.0", "50.0", "90.0", "40.8"):
         assert not re.search(r"(?<![\d.])" + re.escape(decimal_score) + r"(?!\d)", t), decimal_score  # 57.34 in the table is not the 57.3 headline
     # each ranked row in the hero window is its pipeline score, rounded half up
-    for name in ("Sample Co C - Commercial Cleaning", "Sample Co A - HVAC Service", "Sample Co E - Online Pet Supplies",
+    for name in ("Sample Co C - Commercial Cleaning", "Sample Co A - HVAC Service", "Sample Co D - Neighborhood Cafe",
                  "Sample Co G - Gift Shop"):
         res = results[name]
         shown = whole(sum(p.points for p in factor_parts(res.listing, res.total, DEFAULT)))
@@ -914,3 +914,27 @@ def test_the_sample_link_stays_under_the_form_at_every_width():
     css = (STATIC / "mk-site.css").read_text()
     assert not re.search(r"\.hero__demo\s*\{[^}]*grid-column", css)
     assert not re.search(r"\.hero__form\s*\{[^}]*grid-template-columns", css)
+
+
+def test_score_tables_are_built_from_the_computed_sample(results, home):
+    # the "check our work" tables, their footers and aria-labels are the pipeline's numbers
+    from equanta.web.views.sample import whole
+    r = copy.copy(results["Sample Co B - Residential Plumbing"])
+    r.factors = factor_parts(r.listing, r.total, DEFAULT)
+    math = section(home, "math")
+    t = text(math)
+    price = r.parts[0]
+    assert f"{price.raw} ({price.note})" in t and "industry median 2.24x" in t  # plumbing's is a BizBuySell median
+    assert "Where we have a sourced industry benchmark, we score against that instead." in t
+    assert f'aria-label="Why this score, On paper: {whole(r.total)} from five parts"' in math
+    assert f'aria-label="Why this score, Full picture: {whole(r.full_total)} from On paper and five buyer factors"' in math
+    assert f"<th scope=\"row\">On paper</th><td></td><td></td><td>{whole(r.total)}</td></tr></tfoot>" in math
+    assert f"<td>{r.full_total:.2f}</td></tr></tfoot>" in math
+    assert [(p.raw) for p in r.parts[3:]] == ["0 flags", "8/8 fields"]
+    assert "0 flags" in t and "8/8 fields" in t
+
+
+def test_the_hero_chips_use_the_verdict_class(home):
+    from equanta.web.views.common import verdict_key
+    for label in ("Keep watching", "Likely a pass"):
+        assert f'ui-chip ui-chip--{verdict_key(label)}">{label}<' in home

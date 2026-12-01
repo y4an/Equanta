@@ -388,3 +388,40 @@ def test_site_google_origin_validated(bad):
 def test_is_https_origin(value, ok):
     from equanta.config import is_https_origin
     assert is_https_origin(value) is ok
+
+
+def _industry(**kw):
+    data = base_data()
+    data["industries"] = {"hvac": {"fit": 70, **kw}}
+    return data
+
+
+def test_multiple_needs_its_basis():
+    with pytest.raises(ConfigError, match="multiple_basis is needed"):
+        parse_config(_industry(multiple_median=2.8))
+    with pytest.raises(ConfigError, match="needs a multiple_median"):
+        parse_config(_industry(multiple_basis="median"))
+    with pytest.raises(ConfigError, match='"median" or "average"'):
+        parse_config(_industry(multiple_median=2.8, multiple_basis="mean"))
+    with pytest.raises(ConfigError, match='"median" or "average"'):
+        parse_config(_industry(multiple_median=2.8, multiple_basis=3))
+    ind = parse_config(_industry(multiple_median=2.8, multiple_basis="average")).industries["hvac"]
+    assert (ind.multiple_median, ind.multiple_basis) == (2.8, "average")
+
+
+def test_shipped_multiples_say_median_or_average():
+    cfg = load_config(Path(__file__).resolve().parents[1] / "config.toml")
+    withs = {k: i for k, i in cfg.industries.items() if i.multiple_median is not None}
+    assert withs and all(i.multiple_basis in ("median", "average") for i in withs.values())
+    # the figures found only as averages are labelled so; the BizBuySell ones are medians
+    averages = {k for k, i in withs.items() if i.multiple_basis == "average"}
+    assert averages == {"hvac", "pest control", "laundromat", "manufacturing", "services", "restaurant"}
+    assert cfg.industries["restaurant"].multiple_median == 2.26  # BizBuySell average, replacing calk-usa's 1.85
+
+
+def test_shipped_benchmark_comments_are_honest():
+    text = (Path(__file__).resolve().parents[1] / "config.toml").read_text(encoding="utf-8")
+    assert "overstates the typical deal" not in text  # not backed by a source (the car wash median is above its average)
+    for line in text.splitlines():
+        if line.startswith("multiple_median") and "search excerpt" in line:
+            assert "ASSUMPTION (" in line, line

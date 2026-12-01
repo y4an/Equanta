@@ -180,7 +180,7 @@ Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researc
 | `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Equanta`). `note_max_chars`: the longest note per listing |
 | `[changes]` | `recent_days`: how long a New or changed badge shows (default 7) |
 | `[research]` | limits on saved research: text length, findings per run, sources per finding, researchers per deep dive |
-| `[industries.<name>]` | `fit` (your view, 0–100), plus an optional `multiple_median` and `sde_margin_typical` from sale comps |
+| `[industries.<name>]` | `fit` (your view, 0–100), plus an optional `multiple_median` (with `multiple_basis`, "median" or "average", required beside it) and `sde_margin_typical` from sale comps |
 
 Check `prime_rate` often; rates change. When you update it, update `prime_checked` too; every memo prints that date and the other assumptions it used.
 
@@ -204,7 +204,7 @@ Every listing gets two scores, weighted for one buyer: a fund that wants a high 
 
 | Part | Weight | Scoring |
 |---|---:|---|
-| Price vs market | 25% | The multiple, linear. With an industry median: 100 at 0.75 × median, 0 at 1.75 × median. Otherwise 100 at ≤2.0x, 0 at ≥6.0x |
+| Price vs market | 25% | The multiple, linear. With an industry benchmark (a median or an average, as marked): 100 at 0.75 × it, 0 at 1.75 × it. Otherwise 100 at ≤2.0x, 0 at ≥6.0x |
 | Cash return | 25% | ≥40% a year → 100, ≤10% → 0, linear between |
 | Debt safety | 25% | DSCR ≥2.0 → 100, ≤1.0 → 0, linear between; no debt → 100 |
 | Risk flags | 15% | −33.3 per flag: SDE margin too high for the industry, under 3 years in business, no reason for sale |

@@ -216,8 +216,8 @@ def _scoring(cfg: Config, notes: Notes | None) -> str:
     rows = [
         _row("Price vs market, default", f"{s.multiple_best:g}× to {s.multiple_worst:g}×",
              f"At or under {s.multiple_best:g}× scores 100; at or over {s.multiple_worst:g}× scores 0.", notes, "scoring.multiple_best"),
-        _row("Price vs market, with an industry median", f"{s.benchmark_best_ratio:g}× to {s.benchmark_worst_ratio:g}×",
-             f"Best is median × {s.benchmark_best_ratio:g}; worst is median × {s.benchmark_worst_ratio:g}.",
+        _row("Price vs market, with an industry benchmark", f"{s.benchmark_best_ratio:g}× to {s.benchmark_worst_ratio:g}×",
+             f"Best is the industry multiple × {s.benchmark_best_ratio:g}; worst is × {s.benchmark_worst_ratio:g}. It is a median or an average, as marked below.",
              notes, "scoring.benchmark_best_ratio"),
         _row("Cash return", f"{_pct(s.cash_return_worst)} to {_pct(s.cash_return_best)}",
              f"{_pct(s.cash_return_worst)} or less scores 0; {_pct(s.cash_return_best)} or more scores 100.",
@@ -265,18 +265,19 @@ def _verdicts(cfg: Config, notes: Notes | None) -> str:
 def _industries(cfg: Config, notes: Notes | None) -> str:
     rows = []
     for name, ind in cfg.industries.items():
-        med = f"{ind.multiple_median:.2f}×" if ind.multiple_median is not None else "—"
+        med = f"{ind.multiple_median:.2f}× ({ind.multiple_basis})" if ind.multiple_median is not None else "—"
         margin = f"{ind.sde_margin_typical:.1%}" if ind.sde_margin_typical is not None else "—"
         rows.append(f'<tr><td>{e(_industry(name))}</td><td class="num">{ind.fit:g}</td>'
                     f'<td class="num">{med}</td><td class="num">{margin}</td></tr>')
     sources = []
     for key, (_, text) in (notes or {}).items():
-        if re.fullmatch(r"industries\..+\.(multiple_median|sde_margin_typical)", key) and text and text not in sources:
+        if re.fullmatch(r"industries\..+\.sde_margin_typical", key) and text and text not in sources:
             sources.append(text)
-    src = f"Medians and margins: {', '.join(sources)}. " if sources else ""
+    src = f"Margins: {', '.join(sources)}. " if sources else ""
+    src += "Each multiple is marked median or average; its source is written beside it in the settings file. "
     foot = (f"{src}The fit scores are your own view. An industry not listed scores {cfg.scoring.industry_default:g}.")
     table = ('<div class="tblwrap"><table class="tbl"><thead><tr><th>Industry</th><th class="r">Your fit (0 to 100)</th>'
-             f'<th class="r">{e(gloss("Median multiple"))}</th><th class="r">Typical margin</th></tr></thead>'
+             f'<th class="r">{e(gloss("Typical multiple"))}</th><th class="r">Typical margin</th></tr></thead>'
              f'<tbody>{"".join(rows)}</tbody></table></div><p class="small muted mt-8">{e(gloss(foot))}</p>')
     return _group("Industries", f"{len(rows)} listed", table)
 

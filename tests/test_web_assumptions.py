@@ -62,7 +62,7 @@ def test_industry_block_names_its_sources():
 
 def test_quoted_section_names_and_industries():
     tag, text = REAL["industries.pest control.multiple_median"]
-    assert tag == SOURCED and text.startswith("AVERAGE, not a median") and text.endswith("Source: hyperresearch 2025")
+    assert tag == SOURCED and text.startswith("AVERAGE, not a median") and "hyperresearch.ai" in text
     assert REAL["industries.hvac.fit"] == (CHOICE, "")
 
 
