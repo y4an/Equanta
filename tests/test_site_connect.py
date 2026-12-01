@@ -26,7 +26,7 @@ PORT = 49321
 STATE = "A" * 43  # what secrets.token_urlsafe(32) gives: 43 url-safe characters
 OK = f"port={PORT}&state={STATE}"
 FORM = {"port": str(PORT), "state": STATE}
-BAD_LINK = "This connect link is not valid. Run `equanta login` again."
+BAD_LINK = "This connect link is not valid. Run <code>equanta login</code> again."  # backticks shown as code
 KEY = re.compile(r'name="key" value="(eq_[A-Za-z0-9_-]+)"')
 
 
@@ -219,7 +219,7 @@ def test_approving_twice_with_the_same_state_makes_one_key(env, me):
     first = approve(me)
     assert first.status == 200 and KEY.search(first.body)
     again = approve(me)
-    assert again.status == 409 and "Already approved. Run `equanta login` again." in again.body
+    assert again.status == 409 and "Already approved. Run <code>equanta login</code> again." in again.body
     assert 'name="key"' not in again.body and not leaks_key(again.body) and "127.0.0.1" not in again.csp
     assert len(env.keys.list("alice")) == 1
 
@@ -284,6 +284,25 @@ def test_settings_points_at_equanta_login(env, me):
     body = me.get("/settings").body
     assert "run <code>equanta login</code> in Terminal" in body
     assert "Connect the Mac" in body
+
+
+def test_settings_mac_and_key_instructions_agree(env, me):
+    # the Mac uses `equanta login` with nothing to copy; only the extension takes a pasted key
+    body = me.get("/settings").body
+    assert "Run <code>equanta login</code> in Terminal." in body and "There is nothing to copy." in body
+    assert "Add it to Claude on your Mac" not in body
+    assert "paste it in there" in body
+
+
+def test_bad_connect_link_shows_code_not_backticks(env, me):
+    r = me.get("/connect/mac", query="port=1&state=x")
+    assert r.status == 400 and "`" not in r.body and "<code>equanta login</code>" in r.body
+
+
+def test_notice_text_is_escaped_around_code():
+    from equanta.web.views.common import with_code
+    assert with_code("Run `a<b>` now & <i>") == "Run <code>a&lt;b&gt;</code> now &amp; &lt;i&gt;"
+    assert with_code("no ticks") == "no ticks" and with_code("one ` tick") == "one ` tick"
 
 
 # --- the whole handoff: the site's approval page, then a real listener ---

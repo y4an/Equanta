@@ -3,7 +3,7 @@
 from .config import Config, Industry
 from .formulas import compute_metrics
 from .ratings import FACTOR_LABELS, NOT_RATED, RATED_FACTORS
-from .models import FIELDS, Listing, Metrics, ScorePart, ScoreResult
+from .models import SCORED_FIELDS, Listing, Metrics, ScorePart, ScoreResult
 
 # On paper part names, as shown to people
 PRICE, CASH, DEBT = "Price vs market", "Cash return", "Debt safety"
@@ -112,8 +112,8 @@ def sanity_flags(listing: Listing, m: Metrics, cfg: Config) -> list[str]:
 
 def completeness(listing: Listing) -> tuple[int, int]:
     # fields present and valid / all fields (blank optional pct counts as valid)
-    bad = {i.field for i in listing.issues}
-    return len(FIELDS) - len(bad), len(FIELDS)
+    bad = {i.field for i in listing.issues if i.field in SCORED_FIELDS}
+    return len(SCORED_FIELDS) - len(bad), len(SCORED_FIELDS)
 
 
 def industry_part(listing: Listing, weight: float, cfg: Config) -> ScorePart:

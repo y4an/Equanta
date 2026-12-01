@@ -105,7 +105,7 @@ def test_clear_keeps_status_note_research_ratings_gone_and_other_fields():
     for k, v in keep.items():
         assert e[k] == v, k  # incl. gone, last_checked, status_changed
     assert {k: v for k, v in e["fields"].items() if k != "revenue"} == \
-        {k: v for k, v in FIELDS.items() if k != "revenue"}
+        {**{k: v for k, v in FIELDS.items() if k != "revenue"}, "established_year": ""}  # optional, saved blank
 
 
 def test_clear_unknown_id_and_unknown_field_are_portfolio_errors():

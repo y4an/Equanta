@@ -6,6 +6,7 @@ be escaped by the caller (named in each docstring).
 
 import contextvars
 import datetime
+import re
 from dataclasses import dataclass
 from html import escape
 from urllib.parse import quote
@@ -18,6 +19,15 @@ from ...verdict import CALL, MOVE, WATCH
 
 # typed to confirm Delete my account on Settings; the server checks the same text
 DELETE_ACCOUNT_PHRASE = "delete my account"
+
+_TICKS = re.compile(r"`([^`\n]+)`")
+
+
+def with_code(text: str) -> str:
+    """Plain text made safe to show, with each `like this` pair of backticks shown as code. The text is
+    escaped first, so only the <code> tags added here are markup."""
+    return _TICKS.sub(r"<code>\1</code>", escape(text))
+
 
 NEXT_STEP = "Screen a listing from the extension or with Claude on your Mac (the Equanta connector)."
 # when the site has no field reader the extension cannot screen, so only the Mac route is offered
@@ -149,9 +159,11 @@ def verdict_chip(label: str) -> str:
     return f'<span class="chip chip--{verdict_key(label)}">{e(label)}</span>'
 
 
-def badge_chip(b: Badge) -> str:
+def badge_chip(b: Badge, cfg: Config) -> str:
     if b.kind == "new":
-        return f'<span class="chip chip--new">{e(b.text)}</span>'
+        # not just "New": that is also a status word. Say it means recently added, and for how long.
+        text = f"Added in the last {plural(cfg.recent_days, 'day')}"
+        return f'<span class="chip chip--new">{e(text)}</span>'
     if b.kind in ("down", "up"):
         # one down arrow; the up chip turns it round in CSS
         return f'<span class="chip chip--{b.kind}"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg>{e(b.text)}</span>'

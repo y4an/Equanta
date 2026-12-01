@@ -42,6 +42,14 @@ def _source_line(url: str) -> list[str]:
     return [f"Source: {shown}", ""]
 
 
+def _years_text(l) -> str:
+    # derived years say where they came from
+    if l.years_in_business is None:
+        return ""
+    text = f"{l.years_in_business:g}"
+    return f"{text} ({l.years_source})" if l.years_source else text
+
+
 def _input_rows(result: ScoreResult) -> list[str]:
     l = result.listing
     issues = {i.field: i for i in l.issues}
@@ -51,12 +59,15 @@ def _input_rows(result: ScoreResult) -> list[str]:
         "revenue": money(l.revenue) if l.revenue is not None else "",
         "sde": money(l.sde) if l.sde is not None else "",
         "industry": l.industry or "",
-        "years_in_business": f"{l.years_in_business:g}" if l.years_in_business is not None else "",
+        "years_in_business": _years_text(l),
         "reason_for_sale": l.reason_for_sale or "",
         "seller_financing_pct": (
             pct_text(l.seller_financing_pct) if l.seller_financing_pct is not None else "none"
         ),
+        "established_year": str(l.established_year) if l.established_year is not None else "",
     }
+    if "established_year" not in issues and l.established_year is None:
+        del shown["established_year"]  # optional: a row only when the listing gave one
     # a "Listing says" column appears only when we kept the source text
     if l.quotes:
         rows = ["| Field | Value | Check | Listing says |", "|---|---|---|---|"]

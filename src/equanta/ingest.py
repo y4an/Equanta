@@ -1,9 +1,15 @@
 """Read listings from a CSV. Bad values are flagged, rows are never dropped."""
 
 import csv
+import datetime
+import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .models import FIELDS, REQUIRED_FIELDS, Issue, Listing
+
+if TYPE_CHECKING:
+    from .config import Sanity
 
 
 class IngestError(Exception):
@@ -90,7 +96,41 @@ def _parse_pct(listing: Listing, raw: str) -> None:
     listing.seller_financing_pct = value
 
 
-def parse_row(row_number: int, row: dict[str, str]) -> Listing:
+YEAR = re.compile(r"[0-9]{4}")  # a founding year is exactly four ASCII digits
+
+
+def read_year(text: str) -> int | None:
+    """The one reading of a founding year, shared with the quote check."""
+    text = text.strip()
+    return int(text) if YEAR.fullmatch(text) else None
+
+
+def _parse_year(listing: Listing, raw: str, sanity: "Sanity", this_year: int) -> None:
+    # Optional founding year, a whole year between the config limit and this year.
+    text = raw.strip()
+    if not text:
+        return
+    year = read_year(text)
+    if year is None:
+        listing.issues.append(Issue("established_year", raw, "not a 4-digit year"))
+        return
+    if year < sanity.min_established_year:
+        listing.issues.append(
+            Issue("established_year", raw, f"must be {sanity.min_established_year} or later"))
+    elif year > this_year:
+        listing.issues.append(Issue("established_year", raw, "is in the future"))
+    else:
+        listing.established_year = year
+
+
+def parse_row(
+    row_number: int,
+    row: dict[str, str],
+    sanity: "Sanity | None" = None,
+    today: str | None = None,
+) -> Listing:
+    """Parse one row. With sanity (the config limits), a valid established_year gives
+    years_in_business when that is blank or invalid; today is an ISO date (default: now)."""
     raw = {f: (row.get(f) or "") for f in FIELDS}
     listing = Listing(row=row_number, raw=raw)
     for field in TEXT_FIELDS:
@@ -102,12 +142,30 @@ def parse_row(row_number: int, row: dict[str, str]) -> Listing:
     for field in NUMBER_FIELDS:
         _parse_number(listing, field, raw[field])
     _parse_pct(listing, raw["seller_financing_pct"])
+    if sanity is not None:
+        today = today or datetime.date.today().isoformat()
+        this_year = datetime.date.fromisoformat(today).year
+        _parse_year(listing, raw["established_year"], sanity, this_year)
+        if listing.established_year is not None and listing.years_in_business is None:
+            # a stated years_in_business always wins; otherwise the year gives it
+            listing.years_in_business = float(this_year - listing.established_year)
+            listing.years_derived = True
+            # a missing flag goes; a stated but unreadable value stays flagged (and not complete)
+            year = listing.established_year
+            listing.issues = [
+                Issue(i.field, i.raw, f"{i.message}; used established year {year}")
+                if i.field == "years_in_business" and i.message != "missing" else i
+                for i in listing.issues
+                if not (i.field == "years_in_business" and i.message == "missing")
+            ]
     # list issues in CSV column order
     listing.issues.sort(key=lambda i: FIELDS.index(i.field))
     return listing
 
 
-def read_listings(path: str | Path) -> list[Listing]:
+def read_listings(
+    path: str | Path, sanity: "Sanity | None" = None, today: str | None = None
+) -> list[Listing]:
     """Parse every data row. Raises IngestError if the file is unusable."""
     path = Path(path)
     # utf-8-sig drops the BOM that Excel adds
@@ -128,7 +186,7 @@ def read_listings(path: str | Path) -> list[Listing]:
                 continue  # blank line, not a listing
             cells = dict(zip(columns, row))
             # reader.line_num is the line this row ended on
-            listings.append(parse_row(reader.line_num, cells))
+            listings.append(parse_row(reader.line_num, cells, sanity, today))
     if not listings:
         raise EmptyCSVError(f"{path} has a header but no listings")
     return listings

@@ -140,6 +140,7 @@ min_multiple = 0.5
 max_multiple = 10.0
 max_price_to_revenue = 3.0
 max_years = 150
+min_established_year = 1800
 
 [industries.hvac]
 fit = 75

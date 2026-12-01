@@ -85,7 +85,7 @@ class Actions:
             raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
         except OSError as e:
             raise ActionError(f"can't read the portfolio: {e.strerror}") from None
-        return score_all(to_listings(data), self.cfg)
+        return score_all(to_listings(data, self.cfg.sanity, self.today()), self.cfg)
 
     def _find(self, listing_id: int):
         """The listing's rank and result, or ActionError if it was removed meanwhile."""

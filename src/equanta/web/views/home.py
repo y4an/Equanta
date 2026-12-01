@@ -82,7 +82,7 @@ def _window(results: list[ScoreResult], cfg: Config, today: str) -> str:
         if not bs:
             continue
         gone = " is-gone" if r.listing.gone else ""
-        chips = "".join(badge_chip(b) for b in bs)
+        chips = "".join(badge_chip(b, cfg) for b in bs)
         if not r.listing.gone:
             chips += verdict_chip(verdict(r, cfg).label)
         score = score_text(headline(r), r.capped or r.full_capped)
@@ -258,7 +258,7 @@ def _moment(r: ScoreResult, cfg: Config) -> str:
     penalty = cfg.scoring.risk_flag_penalty
     steps = (
         ("01", "It reads the listing.",
-         "Every figure is saved with the words it came from. A number with no matching quote is refused."),
+         "A figure read from a page is saved with its quote, and one with no matching quote is refused. A listing typed in by hand has no quote."),
         ("02", "It does the sums.",
          "Price, loan payments and a replacement manager's pay come from your assumptions, never the seller's."),
         ("03", "It scores the parts.",

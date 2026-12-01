@@ -267,6 +267,13 @@ def test_home_sentence_eleven_worth_a_call():
     assert headline(home.render(res, cfg, TODAY, **KW)).endswith("11 worth a call.")
 
 
+def test_home_quote_line_matches_the_no_quote_card(results):
+    # a hand-typed listing has no quote, so the step text must not claim every figure has one
+    out = home.render(results, DEFAULT, TODAY, **KW)
+    assert "A listing typed in by hand has no quote." in out
+    assert "A number with no matching quote is refused" not in out
+
+
 def test_home_counts(results):
     out = home.render(results, DEFAULT, TODAY, **KW)
     clean = sum(1 for r in results if not r.has_data_issues)
@@ -795,3 +802,42 @@ def test_signin_script_stops_double_sends():
     js = (Path(__file__).parent.parent / "src/equanta/web/static/app.js").read_text()
     assert "signin__card form" in js and "aria-busy" in js and "'submit'" in js
     assert "RETRY_MS" in js and "pageshow" in js  # the buttons come back after a few seconds and on a cached page
+
+
+# --- visual-review fixes ---------------------------------------------------------
+
+def test_recently_added_chip_says_what_it_means_and_follows_the_config(results):
+    from equanta.web.views import listing as listing_view
+    cfg = replace(DEFAULT, recent_days=14)
+    for out in (home.render(results, cfg, TODAY, **KW), portfolio_view.render(results, [], cfg, TODAY, **KW)):
+        chips = re.findall(r'<span class="chip chip--new">(.*?)</span>', out)
+        assert chips and set(chips) == {"Added in the last 14 days"}
+    one = replace(DEFAULT, recent_days=1)
+    assert 'chip--new">Added in the last 1 day<' in home.render(results, one, TODAY, **KW)
+    # the grey status word stays "New"; only the black recently-added chip was renamed
+    assert 'chip--src">New<' in portfolio_view.render(results, [], DEFAULT, TODAY, **KW)
+    page = listing_view.render(1, len(results), results[0], cfg, TODAY, **KW)
+    assert 'chip--new">New<' not in page
+
+
+def test_download_csv_link_has_its_own_spacing(results):
+    out = portfolio_view.render(results, [], DEFAULT, TODAY, **KW)
+    assert '<p class="csvbar"><a class="btn btn--secondary" href="/portfolio.csv">' in out
+    assert ".csvbar {" in (STATIC / "style.css").read_text()
+
+
+def test_sba_notes_are_a_styled_list_with_one_mark_column(results):
+    from equanta.web.views import listing as listing_view
+    page = listing_view.render(1, len(results), results[0], DEFAULT, TODAY, **KW)
+    box = section(page, 'id="sba"')
+    items = re.findall(r'<li class="notes__item (notes__item--\w+)"><span class="notes__mark">', box)
+    assert items and len(items) == box.count("<li")
+    assert '<ul class="notes small">' in box
+    # an info note has no icon, but it still has its mark cell so the text lines up
+    assert 'notes__item--info"><span class="notes__mark"></span>' in box
+
+
+def test_grid_children_can_shrink_so_a_wide_table_scrolls_inside_its_card():
+    css = (STATIC / "style.css").read_text()
+    assert re.search(r"\.cols > \*[^{]*\{ min-width: 0; \}", css)
+    assert '<div class="tblwrap' in (ROOT / "src/equanta/web/views/listing.py").read_text()
