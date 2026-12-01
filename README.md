@@ -65,7 +65,7 @@ uv run equanta export                     # the ranked portfolio as a CSV for Ex
 - Exactly the same details can't be added twice. Importing a CSV again skips rows already saved.
 - **Spotting changes.** Run `add` again with a link that's already saved and Equanta updates that listing instead of adding a copy. It replaces the details and quotes, keeps your status, note, research and ratings, and records what changed (the old and new text) in the listing's history. With `equanta add --source URL`, any detail flag you leave out keeps its saved value. If nothing changed it says so and records nothing. The connector does the same when Claude re-adds a saved link.
 - **Badges.** `list`, the page and the memos mark what moved: **New** (saved recently), **Price down N%** or **Price up N%** (the asking price changed recently), **Changed** (another detail changed recently) and **No longer listed**. "Recently" is `changes.recent_days` in `config.toml` (7 days). A no-longer-listed row fades like a passed one and keeps its rank. Each memo has a `## Changes` section with every change in plain words. Changes never affect the score.
-- `clear ID FIELD [FIELD ...]` empties saved fields on purpose, because a blank in a re-add keeps the saved value. Field names are `name`, `asking_price`, `revenue`, `sde`, `industry`, `years_in_business`, `reason_for_sale` and `seller_financing_pct`. The old text and its quote go into the listing's history ("revenue cleared (was $1.2M)"), and the listing is flagged as missing that field, so its score usually drops. The exception is `seller_financing_pct`: a blank there is valid and means no seller note (0%), so clearing it adds no flag, makes the bank loan bigger and changes the debt coverage and cash return, and the score can even go up. Status, note, research and ratings stay. A field that is already blank is left alone and nothing is written. Adding the link again with the field filled puts it back as a normal change.
+- `clear ID FIELD [FIELD ...]` empties saved fields on purpose, because a blank in a re-add keeps the saved value. Field names are `name`, `asking_price`, `revenue`, `sde`, `industry`, `years_in_business`, `reason_for_sale`, `seller_financing_pct` and `established_year`. The old text and its quote go into the listing's history ("revenue cleared (was $1.2M)"), and the listing is flagged as missing that field, so its score usually drops. The exception is `seller_financing_pct`: a blank there is valid and means no seller note (0%), so clearing it adds no flag, makes the bank loan bigger and changes the debt coverage and cash return, and the score can even go up. Clearing `established_year` also adds no flag (it is optional), but years in business then stops coming from it. Status, note, research and ratings stay. A field that is already blank is left alone and nothing is written. Adding the link again with the field filled puts it back as a normal change.
 - `gone` marks a saved listing as no longer for sale (it keeps its rank and its history). Adding its link again clears the mark, or run `equanta gone 3 --undo`.
 - `status` keeps your own progress on a listing: `new` (the default), `contacted`, `nda` (under NDA) or `passed`, plus an optional note. `--note ""` clears the note. It shows in `list`, the memos and the page, and it never changes the score or the rank.
 - `report` writes to `~/Equanta/output/`, including `portfolio.html`: a page ranking every saved business, with each score explained. It works offline and runs no scripts. Open the link `report` prints.
@@ -91,7 +91,7 @@ To add it to Claude Code (run from the project folder):
 claude mcp add equanta -- uv run --directory "$PWD" --extra mcp equanta-mcp --config "$PWD/config.toml"
 ```
 
-Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `mark_listing_gone`, `clear_listing_fields`, `remove_listing`, `restore_listing`, `write_portfolio_page`.
+Tools: `add_listing` (fields include the optional `established_year`), `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `mark_listing_gone`, `clear_listing_fields`, `remove_listing`, `restore_listing`, `write_portfolio_page`.
 
 **Re-checking.** Calling `add_listing` with a link that's already saved updates that listing (price drops show as "Price down 12%") or replies "No changes since <date>". `mark_listing_gone` marks a saved listing as no longer for sale. A link you removed counts as new: adding it again makes a fresh listing (restore the old one instead if you want its history).
 
@@ -99,7 +99,7 @@ Tools: `add_listing`, `show_portfolio`, `get_memo`, `set_listing_status`, `save_
 
 **Ratings.** Claude can rate four buyer factors with `save_ratings`: hands-off, risk exposure, revenue durability and whether the listing's claims hold up. Each rating is 0–100 with a one-line reason and must cite the listing's own link or a saved research source; Equanta refuses anything else. Ratings feed the Full picture score only. Limits are in `[research]` in `config.toml`.
 
-**Numbers must be backed by the listing's own words.** `add_listing` takes a quote for every number, the exact listing text it came from, and refuses any number that doesn't appear in its quote. A misread, converted or estimated value is never saved; a value the listing doesn't state is left blank and flagged. Claude reads the page; Equanta does all the math.
+**Numbers must be backed by the listing's own words.** `add_listing` takes a quote for every number, the exact listing text it came from, and refuses any number that doesn't appear in its quote. A misread, converted or estimated value is never saved; a value the listing doesn't state is left blank and flagged. Claude reads the page; Equanta does all the math. If the listing states a founding year ("Established: 2012"), Claude copies the year exactly into `established_year` with its quote; Equanta works out the years in business from it, only when the listing gives no years of its own.
 
 The check also requires the same sign (a loss stays a loss) and a written percentage for seller financing. One limit remains: a number can appear in the quote but mean something else, so each memo shows the quotes for you to check.
 
@@ -156,6 +156,7 @@ The `anthropic` package is only needed once `ANTHROPIC_API_KEY` is set. Adding t
 | years_in_business | yes | |
 | reason_for_sale | yes | |
 | seller_financing_pct | no | `10%`, `10` or `0.10` all mean 10% of asking price; blank means none |
+| established_year | no | the founding year the listing states, e.g. `2012` ("Established: 2012"). When `years_in_business` is blank or invalid, Equanta works out years in business as this year minus the founding year, and the memo says so. A stated `years_in_business` always wins; an unreadable one is still flagged (and not counted complete) even though the year is used. The year must be exactly four digits. A year before `min_established_year` in `[sanity]` (default 1800) or in the future is flagged and not used. Copy the year exactly as written; Equanta does the maths. It is not a ninth scored field |
 
 Missing or invalid values are flagged, never silently dropped. Rows with data issues are still scored and get memos, but they rank below clean rows and are marked ⚠.
 
@@ -173,7 +174,7 @@ Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researc
 | `[factors]` | How Full picture weighs On paper and each rated factor (add up to 1.0), the score for an unrated factor, and the longest reason |
 | `[glance]` | Which sub-scores count as a plus or a concern in "At a glance", and how many points each list shows |
 | `[scoring]` | Where each sub-score hits 100 and 0, risk-flag limits, and the suspect-SDE cap |
-| `[sanity]` | Limits for numbers that look like typos |
+| `[sanity]` | Limits for numbers that look like typos, and the earliest founding year believed (`min_established_year`) |
 | `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Equanta`). `note_max_chars`: the longest note per listing |
 | `[changes]` | `recent_days`: how long a New or changed badge shows (default 7) |
 | `[research]` | limits on saved research: text length, findings per run, sources per finding, researchers per deep dive |

@@ -5,7 +5,7 @@ import math
 import re
 import tomllib
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .web.views.seo import DISALLOWED  # plain strings; the web package is not loaded by this import
@@ -88,6 +88,7 @@ class Sanity:
     max_multiple: float
     max_price_to_revenue: float
     max_years: float
+    min_established_year: int
 
 
 @dataclass(frozen=True)
@@ -409,6 +410,10 @@ def parse_config(data: dict) -> Config:
     weights = _section(data, "weights", Weights)
     s = _section(data, "scoring", ScoringSettings)
     sanity = _section(data, "sanity", Sanity)
+    year = sanity.min_established_year
+    if not math.isfinite(year) or year != int(year) or not 1 <= year <= datetime.MAXYEAR:
+        raise ConfigError("sanity.min_established_year must be a whole year")
+    sanity = replace(sanity, min_established_year=int(year))
 
     if not 0 <= a.down_payment <= 1:
         raise ConfigError("assumptions.down_payment must be between 0 and 1")

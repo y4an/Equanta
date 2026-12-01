@@ -474,11 +474,11 @@ def set_status(
     return entry
 
 
-def to_listings(data: dict) -> list[Listing]:
-    """Parse every saved listing the same way as a CSV row."""
+def to_listings(data: dict, sanity=None, today: str | None = None) -> list[Listing]:
+    """Parse every saved listing the same way as a CSV row (see ingest.parse_row)."""
     out = []
     for e in data["listings"]:
-        listing = parse_row(e["id"], e["fields"])
+        listing = parse_row(e["id"], e["fields"], sanity, today)
         listing.origin = f"portfolio #{e['id']}"
         listing.source_url = e.get("source_url", "")
         listing.quotes = dict(e.get("quotes", {}))

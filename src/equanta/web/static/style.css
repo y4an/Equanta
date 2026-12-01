@@ -550,6 +550,8 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .acc[open] summary .chev { transform: rotate(90deg); background: var(--ink); color: #fff; }
 .acc summary .tag { margin-left: auto; margin-right: 8px; }
 .acc__body { padding: 8px 0 32px; }
+/* Settings, phones: the summary goes under the heading, full width */
+@media (max-width: 639px) { .settings .acc summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding-block: 12px; } .settings .acc summary .tag { grid-column: 1 / -1; grid-row: 2; margin: 0; line-height: 1.4; } .settings .acc summary .chev { grid-column: 2; grid-row: 1; } }
 @media (hover: hover) and (pointer: fine) { .acc summary:hover .chev { background: var(--blue-l); } .acc[open] summary:hover .chev { background: var(--blue); } }
 .quotes { width: 100%; border-collapse: collapse; }
 .quotes th, .quotes td { text-align: left; padding: 12px 12px 12px 0; border-bottom: 1px solid var(--g200); vertical-align: top; font-size: .9375rem; }
@@ -638,11 +640,12 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .block > h2 { margin-bottom: 8px; }
 .block > .lead { margin-bottom: 32px; }
 .kv { border-top: 2px solid var(--ink); }
-.kv > div { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(90px, auto) minmax(0, 1.6fr); gap: 4px 24px; padding: 14px 0; border-bottom: 1px solid var(--g200); align-items: baseline; }
+.kv > div { display: grid; grid-template-columns: minmax(150px, 1fr) 13rem minmax(0, 1.6fr); gap: 4px 24px; padding: 14px 0; border-bottom: 1px solid var(--g200); align-items: baseline; }
 .kv dt { font-weight: 500; }
 .kv dd.v { font: 500 1.125rem var(--mono); letter-spacing: -.04em; text-align: right; }
 .kv dd.n { font-size: .875rem; color: var(--g600); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-@media (max-width: 639px) { .kv > div { grid-template-columns: 1fr auto; } .kv dd.n { grid-column: 1 / -1; } }
+/* the value column is one fixed width so every row lines up; below 1200px the note goes under the value */
+@media (max-width: 1199px) { .kv > div { grid-template-columns: minmax(0, 1fr) auto; } .kv dd.n { grid-column: 1 / -1; } }
 .wt { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; border: 1px solid var(--ink); }
 .wt > div { padding: 14px; border-right: 1px solid var(--g200); }
 .wt > div:last-child { border-right: 0; }
@@ -671,7 +674,6 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .keylist__name { font-weight: 500; overflow-wrap: anywhere; }
 @media (max-width: 639px) { .keylist li { grid-template-columns: 1fr auto; } .keylist li > .small { grid-column: 1 / -1; grid-row: 2; } }
 .newkey { border: 2px solid var(--blue); border-radius: var(--r-lg); padding: 16px; background: var(--blue-l); display: grid; gap: 12px; }
-.data-row--stack { grid-template-columns: 1fr; }
 .data-row__head { display: grid; grid-template-columns: 1fr auto; gap: 16px 24px; align-items: center; }
 @media (max-width: 639px) { .data-row__head { grid-template-columns: 1fr; } }
 .danger-h { color: var(--red); }
@@ -683,6 +685,7 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .data-row { display: grid; grid-template-columns: 1fr auto; gap: 16px 24px; align-items: center; padding: 20px 0; border-bottom: 1px solid var(--g200); }
 .data-row:first-child { border-top: 2px solid var(--ink); }
 .data-row h3 { font-size: 1.25rem; margin-bottom: 2px; }
+.data-row.data-row--stack { grid-template-columns: minmax(0, 1fr); } /* after .data-row, so one column wins */
 @media (max-width: 639px) { .data-row { grid-template-columns: 1fr; } }
 
 
@@ -727,6 +730,9 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .signin__or { text-align: center; font: 500 .8125rem/1 var(--mono); color: var(--g600); }
 .signin__error { border: 1px solid var(--red); background: var(--red-l); color: var(--red); border-radius: var(--r-btn); padding: 12px 14px; font-weight: 500; }
 .signin .confirm { max-width: 440px; }
+/* the buttons on the small pages (unsubscribe, account deleted) sit apart from the text, and match on phones */
+.signin .lead + .btn-row, .signin .lead + p { margin-top: var(--s5); }
+@media (max-width: 639px) { .signin .btn-row > form { width: 100%; } .signin .btn-row > form > .btn { width: 100%; } .signin .lead + p > .btn { width: 100%; } }
 .signin .back { display: flex; width: fit-content; align-items: center; min-height: 44px; margin-bottom: var(--s2); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .signin__sub { max-width: 60ch; margin: calc(var(--s3) * -1) 0 var(--s6); }
 .signin__sub .link { text-decoration: underline; }

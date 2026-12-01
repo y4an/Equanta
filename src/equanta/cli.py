@@ -134,7 +134,7 @@ def csv_main(argv: list[str]) -> int:
     except ConfigError as e:
         return _fail(str(e))
     try:
-        listings = read_listings(args.csv)
+        listings = read_listings(args.csv, cfg.sanity)
     except FileNotFoundError:
         return _fail(f"file not found: {args.csv}")
     except EmptyCSVError as e:
@@ -160,6 +160,7 @@ ADD_FLAGS = {
     "name": "name", "asking-price": "asking_price", "revenue": "revenue",
     "sde": "sde", "industry": "industry", "years": "years_in_business",
     "reason": "reason_for_sale", "seller-financing": "seller_financing_pct",
+    "established-year": "established_year",
 }
 
 
@@ -211,7 +212,7 @@ def portfolio_parser() -> argparse.ArgumentParser:
                        "blank keeps the saved value, so use this to empty one. The old text stays in the "
                        "listing's history. A cleared field is flagged as missing, except seller_financing_pct: "
                        "blank there means no seller note (0%), so clearing it adds no flag and makes the "
-                       "bank loan bigger.")
+                       "bank loan bigger. Clearing established_year adds no flag either (it is optional).")
     c.add_argument("id")
     c.add_argument("fields", nargs="+", metavar="FIELD", help=f"one or more of: {', '.join(FIELDS)}")
 
@@ -253,8 +254,8 @@ def _parse_quotes(items: list[str]) -> dict[str, str]:
     return quotes
 
 
-def _scored(data: dict, cfg: Config) -> list[ScoreResult]:
-    return score_all(to_listings(data), cfg)
+def _scored(data: dict, cfg: Config, today: str | None = None) -> list[ScoreResult]:
+    return score_all(to_listings(data, cfg.sanity, today), cfg)
 
 
 def _change(args, cfg: Config, path: Path, today: str) -> int:
@@ -266,7 +267,7 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
         quotes = _parse_quotes(args.quote)
         entry, upd = save_listing(data, fields, source_url=args.source, quotes=quotes, today=today)
         save(path, data)
-        result = next(r for r in _scored(data, cfg) if r.listing.row == entry["id"])
+        result = next(r for r in _scored(data, cfg, today) if r.listing.row == entry["id"])
         if upd:
             said = summary(upd.changes) if upd.changes else f"no changes since {upd.previous_check}"
             back = " It is back on the market." if upd.was_gone else ""
@@ -322,7 +323,7 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
             print(f"Nothing to clear: {blank} on {who}.")  # nothing written
             return OK
         save(path, data)
-        result = next(r for r in _scored(data, cfg) if r.listing.row == listing_id)
+        result = next(r for r in _scored(data, cfg, today) if r.listing.row == listing_id)
         also = f" ({blank})" if blank else ""
         print(f"Cleared {plain(cleared_list(done.changes))} on {who}{also}. {score_summary(result)}, "
               f"{len(result.red_flags)} red flags. Saved to {path}. Verdict: {verdict(result, cfg).label}.")
@@ -609,7 +610,7 @@ def portfolio_main(argv: list[str], services: Services | None = None) -> int:
                 return OK
             return _fail(f"portfolio is empty ({path}). Nothing written.", EMPTY)
 
-        results = _scored(data, cfg)
+        results = _scored(data, cfg, today)
         if args.command == "list":
             print(ranked_table(results, cfg, source=str(path), ids=[r.listing.row for r in results],
                                show_status=True))

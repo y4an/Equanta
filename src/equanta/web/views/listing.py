@@ -13,7 +13,7 @@ from ...config import Config
 from ...glance import glance
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
-from ...models import FIELDS, Issue, ScoreResult, pct_text
+from ...models import FIELDS, SCORED_FIELDS, Issue, ScoreResult, pct_text
 from ...page import FIELD_NAMES
 from ...portfolio import STATUSES, safe_url
 from ...ratings import NOT_RATED, footnote
@@ -226,10 +226,19 @@ def _field_value(r: ScoreResult, field: str) -> str:
     v = {"name": l.name, "asking_price": money(l.asking_price) if l.asking_price is not None else None,
          "revenue": money(l.revenue) if l.revenue is not None else None,
          "sde": money(l.sde) if l.sde is not None else None, "industry": l.industry,
-         "years_in_business": f"{l.years_in_business:g}" if l.years_in_business is not None else None,
+         "years_in_business": _years_value(l),
          "reason_for_sale": l.reason_for_sale,
-         "seller_financing_pct": pct_text(l.seller_financing_pct) if l.seller_financing_pct is not None else None}[field]
+         "seller_financing_pct": pct_text(l.seller_financing_pct) if l.seller_financing_pct is not None else None,
+         "established_year": str(l.established_year) if l.established_year is not None else None}[field]
     return v or ""
+
+
+def _years_value(l) -> str | None:
+    # a worked-out figure says where it came from
+    if l.years_in_business is None:
+        return None
+    text = f"{l.years_in_business:g}"
+    return f"{text} ({l.years_source})" if l.years_source else text
 
 
 def _quote_rows(r: ScoreResult) -> tuple[str, int]:
@@ -237,30 +246,34 @@ def _quote_rows(r: ScoreResult) -> tuple[str, int]:
     issues: dict[str, Issue] = {i.field: i for i in l.issues}
     rows, flagged = [], 0
     for field in FIELDS:
+        if field == "established_year" and field not in issues and l.established_year is None:
+            continue  # optional: a row only when the listing gave one
         label = e(FIELD_NAMES[field])
         quote = l.quotes.get(field, "")
-        num = ' class="num"' if field in ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct") else ""
+        num = ' class="num"' if field in ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct", "established_year") else ""
         issue = issues.get(field)
         if issue:
-            flagged += 1
+            flagged += field != "established_year"  # optional: not one of the 8 counted fields
             what = "Missing" if issue.message == "missing" else "Unreadable"
             shown = f' <span class="muted">"{e(issue.raw)}"</span>' if issue.raw.strip() else ""
             value = f'<span class="chip chip--flag">{what}</span>{shown}'
-            note = f'<span class="muted">{e(issue.message.capitalize())}. Counts against data completeness.</span>'
+            counts = "Not used." if field == "established_year" else "Counts against data completeness."
+            note = f'<span class="muted">{e(issue.message.capitalize())}. {counts}</span>'
             quote_cell = f'<q>{e(quote)}</q> {note}' if quote else note
         elif field == "seller_financing_pct" and l.seller_financing_pct is None:
             value = "Not stated"
             quote_cell = f'<q>{e(quote)}</q>' if quote else '<span class="muted">Left blank on the listing; counts as valid.</span>'
         else:
             value = e(_field_value(r, field))
-            quote_cell = f"<q>{e(quote)}</q>" if quote else '<span class="muted">No quote saved.</span>'
+            none = "Worked out from the established year." if l.years_derived and field == "years_in_business" else "No quote saved."
+            quote_cell = f"<q>{e(quote)}</q>" if quote else f'<span class="muted">{none}</span>'
         rows.append(f"<tr><td>{label}</td><td{num}>{value}</td><td>{quote_cell}</td></tr>")
     return "".join(rows), flagged
 
 
 def _numbers(r: ScoreResult) -> str:
     rows, flagged = _quote_rows(r)
-    tag = f"{len(FIELDS)} fields" + (f", {flagged} flagged" if flagged else "")
+    tag = f"{len(SCORED_FIELDS)} fields" + (f", {flagged} flagged" if flagged else "")
     table = ('<table class="quotes"><thead><tr><th>Field</th><th>Value</th><th>Quote from the listing</th></tr></thead>'
              f"<tbody>{rows}</tbody></table>")
     return _acc("Numbers and quotes", tag, table)

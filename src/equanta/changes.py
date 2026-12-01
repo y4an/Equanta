@@ -14,6 +14,7 @@ LABELS = {
     "name": "name", "asking_price": "asking price", "revenue": "revenue", "sde": "SDE",
     "industry": "industry", "years_in_business": "years in business",
     "reason_for_sale": "reason for sale", "seller_financing_pct": "seller financing",
+    "established_year": "established year",
 }
 MONEY_FIELDS = ("asking_price", "revenue", "sde")
 UNDER_ONE = "<1%"

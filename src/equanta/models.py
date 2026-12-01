@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 
-# Input columns, in CSV order. The last one is optional.
+# Input columns, in CSV order. The last two are optional.
 FIELDS = (
     "name",
     "asking_price",
@@ -12,8 +12,11 @@ FIELDS = (
     "years_in_business",
     "reason_for_sale",
     "seller_financing_pct",
+    "established_year",
 )
-REQUIRED_FIELDS = FIELDS[:-1]
+REQUIRED_FIELDS = FIELDS[:-2]
+# The 8 fields completeness is counted over. established_year only feeds years_in_business.
+SCORED_FIELDS = FIELDS[:-1]
 
 PCT_PLACES = 2  # display only: most decimals shown for a percent
 
@@ -46,6 +49,8 @@ class Listing:
     years_in_business: float | None = None
     reason_for_sale: str | None = None
     seller_financing_pct: float | None = None  # share, e.g. 0.10
+    established_year: int | None = None  # a valid stated founding year
+    years_derived: bool = False  # years_in_business was worked out from established_year
     raw: dict[str, str] = field(default_factory=dict)
     issues: list[Issue] = field(default_factory=list)
     origin: str = ""  # e.g. "portfolio #3"; blank means a CSV row
@@ -64,6 +69,14 @@ class Listing:
     @property
     def where(self) -> str:
         return self.origin or f"CSV line {self.row}"
+
+    @property
+    def years_source(self) -> str:
+        """Where a derived years_in_business came from; blank when it was stated."""
+        if not self.years_derived:
+            return ""
+        quote = " ".join(self.quotes.get("established_year", "").split())
+        return f"from '{quote}'" if quote else f"from established year {self.established_year}"
 
     @property
     def label(self) -> str:

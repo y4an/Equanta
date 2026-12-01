@@ -6,7 +6,7 @@ Content-Security-Policy with a per-request nonce, so the one inline script
 """
 
 from ...report import DISCLAIMER
-from .common import chrome, e, mailto
+from .common import chrome, e, mailto, with_code
 from .seo import ICON_LINKS
 
 NAV = (("home", "/", "Home"), ("portfolio", "/portfolio", "Portfolio"), ("settings", "/settings", "Settings"))
@@ -156,7 +156,7 @@ def notice_body(title: str, text: str, links: list[tuple[str, str]]) -> str:
         f'<a class="btn{"" if i == 0 else " btn--line"}" href="{href}">{e(label)}</a>' for i, (href, label) in enumerate(links))
     return f"""<section class="errpage wrap">
   <h1>{e(title)}</h1>
-  <p class="lead">{e(text)}</p>
+  <p class="lead">{with_code(text)}</p>
   <p class="btn-row">{buttons}</p>
 </section>"""
 
