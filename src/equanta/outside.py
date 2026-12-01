@@ -43,7 +43,10 @@ CURRENCY = re.compile(
     r"|(?<![A-Za-z])(?:C|A|NZ|HK|S|CA|AU|R)\$"
     r"|\b(?:EUR|GBP|CHF|CAD|AUD|NZD|AED|SAR|INR|JPY|CNY|RMB|HKD|SGD|SEK|NOK|DKK|PLN|CZK|HUF|MXN|BRL|ZAR"
     r"|KRW|TRY|RUB|ILS|THB|IDR|MYR|PHP|TWD|NGN|EGP|QAR|KWD|BHD|OMR)\b"
-    r"|\b(?i:euros?|pounds? sterling|yuan|rupees?|dirhams?|yen|riyals?|francs?)\b")
+    r"|\b(?i:euros?|pounds? sterling|yuan|rupees?|dirhams?|yen|riyals?|francs?)\b"
+    # short local markers count only right before or after an amount, so "R&D" or a name is never caught
+    r"|(?<![A-Za-z])(?:Rs\.?|kr\.?|zł|Rp|RM|Dhs?|SR|QR|KD|BD|Fr\.?|R)(?=\s?\d)"
+    r"|(?<=\d)(?:\s?(?:mm|thousand|million|billion|k|m|b))?\s?(?P<after>Rs|kr|zł|Rp|RM|Dhs?|SR|QR|KD|BD|Fr)\b")
 # a derived note that names where a margin came from is not arithmetic on reported figures
 MARGIN_WORDS = re.compile(r"\b(?:benchmark\w*|industry|averag\w*|typical\w*|median|assum\w*|estimat\w*)\b",
                           re.IGNORECASE)
@@ -176,7 +179,7 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
     if field in AMOUNT_FIELDS:
         found = CURRENCY.search(" ".join((value, quote, note)))
         if found:
-            raise PortfolioError(f"{field}: only US dollar figures for now; this one is in {found.group(0)}. "
+            raise PortfolioError(f"{field}: only US dollar figures for now; this one is in {found.group("after") or found.group(0)}. "
                                  "Nothing is converted.")
     # the value must be in its quote, the same check listings use. A derived figure is worked out
     # from reported ones, so its result may sit in the note instead.

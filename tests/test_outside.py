@@ -830,6 +830,31 @@ def test_only_us_dollar_figures_are_accepted_for_now(quote, value):
     assert not a.store.read()["listings"][0].get("outside")
 
 
+@pytest.mark.parametrize("quote,value", [
+    ("Revenue Rs 2.1M", "2.1M"), ("Revenue Rs.2.1M", "2.1M"), ("Revenue 45 kr", "45"), ("Revenue kr 45m", "45m"),
+    ("Revenue 9m zł", "9m"), ("Revenue zł9m", "9m"), ("Revenue Rp 900m", "900m"), ("Revenue RM2.1m", "2.1m"),
+    ("Revenue R$2.1m", "2.1m"), ("Revenue Dhs 120m", "120m"), ("Revenue Dh 120m", "120m"),
+    ("Revenue SR 8m", "8m"), ("Revenue QR 8m", "8m"), ("Revenue KD 3m", "3m"), ("Revenue BD 3m", "3m"),
+    ("Revenue Fr. 12m", "12m"), ("Revenue 12m Fr", "12m"), ("Revenue R2.1m", "2.1m"), ("Revenue R 2.1m", "2.1m"),
+    ("Revenue 40m Rs", "40m"),
+])
+def test_more_local_currency_markers_next_to_an_amount_are_refused(quote, value):
+    a = actions()
+    lid = add(a)
+    refused(a, lid, fig(value=value, quote=quote), "only US dollar figures for now; this one is in ")
+
+
+@pytest.mark.parametrize("quote,value", [
+    ("Revenue $2.1M", "$2.1M"), ("Revenue US$2.1M", "2.1M"), ("Revenue 2,100,000", "2,100,000"),
+    ("R&D spend and revenue $2.1M", "$2.1M"), ("Rachel reports revenue 2,100,000", "2,100,000"),
+    ("Revenue 2,100,000 in the Rural region", "2,100,000"), ("FY Rs revenue is not stated; $2.1M", "$2.1M"),
+])
+def test_dollar_and_plain_amounts_and_ordinary_words_still_pass(quote, value):
+    a = actions()
+    lid = add(a)
+    a.save_outside_figures(lid, [fig(value=value, quote=quote)])
+
+
 def test_the_currency_refusal_names_the_currency_and_a_dollar_quote_still_passes():
     a = actions()
     lid = add(a)
