@@ -15,6 +15,7 @@ import pytest
 from conftest import DEFAULT
 from equanta.actions import Actions
 from equanta.changes import history_lines, nice_date
+from equanta.models import gloss
 from equanta.config import ConfigError, parse_config  # noqa: F401 (parse_config used via base data below)
 from equanta.portfolio import STATUSES
 from equanta.report import DISCLAIMER, money
@@ -189,7 +190,7 @@ def test_capped_listing_shows_star_and_both_totals(results):
     box = section(out, "bigscores")
     assert f"{r.total:.1f}*" in box and f"{r.raw_total:.1f} before the cap" in box
     assert f"{r.full_total:.1f}*" not in box
-    assert "capnote" in out and e_cap(r) in out
+    assert "capnote" in out and gloss(e_cap(r)) in out
 
 
 def tight(results):
@@ -282,7 +283,7 @@ def test_red_flags_are_listed_in_full_and_in_red(results):
     box = section(out, 'id="rf"')
     assert 'class="flagbox"' in box
     for f in r.flags:
-        assert htmllib.escape(f, quote=True) in box
+        assert htmllib.escape(gloss(f), quote=True) in box
     assert f"{len(r.red_flags)} flags" in text(box)
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     assert re.search(r"\.flagbox \{[^}]*var\(--red\)", css)
@@ -335,7 +336,7 @@ def test_cushion_no_debt_and_na_states(results):
     na = replace(r.metrics, sde_cushion=None, breakeven_sde=None, notes={"sde_cushion": "sde is missing"})
     out = listing.render(rank, 10, replace(r, metrics=na), DEFAULT, TODAY, **KW)
     box = section(out, 'id="sx"')
-    assert "Not worked out: sde is missing." in box and "gauge" not in box
+    assert "Not worked out: Cash flow (SDE) is missing." in box and "gauge" not in box
 
 
 # --- numbers and quotes ------------------------------------------------------------------------------
@@ -343,7 +344,7 @@ def test_cushion_no_debt_and_na_states(results):
 def test_every_field_has_a_row_and_its_quote(saved):
     out, r = saved_page(saved)
     box = acc(out, "Numbers and quotes")
-    for label in ("Name", "Asking price", "Revenue", "SDE", "Industry", "Years in business",
+    for label in ("Name", "Asking price", "Revenue", "Cash flow (SDE)", "Industry", "Years in business",
                   "Reason for sale", "Seller financing"):
         assert f"<td>{label}</td>" in box, label
     assert "<q>Cash Flow (SDE): $380K</q>" in box
@@ -451,7 +452,7 @@ def test_capped_tables_show_the_sum_and_the_cap():
     box = acc(out, "Why this score")
     assert box.count("Sum of parts") == 2 and f"{r.raw_total:.1f}" in box and f"{r.full_raw_total:.1f}" in box
     assert "On paper, capped" in box and "Full picture, capped" in box
-    assert htmllib.escape(r.cap_reason, quote=True) in box
+    assert htmllib.escape(gloss(r.cap_reason), quote=True) in box
     pts_paper = _points(re.findall(r'<table class="sc">.*?</table>', box, re.S)[0])
     assert pts_paper[-2] == round(r.raw_total, 1) and pts_paper[-1] == round(r.total, 1) == 30.0
     # the plain list: no cap row when not capped
@@ -738,7 +739,7 @@ def test_settings_values_are_the_configs():
         assert f"+{tier.spread:.2%}" in t and f"{lr.prime_rate + tier.spread:.2%}" in t
     assert "Bank loan up to $50,000" in t and "Above $350,000" in t
     assert nice_date(str(lr.prime_checked)) in t
-    assert '<dd class="v">Yes</dd>' in kv(out, "Counted in DSCR")
+    assert '<dd class="v">Yes</dd>' in kv(out, "Counted in loan cover (DSCR)")
 
 
 def test_settings_follow_a_changed_config():
@@ -751,13 +752,13 @@ def test_settings_follow_a_changed_config():
     assert "35%" in t and "7 years" in t and "9.25%" in t and "$64,000 fixed" in t
     assert "Prime + spread" not in t and "Bank loan up to" not in t
     out = settings_page(cfg)
-    assert '<dd class="v">No</dd>' in kv(out, "Counted in DSCR") and "81 and up" in t
+    assert '<dd class="v">No</dd>' in kv(out, "Counted in loan cover (DSCR)") and "81 and up" in t
 
 
 def test_the_seller_note_sentence_follows_the_config_value():
     for on in (True, False):
         cfg = replace(DEFAULT, seller_note=replace(DEFAULT.seller_note, include_in_dscr=on))
-        row = text(kv(settings_page(cfg), "Counted in DSCR"))
+        row = text(kv(settings_page(cfg), "Counted in loan cover (DSCR)"))
         assert "The original spec left the note out." in row
         if on:
             assert "now counts it once its standby period ends" in row and "still leaves it out" not in row
@@ -993,6 +994,6 @@ def test_listing_page_has_sba_notes():
     sec = text(section(html, "SBA 7(a) notes"))
     assert "SBA requires a quality of earnings report when a new owner buys at" in sec
     assert "SBA requires an independent business valuation above" in sec
-    assert sba_footer(DEFAULT) in sec
+    assert gloss(sba_footer(DEFAULT)) in sec
     for n in sba_notes(r, DEFAULT):
-        assert n.text in sec
+        assert gloss(n.text) in sec

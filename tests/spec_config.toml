@@ -205,6 +205,19 @@ score_decimals = 1        # OWNER'S CHOICE (2026-11-30): decimals for the two sc
 ratio_decimals = 2        # OWNER'S CHOICE (2026-11-30): decimals for multiple, price_to_revenue, dscr
                           # and cash_return. Money columns are never rounded
 
+[chart]                   # the score chart at the top of the Portfolio page. Display only:
+                          # nothing here changes a score, a rank or a verdict
+visible_rows = 10         # rows shown before "Show all". ASSUMPTION: ten fit on one screen
+                          # and cover the shortlist worth acting on
+zoom_pad = 2              # points of room added each side of the lowest and highest score
+                          # when the axis zooms to them. ASSUMPTION: enough that no dot
+                          # sits on the edge of the axis
+min_span = 10             # narrowest axis in points, so one business (or several with
+                          # the same score) is not stretched across the whole width.
+                          # ASSUMPTION: ten points reads as "about here", not as a gap
+tick_target = 5           # most labelled ticks on the axis. ASSUMPTION: five stay
+                          # readable on a phone
+
 [site]                    # the hosted pages (sign-in, cookies, Settings keys)
 base_url = "https://equanta.example"  # the site's public address: canonical links, share-card image and
                           # sitemap use it. No path or trailing slash. A test placeholder, not a real site
@@ -220,9 +233,14 @@ permissions_denied = ["accelerometer", "camera", "display-capture", "geolocation
                       "magnetometer", "microphone", "midi", "payment", "serial", "usb"]  # browser features
                           # the site switches off (Permissions-Policy). ASSUMPTION: no page uses any of them;
                           # clipboard and fullscreen are left on
-cookie_max_age_seconds = 2592000  # how long a sign-in cookie lasts (30 days).
-                          # ASSUMPTION: a personal tool; you stay signed in for a
-                          # month on one browser, then sign in again
+cookie_max_age_seconds = 2592000  # the longest a "Keep me signed in" sign-in lasts, counted from the moment of
+                          # sign-in (30 days). A token refresh never extends it. OWNER'S CHOICE (2026-11-30):
+                          # sign-ins must not last forever
+signin_idle_seconds = 604800  # a kept sign-in also ends after this long with no visit (7 days).
+                          # OWNER'S CHOICE (2026-11-30)
+signin_session_cap_seconds = 86400  # the longest an unticked sign-in lasts on the server (24 hours), counted
+                          # from sign-in, even if the browser restores its session cookies.
+                          # OWNER'S CHOICE (2026-11-30)
 google_verifier_seconds = 600  # how long the Google sign-in proof cookie lives
                           # (10 minutes). ASSUMPTION: enough to pick an account
                           # and approve

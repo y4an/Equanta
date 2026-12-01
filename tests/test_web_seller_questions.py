@@ -7,6 +7,7 @@ import pytest
 
 from conftest import DEFAULT
 from equanta.haircut import EXPLAIN, HEADING, haircut_table
+from equanta.models import gloss
 from equanta.seller_email import HEADING as ASK_HEADING, email_body
 from test_web_realsite import real_env
 from test_web_views import STATIC, section, text
@@ -36,7 +37,7 @@ def test_haircut_na_says_why():
 @pytest.mark.parametrize("letter", ["H", "I"])
 def test_haircut_says_why_when_debt_is_unknown(letter):
     out, _, _ = page(results_with(), letter)
-    assert "DSCR and cash return are n/a: needs debt service, see above." in text(section(out, 'id="hc"'))
+    assert "Loan cover (DSCR) and cash return are n/a: needs debt service, see above." in text(section(out, 'id="hc"'))
 
 
 def test_haircut_has_no_reason_line_when_debt_is_known():
@@ -49,7 +50,7 @@ def test_questions_section_has_the_email_and_a_copy_button():
     sec = section(out, 'id="sq"')
     assert ASK_HEADING in text(sec)
     m = re.search(r'<pre id="seller-email"[^>]*>(.*?)</pre>', sec, re.S)
-    assert m and htmllib.unescape(m.group(1)).strip() == email_body(r).strip()
+    assert m and htmllib.unescape(m.group(1)).strip() == gloss(email_body(r)).strip()
     # the existing copy button reads the element it names
     assert 'data-copy="seller-email"' in sec and "Copy as email" in text(sec)
     assert 'type="button"' in sec

@@ -263,7 +263,7 @@ def test_the_settings_tabs_wrap_instead_of_scrolling_sideways():
 # ---- 15. the cookie facts are a short list
 
 def test_the_cookie_paragraph_is_a_short_list_with_the_same_facts():
-    doc = privacy.render(nonce=NONCE, contact="")
+    doc = privacy.render(nonce=NONCE, contact="", csrf_lasts="30 days")
     block = doc[doc.index("<h2>Cookies</h2>"):doc.index("<h2>Why we keep your email</h2>")]
     items = re.findall(r"<li>(.*?)</li>", block, flags=re.S)
     assert len(items) == 3

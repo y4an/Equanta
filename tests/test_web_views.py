@@ -595,24 +595,15 @@ def test_badges_and_status_on_rows(results):
     assert "Contacted" in body and "Under NDA" in body
 
 
-def test_scale_markers(results):
+def test_portfolio_page_carries_the_chart(results):
+    # the chart itself is pinned in test_web_chart.py; here, that the real page has it
     out = portfolio_view.render(results, [], DEFAULT, TODAY, **KW)
-    scale = section(out, "data-scale")
-    ids = re.findall(r'<a class="marker" href="/listing/(\d+)" data-id="(\d+)"', scale)
-    assert [a for a, _ in ids] == [str(r.listing.row) for r in results]
-    assert all(a == b for a, b in ids)
-    assert 'data-two="yes"' in scale
-    assert 'data-mode="full" aria-pressed="true"' in scale and 'data-mode="paper" aria-pressed="false"' in scale
-    for r in results[:2]:
-        assert f"Full picture {r.full_total:.1f}, On paper {r.total:.1f}" in scale.replace("*", "")
-    assert not re.search(r"\sstyle=", scale)
-
-
-def test_scale_without_full_picture_has_no_switch():
-    from equanta.scoring import score_all as score
-    res = score(read_listings(FIXTURE), DEFAULT)  # a CSV: no saved listings, no Full picture
-    out = portfolio_view.render(res, [], DEFAULT, TODAY, **KW)
-    assert 'data-two="no"' in out and 'data-mode="full"' not in out
+    chart = section(out, "data-scorechart")
+    ids = re.findall(r'<li class="crow[^"]*" data-id="(\d+)"', chart)
+    assert sorted(ids) == sorted(str(r.listing.row) for r in results)
+    assert 'data-two="yes"' in chart
+    assert 'data-mode="full" aria-pressed="true"' in chart and 'data-mode="paper" aria-pressed="false"' in chart
+    assert not re.search(r"\sstyle=", chart)
 
 
 def test_filters_and_sort(results):

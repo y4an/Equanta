@@ -51,6 +51,30 @@ def friendly(text: str) -> str:
     text = _METRIC_LEAD.sub(lambda m: METRIC_NAMES[m.group(1)] + ":", text)
     return _FIELD_WORD.sub(plain, text) + quoted
 
+# Jargon in running text, as plain words first and the term second. Display only (pages).
+# "cash flow" is what the SDE field means (FIELD_NAMES); "loan cover" is what the DSCR metric is called on pages.
+_GLOSS = {"sde": "cash flow (SDE)", "dscr": "loan cover (DSCR)", "p/r": "price ÷ sales (P/R)",
+          "multiple": "price ÷ earnings (multiple)"}
+_JARGON = re.compile(r"(?<![\w/])(SDE|DSCR|P/R|multiple)(?![\w/])", re.IGNORECASE)
+
+
+def gloss(text: str) -> str:
+    """Text with each bare SDE, DSCR, P/R or multiple written as plain words first and the term
+    in brackets: 'SDE is 62%' -> 'Cash flow (SDE) is 62%'. Inside brackets it is the plain words
+    only, so brackets never nest. A term already in brackets, or
+    followed by its own explanation in brackets, is left alone."""
+    def plain(m: re.Match) -> str:
+        after, before = text[m.end():], text[:m.start()]
+        if (before.endswith("(") and after.startswith(")")) or after.startswith(" ("):
+            return m.group(0)
+        words = _GLOSS[m.group(1).lower()]
+        if before.count("(") > before.count(")"):  # already inside brackets: plain words only
+            return words.split(" (")[0]
+        # a capital when it starts the text or a sentence
+        return words[0].upper() + words[1:] if not before.strip() or before.rstrip().endswith((".", "!", "?")) else words
+    return _JARGON.sub(plain, text)
+
+
 PCT_PLACES = 2  # display only: most decimals shown for a percent
 
 
