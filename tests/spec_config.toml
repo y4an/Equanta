@@ -133,6 +133,7 @@ finding_max_chars = 400   # one finding is one line, at most this long
 max_findings = 12         # findings per run (quick read or deep dive)
 max_sources_per_finding = 4
 source_title_max_chars = 120
+url_max_chars = 500       # one source link. ASSUMPTION: same as dossier; long enough for a filing or news link
 max_researchers = 4       # researchers in one deep dive (charter cap)
 
 [dossier]                 # the buyer's dossier Claude saves next to a listing (save_dossier):
@@ -167,6 +168,7 @@ max_figures = 20          # saved figures per listing. ASSUMPTION: room for a fe
 title_max_chars = 120     # a figure's source name. ASSUMPTION: same as research
 chip_title_max_chars = 40 # source name shown in a portfolio row chip (full name on hover). ASSUMPTION: keeps the chip to about one line on a phone
 note_max_chars = 200      # the arithmetic behind a derived figure. ASSUMPTION
+url_max_chars = 500       # a figure's source link. ASSUMPTION: same as dossier; long enough for a filing or news link
 
 [sanity]
 min_multiple = 0.5

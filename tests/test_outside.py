@@ -80,7 +80,7 @@ def _data(path="config.toml"):
 @pytest.mark.parametrize("key,value", [
     ("weight_reported", 1.5), ("weight_benchmark", -0.1), ("weight_estimate", 0.9),  # rises above derived
     ("estimate_cap", 101), ("stale_years", -1), ("max_figures", 0), ("title_max_chars", 1.5),
-    ("chip_title_max_chars", 0), ("note_max_chars", True),
+    ("chip_title_max_chars", 0), ("note_max_chars", True), ("url_max_chars", 0), ("url_max_chars", 2.5),
 ])
 def test_bad_outside_settings_are_refused(key, value):
     data = _data()
@@ -101,7 +101,7 @@ def test_every_outside_number_has_a_source_or_assumption_marker():
     text = (ROOT / "config.toml").read_text(encoding="utf-8")
     block = text[text.index("[outside]"):text.index("[sanity]")]
     keys = [l for l in block.splitlines() if "=" in l and not l.lstrip().startswith("#")]
-    assert len(keys) == 10
+    assert len(keys) == 11
     for line in keys:
         if not line.startswith("weight_reported"):  # a filing counts in full: the section note says so
             assert "ASSUMPTION" in line, line
@@ -157,6 +157,30 @@ def test_figure_limit_applies_to_the_whole_saved_list():
         a.save_outside_figures(lid, [fig(as_of="2023")])
     with pytest.raises(ActionError, match="limit"):
         a.save_outside_figures(lid, [fig(as_of=str(y)) for y in (2020, 2021, 2022)])
+
+
+def test_source_link_length_capped():
+    n = SPEC.outside.url_max_chars
+    assert n == 500
+    at = "https://example.com/" + "a" * (n - 20)
+    a = actions()
+    lid = add(a)
+    a.save_outside_figures(lid, [fig(url=at)])  # at the limit: accepted
+    with pytest.raises(ActionError, match=r"outside\.url_max_chars"):
+        a.save_outside_figures(lid, [fig(url=at + "a" * 21)])
+
+
+def test_an_uploaded_figure_with_an_over_limit_link_is_refused():
+    n = SPEC.outside.url_max_chars
+    at = "https://example.com/" + "a" * (n - 20)
+    a = actions()
+    lid = add(a)
+    a.save_outside_figures(lid, [fig(url=at)])
+    doc = a.store.read()
+    assert check_import(portfolio.validate(copy.deepcopy(doc)), SPEC) == doc
+    doc["listings"][0]["outside"][0]["source_url"] = at + "a" * 21
+    with pytest.raises(PortfolioError):
+        check_import(portfolio.validate(copy.deepcopy(doc)), SPEC)
 
 
 def test_a_hand_edited_file_with_a_bad_figure_is_refused_on_load(tmp_path):
