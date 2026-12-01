@@ -221,6 +221,7 @@ h3 { font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; line-height: 
 .dash__h { font-size: clamp(2.25rem, 5.2vw, 4.25rem); line-height: 1; letter-spacing: -.045em; max-width: 18em; margin-bottom: var(--s4); }
 .dash__lead { margin-bottom: var(--s5); }
 .dash__actions { margin-top: var(--s5); }
+.dash__note { margin-top: var(--s4); }
 .win__more { padding: 4px 16px 8px; border-top: 1px solid var(--g200); }
 .dash + .section { padding-top: var(--s7); }
 .dash-changes { padding-block: var(--s7) 0; }

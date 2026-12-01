@@ -25,11 +25,14 @@ DESCRIPTION = ("Equanta checks a business-for-sale listing's price, loan and red
 OG_TITLE = "Is this business worth a call?"
 OG_DESCRIPTION = "Check a listing's price, loan and red flags before you call the broker. Early access is open."
 
+DASHBOARD = "Dashboard"  # the signed-in front page's name in the app bar, as on the app's own pages
 ACTION = "Join the early-access list"
 DONE_HEAD = "You're on the list."
 DONE_LINE = "We'll only email you about Equanta's early access and launch."
 FORM_NOTE = "We'll email only about early access and launch, with an unsubscribe link in every email."
 PLACEHOLDER = "Your email address"
+# a signed-in visitor already has an account, so the sign-up form gives way to this
+SIGNED_IN_LINE = "You're signed in, so there is nothing to sign up for here. Your dashboard is your home page."
 
 # The taste-skill deal for this page, kept in a comment at the top of <body>.
 DEAL = ("software page (site-kind software). Deal: hero centred; house colours through start.mjs brand "
@@ -100,7 +103,7 @@ def _nav(*, page: str) -> str:
 
 def _nav_signed_in(who) -> str:
     links = "".join(f'<a class="nav__link" href="{href}">{label}</a>'
-                    for href, label in (("/", "Home"), ("/portfolio", "Portfolio"), ("/settings", "Settings")))
+                    for href, label in (("/", DASHBOARD), ("/portfolio", "Portfolio"), ("/settings", "Settings")))
     return f"""<header class="nav nav--centre">
   <div class="wrap nav__bar">
     <a class="skip-link" href="#top">Skip to content</a>
@@ -119,7 +122,10 @@ def _nav_signed_in(who) -> str:
 
 
 def _form(*, key: str, csrf: str, state: str, error: str) -> str:
-    """The early-access form. key names this copy ("hero" or "close") so ids stay unique."""
+    """The early-access form. key names this copy ("hero" or "close") so ids stay unique. Signed in,
+    there is no form (the sign-up would land on the dashboard with no thanks): one plain line instead."""
+    if chrome().account:
+        return f'<div class="access access--done" id="access-{key}"><p>{SIGNED_IN_LINE}</p></div>'
     if state == "done":
         return (f'<div class="access access--done" id="access-{key}" role="status">'
                 f'<p class="access__done-h">{DONE_HEAD}</p><p>{DONE_LINE}</p></div>')
@@ -146,7 +152,7 @@ def _form(*, key: str, csrf: str, state: str, error: str) -> str:
 def _bar(extra: str = "") -> str:
     """An app bar like the signed-in pages': the mark, the words, the Sample data badge."""
     return (f'<div class="ui-bar"><span class="ui-bar__brand">{MARK}Equanta</span>'
-            f'<span class="ui-bar__nav"><span>Home</span><span class="is-on">Portfolio</span><span>Settings</span></span>'
+            f'<span class="ui-bar__nav"><span>{DASHBOARD if chrome().account else "Home"}</span><span class="is-on">Portfolio</span><span>Settings</span></span>'
             f'{extra}<span class="ui-badge">Sample data</span></div>')
 
 

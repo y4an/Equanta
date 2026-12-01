@@ -14,7 +14,7 @@ GREETING = "Hi [seller's name],"
 SIGN_OFF = "Thanks,\n[your name]"
 # what the memo's closing line says to verify, as requests
 ASKS = ("Tax returns", "Bank statements",
-        "A breakdown of the add-backs behind the SDE (the owner earnings figure)")
+        "A breakdown of the add-backs behind the owner earnings (SDE)")
 
 
 def questions(result: ScoreResult) -> list[str]:

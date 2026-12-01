@@ -6,6 +6,7 @@ empty portfolio the page gives one next step.
 """
 
 import datetime
+import re
 from ...changes import nice_date
 from ...config import Config
 from ...glance import glance
@@ -15,6 +16,9 @@ from ...verdict import CALL, MOVE, verdict
 from .common import (badge_chip, count_words, e, fill, flag_count, headline, is_active, listing_id,
                      next_step, plural, recent_badges, score_text, sentence_case, verdict_chip)
 from .layout import page
+
+ELLIPSIS = "…"
+NOT_ADVICE = "Screening only, not financial advice."
 
 
 # --- the Briefing sentence -----------------------------------------------------
@@ -42,11 +46,15 @@ def _long_date(today: str) -> str:
 
 
 def _name(r: ScoreResult, cfg: Config) -> str:
-    """The full listing name, so two listings never read alike; an ellipsis only when it is long."""
+    """The full listing name, so two listings never read alike. A long one is cut in the middle, so its
+    tail (a "(copy 2)", a place, a year) stays visible and two names with one start still differ."""
     name, limit = r.listing.label, cfg.online.name_max_chars
     if len(name) <= limit:
         return name
-    return name[: limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-|") + "…"
+    room = limit - len(ELLIPSIS)
+    tail = re.search(r"\s*\([^()]*\)$", name)  # a closing "(copy 2)" is kept whole when it fits
+    keep = len(tail.group()) if tail and len(tail.group()) <= room // 2 else room // 2
+    return name[: room - keep].rstrip(" ,;:-|") + ELLIPSIS + name[len(name) - keep:]
 
 
 def _names(names: list[str], cfg: Config) -> str:
@@ -71,11 +79,15 @@ def _lead(results: list[ScoreResult], cfg: Config, today: str, screening: bool =
 
 # --- the window: new and changed ---------------------------------------------------
 
-def _window(results: list[ScoreResult], cfg: Config, today: str) -> str:
+def _window(results: list[ScoreResult], cfg: Config, today: str, shortlist: list[ScoreResult]) -> str:
     """Changes in the last few days. Price moves and gone listings come before plain new ones, and the strip
-    stops at the shortlist's size with a link to the rest, so a big import is not a wall."""
+    stops at the shortlist's size with a link to the rest, so a big import is not a wall. When every change
+    is a plain new listing, the shortlist above already shows those, so the strip leaves them out."""
     news = [(r, recent_badges(r, today, cfg)) for r in results]
     news = [(r, bs) for r, bs in news if bs]
+    if all(b.kind == "new" for _, bs in news for b in bs):
+        listed = {id(r) for r in shortlist}
+        news = [(r, bs) for r, bs in news if id(r) not in listed]
     news.sort(key=lambda rb: all(b.kind == "new" for b in rb[1]))  # stable: rank order inside each group
     items = []
     for r, bs in news[:cfg.online.shortlist_size]:
@@ -93,7 +105,7 @@ def _window(results: list[ScoreResult], cfg: Config, today: str) -> str:
         return ""
     rest = len(news) - len(items)
     more = (f'<p class="win__more small"><a class="link link--tap" href="/portfolio">'
-            f'and {rest} more changed. See all in your portfolio</a></p>') if rest > 0 else ""
+            f'and {rest} more new or changed. See all in your portfolio</a></p>') if rest > 0 else ""
     return (
         '<section class="section dash-changes" aria-label="New and changed"><div class="wrap">'
         '<div class="win" role="group" aria-label="New and changed">'
@@ -167,6 +179,9 @@ def _caption(cfg: Config) -> str:
     """The memo's assumptions line in plain words: loan cover (DSCR) is named once, then the threshold
     is said as a flag line, so the words do not repeat."""
     line = assumptions_line(cfg)
+    if cfg.loan_rate.prime_checked:  # the tile writes the date as "26 Nov 2026"; so does the caption
+        iso = str(cfg.loan_rate.prime_checked)
+        line = line.replace(f"(checked {iso})", f"(checked {nice_date(iso)})")
     tail = f", DSCR threshold {cfg.assumptions.dscr_threshold:g}"
     if line.endswith(tail):  # if report.py words the line differently, show it as it is
         line = line[: -len(tail)] + f"; flagged below {cfg.assumptions.dscr_threshold:g}×"
@@ -239,6 +254,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
     <h1 class="dash__h" id="dash-h">{e(heading)}</h1>
     {lead}
     {actions}
+    <p class="small muted dash__note">{NOT_ADVICE}</p>
   </div>
 </section>"""
 
@@ -272,7 +288,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
 
     body = f"""{head}
 {main}
-{_window(results, cfg, today)}
+{_window(results, cfg, today, shortlist)}
 {_assumptions(cfg) if results else ""}
 {about}"""
     return page("Your dashboard", "home", body, nonce=nonce, csrf=csrf, account=account, tag=tag)
