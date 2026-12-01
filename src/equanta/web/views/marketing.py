@@ -446,7 +446,7 @@ def _mac_card() -> str:
   """ + _bar() + """
   <div class="ui-card">
     <p class="ui-card__h">Connect your Mac</p>
-    <ol class="ui-steps"><li>Create a key below.</li><li>Add it to Claude on your Mac.</li><li>Ask Claude to research a saved listing. The findings appear on its page.</li></ol>
+    <ol class="ui-steps"><li><span>Run <code>equanta login</code> in Terminal.</span></li><li>Approve it on the page that opens. Nothing to copy.</li><li>Ask Claude to research a saved listing. The findings appear on its page.</li></ol>
   </div>
 </div>"""
 

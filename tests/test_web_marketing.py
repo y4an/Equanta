@@ -75,6 +75,13 @@ def test_mock_labels_tidied():
     assert "Debt safety (loan cover)" in doc and "Earnings cushion (room to fall)" in doc
 
 
+def test_mac_card_matches_settings(home):
+    # the "Connect your Mac" mock says what Settings says: log in from Terminal, approve, nothing to copy
+    t = text(home)
+    assert "Run equanta login in Terminal." in t and "Nothing to copy." in t
+    assert "Create a key below" not in t and "Add it to Claude on your Mac" not in t
+
+
 # ---------------------------------------------------------------- the form contract (brief section 7)
 
 def test_form_contract(home):
