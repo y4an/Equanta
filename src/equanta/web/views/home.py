@@ -163,6 +163,16 @@ def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config) -> str
 
 # --- assumptions ------------------------------------------------
 
+def _caption(cfg: Config) -> str:
+    """The memo's assumptions line in plain words: loan cover (DSCR) is named once, then the threshold
+    is said as a flag line, so the words do not repeat."""
+    line = assumptions_line(cfg)
+    tail = f", DSCR threshold {cfg.assumptions.dscr_threshold:g}"
+    assert line.endswith(tail)  # the line is built in report.py; a change there must not slip by
+    line = line[: -len(tail)] + f"; flagged below {cfg.assumptions.dscr_threshold:g}×"
+    return gloss(line)
+
+
 def _assumptions(cfg: Config) -> str:
     a, lr = cfg.assumptions, cfg.loan_rate
     if lr.mode == "fixed":
@@ -181,7 +191,7 @@ def _assumptions(cfg: Config) -> str:
   <div class="wrap">
     <div class="section__head"><h2 id="as-h">Assumptions in use. <span class="muted">Every score uses these.</span></h2><a class="link link--tap" href="/settings#assumptions">Review all assumptions</a></div>
     <div class="big4">{big}</div>
-    <p class="small muted assume-line">{e(gloss(assumptions_line(cfg)))}.</p>
+    <p class="small muted assume-line">{e(_caption(cfg))}.</p>
   </div>
 </section>"""
 

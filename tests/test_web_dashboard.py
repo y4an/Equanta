@@ -156,7 +156,9 @@ def test_sde_and_dscr_are_plain_words_first():
 def test_the_assumptions_caption_says_loan_cover_first():
     out = render(build(numbered(2)))
     caption = text(re.search(r'<p class="small muted assume-line">(.*?)</p>', out, re.S).group(1))
-    assert "loan cover (DSCR)" in caption and not re.search(r"(?<![\w(])DSCR(?![\w)])", caption)
+    assert caption.count("loan cover (DSCR)") == 1 and caption.count("DSCR") == 1  # named once
+    assert caption.endswith(f"flagged below {DEFAULT.assumptions.dscr_threshold:g}×.")
+    assert "seller note 7.00% over 7 yrs counted in loan cover (DSCR)" in caption
 
 
 def test_no_separate_jargon_explainer_line():

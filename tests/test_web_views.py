@@ -456,9 +456,7 @@ def test_assumptions_are_real_config_values(results):
     d = datetime.date.fromisoformat(str(lr.prime_checked))
     assert f"{d.day} {d.strftime('%b %Y')}" in t
     # manager salary and the seller note come from the same line the memo uses
-    from equanta.models import gloss
-    from equanta.report import assumptions_line
-    assert e(gloss(assumptions_line(DEFAULT))) in box
+    assert e(home._caption(DEFAULT)) in box
     assert f"{lr.prime_rate:.2%}" in out  # also in the assumptions strip
 
 
