@@ -47,6 +47,12 @@ Research: Equanta stores sourced findings Claude gathered (save_research). Resea
 background only and never changes the On paper score. Never include personal details about \
 people (brokers, owners, staff).
 
+Outside figures: real figures found outside the listing (filings, registries, parent-company \
+accounts, press, databases) can fill its blanks and count in its score (save_outside_figures). Each \
+carries a kind (reported, derived, estimate, benchmark), a source link and the exact source text; \
+Equanta labels it, weighs it by kind and age, and caps the scores when price, revenue or SDE rests on \
+an estimate or benchmark. Never invent or compute a figure. Never include personal data about people.
+
 Two scores: On paper uses only the listing's own numbers. Full picture adds factor ratings \
 for a hands-off, low-risk buyer (save_ratings). Ratings need evidence: each cites the \
 listing's own link or a saved research source. Unrated factors count as cautious.
@@ -221,6 +227,32 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         """
         with guard():
             return actions().save_ratings(listing_id, ratings)
+
+    @server.tool(
+        title="Save outside figures for an Equanta listing",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
+    )
+    def save_outside_figures(listing_id: int, figures: list[dict]) -> str:
+        """Save real figures found outside a saved listing; they fill its blanks and count in its score.
+
+        Only for a blank or unreadable field: a field the listing states itself always wins.
+        figures is a list of {"field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note"}.
+        - field: revenue, sde, asking_price, years_in_business or established_year.
+        - value: the number exactly as the source writes it ("$1.8M", "1,820,000", "2012"). It must appear in quote.
+        - kind: "reported" (a filing or the company's own statement), "derived" (simple arithmetic on
+          reported figures; note must show it), "estimate" (a third-party database or analyst) or
+          "benchmark" (an industry average). asking_price accepts reported only; sde accepts reported or
+          derived only. Equanta never estimates what a business is worth.
+        - quote: the exact source text the value is in, one line.
+        - source_url: an http(s) link. source_title: the source's name, e.g. "Companies House".
+        - as_of: the year or date the figure refers to (YYYY or YYYY-MM-DD), not the date you found it.
+        A figure older than a few years counts one kind lower. If price, revenue or SDE rests on an
+        estimate or benchmark, both scores are capped and the listing stays in the data-issues group.
+        Never include personal details about people. Research findings stay background; only saved
+        outside figures change a score.
+        """
+        with guard():
+            return actions().save_outside_figures(listing_id, figures)
 
     @server.tool(
         title="Mark an Equanta listing as no longer listed",

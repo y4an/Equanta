@@ -1014,7 +1014,7 @@ class _Site:
             raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
         except OSError as e:
             raise ActionError(f"can't read the portfolio: {e.strerror}") from None
-        results = score_all(to_listings(data, self.cfg.sanity, self.today()), self.cfg)
+        results = score_all(to_listings(data, self.cfg.sanity, self.today(), self.cfg.outside), self.cfg)
         removed = [(e["id"], (e["fields"].get("name") or "").strip() or "(unnamed)", e.get("removed", ""))
                    for e in data.get("archived", [])]
         return results, removed

@@ -5,7 +5,8 @@ import re
 
 from .changes import badge_text, history_lines, nice_date
 from .config import Config
-from .models import ScoreResult, pct_text
+from .models import OLD_FIGURE, ScoreResult, pct_text
+from .outside import label as outside_label, why_not_used
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
@@ -73,8 +74,19 @@ def _input_rows(result: ScoreResult) -> list[str]:
         rows = ["| Field | Value | Check | Listing says |", "|---|---|---|---|"]
     else:
         rows = ["| Field | Value | Check |", "|---|---|---|"]
+    by_row = {}
+    for fig in l.outside_used.values():
+        by_row[fig.target] = by_row[fig.field] = fig
     for field, value in shown.items():
         issue = issues.get(field)
+        if field in by_row:  # filled from outside: say where it came from, with its source text
+            fig = by_row[field]
+            row = f"| {field} | {md(value)} | ◇ outside: {md(fig.chip)} |"
+            quote = fig.quote
+            if l.quotes:
+                row += f' "{md(quote)}" |' if quote else " |"
+            rows.append(row)
+            continue
         if issue:
             raw = f'"{md(issue.raw)}"' if issue.raw.strip() else "(blank)"
             row = f"| {field} | {raw} | ⚠ {issue.message} |"
@@ -261,6 +273,33 @@ def _research_lines(l) -> list[str]:
     return lines
 
 
+OUTSIDE_INTRO = ("Figures found outside the listing, each labelled by how far it can be trusted. "
+                 "A figure the listing states itself always wins; an outside one only fills a blank.")
+
+
+def _outside_lines(result: ScoreResult, cfg: Config) -> list[str]:
+    # every saved outside figure with its source text, kind, date and whether it was used
+    figs = result.listing.outside
+    if not figs:
+        return []
+    lines = ["", "## Outside figures", "", OUTSIDE_INTRO, ""]
+    for f in figs:
+        counted = f"counted as {f.eff_kind}" + (f" because it is an {OLD_FIGURE}" if f.stale and f.eff_kind != f.kind else "")
+        use = (f"filled the blank in {md(outside_label(f.target))}; {counted}, "
+               f"weight {cfg.outside.weight(f.eff_kind):.0%}" if f.used
+               else why_not_used(f))
+        lines.append(f"- **{md(outside_label(f.field))}: {md(f.value)}** · {md(f.chip)} · as of {md(f.as_of)} · {use}")
+        lines.append(f'  - Quote: "{md(f.quote)}"')
+        if f.note:
+            lines.append(f"  - Arithmetic: {md(f.note)}")
+        lines.append(f"  - Source: <{f.source_url}>" if safe_url(f.source_url)
+                     else f"  - Source: {md(f.source_url)} (not a valid link)")
+    if result.listing.weak_outside:
+        lines += ["", f"_An estimate or benchmark is not checked accounts: the listing stays in the data-issues group, "
+                  f"and if price, revenue or SDE rests on one, both scores stop at {cfg.outside.estimate_cap:g}._"]
+    return lines
+
+
 def _change_badges(l, cfg: Config, today: str) -> list[str]:
     # header line, e.g. "Changes: New, Price down 12%"; only saved listings have any
     text = badge_text(l, today, cfg.recent_days)
@@ -328,6 +367,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         lines += [f"- {md(f)}" for f in shown]
     else:
         lines.append("- None found by screening. That does not mean there are none.")
+    lines += _outside_lines(result, cfg)
     lines += _seller_lines(result)
     lines += _changes_lines(l)
     lines += _research_lines(l)

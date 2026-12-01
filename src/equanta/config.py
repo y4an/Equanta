@@ -110,6 +110,24 @@ class ResearchLimits:
 
 
 @dataclass(frozen=True)
+class OutsideSettings:
+    """Figures found outside the listing: how much each kind counts, and the limits on saving them."""
+
+    weight_reported: float  # a filing or the company's own statement
+    weight_derived: float  # simple arithmetic on reported figures
+    weight_estimate: float  # a third-party database or analyst
+    weight_benchmark: float  # an industry average
+    estimate_cap: float  # both scores stop here when price, revenue or SDE rests on an estimate or benchmark
+    stale_years: float  # a figure older than this counts one kind lower
+    max_figures: int  # saved figures per listing
+    title_max_chars: int  # a figure's source title
+    note_max_chars: int  # a derived figure's arithmetic
+
+    def weight(self, kind: str) -> float:
+        return getattr(self, f"weight_{kind}")
+
+
+@dataclass(frozen=True)
 class Factors:
     """Full picture: On paper plus rated buyer factors."""
 
@@ -204,6 +222,7 @@ class Config:
     sba: SbaSettings
     export: "ExportSettings"
     chart: "ChartSettings"
+    outside: OutsideSettings
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -467,8 +486,26 @@ def parse_config(data: dict) -> Config:
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
-        _sba(data), _export(data), _chart(data),
+        _sba(data), _export(data), _chart(data), _outside(data),
     )
+
+
+def _outside(data: dict) -> OutsideSettings:
+    o = _section(data, "outside", OutsideSettings)
+    weights = [o.weight_reported, o.weight_derived, o.weight_estimate, o.weight_benchmark]
+    if any(not 0 <= w <= 1 for w in weights):
+        raise ConfigError("outside weights must be between 0 and 1")
+    if weights != sorted(weights, reverse=True):
+        raise ConfigError("outside weights must not rise from reported to derived to estimate to benchmark")
+    if not 0 <= o.estimate_cap <= 100:
+        raise ConfigError("outside.estimate_cap must be between 0 and 100")
+    if not math.isfinite(o.stale_years) or o.stale_years < 0:
+        raise ConfigError("outside.stale_years cannot be negative")
+    for key in ("max_figures", "title_max_chars", "note_max_chars"):
+        v = getattr(o, key)
+        if not (isinstance(v, int) and v > 0):
+            raise ConfigError(f"outside.{key} must be a whole number above 0")
+    return o
 
 
 def _sba(data: dict) -> SbaSettings:

@@ -303,7 +303,7 @@ class AppServer(ThreadingHTTPServer):
 
     def render(self) -> str:
         data = load(self.folder / FILE_NAME)
-        results = score_all(to_listings(data, self.cfg.sanity, datetime.date.today().isoformat()), self.cfg)
+        results = score_all(to_listings(data, self.cfg.sanity, datetime.date.today().isoformat(), self.cfg.outside), self.cfg)
         app = {
             "nonce": secrets.token_urlsafe(16),  # new for every page load
             "token": self.token,

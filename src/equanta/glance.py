@@ -56,10 +56,13 @@ def _sentence(p: ScorePart, r: ScoreResult, cfg: Config, good: bool) -> str | No
     if p.name == "Risk flags" and p.raw == "0 flags":
         return "No risk flags from the listing's own numbers."
     if p.name == "Data completeness":
-        have, total = (int(x) for x in p.raw.split()[0].split("/"))
+        have, total = (float(x) for x in p.raw.split()[0].split("/"))
+        outside = bool(r.listing.outside_used)  # some fields come from outside figures, partly counted
         if have == total:
-            return "Every number on the listing is filled in."
-        return None if good else f"{total - have} of {total} fields missing or unclear."
+            return "Every number is filled in, some from outside figures." if outside \
+                else "Every number on the listing is filled in."
+        what = "missing, unclear or only partly backed by outside figures" if outside else "missing or unclear"
+        return None if good else f"{total - have:g} of {total:g} fields {what}."
     if p.name == "Industry fit" and p.note == "" and p.raw != "missing":
         return industry_sentence(p)
     return None  # n/a parts are already in the red flags

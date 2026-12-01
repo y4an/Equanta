@@ -7,12 +7,14 @@ same length limits as everything else, and not repeat a live link.
 Messages are fixed text: they never repeat anything from the document.
 """
 
+import datetime
 import math
 
 from .config import Config
 from .links import norm_url
 from .models import FIELDS
 from .portfolio import PortfolioError, safe_url
+from .outside import STORED_KEYS as OUTSIDE_KEYS, clean_saved
 from .ratings import RATED_FACTORS, _clean as _clean_rating, _evidence_pool
 from .research import DEPTHS, _clean as _clean_findings, check_researchers
 
@@ -26,12 +28,13 @@ UNSAFE_LINK = "A listing link isn't a safe http or https link."
 ID_TOO_BIG = "A listing ID or next_id is too large."
 NEXT_ID = "next_id must be above every listing ID."
 DUPLICATE_LINK = "Two listings have the same link."
+TOO_LONG_OR_BAD_FIGURE = "An outside figure is not allowed (its source, kind, value or quote, or too many)."
 TOO_LONG = "A note, rating reason, finding or source title is longer than allowed."
 
 # the keys each part of portfolio.json may hold: what portfolio.py, research.py and ratings.py write
 TOP_KEYS = {"version", "next_id", "listings", "archived"}
 LISTING_KEYS = {"id", "added", "source_url", "fields", "quotes", "status", "note", "status_changed",
-                "removed", "history", "gone", "last_checked", "research", "ratings"}
+                "removed", "history", "gone", "last_checked", "research", "ratings", "outside"}
 HISTORY_KEYS = {"date", "changes", "quotes"}
 RUN_KEYS = {"date", "researchers", "brand", "findings"}
 FINDING_KEYS = {"topic", "text", "signal", "sources"}
@@ -61,6 +64,8 @@ def _check_keys(doc: dict) -> None:
                 _only(f, FINDING_KEYS)
                 for s in f.get("sources", []):
                     _only(s, SOURCE_KEYS)
+        for fig in e.get("outside", []):
+            _only(fig, OUTSIDE_KEYS)
         _only(e.get("ratings", {}), RATED_FACTORS)
         for r in e.get("ratings", {}).values():
             _only(r, RATING_KEYS)
@@ -151,6 +156,15 @@ def _check_saved_limits(doc: dict, cfg: Config) -> None:
             _clean_rating(name, rating, pool, cfg)
 
 
+def _check_outside(doc: dict, cfg: Config) -> None:
+    today = datetime.date.today().isoformat()
+    for e in doc["listings"] + doc.get("archived", []):
+        try:
+            clean_saved(e.get("outside", []), cfg, today)
+        except PortfolioError:
+            raise PortfolioError(TOO_LONG_OR_BAD_FIGURE) from None  # fixed text: never repeat the document
+
+
 def check_import(doc: dict, cfg: Config) -> dict:
     """Refuse an uploaded portfolio that is not strictly clean. Call after portfolio.validate."""
     _check_keys(doc)
@@ -160,4 +174,5 @@ def check_import(doc: dict, cfg: Config) -> dict:
     _check_links(doc)
     _check_lengths(doc, cfg)
     _check_saved_limits(doc, cfg)
+    _check_outside(doc, cfg)
     return doc
