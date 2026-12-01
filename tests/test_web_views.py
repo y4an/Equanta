@@ -267,6 +267,13 @@ def test_home_sentence_eleven_worth_a_call():
     assert headline(home.render(res, cfg, TODAY, **KW)).endswith("11 worth a call.")
 
 
+def test_home_quote_line_matches_the_no_quote_card(results):
+    # a hand-typed listing has no quote, so the step text must not claim every figure has one
+    out = home.render(results, DEFAULT, TODAY, **KW)
+    assert "A listing typed in by hand has no quote." in out
+    assert "A number with no matching quote is refused" not in out
+
+
 def test_home_counts(results):
     out = home.render(results, DEFAULT, TODAY, **KW)
     clean = sum(1 for r in results if not r.has_data_issues)

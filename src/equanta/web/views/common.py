@@ -6,6 +6,7 @@ be escaped by the caller (named in each docstring).
 
 import contextvars
 import datetime
+import re
 from dataclasses import dataclass
 from html import escape
 from urllib.parse import quote
@@ -18,6 +19,15 @@ from ...verdict import CALL, MOVE, WATCH
 
 # typed to confirm Delete my account on Settings; the server checks the same text
 DELETE_ACCOUNT_PHRASE = "delete my account"
+
+_TICKS = re.compile(r"`([^`\n]+)`")
+
+
+def with_code(text: str) -> str:
+    """Plain text made safe to show, with each `like this` pair of backticks shown as code. The text is
+    escaped first, so only the <code> tags added here are markup."""
+    return _TICKS.sub(r"<code>\1</code>", escape(text))
+
 
 NEXT_STEP = "Screen a listing from the extension or with Claude on your Mac (the Equanta connector)."
 # when the site has no field reader the extension cannot screen, so only the Mac route is offered

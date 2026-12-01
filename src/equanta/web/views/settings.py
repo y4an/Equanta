@@ -337,12 +337,12 @@ def _connect(keys: list[tuple[str, str, str]], new_key: str | None, csrf: str, s
           </article>
           <article class="setcard">
             <h3>{icon("laptop")}Connect your Mac</h3>
-            <ol class="steps"><li>Create a key below.</li><li>Add it to Claude on your Mac.</li><li>Ask Claude to research a saved listing; the findings appear on its page.</li></ol>
+            <ol class="steps"><li><span>Run <code>equanta login</code> in Terminal.</span></li><li>Approve it on the page that opens. There is nothing to copy.</li><li>Ask Claude to research a saved listing; the findings appear on its page.</li></ol>
           </article>
           <article class="setcard setcard--wide" aria-labelledby="k-h">
             <h3 id="k-h">{icon("key")}Keys</h3>
-            <p class="muted">Each key works for one device and can be revoked here. Give it a name you will recognise, such as the browser or the Mac it is for.</p>
-            <p class="muted">Connect the Mac: run <code>equanta login</code> in Terminal. It makes a key for you; there is nothing to copy.</p>
+            <p class="muted">Create a key for the browser extension and paste it in there. Each key works for one device and can be revoked here, so give it a name you will recognise.</p>
+            <p class="muted">Connect the Mac: run <code>equanta login</code> in Terminal. It makes its own key, which then shows in this list; there is nothing to copy.</p>
             {_new_key(new_key)}
             <form class="keyform" method="post" action="/settings/keys">
               <input type="hidden" name="csrf" value="{e(csrf)}">
