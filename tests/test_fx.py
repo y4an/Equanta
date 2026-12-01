@@ -269,7 +269,7 @@ def test_the_marker_and_the_code_must_agree():
 def test_the_marker_may_be_any_form_of_the_stated_currency():
     for i, (quote, value) in enumerate([("Revenue €33.5M", "33.5M"), ("Revenue EUR 33.5M", "33.5M"),
                                          ("Revenue 33.5M euros", "33.5M"), ("Revenue 33.5M€", "33.5M"),
-                                         ("Revenue 33.5M, no marker", "33.5M"), ("Revenue €33.5M", "€33.5M")]):
+                                         ("Revenue €33.5M", "€33.5M")]):
         a = actions()
         lid = add(a)
         saved(a, lid, eur(quote=quote, value=value, url=CH + f"/{i}"))
@@ -539,10 +539,11 @@ def test_a_dollar_sign_on_the_value_or_in_the_note_is_refused_too():
             'but the currency is EUR')
 
 
-def test_a_bare_dollar_sign_is_fine_for_a_dollar_currency_but_us_dollar_marks_are_not():
+def test_a_bare_dollar_sign_needs_the_dollar_currency_named_and_us_dollar_marks_are_refused():
     a = actions()
     lid = add(a)
-    saved(a, lid, cur("CAD", "$4M", "Revenue $4M"))  # a bare $ can be Canadian dollars
+    refused(a, lid, cur("CAD", "$4M", "Revenue $4M"), 'only "\\$".*can also mean USD')  # could be US dollars
+    saved(a, lid, cur("CAD", "$4M", "Revenue CAD $4M"))  # a bare $ with the code named is Canadian dollars
     assert one(a).listing.revenue == pytest.approx(4_000_000 / 1.25)
     assert a.store.read()["listings"][0]["outside"][0]["value"] == "4M"  # the $ is cleaned off
     refused(a, lid, cur("CAD", "4M", "Revenue US$4M", url=CH + "/u"), 'shows "US\\$" but the currency is CAD')
@@ -785,7 +786,6 @@ def test_the_dot_rule_does_not_touch_us_dollar_figures():
     ("EUR", "33.5", "Revenue 33.5 milhões de euros"),
     ("JPY", "50", "売上高 50億円"),
     ("JPY", "50", "売上高 50 億円"),
-    ("EUR", "33.5", "Revenue €33.5 per year"),
     ("EUR", "33.5", "Revenue €33.5 Millionen"),
     ("EUR", "33.5", "Revenue €33.5 mil"),
     ("EUR", "33.5", "Revenue €33.5Mio"),
@@ -794,17 +794,23 @@ def test_the_dot_rule_does_not_touch_us_dollar_figures():
 def test_only_a_scale_equanta_reads_or_a_currency_may_follow_the_amount(code, value, quote):
     a = actions()
     lid = add(a)
-    refused(a, lid, cur(code, value, quote), "which Equanta does not read as a scale or a currency|cannot read the scale")
+    refused(a, lid, cur(code, value, quote), "which Equanta does not read as a scale or a currency|cannot read the scale"
+                                            "|a scale or unit Equanta does not read|but the currency is GBP")
 
 
 def test_the_allow_list_message_says_how_to_requote():
     a = actions()
     lid = add(a)
-    with pytest.raises(ActionError) as err:
+    with pytest.raises(ActionError) as err:  # a word glued to the amount
+        a.save_outside_figures(lid, [cur("EUR", "33.5", "Revenue €33.5Mil")])
+    text = str(err.value)
+    assert '"33.5" is followed by "Mil"' in text and 'Quote just the amount, e.g. "Revenue €33.5M"' in text
+    assert "own digits with k, M or B" in text and "never guesses a conversion" in text
+    with pytest.raises(ActionError) as err:  # a word after a space is the strict check's
         a.save_outside_figures(lid, [cur("EUR", "33.5", "Revenue €33.5 millions d'euros")])
     text = str(err.value)
-    assert '"33.5" is followed by "millions"' in text and 'Quote just the amount, e.g. "Revenue €33.5M"' in text
-    assert "own digits with k, M or B" in text and "never guesses a conversion" in text
+    assert '("millions") outside the amount' in text and 'e.g. "Revenue €33.5M"' in text
+    assert "never guesses a conversion" in text
 
 
 @pytest.mark.parametrize("code,value,quote", [
@@ -895,7 +901,8 @@ STRICT_CONVERTS = [
     ("EUR", "33.5 million", "€33.5 million", 33_500_000 * 1.0824),
     ("GBP", "12,500,000", "£12,500,000", 12_500_000 * 1.25),
     ("EUR", "33.5M", "FY2024 revenue €33.5M", 33_500_000 * 1.0824),
-    ("EUR", "33.5M", "Revenue 2024: €33.5M", 33_500_000 * 1.0824), ("CAD", "$4M", "Revenue $4M", 4_000_000 / 1.25),
+    ("EUR", "33.5M", "Revenue 2024: €33.5M", 33_500_000 * 1.0824),
+    ("CAD", "$4M", "Revenue CAD $4M", 4_000_000 / 1.25),  # a bare "$" alone is refused (review round 4)
     ("EUR", "33.5M", "Revenue EUR33.5M", 33_500_000 * 1.0824),
     ("EUR", "33.5M", "B2B revenue €33.5M", 33_500_000 * 1.0824),
 ]
@@ -989,9 +996,115 @@ def test_ordinary_words_with_scale_letters_in_them_are_fine(quote):
 
 @pytest.mark.parametrize("value,quote,expected", [
     ("500", "Turnover 33 500", 500), ("$33.5", "Revenue (m) $33.5", 33.5), ("12", "Revenue $12-million", 12),
+    ("500", "Turnover 33·500", 500), ("$1.5M", "Revenue $1.5M (×1000)", 1_500_000), ("$1.5M", "Revenue $1.5M", 1_500_000),
 ])
 def test_the_strict_grammar_does_not_touch_us_dollar_figures(value, quote, expected):
     a = actions()
     lid = add(a)
     saved(a, lid, fig(value=value, quote=quote))  # as before: the quote check alone decides
     assert one(a).listing.revenue == expected
+
+
+# --- fourth review: the quote must name the currency, shared markers, multipliers, separators,
+# invisible and look-alike characters, words after the amount, MD and Mia ---
+
+def wide() -> Actions:
+    """SPEC plus more currencies, each at EUR's test rates (1.0824 USD per unit in 2024), so the
+    currency checks can be tested on codes SPEC has no rate for."""
+    fx = SPEC.outside.fx
+    extra = {c: fx.currencies["EUR"] for c in "JPY SEK NOK DKK AUD NZD SGD HKD CHF ZAR INR".split()}
+    return actions(replace(SPEC, outside=replace(SPEC.outside, fx=replace(fx, currencies={**fx.currencies, **extra}))))
+
+
+ROUND4_REFUSED = [
+    # 1. no marker for the stated currency
+    ("JPY", "33.5M", "Revenue 33.5M", "does not show the currency"),
+    ("EUR", "33.5M", "Revenue 33.5M, no marker", "does not show the currency"),
+    ("GBP", "2.5m", "Turnover 2.5m for the year", "does not show the currency"),
+    # 2. only a marker that several supported currencies (or the US dollar) share
+    ("DKK", "12m", "Revenue 12m kr", "only \"kr\".*can also mean NOK, SEK"),
+    ("SEK", "12m", "Revenue 12m kr", "can also mean DKK, NOK"),
+    ("NOK", "12m", "Revenue 12m kroner", "can also mean DKK"),
+    ("CAD", "$4M", "Revenue $4M", "can also mean AUD, HKD, NZD, SGD, USD"),
+    ("AUD", "$4M", "Revenue $4M", "can also mean CAD"),
+    ("SGD", "$4M", "Revenue $4M dollars", "can also mean"),
+    ("AUD", "$4M", "Revenue $4M Canadian dollars", "shows \"Canadian dollars\" but the currency is AUD"),
+    # 3. a multiplier
+    ("EUR", "33,500", "Revenue (×1000) 33,500", "multiplier"), ("EUR", "33,500", "(x1,000) 33,500", "multiplier"),
+    ("EUR", "33,500", "(€ ×1,000) 33,500", "multiplier"), ("EUR", "33.5", "(×10⁶ €) 33.5", "raised or lowered"),
+    ("EUR", "33.5", "(10^6 EUR) 33.5", "multiplier"), ("EUR", "33.5", "(€10⁶) 33.5", "raised or lowered"),
+    ("EUR", "33,500", "Revenue (x 1 000) €33,500", "multiplier|in thousands"),
+    # 4. any punctuation or symbol between digits
+    ("EUR", "500", "33·500 €", "digits right next to it"), ("EUR", "500", "33٬500 €", "digits right next to it"),
+    ("EUR", "500", "33﹐500 €", "digits right next to it"), ("CHF", "500", "33′500 CHF", "digits right next to it"),
+    # 5. invisible and look-alike characters
+    ("EUR", "1.5M", "€1.5\u200dM", "invisible formatting character \\(U\\+200D\\)"),
+    ("EUR", "1.5M", "€1.5\u2060M", "invisible formatting character \\(U\\+2060\\)"),
+    ("EUR", "1.5M", "€1.5\ufeffM", "invisible formatting character \\(U\\+FEFF\\)"),
+    ("EUR", "33.5", "Revenue (€ｍ) 33.5", "\\(\"m\"\\) outside the amount"),
+    # 7. MD, Md, Mia, Mds next to a number or currency; "mil" anywhere
+    ("EUR", "33.5", "Revenue 33.5 Md €", "\\(\"Md\"\\) outside"), ("EUR", "33.5", "Revenue (Mds €) 33.5", "\"Mds\""),
+    ("EUR", "33.5", "Umsatz Mia. € 33.5", "\"Mia\""), ("EUR", "33.5", "Revenue MD 33.5", "\"MD\""),
+    ("EUR", "33.5", "Revenue €33.5 mil", "\"mil\""),
+    # 6. a scale word after a space, which the old after-word check used to catch
+    *[("EUR", "33.5", q, "outside the amount") for q in (
+        "€33.5 млн", "€33.5 тыс.", "€33.5 εκατ.", "€33.5 thou", "€33.5 grand", "33.5 millió €", "€33.5 miliar",
+        "€33.5 juta", "33.5 bin €", "€33.5 مليون", "€33.5 लाख", "€33.5 triệu", "€33.5 ezer", "33.5 mii €")],
+]
+ROUND4_CONVERTS = [
+    ("DKK", "12m", "Revenue 12m kr (Danish kroner)", 12e6), ("DKK", "12m", "Revenue DKK 12m", 12e6),
+    ("SEK", "12m", "Revenue 12m Swedish kronor", 12e6), ("NOK", "12m", "Revenue NOK 12m", 12e6),
+    ("CAD", "4M", "Revenue C$4M", 4e6), ("AUD", "4M", "Revenue A$4M", 4e6), ("NZD", "4M", "Revenue NZ$4M", 4e6),
+    ("SGD", "4M", "Revenue S$4M", 4e6), ("HKD", "4M", "Revenue HK$4M", 4e6),
+    ("CAD", "$4M", "Revenue $4M (Canadian dollars)", 4e6),
+    ("EUR", "12.5M", "€12.5M revenue", 12.5e6), ("EUR", "12.5M", "Revenue was €12.5M in 2024", 12.5e6),
+    ("EUR", "1.5M", "of €1.5M in FY2024", 1.5e6), ("EUR", "12.5M", "€12.5M vs budget", 12.5e6),
+    ("CHF", "33.5M", "33.5M Swiss francs", 33.5e6), ("EUR", "33.5M", "MD says revenue was €33.5M", 33.5e6),
+    ("EUR", "33.5M", "Mia Holdings revenue €33.5M", 33.5e6), ("EUR", "33.5M", "Revenue €33.5M per year", 33.5e6),
+    ("EUR", "33.5M", "Grand Hotel revenue €33.5M", 33.5e6),
+]
+
+
+@pytest.mark.parametrize("code,value,quote,match", ROUND4_REFUSED)
+def test_round_four_probes_are_refused(code, value, quote, match):
+    a = wide()
+    lid = add(a)
+    refused(a, lid, cur(code, value, quote), match)
+
+
+@pytest.mark.parametrize("code,value,quote,amount", ROUND4_CONVERTS)
+def test_round_four_probes_convert(code, value, quote, amount):
+    a = wide()
+    lid = add(a)
+    saved(a, lid, cur(code, value, quote))
+    usd = amount / 1.25 if code == "CAD" else amount * 1.0824  # CAD keeps its own test rate, quoted per USD
+    assert one(a).listing.revenue == pytest.approx(usd)
+
+
+@pytest.mark.parametrize("code,value,quote", STRICT_REFUSED)
+def test_every_earlier_probe_is_still_refused_with_more_currencies_supported(code, value, quote):
+    a = wide()
+    lid = add(a)
+    with pytest.raises(ActionError, match="never guesses a conversion"):
+        a.save_outside_figures(lid, [cur(code, value, quote)])
+
+
+def test_the_currency_refusals_say_what_to_quote():
+    a = wide()
+    lid = add(a)
+    with pytest.raises(ActionError) as err:
+        a.save_outside_figures(lid, [cur("DKK", "12m", "Revenue 12m kr")])
+    text = str(err.value)
+    assert "names DKK clearly" in text and '"Danish kroner"' in text and "never guesses a currency" in text
+    with pytest.raises(ActionError) as err:
+        a.save_outside_figures(lid, [cur("JPY", "33.5M", "Revenue 33.5M")])
+    assert 'e.g. "Revenue €33.5M"' in str(err.value)
+
+
+@pytest.mark.parametrize("code,value,quote,match", [p for p in ROUND4_REFUSED if "currency" not in p[3]
+                                                    and "can also mean" not in p[3] and "but the" not in p[3]])
+def test_the_strict_check_alone_refuses_every_round_four_format_probe(code, value, quote, match):
+    from equanta.outside import _strict_amount
+    from equanta.research import _one_line
+    with pytest.raises(PortfolioError, match="never guesses a conversion"):
+        _strict_amount("revenue", value, _one_line(quote), "", code)
