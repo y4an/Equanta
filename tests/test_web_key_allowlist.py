@@ -176,9 +176,10 @@ def test_a_missing_key_never_reaches_the_lookup():
 def test_a_session_for_a_removed_user_revokes_their_keys():
     w = World(allowed=("someone.else@mail.test",))
     s = w.auth.password(EMAIL, "pw-123456")
-    from test_web_site import Browser
+    from test_web_site import Browser, life_cookie
     b = Browser(w.site, host="localhost", scheme="http")
-    b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token})
+    b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token,
+                  "eq_ses": life_cookie(b"s" * 32, True, w.clock(), w.clock())})
     assert b.get("/portfolio").status == 403
     assert w.keys.list("alice") == []
 
@@ -225,14 +226,15 @@ def test_the_api_still_says_403_when_the_key_store_is_down(caplog):
 def test_a_removed_user_is_signed_out_even_when_the_key_store_is_down(caplog):
     w = World(allowed=("someone.else@mail.test",))
     s = w.auth.password(EMAIL, "pw-123456")
-    from test_web_site import Browser
+    from test_web_site import Browser, life_cookie
 
     def down(uid):
         raise RuntimeError("SECRET-DB-DETAIL")
 
     w.keys.revoke_all = down
     b = Browser(w.site, host="localhost", scheme="http")
-    b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token})
+    b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token,
+                  "eq_ses": life_cookie(b"s" * 32, True, w.clock(), w.clock())})
     r = b.get("/portfolio")
     assert r.status == 403  # not a 502 that repeats on every click
     assert sum("Max-Age=0" in c for c in r.set_cookies) >= 2  # the session cookies are cleared

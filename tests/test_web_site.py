@@ -5,6 +5,7 @@ The app is driven directly with environ dicts. Pages come from fake renderers
 looks. A few tests use the real Home, Portfolio and Sign-in pages as well.
 """
 
+import hmac
 import io
 import json
 import re
@@ -107,6 +108,12 @@ class Clock:
 
     def __call__(self):
         return self.now
+
+
+def life_cookie(secret, keep, start, seen):
+    """A signed sign-in clock cookie value, made the way the site makes it (for tests that plant cookies)."""
+    body = f"{int(keep)}.{start}.{seen}"
+    return body + "." + hmac.new(secret, b"life|" + body.encode(), "sha256").hexdigest()
 
 
 class Resp:
@@ -269,6 +276,11 @@ class Env:
 
     def store_for(self, user_id):
         return self.stores.setdefault(user_id, MemoryStore())
+
+    def life(self, keep=True, start=None, seen=None):
+        """A good sign-in clock cookie value for a planted session: signed in and last seen now by default."""
+        now = self.clock()
+        return life_cookie(SECRET, keep, now if start is None else start, now if seen is None else seen)
 
     def browser(self):
         return Browser(self.app, host="site.test" if self.secure else "localhost",
@@ -1051,7 +1063,7 @@ def test_a_session_for_a_user_not_on_the_list_is_signed_out():
     e = Env(allowed_users={"someone-else@mail.test"})
     s = e.auth.password(EMAIL, PASSWORD)
     b = e.browser()
-    b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token})
+    b.jar.update({"eq_at": s.access_token, "eq_rt": s.refresh_token, "eq_ses": e.life()})
     r = b.get("/portfolio")
     assert r.status == 403 and NOT_ALLOWED_TEXT in r.body
     assert e.auth.user(s.access_token) is None
@@ -1499,7 +1511,7 @@ def test_auth_down_is_a_plain_502_page():
     r = b.post("/signin", {"email": EMAIL, "password": PASSWORD})
     assert r.status == 502 and "Sign-in is unavailable right now" in r.body
     assert "SECRET-DETAIL" not in r.body and not _leaks_503(r.body)
-    b.jar["eq_at"] = "sometoken"
+    b.jar.update({"eq_at": "sometoken", "eq_ses": e.life()})
     r = b.get("/portfolio")
     assert r.status == 502 and "Sign-in is unavailable right now" in r.body
     # the sign-in form still shows, even with a leftover cookie, and static files need no sign-in
@@ -1789,13 +1801,28 @@ def _has_age(cookie):
 AGE = f"Max-Age={DEFAULT.site.cookie_max_age_seconds}"
 
 
+def _clock_of(resp):
+    """(keep, signed in, last seen) from the clock cookie a response sent, checked against the signature."""
+    value = _cookie(resp, "eq_ses").partition("=")[2].split(";")[0]
+    keep, start, seen, mac = value.split(".")
+    assert value == life_cookie(SECRET, keep == "1", int(start), int(seen))
+    return keep == "1", int(start), int(seen)
+
+
+def _kept(env, b):
+    value = b.jar["eq_ses"]
+    keep, start, seen, mac = value.split(".")
+    assert value == life_cookie(SECRET, keep == "1", int(start), int(seen))
+    return keep == "1"
+
+
 def test_ticked_box_keeps_the_long_cookies(env):
     b = env.browser()
     r = b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
     assert r.status == 303
     for name in ("eq_at", "eq_rt", "eq_csrf"):
         assert AGE in _cookie(r, name)
-    assert _cookie(r, "eq_ses").startswith("eq_ses=0;") and AGE in _cookie(r, "eq_ses")  # 0 = kept
+    assert _clock_of(r) == (True, env.clock(), env.clock()) and AGE in _cookie(r, "eq_ses")
 
 
 def test_unticked_box_gives_browser_session_cookies(env):
@@ -1805,7 +1832,7 @@ def test_unticked_box_gives_browser_session_cookies(env):
     for name in ("eq_at", "eq_rt", "eq_csrf", "eq_ses"):
         c = _cookie(r, name)
         assert c and "Max-Age" not in c and "Expires" not in c and "HttpOnly" in c
-    assert _cookie(r, "eq_ses").startswith("eq_ses=1;")  # 1 = session only
+    assert _clock_of(r) == (False, env.clock(), env.clock())  # not kept
     assert b.get("/").status == 200
 
 
@@ -1818,13 +1845,13 @@ def test_a_ticked_box_sends_both_values_and_counts_as_kept(env):
     b = env.browser()
     r = _raw_signin(b, f"email={EMAIL}&password={PASSWORD}&keep=1&keep=0")
     assert r.status == 303 and AGE in _cookie(r, "eq_at") and AGE in _cookie(r, "eq_rt")
-    assert _cookie(r, "eq_ses").startswith("eq_ses=0;")
+    assert _clock_of(r)[0] is True
 
 
 def test_an_unticked_box_sends_only_the_zero(env):
     b = env.browser()
     r = _raw_signin(b, f"email={EMAIL}&password={PASSWORD}&keep=0")
-    assert r.status == 303 and not _has_age(_cookie(r, "eq_at")) and _cookie(r, "eq_ses").startswith("eq_ses=1;")
+    assert r.status == 303 and not _has_age(_cookie(r, "eq_at")) and _clock_of(r)[0] is False
 
 
 def test_google_start_reads_both_values_too(goog):
@@ -1838,17 +1865,17 @@ def test_google_start_reads_both_values_too(goog):
 def test_no_keep_field_is_the_old_behaviour(env):
     b = env.browser()
     r = b.login()
-    assert AGE in _cookie(r, "eq_at") and _cookie(r, "eq_ses").startswith("eq_ses=0;")
+    assert AGE in _cookie(r, "eq_at") and _clock_of(r)[0] is True
 
 
 def test_a_later_ticked_login_replaces_the_marker(env):
     b = env.browser()
     b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "0"})
-    assert b.jar["eq_ses"] == "1"
+    assert _kept(env, b) is False
     b.post("/signout")
     assert "eq_ses" not in b.jar
     r = b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
-    assert AGE in _cookie(r, "eq_at") and b.jar["eq_ses"] == "0"
+    assert AGE in _cookie(r, "eq_at") and _kept(env, b) is True
 
 
 def test_refresh_keeps_the_long_cookies_when_ticked(env):
@@ -1857,7 +1884,8 @@ def test_refresh_keeps_the_long_cookies_when_ticked(env):
     env.clock.now += 101
     r = b.get("/portfolio")
     assert r.status == 200
-    assert AGE in _cookie(r, "eq_at") and AGE in _cookie(r, "eq_rt")
+    left = f"Max-Age={DEFAULT.site.cookie_max_age_seconds - 101}"  # what is left of the cap, not a fresh 30 days
+    assert left in _cookie(r, "eq_at") and left in _cookie(r, "eq_rt")
 
 
 def test_refresh_keeps_a_session_cookie_when_unticked(env):
@@ -1871,29 +1899,13 @@ def test_refresh_keeps_a_session_cookie_when_unticked(env):
         assert _cookie(r, name) and not _has_age(_cookie(r, name))
 
 
-def test_a_refresh_with_no_marker_is_session_only(env):
-    # fail-safe: only an explicit 0 keeps the long life. A missing or odd marker never lengthens a session.
-    b = env.browser()
-    b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
-    for value in (None, "garbage", "1"):
-        if value is None:
-            b.jar.pop("eq_ses", None)
-        else:
-            b.jar["eq_ses"] = value
-        env.clock.now += 101
-        r = b.get("/portfolio")
-        assert r.status == 200 and not _has_age(_cookie(r, "eq_at")) and not _has_age(_cookie(r, "eq_rt"))
-    b.jar["eq_ses"] = "0"
-    env.clock.now += 101
-    assert AGE in _cookie(b.get("/portfolio"), "eq_at")
-
-
 def test_a_refresh_renews_the_marker_with_the_session_cookies(env):
     b = env.browser()
     b.post("/signin", {"email": EMAIL, "password": PASSWORD, "keep": "1"})
     env.clock.now += 101
     r = b.get("/portfolio")
-    assert _cookie(r, "eq_ses").startswith("eq_ses=0;") and AGE in _cookie(r, "eq_ses")
+    left = f"Max-Age={DEFAULT.site.cookie_max_age_seconds - 101}"
+    assert _clock_of(r) == (True, env.clock() - 101, env.clock()) and left in _cookie(r, "eq_ses")
 
 
 def test_secure_site_marker_and_choice_cookies_are_host_locked():
@@ -1940,7 +1952,7 @@ def test_google_ticked_gives_long_cookies(goog):
     b, _, done = _google_round_trip(goog, "1")
     assert done.status == 303
     assert AGE in _cookie(done, "eq_at") and AGE in _cookie(done, "eq_rt")
-    assert "eq_pkeep" not in b.jar and b.jar["eq_ses"] == "0"
+    assert "eq_pkeep" not in b.jar and _kept(goog, b) is True
 
 
 def test_google_unticked_gives_session_cookies(goog):

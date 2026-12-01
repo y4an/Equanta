@@ -229,7 +229,9 @@ class UsageSettings:
 class SiteSettings:
     """The hosted pages: cookies, form size, key limits, the preview port."""
 
-    cookie_max_age_seconds: int  # how long a sign-in cookie lasts
+    cookie_max_age_seconds: int  # longest a kept sign-in lasts, from sign-in (a refresh never extends it)
+    signin_idle_seconds: int  # a kept sign-in ends after this long with no visit
+    signin_session_cap_seconds: int  # longest an unticked sign-in lasts on the server, from sign-in
     google_verifier_seconds: int  # how long the Google sign-in proof cookie lives
     static_cache_seconds: int  # how long a browser may keep the stylesheet and script
     preview_port: int  # port for the local preview
@@ -601,6 +603,8 @@ def _site(data: dict) -> SiteSettings:
         raise ConfigError("site.early_access_max_per_window_total must be at least site.early_access_max_per_window")
     if vals["signin_max_failures_per_email"] < vals["signin_max_failures"]:
         raise ConfigError("site.signin_max_failures_per_email must be at least site.signin_max_failures")
+    if vals["signin_idle_seconds"] > vals["cookie_max_age_seconds"]:
+        raise ConfigError("site.signin_idle_seconds must not be longer than site.cookie_max_age_seconds")
     return SiteSettings(**vals)
 
 

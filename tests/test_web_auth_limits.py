@@ -50,7 +50,7 @@ def make(cfg=CFG, error=None):
 
 def junk(env, at=GOOD_SHAPE, rt=GOOD_SHAPE, addr=None):
     b = env.browser()
-    b.jar.update({"eq_at": at, "eq_rt": rt})
+    b.jar.update({"eq_at": at, "eq_rt": rt, "eq_ses": env.life()})  # a good clock, so the tokens are looked at
     if addr:
         b.addr = addr
     return b
@@ -73,7 +73,7 @@ def test_well_formed_junk_cookies_are_counted_per_address_then_refused():
     b = junk(env)
     seen = []
     for _ in range(6):
-        b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE})  # a bot keeps sending them
+        b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE, "eq_ses": env.life()})  # a bot keeps sending them
         seen.append(b.get("/portfolio").status)
     assert 429 in seen and seen[0] == 303
     assert len(auth.calls) <= 2 * LIMIT  # one count may call twice; nothing past the limit reached sign-in
@@ -86,7 +86,7 @@ def test_another_address_is_not_held_back():
     env, auth = make()
     bot = junk(env)
     for _ in range(8):
-        bot.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE})
+        bot.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE, "eq_ses": env.life()})
         bot.get("/portfolio")
     me = env.browser()
     me.addr = "198.51.100.9"
@@ -98,10 +98,10 @@ def test_the_window_passes_and_the_address_is_free_again():
     env, auth = make()
     b = junk(env)
     for _ in range(8):
-        b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE})
+        b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE, "eq_ses": env.life()})
         b.get("/portfolio")
     env.clock.now += CFG.site.auth_window_seconds + 1
-    b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE})
+    b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE, "eq_ses": env.life()})
     assert b.get("/portfolio").status == 303
 
 
@@ -129,9 +129,9 @@ def test_the_public_pages_do_not_depend_on_the_limit():
     env, auth = make()
     b = junk(env)
     for _ in range(8):
-        b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE})
+        b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE, "eq_ses": env.life()})
         b.get("/portfolio")
-    b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE})
+    b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE, "eq_ses": env.life()})
     assert b.get("/").status == 200
     assert b.get("/privacy").status == 200
 
@@ -216,7 +216,7 @@ def test_the_sign_in_form_still_shows_when_the_limit_is_hit():
     env, auth = make()
     b = junk(env)
     for _ in range(8):
-        b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE})
+        b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE, "eq_ses": env.life()})
         b.get("/portfolio")
-    b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE})
+    b.jar.update({"eq_at": GOOD_SHAPE, "eq_rt": GOOD_SHAPE, "eq_ses": env.life()})
     assert b.get("/signin").status == 200

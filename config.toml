@@ -345,9 +345,14 @@ permissions_denied = ["accelerometer", "camera", "display-capture", "geolocation
                       "magnetometer", "microphone", "midi", "payment", "serial", "usb"]  # browser features
                           # the site switches off (Permissions-Policy). ASSUMPTION: no page uses any of them;
                           # clipboard and fullscreen are left on
-cookie_max_age_seconds = 2592000  # how long a sign-in cookie lasts (30 days).
-                          # ASSUMPTION: a personal tool; you stay signed in for a
-                          # month on one browser, then sign in again
+cookie_max_age_seconds = 2592000  # the longest a "Keep me signed in" sign-in lasts, counted from the moment of
+                          # sign-in (30 days). A token refresh never extends it. OWNER'S CHOICE (2026-11-30):
+                          # sign-ins must not last forever
+signin_idle_seconds = 604800  # a kept sign-in also ends after this long with no visit (7 days).
+                          # OWNER'S CHOICE (2026-11-30)
+signin_session_cap_seconds = 86400  # the longest an unticked sign-in lasts on the server (24 hours), counted
+                          # from sign-in, even if the browser restores its session cookies.
+                          # OWNER'S CHOICE (2026-11-30)
 google_verifier_seconds = 600  # how long the Google sign-in proof cookie lives
                           # (10 minutes). ASSUMPTION: enough to pick an account
                           # and approve
