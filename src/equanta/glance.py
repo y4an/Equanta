@@ -7,7 +7,7 @@ research signals), in plain sentences with the numbers in them.
 from dataclasses import dataclass
 
 from .config import Config
-from .models import ScorePart, ScoreResult
+from .models import ScorePart, ScoreResult, friendly
 from .research import shown_run
 from .stress import stress_sentence
 from .scoring import CASH, DEBT, PRICE, industry_for, multiple_range
@@ -61,8 +61,13 @@ def _sentence(p: ScorePart, r: ScoreResult, cfg: Config, good: bool) -> str | No
             return "Every number on the listing is filled in."
         return None if good else f"{total - have} of {total} fields missing or unclear."
     if p.name == "Industry fit" and p.note == "" and p.raw != "missing":
-        return f"{p.raw} is an industry you rate {p.score:g} of 100."
+        return industry_sentence(p)
     return None  # n/a parts are already in the red flags
+
+
+def industry_sentence(p: ScorePart) -> str:
+    # starts a sentence, so the first letter is a capital (HVAC stays as it is)
+    return f"{p.raw[:1].upper()}{p.raw[1:]} is an industry you rate {p.score:g} of 100."
 
 
 def glance(result: ScoreResult, cfg: Config) -> tuple[list[Point], list[Point]]:
@@ -116,7 +121,7 @@ def glance(result: ScoreResult, cfg: Config) -> tuple[list[Point], list[Point]]:
         if debt is not None and f.startswith("DSCR "):
             flags.append(debt)
         else:
-            flags.append(Point(f))
+            flags.append(Point(friendly(f)))
     if debt in flags:
         concern = [(sc, t) for sc, t in concern if t is not debt]
 

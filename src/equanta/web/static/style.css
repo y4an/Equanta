@@ -561,6 +561,7 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .acc__body { padding: 8px 0 32px; }
 /* Settings, phones: the summary goes under the heading, full width */
 @media (max-width: 639px) { .settings .acc summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding-block: 12px; } .settings .acc summary .tag { grid-column: 1 / -1; grid-row: 2; margin: 0; line-height: 1.4; } .settings .acc summary .chev { grid-column: 2; grid-row: 1; } }
+@media (max-width: 399px) { .acc summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding-block: 12px; } .acc summary .tag { grid-column: 1 / -1; grid-row: 2; margin: 0; line-height: 1.4; } .acc summary .chev { grid-column: 2; grid-row: 1; } }
 @media (hover: hover) and (pointer: fine) { .acc summary:hover .chev { background: var(--blue-l); } .acc[open] summary:hover .chev { background: var(--blue); } }
 .quotes { width: 100%; border-collapse: collapse; }
 .quotes th, .quotes td { text-align: left; padding: 12px 12px 12px 0; border-bottom: 1px solid var(--g200); vertical-align: top; font-size: .9375rem; }
@@ -674,7 +675,13 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .tbl th, .tbl td { padding: 10px 12px 10px 0; text-align: left; border-bottom: 1px solid var(--g200); }
 .tbl th { font-size: .8125rem; font-weight: 500; color: var(--g600); }
 .tbl td.num, .tbl th.r { text-align: right; }
-.tblwrap { overflow-x: auto; }
+.tblwrap { overflow-x: auto; --fade: color-mix(in srgb, var(--ink) 22%, transparent);
+  /* edge fade: a shadow shows on a side only while more table is hidden there (no script) */
+  background:
+    linear-gradient(to right, var(--white) 30%, transparent) left center / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--white) 30%, transparent) right center / 32px 100% no-repeat local,
+    linear-gradient(to right, var(--fade), transparent) left center / 14px 100% no-repeat scroll,
+    linear-gradient(to left, var(--fade), transparent) right center / 14px 100% no-repeat scroll; }
 .tblwrap:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .setcards { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 @media (max-width: 1023px) { .setcards { grid-template-columns: 1fr; } }

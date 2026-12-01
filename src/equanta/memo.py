@@ -323,7 +323,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         "## Red flags to verify",
         "",
     ]
-    shown = result.flags
+    shown = result.shown_flags
     if shown:
         lines += [f"- {md(f)}" for f in shown]
     else:

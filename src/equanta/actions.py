@@ -101,7 +101,7 @@ class Actions:
         return found[0], found[1], len(results)
 
     def _screen_lines(self, rank: int, r, total: int) -> list[str]:
-        flags = r.flags
+        flags = r.shown_flags
         return [
             f"{score_summary(r)}, rank {rank} of {total}.",
             _verdict_line(r, self.cfg),

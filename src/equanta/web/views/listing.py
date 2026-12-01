@@ -167,7 +167,7 @@ def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
 
 
 def _flags(r: ScoreResult) -> str:
-    flags = r.flags
+    flags = r.shown_flags
     if not flags:
         return f'<section class="flagbox flagbox--none" aria-labelledby="rf"><h2 id="rf">Red flags</h2><p class="muted">{NO_FLAGS}</p></section>'
     lis = "".join(f'<li>{icon("alert")}<span>{e(f)}</span></li>' for f in flags)

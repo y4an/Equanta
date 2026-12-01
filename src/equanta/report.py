@@ -5,7 +5,7 @@ import re
 
 from .changes import badge_text
 from .config import Config
-from .models import ScoreResult, pct_text
+from .models import FIELD_NAMES, ScoreResult, pct_text
 from .portfolio import STATUSES
 from .ratings import RATED_FACTORS, rated_count
 from .verdict import verdict
@@ -135,7 +135,7 @@ def ranked_table(
             lines += ["", f"**{i}. {md(r.listing.label)}** ({md(r.listing.where)})"]
             for issue in r.listing.issues:
                 raw = f': "{md(issue.raw)}"' if issue.raw.strip() else ""
-                lines.append(f"- {issue.field} {issue.message}{raw}")
+                lines.append(f"- {FIELD_NAMES.get(issue.field, issue.field)} {issue.message}{raw}")
 
     lines += ["", f"_{DISCLAIMER}_", ""]
     return "\n".join(lines)
