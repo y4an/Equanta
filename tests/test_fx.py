@@ -43,7 +43,7 @@ def test_the_test_config_has_its_own_rates_and_the_shipped_file_has_every_source
     assert fx["EUR"].rate(2024) == 1.0824 and fx["EUR"].usd_per_unit(1.0824) == 1.0824
     assert fx["CAD"].usd_per_unit(1.25) == pytest.approx(0.8)  # quoted per USD, inverted in code
     assert fx["AED"].peg == 3.6725 and fx["AED"].rate(1999) == 3.6725  # a peg is valid for any year
-    assert fx["EUR"].rate(2022) is None
+    assert fx["EUR"].rate(2021) is None
     from conftest import ROOT
     text = (ROOT / "config.toml").read_text(encoding="utf-8")
     block = text[text.index("[fx]"):text.index("# Industries.")]
@@ -173,7 +173,7 @@ def test_a_converted_estimate_stays_an_estimate_and_still_caps():
 def test_an_old_converted_figure_counts_one_kind_lower():
     a = actions()
     lid = add(a)
-    saved(a, lid, eur(as_of="2020", year=2023))
+    saved(a, lid, eur(as_of="2022", year=2022))
     f = one(a).listing.outside_used["revenue"]
     assert f.stale and f.kind == "derived" and f.eff_kind == "estimate"
 
@@ -289,14 +289,14 @@ def test_a_currency_with_no_rate_is_refused_and_named():
     a = actions()
     lid = add(a)
     refused(a, lid, fig(value="40M", quote="Revenue ₹40M", currency="INR", year=2024), "no INR exchange rate")
-    refused(a, lid, fig(value="40M", quote="Revenue 40M", currency="SEK", year=2024), "Supported: AED, CAD, EUR, GBP")
+    refused(a, lid, fig(value="40M", quote="Revenue 40M", currency="SEK", year=2024), "Supported: AED, CAD, EUR, GBP, QAR")
 
 
 def test_a_year_with_no_rate_is_refused_and_says_which_years_exist():
     a = actions()
     lid = add(a)
-    refused(a, lid, eur(year=2022), "no EUR exchange rate for 2022.*Years it has: 2023, 2024")
-    refused(a, lid, eur(year=2031), "no EUR exchange rate for 2031")
+    refused(a, lid, eur(year=2021, as_of="2021"), "no EUR exchange rate for 2021.*Years it has: 2022, 2023, 2024")
+    refused(a, lid, eur(year=2020, as_of="2021"), "no EUR exchange rate for 2020")
 
 
 def test_a_missing_or_bad_year_is_refused():
@@ -477,7 +477,7 @@ def test_an_uploaded_portfolio_keeps_a_converted_figure_and_refuses_one_with_no_
     saved(a, lid, eur())
     doc = a.store.read()
     assert check_import(portfolio.validate(copy.deepcopy(doc)), SPEC) == doc
-    doc["listings"][0]["outside"][0]["year"] = "2019"  # the test config has no EUR rate for 2019
+    doc["listings"][0]["outside"][0]["year"] = "2019"  # not the as_of year or the one before it
     with pytest.raises(PortfolioError):
         check_import(portfolio.validate(doc), SPEC)
 
@@ -496,8 +496,8 @@ def test_the_api_converts_and_refuses_with_the_same_messages():
     stored = w.stores["alice"].read()["listings"][0]["outside"][0]
     assert (stored["value"], stored["currency"], stored["year"]) == ("33.5M", "EUR", "2024")
     assert w.stores["bob"].read()["listings"] == []
-    status, body, _ = w.post(f"/api/listings/{lid}/outside", {"figures": [eur(year=1999, url=CH + "/x")]})
-    assert status == 400 and "no EUR exchange rate for 1999" in body["error"]
+    status, body, _ = w.post(f"/api/listings/{lid}/outside", {"figures": [eur(year=2018, as_of="2018", url=CH + "/x")]})
+    assert status == 400 and "no EUR exchange rate for 2018" in body["error"]  # no rate in any config
     status, body, _ = w.post(f"/api/listings/{lid}/outside", {"figures": [eur(quote="Revenue £33.5M", url=CH + "/y")]})
     assert status == 400 and "but the currency is EUR" in body["error"]
 
@@ -514,3 +514,192 @@ def test_the_connector_tool_takes_currency_and_year(tmp_path):
     assert "currency" in text and "year" in text and "Never convert it yourself" in text
     schema = json.dumps(tools["save_outside_figures"].input_schema)
     assert "figures" in schema
+
+
+# --- review fixes: dollar markers, foreign formats, counted kind, year vs as_of, precision, rate text ---
+
+def cur(code, value, quote, year=2024, as_of="2024", **kw) -> dict:
+    return fig(value=value, quote=quote, currency=code, year=year, as_of=as_of, **kw)
+
+
+@pytest.mark.parametrize("code", ["EUR", "JPY", "GBP", "AED"])  # JPY has no rate: the marker is caught first
+@pytest.mark.parametrize("quote", ["Revenue $33.5M", "Revenue US$33.5M", "Revenue USD 33.5M"])
+def test_a_dollar_amount_in_the_quote_is_refused_for_a_figure_in_another_currency(code, quote):
+    a = actions()
+    lid = add(a)
+    refused(a, lid, cur(code, "33.5M", quote), f'but the currency is {code}')
+
+
+def test_a_dollar_sign_on_the_value_or_in_the_note_is_refused_too():
+    a = actions()
+    lid = add(a)
+    refused(a, lid, cur("EUR", "$33.5M", "Revenue 33.5M"), 'shows "\\$" but the currency is EUR')
+    refused(a, lid, cur("EUR", "33.5M", "Revenue €33.5M", kind="derived", note="€33.5M, i.e. $36M"),
+            'but the currency is EUR')
+
+
+def test_a_bare_dollar_sign_is_fine_for_a_dollar_currency_but_us_dollar_marks_are_not():
+    a = actions()
+    lid = add(a)
+    saved(a, lid, cur("CAD", "$4M", "Revenue $4M"))  # a bare $ can be Canadian dollars
+    assert one(a).listing.revenue == pytest.approx(4_000_000 / 1.25)
+    assert a.store.read()["listings"][0]["outside"][0]["value"] == "4M"  # the $ is cleaned off
+    refused(a, lid, cur("CAD", "4M", "Revenue US$4M", url=CH + "/u"), 'shows "US\\$" but the currency is CAD')
+    refused(a, lid, cur("CAD", "4M", "Revenue USD 4M", url=CH + "/v"), 'shows "USD" but the currency is CAD')
+
+
+def test_dollar_figures_with_no_currency_are_untouched_by_the_dollar_check():
+    a = actions()
+    lid = add(a)
+    saved(a, lid, fig(value="$1.5M", quote="Revenue US$1.5M"))
+    assert one(a).listing.revenue == 1_500_000
+
+
+@pytest.mark.parametrize("code,value,quote", [
+    ("EUR", "33,5M", "Revenue €33,5M"),
+    ("EUR", "1,50", "Revenue 1,50 EUR"),
+    ("EUR", "1,234,56", "Revenue €1,234,56"),
+    ("EUR", "2,5", "Revenue 2,5 Mrd. €"),
+    ("EUR", "33.5M", "Revenue €33.5M, up 3,5% on last year"),  # any such number in the text is refused
+])
+def test_a_comma_that_is_not_a_thousands_separator_is_refused_for_another_currency(code, value, quote):
+    a = actions()
+    lid = add(a)
+    refused(a, lid, cur(code, value, quote), "not a thousands separator.*own digits with k, M or B")
+
+
+@pytest.mark.parametrize("code,value,quote", [
+    ("INR", "4", "Revenue Rs 4 crore"), ("INR", "4", "Revenue Rs 4 cr"), ("INR", "2", "Revenue Rs 2 lakh"),
+    ("INR", "2", "Revenue Rs 2 lac"), ("EUR", "5", "Revenue 5 Mio €"), ("EUR", "5", "Revenue 5 Mio. EUR"),
+    ("EUR", "2.5", "Revenue 2.5 Mrd. €"), ("EUR", "2.5", "Revenue 2.5 Mrd EUR"), ("EUR", "5", "Revenue 5 Mn EUR"),
+    ("EUR", "3", "Revenue 3 bn EUR"), ("GBP", "3", "Revenue £3 bn"), ("EUR", "3", "Revenue 3 Mln EUR"),
+    ("SEK", "120", "Revenue 120 MSEK"), ("SEK", "500", "Revenue TSEK 500"), ("EUR", "500", "Revenue 500 TEUR"),
+    ("EUR", "33", "Revenue 33 MEUR"), ("EUR", "5", "Revenue 5 kEUR"), ("EUR", "5", "Revenue 5 Millionen EUR"),
+    ("EUR", "5", "Revenue 5 millones de euros"),
+])
+def test_a_scale_equanta_does_not_read_is_refused_for_another_currency(code, value, quote):
+    a = actions()
+    lid = add(a)
+    refused(a, lid, cur(code, value, quote), "cannot read the scale.*own digits with k, M or B")
+
+
+def test_the_format_help_says_what_to_write_and_never_guesses():
+    a = actions()
+    lid = add(a)
+    with pytest.raises(ActionError) as err:
+        a.save_outside_figures(lid, [cur("EUR", "33,5M", "Revenue €33,5M")])
+    assert "e.g. 33.5M" in str(err.value) and "never guesses a conversion" in str(err.value)
+    assert not a.store.read()["listings"][0].get("outside")
+
+
+@pytest.mark.parametrize("quote,value", [
+    ("Revenue €33.5M", "33.5M"), ("Revenue €1,500,000", "1,500,000"), ("Revenue 33.5 million euros", "33.5 million"),
+    ("Revenue EUR 2,000k", "2,000k"), ("Revenue €2B", "2B"), ("Revenue 5 million EUR in the Mall", "5 million"),
+])
+def test_plain_digits_with_k_m_or_b_and_thousands_commas_still_convert(quote, value):
+    a = actions()
+    lid = add(a)
+    saved(a, lid, cur("EUR", value, quote))
+    assert one(a).listing.revenue is not None
+
+
+def test_the_format_checks_apply_only_to_figures_in_another_currency():
+    a = actions()
+    lid = add(a)
+    # US dollar figures behave as before: no scale-word or comma refusal, the amount check decides
+    refused(a, lid, fig(value="2.5", quote="Revenue $2,5 Mrd"), "does not appear in the quote|not a value")
+
+
+def test_a_converted_estimate_benchmark_or_old_figure_says_what_it_really_counts_as():
+    from equanta.page import render_page
+    cases = [
+        (dict(kind="reported"), "Counted as derived."),
+        (dict(kind="estimate", title="ZoomInfo"), "Counted as estimate."),
+        (dict(kind="benchmark", title="Trade body"), "Counted as benchmark."),
+        (dict(kind="reported", as_of="2022", year=2022), "Counted as estimate because it is an old figure."),
+        (dict(kind="estimate", as_of="2022", year=2022, title="ZoomInfo"),
+         "Counted as benchmark because it is an old figure."),
+    ]
+    for over, sentence in cases:
+        a = actions()
+        lid = add(a)
+        saved(a, lid, eur(url=CH, **over))
+        page, _ = _html(a, "Harbor HVAC")
+        wrong = "Counted as derived." if sentence != "Counted as derived." else "Counted as estimate."
+        for where, text in (("memo", a.get_memo(lid)), ("listing page", page),
+                            ("standalone page", render_page(a.results(), SPEC, today=TODAY))):
+            assert sentence in text, (where, over)
+            assert wrong not in text, (where, over)
+
+
+@pytest.mark.parametrize("year,as_of,ok", [
+    (2024, "2024", True), (2023, "2024", True), (2024, "2024-03-31", True), (2023, "2024-03-31", True),
+    (2022, "2024", False), (2025, "2024", False), (2022, "2024-03-31", False), (2025, "2024-03-31", False),
+])
+def test_the_year_must_be_the_as_of_year_or_the_one_before(year, as_of, ok):
+    a = actions()
+    lid = add(a)
+    figure = cur("EUR", "33.5M", "Revenue €33.5M", year=year, as_of=as_of)
+    if ok:
+        saved(a, lid, figure)
+    else:
+        refused(a, lid, figure, f"year {year} does not fit as_of {as_of}.*as_of year \\(2024\\) or the year before")
+
+
+def test_a_peg_obeys_the_same_year_rule_and_must_be_a_real_year():
+    a = actions()
+    lid = add(a)
+    saved(a, lid, cur("AED", "120m", "Revenue AED 120m", year=2024))  # a peg needs no listed year ...
+    saved(a, lid, cur("AED", "120m", "Revenue AED 120m", year=2023, url=CH + "/p"))
+    refused(a, lid, cur("AED", "120m", "Revenue AED 120m", year=2019, url=CH + "/q"), "does not fit as_of 2024")
+    refused(a, lid, cur("AED", "120m", "Revenue AED 120m", year=2025, url=CH + "/r"), "does not fit as_of 2024")
+    refused(a, lid, cur("AED", "120m", "Revenue AED 120m", year=1799, as_of="1800", url=CH + "/s"), "not before 1800")
+
+
+def test_the_converted_amount_keeps_full_precision_until_it_is_shown():
+    from equanta.ingest import to_number
+    a = actions()
+    lid = add(a)
+    saved(a, lid, eur(value="33.512345M", quote="Revenue €33.512345M"))
+    f = one(a).listing.outside_used["revenue"]
+    expected = to_number("33.512345M") * 1.0824
+    assert f.usd == expected and f.usd_value == repr(expected) and float(f.usd_value) == expected
+    assert one(a).listing.revenue == expected  # no 6-decimal rounding before the math
+    assert f.shown_value == f"${expected:,.0f}"  # only the display is rounded
+
+
+def test_a_rate_shows_as_config_writes_it_with_its_trailing_zero():
+    a = actions()
+    lid = add(a)
+    saved(a, lid, eur(year=2023))  # config writes 2023 = 1.10
+    assert "at 1.10 USD/EUR" in one(a).listing.outside_used["revenue"].chip
+
+
+def test_a_shipped_style_rate_with_four_decimals_shows_all_four(tmp_path):
+    from conftest import ROOT
+    from equanta.config import load_config
+    text = (ROOT / "tests" / "spec_config.toml").read_text(encoding="utf-8")
+    assert "2024 = 1.0824" in text
+    path = tmp_path / "c.toml"
+    path.write_text(text.replace("2024 = 1.0824", "2024 = 1.0820"), encoding="utf-8")
+    cfg = load_config(path)
+    a = actions(cfg)
+    lid = add(a)
+    saved(a, lid, eur())
+    f = one(a).listing.outside_used["revenue"]
+    assert "at 1.0820 USD/EUR" in f.chip and f.usd == pytest.approx(33_500_000 * 1.082)
+
+
+def test_pegs_show_as_written_and_a_peg_with_no_source_says_assumption():
+    a = actions()
+    lid = add(a)
+    saved(a, lid, cur("AED", "120m", "Revenue AED 120m"))
+    saved(a, lid, cur("QAR", "9m", "Revenue QR 9m", url=CH + "/q", kind="estimate", title="ZoomInfo"))
+    chips = [f.chip for f in one(a).listing.outside]
+    assert any("at 3.6725 AED/USD (AED peg (Test peg bank))" in c for c in chips)
+    assert any("at 3.64 QAR/USD (QAR peg (assumption))" in c for c in chips)
+
+
+def test_a_plain_python_number_still_shows_as_python_prints_it():
+    from equanta.config import rate_text
+    assert rate_text(1.082) == "1.082" and rate_text(4) == "4"

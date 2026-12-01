@@ -317,7 +317,7 @@ def _outside(r: ScoreResult, cfg: Config) -> str:
         link = _link(f.source_url, f.source_title) if safe_url(f.source_url) else ""
         note = f'<p class="small muted">Arithmetic: {e(f.note)}</p>' if f.note else ""
         if f.converted:
-            note = f'<p class="small muted">Converted by Equanta, not by the source: {e(f.fx_note)}. Counted as derived.</p>' + note
+            note = f'<p class="small muted">Converted by Equanta, not by the source: {e(f.fx_note)}. {e(f.counted_sentence)}</p>' + note
         items.append(f'<div class="find"><div class="find__head"><span class="chip chip--src">{e(outside_label(f.field))}: {e(f.shown_value)}</span>'
                      f'<span class="chip chip--data">{e(OUTSIDE_MARK)} {e(f.chip)}</span></div>'
                      f'<p><q>{e(f.quote)}</q></p>{note}<p class="small muted">As of {e(f.as_of)}. {e(use)}</p>'

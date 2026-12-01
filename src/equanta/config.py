@@ -127,6 +127,20 @@ class DossierLimits:
     url_max_chars: int  # one source link
 
 
+class Written(float):
+    """A decimal that remembers how config.toml wrote it, so a rate shows as 1.0820, not 1.082."""
+
+    def __new__(cls, text: str):
+        obj = super().__new__(cls, text)
+        obj.text = text
+        return obj
+
+
+def rate_text(rate) -> str:
+    """A rate as config writes it; a number built some other way is shown as Python prints it."""
+    return getattr(rate, "text", None) or repr(rate)
+
+
 FX_QUOTES = ("usd_per_unit", "per_usd")  # which way the source prints a currency's rate
 
 
@@ -567,7 +581,7 @@ YEAR_KEY = re.compile(r"[0-9]{4}")
 def _fx_rate(where: str, v) -> float:
     if not _is_number(v) or not math.isfinite(v) or v <= 0:
         raise ConfigError(f"{where} must be a number above 0")
-    return float(v)
+    return v if isinstance(v, Written) else float(v)
 
 
 def _fx(data: dict) -> FxSettings:
@@ -862,7 +876,7 @@ def load_config(path: str | Path) -> Config:
     path = Path(path)
     try:
         with path.open("rb") as f:
-            data = tomllib.load(f)
+            data = tomllib.load(f, parse_float=Written)
     except FileNotFoundError:
         raise ConfigError(f"config file not found: {path}") from None
     except tomllib.TOMLDecodeError as e:

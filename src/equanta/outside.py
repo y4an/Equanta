@@ -12,7 +12,7 @@ import re
 from dataclasses import replace
 from urllib.parse import urlsplit
 
-from .config import Config, FxSettings, OutsideSettings, Sanity
+from .config import Config, FxSettings, OutsideSettings, Sanity, rate_text
 from .evidence import AMOUNT, MAX_QUOTE, _candidates, _same, check_quotes
 from .ingest import parse_row, to_number
 from .models import FIELD_NAMES, KINDS, OLD_FIGURE, OUTSIDE_FIELDS, Listing, OutsideFigure
@@ -53,6 +53,23 @@ MARGIN_WORDS = re.compile(r"\b(?:benchmark\w*|industry|averag\w*|typical\w*|medi
                           re.IGNORECASE)
 
 HOME = "USD"  # figures are scored in US dollars
+# "$" and "US$" are markers too: a figure stated in euros must not sit beside a dollar amount
+# (a bare "$" can be US dollars or another dollar currency; "US$" and "USD" are US dollars only)
+DOLLAR = re.compile(r"(?<![A-Za-z])US\$|\bUSD\b|(?<![A-Za-z])\$")
+DOLLAR_CODES = frozenset("USD CAD AUD NZD SGD HKD".split())
+# Equanta reads plain digits with k, M or B only. For another currency these are refused, never guessed:
+# a comma that is not a thousands separator ("33,5M"), a scale word it does not read ("4 crore",
+# "2,5 Mrd", "5 Mio"), and a scale letter glued to a code ("MEUR", "TSEK")
+DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)(?!\d{3}(?!\d))")
+SCALE_WORD = re.compile(
+    r"(?<![A-Za-z])\d[\d.,]*\s?(?i:mio|mrd|mdr|mld|mia|mn|mln|bn|bln|tn|tsd|crores?|cr|lakhs?|lacs?|millionen|"
+    r"millones|milliarden|milliards?|miljoner|miljarder|miljard|tusen|trillions?)\.?(?![A-Za-z])")
+GLUED_SCALE = re.compile(
+    r"(?<![A-Za-z])[TMKBtmkb](?:EUR|GBP|CHF|CAD|AUD|NZD|AED|SAR|INR|JPY|CNY|RMB|HKD|SGD|SEK|NOK|DKK|PLN|CZK|HUF"
+    r"|MXN|BRL|ZAR|KRW|TRY|RUB|ILS|THB|IDR|MYR|PHP|TWD|NGN|EGP|QAR|KWD|BHD|OMR|USD)\b")
+FORMAT_HELP = ("Write the amount in the source's own digits with k, M or B, e.g. 33.5M or 1,500,000, "
+               "and quote the line that shows it. If the source writes it another way, leave the figure out. "
+               "Equanta never guesses a conversion.")
 CODE = re.compile(r"[A-Z]{3}")
 YEAR = re.compile(r"[0-9]{4}")
 # what each marker can mean (a marker such as "kr" or "Rs" is shared by several currencies)
@@ -127,7 +144,7 @@ def _strip_markers(value: str) -> str:
     """The amount without its currency marker, e.g. "€33.5M" -> "33.5M"; "12m Fr" keeps its "m"."""
     def keep(m: re.Match) -> str:
         return m.group(0)[: m.start("after") - m.start(0)] if m.group("after") else ""
-    return " ".join(CURRENCY.sub(keep, value).split())
+    return " ".join(DOLLAR.sub("", CURRENCY.sub(keep, value)).split())
 
 
 class Rate:
@@ -148,11 +165,12 @@ class Rate:
             self.problem = f"Equanta has no {code} exchange rate for {year} in its settings (fx.rates.{code}). Years it has: {years}."
             return
         self.usd_per_unit = cur.usd_per_unit(quoted)
-        self.text = f"{quoted} USD/{code}" if cur.quote == "usd_per_unit" else f"{quoted} {code}/USD"
+        written = rate_text(quoted)  # as config writes it, e.g. 1.0820
+        self.text = f"{written} USD/{code}" if cur.quote == "usd_per_unit" else f"{written} {code}/USD"
         if cur.peg is None:
             self.source = f"{cur.source} {year} average"
         else:
-            self.source = f"{code} peg ({cur.source})" if cur.source else f"{code} peg"
+            self.source = f"{code} peg ({cur.source or 'assumption'})"
 
 
 SYMBOLS = {"EUR": "€", "GBP": "£"}  # other currencies are shown with their code, e.g. "AED 120M"
@@ -162,7 +180,19 @@ def original_amount(code: str, value: str) -> str:
     return f"{SYMBOLS[code]}{value}" if code in SYMBOLS else f"{code} {value}"
 
 
-def _currency_of(f: dict, field: str, value: str, quote: str, note: str, cfg: Config) -> tuple[str, str, str]:
+def _check_format(field: str, text: str) -> None:
+    """Refuse the number formats of other countries that Equanta would misread."""
+    for m in re.finditer(r"\d[\d.,]*\d|\d", text):
+        if DECIMAL_COMMA.search(m.group(0)):
+            raise PortfolioError(f"{field}: \"{text[m.start():m.end() + 3].strip()}\" has a comma that is not a "
+                                 f"thousands separator, so Equanta cannot read it safely. {FORMAT_HELP}")
+    m = SCALE_WORD.search(text) or GLUED_SCALE.search(text)
+    if m:
+        raise PortfolioError(f"{field}: Equanta cannot read the scale in \"{m.group(0).strip()}\". {FORMAT_HELP}")
+
+
+def _currency_of(f: dict, field: str, value: str, quote: str, note: str, as_of: str,
+                 cfg: Config) -> tuple[str, str, str]:
     """(code, year, value without its marker) for a figure, or ("", "", value) for US dollars.
     Refuses a marker that is not the stated currency, and a currency or year Equanta has no rate for."""
     code = _text(f, "currency", "currency").upper()
@@ -187,11 +217,22 @@ def _currency_of(f: dict, field: str, value: str, quote: str, note: str, cfg: Co
         if code not in codes:
             raise PortfolioError(f"{field}: the quote shows \"{marker.strip()}\" but the currency is {code}. "
                                  "State the currency the source uses.")
+    for m in DOLLAR.finditer(" ".join((value, quote, note))):
+        if code not in (DOLLAR_CODES if m.group(0) == "$" else {HOME}):
+            raise PortfolioError(f"{field}: the quote shows \"{m.group(0)}\" but the currency is {code}. A dollar "
+                                 f"amount is not a {code} amount. Quote the line that shows the {code} figure, or "
+                                 "leave currency and year out if the figure is in US dollars.")
+    _check_format(field, " ".join((value, quote, note)))
     if not year:
         raise PortfolioError(f"{field}: a {code} figure needs a year (the calendar year it refers to) so Equanta "
                              "can pick that year's average rate.")
     if not YEAR.fullmatch(year):
         raise PortfolioError(f"{field}: year must be four digits, e.g. 2024.")
+    year_n, as_of_year = int(year), int(as_of[:4])
+    if year_n < cfg.sanity.min_established_year or year_n not in (as_of_year, as_of_year - 1):
+        raise PortfolioError(f"{field}: year {year} does not fit as_of {as_of}. The year must be the as_of year "
+                             f"({as_of_year}) or the year before it ({as_of_year - 1}, for a fiscal year that ended "
+                             f"early in {as_of_year}), and not before {cfg.sanity.min_established_year}.")
     rate = Rate(code, year, cfg.outside.fx)
     if rate.problem:
         raise PortfolioError(f"{field}: {rate.problem}")
@@ -283,7 +324,7 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
                              f"YYYY-MM-DD, not in the future and not before {cfg.sanity.min_established_year}.")
     if _personal(value, quote, note, title, url):
         raise PortfolioError(f"{field}: " + PERSONAL)
-    code, year, value = _currency_of(f, field, value, quote, note, cfg)
+    code, year, value = _currency_of(f, field, value, quote, note, as_of, cfg)
     # the value must be in its quote, the same check listings use. A derived figure is worked out
     # from reported ones, so its result may sit in the note instead.
     problems = check_quotes({field: value}, {field: quote})
@@ -390,7 +431,7 @@ def _read(f: dict, today: str, o: OutsideSettings) -> OutsideFigure:
               "rate_text": rate.text, "rate_source": rate.source, "fx_problem": rate.problem}
         if not rate.problem and amount is not None:
             usd = amount * rate.usd_per_unit  # full precision; only the display is rounded
-            fx.update(usd=usd, usd_value=format(usd, "f"))
+            fx.update(usd=usd, usd_value=repr(usd))
     return OutsideFigure(
         f["field"], f["value"], kind, counted_kind(kind, stale), stale, f["quote"],
         f["source_url"], f["source_title"], f["as_of"], f.get("added", ""), f.get("note", ""), **fx)

@@ -154,6 +154,12 @@ class OutsideFigure:
         return f"converted from {self.amount} at {self.rate_text} ({self.rate_source})"
 
     @property
+    def counted_sentence(self) -> str:
+        """e.g. "Counted as derived." or "Counted as estimate because it is an old figure." (the real counted kind)"""
+        old = f" because it is an {OLD_FIGURE}" if self.stale and self.eff_kind != self.kind else ""
+        return f"Counted as {self.eff_kind}{old}."
+
+    @property
     def target(self) -> str:
         """The listing field it fills (an established year gives years in business)."""
         return "years_in_business" if self.field == "established_year" else self.field

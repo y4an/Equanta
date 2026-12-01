@@ -157,6 +157,7 @@ url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filin
 [fx.rates.EUR]
 quote = "usd_per_unit"
 source = "Test source"
+2022 = 1.05
 2023 = 1.10
 2024 = 1.0824
 
@@ -174,6 +175,11 @@ source = "Test source"
 quote = "per_usd"
 source = "Test peg bank"
 peg = 3.6725
+
+[fx.rates.QAR]
+quote = "per_usd"
+source = ""               # a peg with no source named
+peg = 3.64
 
 [outside]                 # real figures found outside the listing (filings, registries,
                           # press, databases) that fill its blanks and count in its score,
