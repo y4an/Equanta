@@ -40,7 +40,7 @@ def test_memo_shows_bad_inputs_and_na_reasons():
     assert '| sde | "n/a" | ⚠ not a number |' in text
     assert "| reason_for_sale | (blank) | ⚠ missing |" in text
     assert "n/a: missing sde" in text
-    assert "- Data: sde not a number" in text
+    assert "- Data: SDE not a number" in text
 
 
 def test_capped_memo_shows_both_totals():
