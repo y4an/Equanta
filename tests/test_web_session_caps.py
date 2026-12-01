@@ -335,6 +335,32 @@ def test_public_pages_do_not_break_when_a_signin_has_ended():
     assert "eq_at" not in b.jar  # cleared on the way
 
 
+# --- the privacy page words the limits ---
+
+def test_the_privacy_page_gets_the_limits_from_the_config():
+    env, _ = make()
+    body = env.browser().get("/privacy").body
+    assert "limits=30 days after you sign in if you keep it, 7 days without a visit, or 24 hours if you do not" in body
+    cfg = replace(DEFAULT, site=replace(SITE, cookie_max_age_seconds=3 * DAY, signin_idle_seconds=2 * DAY,
+                                         signin_session_cap_seconds=6 * 3600))
+    body = Env(cfg=cfg).browser().get("/privacy").body
+    assert "limits=3 days after you sign in if you keep it, 2 days without a visit, or 6 hours if you do not" in body
+
+
+def test_the_privacy_page_says_what_eq_ses_holds():
+    import html
+    import re
+    from equanta.web.views import privacy
+    doc = privacy.render(nonce="n" * 16, contact="", limits="30 days after you sign in if you keep it")
+    t = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", doc)))
+    assert ('eq_ses holds your "Keep me signed in" choice and the times you signed in and last visited, '
+            "signed so they can't be changed. The site uses it to end sign-ins after the limits "
+            "(30 days after you sign in if you keep it).") in t
+    # with no limits given, the sentence still stands and no empty brackets show
+    t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", privacy.render(nonce="n" * 16, contact="")))
+    assert "limits ()" not in t
+
+
 # --- the numbers are validated ---
 
 def base():

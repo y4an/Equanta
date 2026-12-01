@@ -87,8 +87,8 @@ def _marketing(*, csrf, nonce, state="", error=""):
     return _page("marketing", nonce, csrf, "", f"<p>state={state}</p><p class='error'>{error}</p>")
 
 
-def _privacy(*, nonce, contact):
-    return _page("privacy", nonce, "", "", f"<p>contact={contact}</p>")
+def _privacy(*, nonce, contact, limits=""):
+    return _page("privacy", nonce, "", "", f"<p>contact={contact}</p><p>limits={limits}</p>")
 
 
 def fake_views(**over):

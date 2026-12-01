@@ -219,7 +219,7 @@ def test_the_site_passes_nothing_when_analytics_is_off():
         seen.append("home")
         return "<html></html>"
 
-    def privacy_view(*, nonce, contact):
+    def privacy_view(*, nonce, contact, limits=""):
         seen.append("privacy")
         return "<html></html>"
 

@@ -581,6 +581,13 @@ class _Site:
             return None
         return max(1, int(self.cfg.site.cookie_max_age_seconds - (now - start)))
 
+    def _limits_words(self) -> str:
+        """The sign-in limits in plain words, for the privacy page."""
+        site = self.cfg.site
+        return (f"{_span(site.cookie_max_age_seconds)} after you sign in if you keep it, "
+                f"{_span(site.signin_idle_seconds)} without a visit, "
+                f"or {_span(site.signin_session_cap_seconds)} if you do not")
+
     def ended_text(self, code: str) -> str:
         """The plain words for a sign-in that ended, from a fixed word only."""
         site = self.cfg.site
@@ -1015,7 +1022,8 @@ class _Site:
                 self.session(req)
         except (AuthError, _Stop):  # the policy page is never refused: sign-in down, or an account no longer allowed
             pass  # (the refusal page is dropped; the stale cookies are already cleared)
-        page = self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email, **self._analytics())
+        page = self.views.privacy.render(nonce=req.nonce, contact=self.cfg.site.contact_email,
+                                         limits=self._limits_words(), **self._analytics())
         out = self.html(seo.decorate(page, self.cfg.site.base_url, "/privacy"))
         out.headers.append(("Vary", "Cookie"))
         return out

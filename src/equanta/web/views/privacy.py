@@ -43,8 +43,9 @@ def _statistics(nonce: str) -> str:
       """
 
 
-def render(*, nonce: str, contact: str, analytics: str = "") -> str:
+def render(*, nonce: str, contact: str, analytics: str = "", limits: str = "") -> str:
     removal = _removal(contact)
+    limits_text = f" ({e(limits)})" if limits else ""  # the limits come from the site's settings, worded by the caller
     # with analytics on, the cookie sentences claim only what Equanta's own code does
     cookie_claim = ("The unsubscribe page sets no cookies. This page sets no cookies of its own. "
                     "We set no advertising cookies." if analytics
@@ -65,7 +66,7 @@ def render(*, nonce: str, contact: str, analytics: str = "") -> str:
       <p>Most pages on this site that have a form, and its short error pages, set one cookie, called __Host-eq_csrf. It checks that a form was sent from this site. It holds a random value and no personal data, and it lasts 30 days.</p>
       <p>{cookie_claim} On the live site every cookie name starts with __Host-. The private site sets a few more:</p>
       <ul>
-        <li>Signing in sets eq_at and eq_rt, which keep you signed in, and eq_ses, which remembers your "Keep me signed in" choice.</li>
+        <li>Signing in sets eq_at and eq_rt, which keep you signed in, and eq_ses. eq_ses holds your "Keep me signed in" choice and the times you signed in and last visited, signed so they can't be changed. The site uses it to end sign-ins after the limits{limits_text}.</li>
         <li>Google sign-in briefly adds eq_pkce and eq_pkeep while you are away at Google.</li>
         <li>If you open a private page while signed out, eq_next keeps that page's address for a few minutes so signing in can take you back to it, and is deleted once used.</li>
       </ul>

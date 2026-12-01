@@ -38,7 +38,7 @@ def _marketing(*, csrf, nonce, state="", error=""):
             f'<input type="hidden" name="csrf" value="{csrf}"></main></body></html>')
 
 
-def _privacy(*, nonce, contact):
+def _privacy(*, nonce, contact, limits=""):
     SEEN.append({"nonce": nonce, "contact": contact})
     return f'<!doctype html><html><body><script nonce="{nonce}">1</script><h1>privacy</h1><p>{contact}</p></body></html>'
 
