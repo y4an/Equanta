@@ -240,7 +240,7 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
 .hero .access__line { text-align: center; }
 .on-blue .access__line { color: #fff; }
 .hero__demo { font-size: 15px; text-align: center; }
-.hero__demo-note { color: var(--g700); font-size: 14px; }
+.hero__demo-note { display: block; color: var(--g700); font-size: 14px; }   /* its own line, so a wrapped note never overlaps the link */
 /* a longer headline (hero B) is set a size smaller, so it holds three lines or fewer */
 .hero--long h1 { font-size: clamp(32px, 2.4vw + 21px, 56px); max-width: 22em; }
 /* wide: the sample link sits beside the field (a narrower screen stacks field and button, so it goes under the note) */
