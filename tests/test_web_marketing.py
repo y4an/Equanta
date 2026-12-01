@@ -326,10 +326,10 @@ def test_plumbing_figures_match_the_pipeline(results, home):
     assert f"{m.sde_cushion:.0%}" == "10%"
     assert f"{m.annual_rate:.2%}" == "10.00%"
     assert f"${r.listing.sde - m.breakeven_sde:,.0f}" == "$16,639"
-    assert whole(r.total) == "79"
+    assert whole(r.total) == "71"
     full = sum(p.points for p in factor_parts(r.listing, r.total, DEFAULT))
-    assert whole(full) == "61"
-    for figure in ("$72,000", "$88,000", "$57,089", "1.54", "$143,361", "10%", "10.00%", "$16,639", "On paper 79", "Full picture 61"):
+    assert whole(full) == "57"
+    for figure in ("$72,000", "$88,000", "$57,089", "1.54", "$143,361", "10%", "10.00%", "$16,639", "On paper 71", "Full picture 57"):
         assert figure in shown, figure
 
 
@@ -523,13 +523,13 @@ def test_the_score_section_shows_the_formulas(home):
 def test_scores_on_the_marketing_page_are_whole_numbers(results, home):
     r = results["Sample Co B - Residential Plumbing"]
     full = sum(p.points for p in factor_parts(r.listing, r.total, DEFAULT))
-    assert (whole(full), whole(r.total)) == ("61", "79")
+    assert (whole(full), whole(r.total)) == ("57", "71")
     t = text(home)
-    assert "Full picture 61, On paper 79" in home and "Why this score 61 and 79" in t
-    for decimal_score in ("61.1", "78.7", "56.6", "47.1", "45.0", "50.0", "90.0", "40.8"):
-        assert decimal_score not in t, decimal_score
+    assert "Full picture 57, On paper 71" in home and "Why this score 57 and 71" in t
+    for decimal_score in ("57.3", "71.2", "56.6", "47.1", "45.0", "50.0", "90.0", "40.8"):
+        assert not re.search(r"(?<![\d.])" + re.escape(decimal_score) + r"(?!\d)", t), decimal_score  # 57.34 in the table is not the 57.3 headline
     # each ranked row in the hero window is its pipeline score, rounded half up
-    for name in ("Sample Co C - Commercial Cleaning", "Sample Co A - HVAC Service", "Sample Co F - Landscaping",
+    for name in ("Sample Co C - Commercial Cleaning", "Sample Co A - HVAC Service", "Sample Co E - Online Pet Supplies",
                  "Sample Co G - Gift Shop"):
         res = results[name]
         shown = whole(sum(p.points for p in factor_parts(res.listing, res.total, DEFAULT)))
@@ -544,9 +544,11 @@ def test_table_points_are_the_pipeline_rounded_and_still_add_up(results, home):
     assert [(c[1], c[2]) for c in cells[:5]] == paper
     assert sum(int(p) for _, p in paper) == int(whole(r.total))  # rounded points still add to the rounded total
     fparts = factor_parts(r.listing, r.total, DEFAULT)
-    full = [(whole(p.score), whole(p.points)) for p in fparts]
+    # the Full picture table shows points to two decimals so the rows add up to the total exactly
+    full = [(whole(p.score), f"{p.points:.2f}") for p in fparts]
     assert [(c[1], c[2]) for c in cells[6:12]] == full
-    assert sum(int(p) for _, p in full) == int(whole(sum(p.points for p in fparts)))
+    assert sum(Decimal(p) for _, p in full) == Decimal(f"{sum(p.points for p in fparts):.2f}")
+    assert f"<td>{sum(p.points for p in fparts):.2f}</td></tr></tfoot>" in section(home, "math")
 
 
 def test_copy_numbers_come_from_the_settings():

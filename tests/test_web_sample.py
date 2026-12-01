@@ -13,6 +13,7 @@ from equanta.ingest import parse_row, read_listings
 from equanta.report import DISCLAIMER, money, ratio
 from equanta.scoring import factor_parts, score_listing
 from equanta.stress import stress_sentence
+from equanta.verdict import verdict
 from equanta.web.site import _RealViews
 from equanta.web.views import sample
 from equanta.web.views.marketing import FORM_NOTE
@@ -140,15 +141,19 @@ def test_the_result_is_the_real_pipeline(built):
 
 
 def test_headline_scores_match_the_marketing_page_and_on_paper_is_first(built, shown, site):
-    assert (sample.whole(built.full_total), sample.whole(built.result.total)) == ("61", "79")
+    assert (sample.whole(built.full_total), sample.whole(built.result.total)) == ("57", "71")
     home = site.browser().get("/").body
-    assert "Full picture 61, On paper 79" in home  # the hero this page is linked from
+    assert "Full picture 57, On paper 71" in home  # the hero this page is linked from
     assert f"{sample.whole(built.full_total)} out of 100 Full picture" in shown
     assert f"{sample.whole(built.result.total)} out of 100 On paper" in shown
     assert shown.index("out of 100 On paper") < shown.index("out of 100 Full picture")
     for meaning in sample.SCORE_MEANS.values():
         assert meaning in shown  # a plain line says what each score is
-    assert "Verdict: Worth a call" in shown
+    label = verdict(built.result, DEFAULT).label  # the real verdict: 57 Full picture is Keep watching
+    assert label == "Keep watching" and f"Verdict: {label}" in shown
+    for hero in ('class="ui-verdict">Keep watching<', 'class="popup__verdict">Keep watching<',
+                 "Sample Co B - Residential Plumbing, Keep watching, Full picture"):
+        assert hero in home, hero  # the front page shows the same verdict
     assert "Your first read on whether it deserves a call." in shown
     assert "A screening label, not a recommendation." not in shown
 

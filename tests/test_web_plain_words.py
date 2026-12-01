@@ -186,6 +186,9 @@ def test_the_score_table_writes_the_price_multiple_like_the_rest_of_the_page(res
         assert not re.search(r"\d[x](?![a-z])", t), label
     t = text(listing.render(1, len(results), results[0], DEFAULT, TODAY, **KW))
     assert re.search(r"Price vs market\s*\d\.\d\d× \(", t) and re.search(r"100 at \d\.\d\d×, 0 at \d\.\d\d×", t)
+    # the glance line shows on a listing whose price part is strong or weak (the commercial cleaning row; plumbing's is middling now)
+    c = next(i for i, r in enumerate(results) if r.listing.name.endswith("Commercial Cleaning"))
+    t = text(listing.render(c + 1, len(results), results[c], DEFAULT, TODAY, **KW))
     assert re.search(r"Price is \d\.\d×", t)
 
 

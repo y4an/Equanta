@@ -267,12 +267,12 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
 .ui-line { position: relative; height: 72px; }
 .ui-line__rail { position: absolute; left: 0; right: 0; top: 26px; height: 6px; background: var(--g100); }
 .ui-line__rail i { position: absolute; inset: 0 auto 0 0; }
-.ui-line__paper { width: 78.7%; background: var(--g300); }
-.ui-line__full { width: 61.1%; background: var(--blue); }
+.ui-line__paper { width: 71.2%; background: var(--g300); }
+.ui-line__full { width: 57.3%; background: var(--blue); }
 .ui-line__pt { position: absolute; transform: translateX(-50%); font: 12px/1 var(--mono); white-space: nowrap; }
 .ui-line__pt b { font-weight: 600; }
-.ui-line__pt--full { left: 61.1%; top: 6px; color: var(--blue); }
-.ui-line__pt--paper { left: 78.7%; top: 40px; color: var(--g600); }
+.ui-line__pt--full { left: 57.3%; top: 6px; color: var(--blue); }
+.ui-line__pt--paper { left: 71.2%; top: 40px; color: var(--g600); }
 .ui-line__tk { position: absolute; top: 58px; font: 12px/1 var(--mono); color: var(--g600); }
 .ui-line__tk--0 { left: 0; } .ui-line__tk--50 { left: 50%; transform: translateX(-50%); } .ui-line__tk--100 { right: 0; }
 .ui-peek { margin-top: 20px; border: 1px solid var(--ink); border-radius: var(--r-lg); padding: 16px 20px; }

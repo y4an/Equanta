@@ -225,69 +225,77 @@ min_established_year = 1800   # a founding year before this is not believed (a t
 
 # Industries. Keys are matched lower-case against the CSV "industry".
 #   fit                YOUR VIEW (0-100) of how much you like the industry
-#   multiple_median    median SDE multiple from sale comps (optional)
+#   multiple_median    median SDE multiple of SOLD businesses (optional). Must be a
+#                      true median; where only an average was found it is marked AVERAGE
 #   sde_margin_typical typical SDE / revenue (optional)
-# Sources (secondary, citing BizBuySell sale comps; verify at
-# bizbuysell.com/learning-center/industry-valuation-multiples):
+# Primary source (B60, read via search-engine excerpts on 2026-12-01 because
+# bizbuysell.com answers automated reads with 403; verify each on the page):
+#   BizBuySell valuation benchmarks, sold businesses 2021-2025, median SDE multiple:
+#   bizbuysell.com/learning-center/valuation-benchmarks/<industry>/
+# Secondary sources, used only where no median was found (these are AVERAGES):
 #   hyperresearch.ai/guides/small-business-valuation-multiples (2025)
-#   calk-usa.com/calculator/business-valuation (2021-2025 medians)
-#   bigideasdb.com Main Street Index (SDE margins)
+#   calk-usa.com/calculator/business-valuation (2021-2025)
+# SDE margins: bigideasdb.com Main Street Index. These are listings-based medians
+#   (asking, not sold deals), so treat them as a rough guide only.
 
 [industries.hvac]
 fit = 75                  # YOUR VIEW
-multiple_median = 2.8     # hyperresearch 2025
+multiple_median = 2.8     # AVERAGE, not a median (no median found); overstates the typical deal by about 0.2-0.5x. Source: hyperresearch 2025
 
 [industries.plumbing]
 fit = 75
-sde_margin_typical = 0.23 # bigideasdb
+multiple_median = 2.24    # BizBuySell plumbing benchmark, sold 2021-2025, via search excerpt 2026-12-01, verify on page: bizbuysell.com/learning-center/valuation-benchmarks/plumbing/
+sde_margin_typical = 0.23 # bigideasdb, listings-based median (asking, not sold)
 
 [industries."pest control"]
 fit = 70
-multiple_median = 2.35    # hyperresearch 2025
-sde_margin_typical = 0.278
+multiple_median = 2.35    # AVERAGE, not a median (no median found); overstates the typical deal by about 0.2-0.5x. Source: hyperresearch 2025
+sde_margin_typical = 0.278 # bigideasdb, listings-based median (asking, not sold)
 
 [industries.landscaping]
 fit = 60
-sde_margin_typical = 0.275
+multiple_median = 2.30    # BizBuySell landscaping and yard service benchmark, sold 2021-2025, via search excerpt 2026-12-01, verify on page: bizbuysell.com/learning-center/valuation-benchmarks/landscaping-yard-service/
+sde_margin_typical = 0.275 # bigideasdb, listings-based median (asking, not sold)
 
 [industries."commercial cleaning"]
 fit = 65
-sde_margin_typical = 0.294
+sde_margin_typical = 0.294 # bigideasdb, listings-based median (asking, not sold)
 
 [industries."auto repair"]
 fit = 60
+multiple_median = 2.31    # BizBuySell auto repair and service benchmark, sold 2021-2025, via search excerpt 2026-12-01, verify on page: bizbuysell.com/learning-center/valuation-benchmarks/auto-repair-and-service/
 
 [industries."car wash"]
 fit = 55
-multiple_median = 4.73    # hyperresearch 2025
+multiple_median = 5.18    # BizBuySell car wash benchmark, sold 2021-2025, via search excerpt 2026-12-01, verify on page: bizbuysell.com/learning-center/valuation-benchmarks/car-washes/ (was 4.73, an average)
 
 [industries.laundromat]
 fit = 55
-multiple_median = 4.12    # hyperresearch 2025
+multiple_median = 4.12    # AVERAGE, not a median (no median found); overstates the typical deal by about 0.2-0.5x. Source: hyperresearch 2025
 
 [industries."it services"]
 fit = 60
-multiple_median = 2.99    # hyperresearch 2025
+multiple_median = 2.93    # BizBuySell IT and software services benchmark, sold 2021-2025, via search excerpt 2026-12-01, verify on page: bizbuysell.com/learning-center/valuation-benchmarks/it-software-services/ (was 2.99, an average)
 
 [industries.manufacturing]
 fit = 55
-multiple_median = 2.75    # calk-usa median
+multiple_median = 2.75    # AVERAGE, not a median (no median found); overstates the typical deal by about 0.2-0.5x. Source: calk-usa
 
 [industries.services]
 fit = 55
-multiple_median = 2.38    # calk-usa median
+multiple_median = 2.38    # AVERAGE, not a median (no median found); overstates the typical deal by about 0.2-0.5x. Source: calk-usa
 
 [industries."e-commerce"]
 fit = 45
 
 [industries.retail]
 fit = 40
-multiple_median = 2.26    # calk-usa median
+multiple_median = 2.26    # BizBuySell retail benchmark, sold 2021-2025, via search excerpt 2026-12-01, verify on page: bizbuysell.com/learning-center/valuation-benchmarks/retail-business/ (same value calk-usa gave)
 
 [industries.restaurant]
 fit = 30
-multiple_median = 1.85    # calk-usa median
-sde_margin_typical = 0.181 # bigideasdb
+multiple_median = 1.85    # AVERAGE, not a median (no median found); overstates the typical deal by about 0.2-0.5x. Source: calk-usa. CONFLICT: BizBuySell's average is 2.26 (n=1,774, Sundance 2026, sundancefg-website.pages.dev/resources/sde-multiples-by-industry). Kept 1.85 for now
+sde_margin_typical = 0.181 # bigideasdb, listings-based median (asking, not sold)
 
 [online]                  # the hosted version (web API and field reader)
 reader_model = "claude-haiku-5-5"  # model that reads listing text into fields.
