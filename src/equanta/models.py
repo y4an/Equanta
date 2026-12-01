@@ -1,5 +1,6 @@
 """Plain data types passed between steps."""
 
+import re
 from dataclasses import dataclass, field
 
 # Input columns, in CSV order. The last two are optional.
@@ -17,6 +18,33 @@ FIELDS = (
 REQUIRED_FIELDS = FIELDS[:-2]
 # The 8 fields completeness is counted over. established_year only feeds years_in_business.
 SCORED_FIELDS = FIELDS[:-1]
+
+# The fields' names as the pages show them (the "Numbers and quotes" table).
+FIELD_NAMES = {
+    "name": "Name", "asking_price": "Asking price", "revenue": "Revenue", "sde": "SDE",
+    "industry": "Industry", "years_in_business": "Years in business",
+    "reason_for_sale": "Reason for sale", "seller_financing_pct": "Seller financing",
+    "established_year": "Established year",
+}
+
+# the calculated numbers' names as the memo shows them (flags start with the raw name)
+METRIC_NAMES = {
+    "multiple": "Multiple", "price_to_revenue": "Price to revenue", "cash_flow_for_debt": "Cash flow for debt",
+    "loan": "Bank loan", "dscr": "DSCR", "cash_return": "Cash return",
+}
+
+_FIELD_WORD = re.compile(r"\b(" + "|".join(FIELDS) + r")\b")
+_METRIC_LEAD = re.compile(r"^(" + "|".join(METRIC_NAMES) + r"):")
+
+
+def friendly(text: str) -> str:
+    """A flag's text in plain words: field names (years_in_business -> years in business)
+    and a leading metric name (price_to_revenue: -> Price to revenue:). Display only."""
+    def plain(m: re.Match) -> str:
+        label = FIELD_NAMES[m.group(1)]
+        return label if label.isupper() else label.lower()  # SDE stays in capitals
+    text = _METRIC_LEAD.sub(lambda m: METRIC_NAMES[m.group(1)] + ":", text)
+    return _FIELD_WORD.sub(plain, text)
 
 PCT_PLACES = 2  # display only: most decimals shown for a percent
 
@@ -172,6 +200,11 @@ class ScoreResult:
             return list(self.red_flags)
         rest = [f for f in self.red_flags if f != self.margin_flag]
         return [self.cap_reason] + rest
+
+    @property
+    def shown_flags(self) -> list[str]:
+        # the same flags in plain words, for pages and memos; `flags` keeps the raw reasons
+        return [friendly(f) for f in self.flags]
 
     @property
     def has_data_issues(self) -> bool:

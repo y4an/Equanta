@@ -7,6 +7,7 @@ from .models import SCORED_FIELDS, Listing, Metrics, ScorePart, ScoreResult
 
 # On paper part names, as shown to people
 PRICE, CASH, DEBT = "Price vs market", "Cash return", "Debt safety"
+DATA_PREFIX = "Data:"  # starts a red flag about a field we could not read
 
 
 def _clamp(x: float) -> float:
@@ -216,7 +217,7 @@ def red_flags(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> li
         if issue.message == "missing" and issue.field in said:
             continue
         raw = f' ("{issue.raw}")' if issue.raw.strip() else ""
-        flags.append(f"Data: {issue.field} {issue.message}{raw}")
+        flags.append(f"{DATA_PREFIX} {issue.field} {issue.message}{raw}")
     return flags
 
 

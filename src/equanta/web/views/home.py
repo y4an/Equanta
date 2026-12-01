@@ -5,13 +5,11 @@ invented: with an empty portfolio the page says what to do next.
 """
 
 import datetime
-import re
-
 from ...changes import nice_date
 from ...config import Config
 from ...glance import glance
-from ...models import FIELDS, ScoreResult, pct_text
-from ...page import FIELD_NAMES, METRIC_NAMES, short_name
+from ...models import FIELD_NAMES, ScoreResult, friendly, pct_text
+from ...page import short_name
 from ...report import assumptions_line, dscr_text, money, ratio
 from ...verdict import CALL, MOVE, verdict
 from .common import (badge_chip, count_words, e, fill, flag_count, headline, is_active, listing_id,
@@ -125,22 +123,6 @@ def _rank_card(n: int, r: ScoreResult, cfg: Config) -> str:
         f'<div class="rank__bars"><div class="meter" role="img" aria-label="{label} {big:.1f} out of 100">'
         f'<i class="{fill(big)}"></i></div>{paper}</div></a>'
     )
-
-
-_FIELD_WORD = re.compile(r"\b(" + "|".join(FIELDS) + r")\b")
-
-
-_METRIC_LEAD = re.compile(r"^(" + "|".join(METRIC_NAMES) + r"):")
-
-
-def friendly(text: str) -> str:
-    """A flag's text in plain words: field names (years_in_business -> years in business)
-    and a leading metric name (price_to_revenue: -> Price to revenue:)."""
-    def plain(m: re.Match) -> str:
-        label = FIELD_NAMES[m.group(1)]
-        return label if label.isupper() else label.lower()  # SDE stays in capitals
-    text = _METRIC_LEAD.sub(lambda m: METRIC_NAMES[m.group(1)] + ":", text)
-    return _FIELD_WORD.sub(plain, text)
 
 
 def _todo_items(shortlist: list[ScoreResult], active: list[ScoreResult], cfg: Config) -> list[tuple[ScoreResult, str]]:

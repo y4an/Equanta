@@ -23,7 +23,7 @@ def test_fixture_run_writes_ranked_table(tmp_path, capsys):
     # the 3 messy rows are flagged and sit at the bottom
     assert [("⚠" in r) for r in rows] == [False] * 7 + [True] * 3
     assert "## Data issues" in text
-    assert 'asking_price not a number: "call for price"' in text
+    assert 'Asking price not a number: "call for price"' in text
     assert DISCLAIMER in text
     assert "10 listings, 3 with data issues" in capsys.readouterr().out
 

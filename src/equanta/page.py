@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 from .changes import badges, history_lines
 from .config import Config
-from .models import ScoreResult
+from .models import FIELD_NAMES, ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
@@ -260,24 +260,10 @@ def _stress(r: ScoreResult, cfg: Config) -> str:
 
 
 def _flags(r: ScoreResult) -> str:
-    flags = r.flags
+    flags = r.shown_flags
     if not flags:
         return '<p class="quiet">No red flags found by screening. That does not mean there are none.</p>'
     return '<ul class="flags">' + "".join(f"<li>{e(f)}</li>" for f in flags) + "</ul>"
-
-
-FIELD_NAMES = {
-    "name": "Name", "asking_price": "Asking price", "revenue": "Revenue", "sde": "SDE",
-    "industry": "Industry", "years_in_business": "Years in business",
-    "reason_for_sale": "Reason for sale", "seller_financing_pct": "Seller financing",
-    "established_year": "Established year",
-}
-
-# the calculated numbers' names as the memo shows them (flags start with the raw name)
-METRIC_NAMES = {
-    "multiple": "Multiple", "price_to_revenue": "Price to revenue", "cash_flow_for_debt": "Cash flow for debt",
-    "loan": "Bank loan", "dscr": "DSCR", "cash_return": "Cash return",
-}
 
 
 def _quotes(r: ScoreResult) -> str:

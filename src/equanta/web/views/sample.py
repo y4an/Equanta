@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from ...config import Config
-from ...glance import glance
+from ...glance import glance, industry_sentence
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import parse_row
 from ...models import Listing, Metrics, ScorePart, ScoreResult
@@ -293,7 +293,7 @@ def _glance(s: Sample, cfg: Config) -> str:
     fit = next((p for p in s.result.factors if p.name == "Industry fit" and p.raw), None)
 
     def words(text: str) -> str:
-        return _fit_words(fit) + "." if fit and text == f"{fit.raw} is an industry you rate {fit.score:g} of 100." else text
+        return _fit_words(fit) + "." if fit and text == industry_sentence(fit) else text
 
     def block(title: str, mark: str, points, empty: str) -> str:
         items = "".join(f'<li><span class="sx-mark" aria-hidden="true">{mark}</span>{e(words(p.text))}</li>' for p in points)

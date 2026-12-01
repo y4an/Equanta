@@ -11,7 +11,7 @@ from equanta.formulas import compute_metrics
 from equanta.glance import glance
 from equanta.ingest import read_listings
 from equanta.memo import render_memo
-from equanta.models import Listing
+from equanta.models import Listing, friendly
 from equanta.page import render_page
 from equanta.scoring import score_all, score_listing
 from equanta.verdict import verdict
@@ -224,7 +224,7 @@ def test_fixture_flags_and_worth_checking_match_before_the_stress_test():
     assert {r.listing.label: len(r.red_flags) for r in results} == FLAGS_BEFORE
     seen = {r.listing.label: [p.text for p in glance(r, SPEC)[1]] for r in results}
     for name, before in WORTH_CHECKING_BEFORE.items():
-        assert seen[name] == before
+        assert seen[name] == [friendly(f) for f in before]  # same points, now in plain words
 
 
 # --- config ---
