@@ -133,11 +133,22 @@ main > section.g2 { --h: 2; }
 main > section.g2 > .wrap, footer.closing.g2 > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); row-gap: calc(var(--padt) + var(--padb) + var(--bar)); }
 main > section.g2 > .wrap > * { min-height: 0; }
 .group { display: flex; flex-direction: column; min-height: 0; }
-.fill { flex: 1 1 0; min-height: 0; }
+/* a picture panel takes the room left in its screen, but never less than its picture (it used to shrink and cut it) */
+.fill { flex: 1 0 auto; min-height: 0; }
 main > section > .wrap > h2, .group > h2 { margin-bottom: var(--head-gap); max-width: 22em; }
 @media (min-width: 640px) and (max-width: 1279px) {
   main > section:not(.hero), footer.closing { height: auto; min-height: calc(var(--h, 1) * 100vh); min-height: calc(var(--h, 1) * 100svh); display: flex; flex-direction: column; }
   main > section:not(.hero) > .wrap, footer.closing > .wrap { flex: 1 0 auto; height: auto; }
+}
+/* a wide desktop on a short screen (1280x720, 1512x771): the screen is a minimum, so a section grows to fit its
+   words and pictures and never runs over the section below (the footer has its own rule further down) */
+@media (min-width: 1280px) {
+  main > section:not(.hero) { height: auto; min-height: calc(var(--h, 1) * 100vh); min-height: calc(var(--h, 1) * 100svh); display: flex; flex-direction: column; }
+  main > section:not(.hero) > .wrap { flex: 1 0 auto; height: auto; }
+}
+/* a two-screen section: each half is one screen, or taller when its content needs it */
+@media (min-width: 640px) {
+  main > section.g2 > .wrap { grid-template-rows: repeat(2, minmax(min-content, 1fr)); }
 }
 @media (max-width: 639px) {
   main > section:not(.hero), footer.closing { height: auto; min-height: calc(var(--hm, var(--h, 1)) * 100vh); min-height: calc(var(--hm, var(--h, 1)) * 100lvh); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; }
@@ -323,9 +334,19 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
   main > .hero { height: auto; min-height: 100vh; min-height: 100svh; }
   .hero > .wrap, .hero-text { height: auto; }
   .hero-text { grid-template-rows: auto auto; }
-  .hero__window { max-height: 48px; overflow: hidden; } /* only a peek of the app window shows, as before */
+  /* the app window shows whole at its natural height (it was a 48px strip), and its offset shadow has room */
+  .hero__window { max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none; padding-bottom: 12px; border-radius: var(--r-lg); }
 }
 
+
+/* a short or tablet-width screen (1280x720, 1512x771, 1024x768, 768x1024): under the words only a strip of the window would show, so the
+   hero grows (one screen at least) and the app window shows whole just below the words, not as an empty blue bar */
+@media (min-width: 640px) and (max-height: 899px), (min-width: 640px) and (max-width: 1023px) {
+  main > .hero { height: auto; min-height: 100vh; min-height: 100svh; }
+  .hero > .wrap, .hero-text { height: auto; }
+  .hero-text { grid-template-rows: auto auto; }
+  .hero__window { overflow: visible; -webkit-mask-image: none; mask-image: none; padding-bottom: 40px; border-radius: var(--r-lg); }
+}
 
 /* small phones (320 to 400px wide, 640 to 670px tall): a tighter hero, so the form, its note and the
    "Screening only, not financial advice." line all show without scrolling */
