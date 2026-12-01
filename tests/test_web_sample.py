@@ -338,7 +338,7 @@ def test_plain_words_replace_the_jargon(shown):
     assert "the same code that screens" not in shown
     assert "the bank's base rate (prime)" in shown
     assert "Equanta's default view of plumbing: 75 of 100" in shown
-    assert "an industry you rate" not in shown
+    assert "Your settings rate" not in shown
 
 
 def test_hvac_keeps_its_capitals_in_the_fit_words():

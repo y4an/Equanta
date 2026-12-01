@@ -10,7 +10,7 @@ from .config import Config
 from .models import ScorePart, ScoreResult, friendly
 from .research import shown_run
 from .stress import stress_sentence
-from .scoring import CASH, DEBT, PRICE, industry_for, multiple_range
+from .scoring import CASH, DEBT, PRICE, industry_for, industry_name, multiple_range
 
 
 @dataclass(frozen=True)
@@ -23,11 +23,11 @@ def _price(r: ScoreResult, cfg: Config) -> str:
     m = r.metrics.multiple
     ind = industry_for(r.listing, cfg)
     if ind is not None and ind.multiple_median is not None:
-        bench = f"the typical {r.listing.industry} sale is {ind.multiple_median:.1f}×"
+        bench = f"the typical {industry_name(r.listing.industry)} sale is {ind.multiple_median:.2f}×"
     else:
         best, worst, _ = multiple_range(None, cfg)
         bench = f"Equanta's default range is {best:g}–{worst:g}×"
-    return f"Price is {m:.1f}× a year's earnings; {bench}."
+    return f"Price is {m:.2f}× a year's earnings; {bench}."  # two decimals, like the score table
 
 
 def _cash(r: ScoreResult, cfg: Config) -> str:
@@ -54,7 +54,7 @@ def _sentence(p: ScorePart, r: ScoreResult, cfg: Config, good: bool) -> str | No
             return "No loan needed."
         return _debt(r, cfg) if m.dscr is not None else None
     if p.name == "Risk flags" and p.raw == "0 flags":
-        return "No risk flags from the listing's own numbers."
+        return "No warning signs in the margin, history or sale reason."
     if p.name == "Data completeness":
         have, total = (float(x) for x in p.raw.split()[0].split("/"))
         outside = bool(r.listing.outside_used)  # some fields come from outside figures, partly counted
@@ -69,8 +69,8 @@ def _sentence(p: ScorePart, r: ScoreResult, cfg: Config, good: bool) -> str | No
 
 
 def industry_sentence(p: ScorePart) -> str:
-    # starts a sentence, so the first letter is a capital (HVAC stays as it is)
-    return f"{p.raw[:1].upper()}{p.raw[1:]} is an industry you rate {p.score:g} of 100."
+    # the rating is the one in the user's settings; the industry keeps its capitals (HVAC)
+    return f"Your settings rate {industry_name(p.raw)} at {p.score:g} of 100."
 
 
 def glance(result: ScoreResult, cfg: Config) -> tuple[list[Point], list[Point]]:

@@ -787,3 +787,9 @@ def test_grid_children_can_shrink_so_a_wide_table_scrolls_inside_its_card():
     css = (STATIC / "style.css").read_text()
     assert re.search(r"\.cols > \*[^{]*\{ min-width: 0; \}", css)
     assert '<div class="tblwrap' in (ROOT / "src/equanta/web/views/listing.py").read_text()
+
+
+def test_the_data_divider_also_names_an_estimate(results):
+    out = portfolio_view.render(results, [], DEFAULT, TODAY, **KW)
+    div = out[out.index('class="rows__divider"'):]
+    assert "or rests on an estimate" in div[:div.index("</div>")]

@@ -112,7 +112,7 @@ def test_full_picture_score_is_used_when_present():
 def test_reason_comes_from_glance_and_falls_back_to_meaning():
     good = result(90)
     good.parts = [ScorePart("Risk flags", "0 flags", 100, 1.0)]
-    assert verdict(good, SPEC).reason == "No risk flags from the listing's own numbers."
+    assert verdict(good, SPEC).reason == "No warning signs in the margin, history or sale reason."
     weak = result(30)
     weak.red_flags = ["Check: SDE is larger than revenue"]
     assert verdict(weak, SPEC).reason == "Check: SDE is larger than revenue"
