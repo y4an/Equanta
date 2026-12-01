@@ -12,7 +12,7 @@ import re
 from dataclasses import replace
 from urllib.parse import urlsplit
 
-from .config import Config, OutsideSettings, Sanity
+from .config import Config, FxSettings, OutsideSettings, Sanity
 from .evidence import AMOUNT, MAX_QUOTE, _candidates, _same, check_quotes
 from .ingest import parse_row, to_number
 from .models import FIELD_NAMES, KINDS, OLD_FIGURE, OUTSIDE_FIELDS, Listing, OutsideFigure
@@ -30,14 +30,15 @@ ALLOWED_KINDS = {
 }
 # listing fields a figure can fill
 FILLABLE = ("asking_price", "revenue", "sde", "years_in_business")
-KEYS = ("field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note")
+KEYS = ("field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note", "currency", "year")
 STORED_KEYS = KEYS + ("added",)
 
 AS_OF = re.compile(r"[0-9]{4}(-[0-9]{2}-[0-9]{2})?")
 DAYS_IN_YEAR = 365.25  # calendar constant, for the age of a figure
 
 AMOUNT_FIELDS = ("asking_price", "revenue", "sde")
-# only US dollar figures are accepted for now: a marker for any other currency is refused, never converted
+# a figure in another currency is converted to US dollars from the rates in [fx]; a marker for any
+# currency must agree with the currency code the figure states
 CURRENCY = re.compile(
     r"[€£¥₹₩₽₺₪₫₱฿₦]"
     r"|(?<![A-Za-z])(?:C|A|NZ|HK|S|CA|AU|R)\$"
@@ -46,10 +47,26 @@ CURRENCY = re.compile(
     r"|\b(?i:euros?|pounds? sterling|yuan|rupees?|dirhams?|yen|riyals?|francs?)\b"
     # short local markers count only right before or after an amount, so "R&D" or a name is never caught
     r"|(?<![A-Za-z])(?:Rs\.?|kr\.?|zł|Rp|RM|Dhs?|SR|QR|KD|BD|Fr\.?|R)(?=\s?\d)"
-    r"|(?<=\d)(?:\s?(?:mm|thousand|million|billion|k|m|b))?\s?(?P<after>Rs|kr|zł|Rp|RM|Dhs?|SR|QR|KD|BD|Fr)\b")
+    r"|(?<=\d)(?:\s?(?i:mm|thousand|million|billion|k|m|b))?\s?(?P<after>Rs|kr|zł|Rp|RM|Dhs?|SR|QR|KD|BD|Fr)\b")
 # a derived note that names where a margin came from is not arithmetic on reported figures
 MARGIN_WORDS = re.compile(r"\b(?:benchmark\w*|industry|averag\w*|typical\w*|median|assum\w*|estimat\w*)\b",
                           re.IGNORECASE)
+
+HOME = "USD"  # figures are scored in US dollars
+CODE = re.compile(r"[A-Z]{3}")
+YEAR = re.compile(r"[0-9]{4}")
+# what each marker can mean (a marker such as "kr" or "Rs" is shared by several currencies)
+_RUPEE, _DIRHAM, _RIYAL, _FRANC, _KRONA = ("INR PKR LKR NPR", "AED MAD", "SAR QAR OMR YER", "CHF XAF XOF",
+                                          "SEK NOK DKK ISK")
+MARKERS = {key: frozenset(codes.split()) for keys, codes in (
+    ("€ euro euros", "EUR"), ("£ pound sterling|pounds sterling", "GBP"), ("¥", "JPY CNY"), ("₹", "INR"),
+    ("₩", "KRW"), ("₽", "RUB"), ("₺", "TRY"), ("₪", "ILS"), ("₫", "VND"), ("₱", "PHP"), ("฿", "THB"),
+    ("₦", "NGN"), ("c$ ca$", "CAD"), ("a$ au$", "AUD"), ("nz$", "NZD"), ("hk$", "HKD"), ("s$", "SGD"),
+    ("r$", "BRL"), ("yuan rmb", "CNY"), ("yen", "JPY"), ("rupee rupees rs", _RUPEE),
+    ("dirham dirhams dh dhs", _DIRHAM), ("riyal riyals", _RIYAL), ("franc francs fr", _FRANC), ("kr", _KRONA),
+    ("zł", "PLN"), ("rp", "IDR"), ("rm", "MYR"), ("sr", "SAR"), ("qr", "QAR"), ("kd", "KWD"), ("bd", "BHD"),
+    ("r", "ZAR"))
+    for key in (keys.replace("pound sterling|pounds sterling", "pound_sterling pounds_sterling").split())}
 
 # personal data is refused: an email address, a phone number, a LinkedIn personal profile
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+", re.ASCII)
@@ -92,6 +109,93 @@ def counted_kind(kind: str, stale: bool) -> str:
     if not stale:
         return kind
     return KINDS[min(KINDS.index(kind) + 1, len(KINDS) - 1)]
+
+
+def _marker_codes(m: re.Match) -> frozenset:
+    """The currency codes a marker found by CURRENCY can stand for."""
+    key = " ".join((m.group("after") or m.group(0)).split()).rstrip(".")
+    if CODE.fullmatch(key):
+        return frozenset((key,))
+    return MARKERS.get(key.lower().replace(" ", "_"), frozenset())
+
+
+def _markers(*texts: str) -> list[tuple[str, frozenset]]:
+    return [(m.group("after") or m.group(0), _marker_codes(m)) for m in CURRENCY.finditer(" ".join(texts))]
+
+
+def _strip_markers(value: str) -> str:
+    """The amount without its currency marker, e.g. "€33.5M" -> "33.5M"; "12m Fr" keeps its "m"."""
+    def keep(m: re.Match) -> str:
+        return m.group(0)[: m.start("after") - m.start(0)] if m.group("after") else ""
+    return " ".join(CURRENCY.sub(keep, value).split())
+
+
+class Rate:
+    """A conversion rate as the source quotes it, and how to show it."""
+
+    def __init__(self, code: str, year: str, fx: FxSettings | None):
+        self.problem = ""
+        self.usd_per_unit = 0.0
+        self.text = self.source = ""
+        cur = fx.currencies.get(code) if fx else None
+        if cur is None:
+            have = ", ".join(sorted(fx.currencies)) if fx else "none"
+            self.problem = f"Equanta has no {code} exchange rate in its settings (fx.rates). Supported: {have}."
+            return
+        quoted = cur.rate(int(year))
+        if quoted is None:
+            years = ", ".join(str(y) for y in sorted(cur.years))
+            self.problem = f"Equanta has no {code} exchange rate for {year} in its settings (fx.rates.{code}). Years it has: {years}."
+            return
+        self.usd_per_unit = cur.usd_per_unit(quoted)
+        self.text = f"{quoted} USD/{code}" if cur.quote == "usd_per_unit" else f"{quoted} {code}/USD"
+        if cur.peg is None:
+            self.source = f"{cur.source} {year} average"
+        else:
+            self.source = f"{code} peg ({cur.source})" if cur.source else f"{code} peg"
+
+
+SYMBOLS = {"EUR": "€", "GBP": "£"}  # other currencies are shown with their code, e.g. "AED 120M"
+
+
+def original_amount(code: str, value: str) -> str:
+    return f"{SYMBOLS[code]}{value}" if code in SYMBOLS else f"{code} {value}"
+
+
+def _currency_of(f: dict, field: str, value: str, quote: str, note: str, cfg: Config) -> tuple[str, str, str]:
+    """(code, year, value without its marker) for a figure, or ("", "", value) for US dollars.
+    Refuses a marker that is not the stated currency, and a currency or year Equanta has no rate for."""
+    code = _text(f, "currency", "currency").upper()
+    raw_year = f.get("year")
+    if isinstance(raw_year, bool) or not isinstance(raw_year, (str, int, type(None))):
+        raise PortfolioError(f"{field}: year must be the four-digit year the figure refers to")
+    year = _one_line(str(raw_year)) if raw_year is not None else ""
+    found = _markers(value, quote, note) if field in AMOUNT_FIELDS else []
+    if code in ("", HOME):
+        if year:
+            raise PortfolioError(f"{field}: year is for a figure in another currency; this one is in US dollars.")
+        if found:
+            raise PortfolioError(f"{field}: this figure is in {found[0][0].strip()}, not US dollars. Give its "
+                                 'currency code and year, e.g. "currency": "EUR", "year": 2024, and Equanta '
+                                 "will convert it.")
+        return "", "", value
+    if not CODE.fullmatch(code):
+        raise PortfolioError(f"{field}: currency must be a three-letter code such as EUR, not \"{code[:20]}\".")
+    if field not in AMOUNT_FIELDS:
+        raise PortfolioError(f"{field}: currency applies only to {', '.join(AMOUNT_FIELDS)}.")
+    for marker, codes in found:
+        if code not in codes:
+            raise PortfolioError(f"{field}: the quote shows \"{marker.strip()}\" but the currency is {code}. "
+                                 "State the currency the source uses.")
+    if not year:
+        raise PortfolioError(f"{field}: a {code} figure needs a year (the calendar year it refers to) so Equanta "
+                             "can pick that year's average rate.")
+    if not YEAR.fullmatch(year):
+        raise PortfolioError(f"{field}: year must be four digits, e.g. 2024.")
+    rate = Rate(code, year, cfg.outside.fx)
+    if rate.problem:
+        raise PortfolioError(f"{field}: {rate.problem}")
+    return code, year, _strip_markers(value)
 
 
 def _personal(*texts: str) -> bool:
@@ -176,11 +280,7 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
                              f"YYYY-MM-DD, not in the future and not before {cfg.sanity.min_established_year}.")
     if _personal(value, quote, note, title, url):
         raise PortfolioError(f"{field}: " + PERSONAL)
-    if field in AMOUNT_FIELDS:
-        found = CURRENCY.search(" ".join((value, quote, note)))
-        if found:
-            raise PortfolioError(f"{field}: only US dollar figures for now; this one is in {found.group("after") or found.group(0)}. "
-                                 "Nothing is converted.")
+    code, year, value = _currency_of(f, field, value, quote, note, cfg)
     # the value must be in its quote, the same check listings use. A derived figure is worked out
     # from reported ones, so its result may sit in the note instead.
     problems = check_quotes({field: value}, {field: quote})
@@ -197,6 +297,8 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
            "source_title": title, "as_of": as_of, "added": today}
     if note:
         out["note"] = note
+    if code:
+        out["currency"], out["year"] = code, year
     return out
 
 
@@ -235,6 +337,15 @@ def clean_saved(figures: list, cfg: Config, today: str) -> None:
         _clean_one({k: v for k, v in f.items() if k != "added"}, cfg, today)
 
 
+def _saved_currency_ok(f: dict) -> bool:
+    # an old figure has neither part and is US dollars; a converted one has both, on an amount field
+    cur, year = f.get("currency"), f.get("year")
+    if cur is None and year is None:
+        return True
+    return (isinstance(cur, str) and isinstance(year, str) and CODE.fullmatch(cur) is not None and cur != HOME
+            and YEAR.fullmatch(year) is not None and f["field"] in AMOUNT_FIELDS)
+
+
 def check_outside(obj, where: str = "") -> None:
     """Check the shape of a listing's saved figures. Missing is fine. A saved file may be hand-edited."""
     bad = PortfolioError("portfolio file has unexpected outside figures")
@@ -252,6 +363,7 @@ def check_outside(obj, where: str = "") -> None:
             and isinstance(f.get("source_url"), str)
             and safe_url(f["source_url"])
             and AS_OF.fullmatch(f["as_of"])
+            and _saved_currency_ok(f)
         ):
             raise bad
         try:
@@ -264,9 +376,21 @@ def check_outside(obj, where: str = "") -> None:
 
 def _read(f: dict, today: str, o: OutsideSettings) -> OutsideFigure:
     stale = is_stale(f["as_of"], today, o)
+    kind, fx = f["kind"], {}
+    code, year = f.get("currency", ""), f.get("year", "")
+    if code:
+        # a converted figure is worked out by Equanta, so it is never better than derived
+        kind = KINDS[max(KINDS.index(kind), KINDS.index("derived"))]
+        rate = Rate(code, year, o.fx)
+        amount = to_number(f["value"])
+        fx = {"currency": code, "fx_year": year, "amount": original_amount(code, f["value"]),
+              "rate_text": rate.text, "rate_source": rate.source, "fx_problem": rate.problem}
+        if not rate.problem and amount is not None:
+            usd = amount * rate.usd_per_unit  # full precision; only the display is rounded
+            fx.update(usd=usd, usd_value=format(usd, "f"))
     return OutsideFigure(
-        f["field"], f["value"], f["kind"], counted_kind(f["kind"], stale), stale, f["quote"],
-        f["source_url"], f["source_title"], f["as_of"], f.get("added", ""), f.get("note", ""))
+        f["field"], f["value"], kind, counted_kind(kind, stale), stale, f["quote"],
+        f["source_url"], f["source_title"], f["as_of"], f.get("added", ""), f.get("note", ""), **fx)
 
 
 def _order(fig: OutsideFigure) -> tuple:
@@ -281,7 +405,8 @@ def apply(fields: dict[str, str], figures: list[dict], listing: Listing, sanity:
     attached to the listing, with `used` set on the ones that filled a blank."""
     today = today or datetime.date.today().isoformat()
     figs = [_read(f, today, o) for f in figures]
-    figs = [replace(f, unreadable=_field_issue(f.field, f.value, sanity, today)) for f in figs]
+    figs = [replace(f, unreadable=bool(f.fx_problem) or _field_issue(f.field, f.parse_value, sanity, today))
+            for f in figs]
     newest_saved = sorted(figs, key=lambda f: f.added, reverse=True)  # the tie-break for _order
     row = dict(fields)
     chosen: dict[str, OutsideFigure] = {}
@@ -289,7 +414,7 @@ def apply(fields: dict[str, str], figures: list[dict], listing: Listing, sanity:
         if getattr(listing, target) is not None:
             continue  # the listing's own value always wins
         for fig in sorted((f for f in newest_saved if f.target == target and not f.unreadable), key=_order):
-            row[fig.field] = fig.value
+            row[fig.field] = fig.parse_value
             chosen[target] = fig
             break
     if chosen:
@@ -305,6 +430,8 @@ NOT_USED_WHY = "Not used: the listing has its own figure, or a better outside on
 
 def why_not_used(fig: OutsideFigure) -> str:
     """Why a figure did not fill a blank, in plain words."""
+    if fig.fx_problem:
+        return f"{CANT_READ}. {fig.fx_problem} It was not used."
     return f"{CANT_READ}. {CANT_READ_WHY}" if fig.unreadable else NOT_USED_WHY
 
 

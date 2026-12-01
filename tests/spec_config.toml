@@ -152,6 +152,28 @@ max_meaning_lines = 5     # "what it means for you" lines per section (the spec'
 max_total_chars = 40000   # all the text and links in one dossier. ASSUMPTION: about 2.5x the example
 url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filing or news link
 
+[fx]                      # test rates only: the worked examples never read the shipped values
+[fx.rates.EUR]
+quote = "usd_per_unit"
+source = "Test source"
+2023 = 1.10
+2024 = 1.0824
+
+[fx.rates.GBP]
+quote = "usd_per_unit"
+source = "Test source"
+2024 = 1.25
+
+[fx.rates.CAD]
+quote = "per_usd"
+source = "Test source"
+2024 = 1.25
+
+[fx.rates.AED]
+quote = "per_usd"
+source = "Test peg bank"
+peg = 3.6725
+
 [outside]                 # real figures found outside the listing (filings, registries,
                           # press, databases) that fill its blanks and count in its score,
                           # each capped by how far it can be trusted. Chairman, 2026-12-01

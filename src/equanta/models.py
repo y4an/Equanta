@@ -118,6 +118,40 @@ class OutsideFigure:
     note: str = ""  # the arithmetic, for a derived figure
     used: bool = False  # it filled a blank on the listing
     unreadable: bool = False  # its value no longer parses (a hand-edited file), so it can't be used
+    # a figure stated in another currency (see outside.py): Equanta converts it on read from config
+    currency: str = ""  # ISO code; blank means US dollars
+    fx_year: str = ""  # the calendar year whose average rate applies
+    amount: str = ""  # the original amount for display, e.g. "€33.5M"
+    rate_text: str = ""  # the rate as the source quotes it, e.g. "1.0824 USD/EUR"
+    rate_source: str = ""  # e.g. "Fed G.5A 2024 average" or "AED peg, CBUAE"
+    usd: float | None = None  # the converted amount, full precision
+    usd_value: str = ""  # the converted amount as text the listing parser reads
+    fx_problem: str = ""  # why it could not be converted; then it is unreadable
+
+    @property
+    def converted(self) -> bool:
+        return bool(self.currency)
+
+    @property
+    def parse_value(self) -> str:
+        """The text the listing parser reads: the converted US dollar amount, or the value as saved."""
+        return self.usd_value if self.converted and not self.fx_problem else self.value
+
+    @property
+    def shown_value(self) -> str:
+        """The amount to show: US dollars to the whole dollar for a converted figure (the math keeps every digit)."""
+        if self.converted and self.usd is not None:
+            return f"${self.usd:,.0f}"
+        return self.amount if self.converted else self.value
+
+    @property
+    def fx_note(self) -> str:
+        """e.g. "converted from €33.5M at 1.0824 USD/EUR (Fed G.5A 2024 average)"; empty for US dollars."""
+        if not self.converted:
+            return ""
+        if self.fx_problem:
+            return f"{self.amount} could not be converted"
+        return f"converted from {self.amount} at {self.rate_text} ({self.rate_source})"
 
     @property
     def target(self) -> str:
@@ -127,15 +161,19 @@ class OutsideFigure:
     @property
     def chip(self) -> str:
         """e.g. "Reported 2024 · Companies House"; an old figure says so."""
-        return self.short_chip(len(self.source_title))
+        return self.short_chip(len(self.source_title), full_fx=True)
 
-    def short_chip(self, title_chars: int) -> str:
-        """The chip with a long source title cut to title_chars, ending in an ellipsis."""
+    def short_chip(self, title_chars: int, full_fx: bool = False) -> str:
+        """The chip with a long source title cut to title_chars, ending in an ellipsis.
+        A converted figure says so: in full (rate and its source), or just "from €33.5M" when short."""
         old = f" · {OLD_FIGURE}" if self.stale else ""
         title = self.source_title
         if len(title) > title_chars:
             title = title[: max(title_chars - 1, 0)].rstrip() + "…"
-        return f"{KIND_WORDS[self.kind]} {self.as_of[:4]} · {title}{old}"
+        fx = ""
+        if self.converted:
+            fx = f" · {self.fx_note}" if full_fx else f" · from {self.amount}"
+        return f"{KIND_WORDS[self.kind]} {self.as_of[:4]} · {title}{old}{fx}"
 
 
 @dataclass
