@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from ...changes import nice_date, pieces
 from ...config import Config
 from ...dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
-                        ordered_sections, tables_for)
+                        ordered_sections, source_title, tables_for)
 from ...glance import glance
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
@@ -442,26 +442,45 @@ ANSWER_CLASS = {"buy": "dverdict--buy", "buy_if": "dverdict--buy_if",
 
 
 def _dossier_links(sources) -> str:
-    links = "".join(_link(s["url"], s["title"]) for s in sources if safe_url(s["url"]))
+    links = "".join(_link(s["url"], source_title(s)) for s in sources if safe_url(s["url"]))
     return f'<div class="find__links">{links}</div>' if links else ""
 
 
-def _dossier_row_links(sources) -> str:
-    return "".join(_link(s["url"], s["title"]) for s in sources if safe_url(s["url"]))
-
-
 def _dossier_table(tb: dict) -> str:
+    # a row's label is a small chip (its working is the chip's hover text and a line under the table);
+    # its sources are numbered links, listed in full under the table
+    numbers: dict[str, int] = {}
+    titles: dict[str, str] = {}
+
+    def refs(sources) -> str:
+        marks = []
+        for s in sources:
+            if not safe_url(s["url"]):
+                continue
+            n = numbers.setdefault(s["url"], len(numbers) + 1)
+            titles[s["url"]] = source_title(s)
+            marks.append(f'<a href="{e(s["url"])}" title="{e(titles[s["url"]])}" aria-label="Source {n}: '
+                         f'{e(titles[s["url"]])}" rel="noopener noreferrer" target="_blank">[{n}]</a>')
+        return " ".join(marks)
+
     head = "".join(f'<th scope="col">{e(c)}</th>' for c in [*tb["columns"], "Basis", "Source"])
     rows = "".join(
         "<tr>" + "".join(f"<td>{e(c)}</td>" for c in row["cells"])
-        + f'<td><span class="chip chip--src dlabel {LABEL_CLASS[row["label"]]}">{e(LABEL_WORDS[row["label"]])}</span>'
-        + (f'<span class="small muted dnote">{e(row["note"])}</span>' if row.get("note") else "")
-        + f'</td><td class="dsrc">{_dossier_row_links(row["sources"])}</td></tr>'
+        + f'<td><span class="chip chip--src dlabel {LABEL_CLASS[row["label"]]}"'
+        + (f' title="{e(row["note"])}"' if row.get("note") else "")
+        + f'>{e(LABEL_WORDS[row["label"]])}</span></td><td class="dsrc">{refs(row["sources"])}</td></tr>'
         for row in tb["rows"])
+    refs(tb["sources"])  # a table-level source is listed too
+    working = "; ".join(f"{row['cells'][0]}: {row['note']}" for row in tb["rows"] if row.get("note"))
+    work_html = f'<p class="small muted mt-12">Working: {e(working)}</p>' if working else ""
+    listed = "".join(
+        f'<li><a href="{e(u)}" rel="noopener noreferrer" target="_blank">{e(title)}</a></li>'
+        for u, title in titles.items())
+    list_html = f'<ol class="dsources small">{listed}</ol>' if listed else ""
     return (f'<div class="dtable"><p class="subh">{e(tb["title"])}</p>'
             f'<div class="tblwrap" tabindex="0" role="region" aria-label="{e(tb["title"])}, scrolls sideways">'
             f'<table class="tbl dtbl"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
-            f'{_dossier_links(tb["sources"])}</div>')
+            f'{work_html}{list_html}</div>')
 
 
 def _dossier_point(p: dict) -> str:

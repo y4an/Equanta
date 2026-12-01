@@ -778,3 +778,54 @@ def test_every_table_row_shows_its_label_working_and_source_in_the_memo_and_on_b
     assert f'href="{SRC[0]["url"]}"' in box and "Companies House" in box
     page_file = render_page(a.results(), SPEC, today=TODAY)
     assert "2 x 3 = 6" in page_file and ">Basis</th>" in page_file and SRC[0]["url"] in page_file
+
+
+def test_an_untitled_long_link_is_saved_without_a_title_passes_the_upload_check_and_shows_as_its_link():
+    link = "https://example.com/" + "a" * 200  # 220 characters: under the link cap, over the title cap
+    assert len(link) == 220 and len(link) > DEFAULT.research.source_title_max_chars
+    a = actions(DEFAULT)
+    lid = add(a)
+    d = saved(a, lid, sections=[section("market", [point(sources=[{"url": link}])])],
+              tables=[table(rows=[row(sources=[{"title": "", "url": link}])], sources=[{"url": link}])])
+    assert d["sections"][0]["points"][0]["sources"] == [{"title": "", "url": link}]  # not the link as a title
+    doc = a.store.read()
+    assert check_import(portfolio.validate(copy.deepcopy(doc)), DEFAULT) == doc  # accepted, unchanged
+    assert f": <{link}>" in a.get_memo(lid)
+    html = listing_view.render(1, 1, a.results()[0], DEFAULT, TODAY, **_kw())
+    assert f'href="{link}"' in html and f">{link}</a>" in html
+    assert f'href="{link}"' in render_page(a.results(), DEFAULT, today=TODAY)
+
+
+def test_an_untitled_link_counts_once_in_the_total_size():
+    lim = SPEC.dossier
+    url = "https://example.com/" + "a" * (lim.url_max_chars - 20)
+    n = lim.max_total_chars // (len(url) + 1) - 1  # as many links as fit once, with room for the 1-char texts
+    pts = [point("x", sources=[{"url": url}]) for _ in range(n)]
+    per = lim.max_points_per_section
+    sections = [section(k, pts[i * per:(i + 1) * per]) for i, k in enumerate(SECTION_KEYS) if pts[i * per:(i + 1) * per]]
+    a = actions()
+    lid = add(a)
+    saved(a, lid, sections=sections, tables=[])
+    doc = a.store.read()
+    assert check_import(portfolio.validate(copy.deepcopy(doc)), SPEC) == doc  # re-checking adds nothing
+
+
+def test_a_tables_row_label_is_a_small_chip_and_its_sources_are_numbered_links_listed_below():
+    a = actions()
+    lid = add(a)
+    other = [{"title": "Gulf News", "url": "https://gulfnews.com/a"}]
+    saved(a, lid, tables=[table(sources=[], rows=[
+        row("Loans", "Ask", label="reported"),
+        row("Gap", "Fund", label="derived", sources=[], note="2 x 3 = 6"),
+        row("Fee", "Ask", label="estimate", sources=SRC + other)])])
+    html = _page(a)
+    box = html[html.index('class="tblwrap"'):]
+    table_html, after = box[:box.index("</table>")], box[box.index("</table>"):]
+    assert ">Basis</th>" in table_html and ">Source</th>" in table_html
+    assert 'title="2 x 3 = 6">Our maths</span>' in table_html  # the working is the chip's hover text
+    assert "2 x 3 = 6" not in table_html.replace('title="2 x 3 = 6"', "")
+    assert f'title="Companies House" aria-label="Source 1: Companies House"' in table_html and ">[1]</a>" in table_html
+    assert ">[2]</a>" in table_html and 'title="Gulf News"' in table_html
+    assert "Working: Gap: 2 x 3 = 6" in after  # a footnote line under the table
+    assert after.index('class="dsources') < after.index("</div></details>") and "Gulf News</a></li>" in after
+    assert ">Companies House</a></li>" in after

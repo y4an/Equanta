@@ -133,8 +133,9 @@ def _sources(raw, what: str, cfg: Config, t: _Tally, *, required: bool) -> list[
         if _personal(url):
             raise PortfolioError(f"{what}: {PERSONAL}")
         t.add(len(url))
+        # no title is saved as no title (a link is not a title); it shows as the link, and counts once
         title = t.text(s.get("title"), f"{what}: a source title", r.source_title_max_chars,
-                       "source_title_max_chars", required=False) or url
+                       "source_title_max_chars", required=False)
         out.append({"title": title, "url": url})
     return out
 
@@ -373,6 +374,11 @@ def check_dossier(obj) -> None:
     keys = {s["key"] for s in obj["sections"]}
     if len(keys) != len(obj["sections"]) or not all(table_ok(tb, keys) for tb in obj.get("tables", [])):
         raise bad
+
+
+def source_title(source: dict) -> str:
+    """What to show for a source: its title, or its link when it was saved without one."""
+    return source["title"] or source["url"]
 
 
 def ordered_sections(dossier: dict) -> list[dict]:

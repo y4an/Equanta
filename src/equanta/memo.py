@@ -10,7 +10,7 @@ from .outside import label as outside_label, why_not_used
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
-                      ordered_sections, tables_for)
+                      ordered_sections, source_title, tables_for)
 from .glance import glance
 from .haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from .ratings import footnote
@@ -277,7 +277,7 @@ def _research_lines(l) -> list[str]:
 
 def _dossier_sources(sources) -> list[str]:
     # the link is raw inside <>: safe_url already bars < > and spaces
-    return [f"{md(s['title'])}: <{s['url']}>" for s in sources]
+    return [f"{md(source_title(s))}: <{s['url']}>" for s in sources]
 
 
 def _dossier_table(tb: dict) -> list[str]:

@@ -19,7 +19,7 @@ from .models import FIELD_NAMES, ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
-                      ordered_sections, tables_for)
+                      ordered_sections, source_title, tables_for)
 from .glance import glance
 from .verdict import MOVE, CALL, WATCH, verdict, verdict_sources
 from .ratings import RATED_FACTORS, footnote, rated_count
@@ -359,7 +359,7 @@ def _research(l, pid: int | None, numbers: dict[str, int]) -> str:
 
 
 def _dossier_links(sources) -> str:
-    return "".join(f'<a href="{e(s["url"])}" rel="noopener noreferrer" target="_blank">{e(s["title"])}</a> '
+    return "".join(f'<a href="{e(s["url"])}" rel="noopener noreferrer" target="_blank">{e(source_title(s))}</a> '
                    for s in sources)
 
 
