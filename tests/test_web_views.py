@@ -346,16 +346,16 @@ def test_hero_lead_shows_three_names_then_how_many_more():
     lead = lead_of(home.render(res, DEFAULT, TODAY, **KW))
     shown = [home._name(r, DEFAULT) for r in res]
     assert lead == f"New: {shown[0]}, {shown[1]}, {shown[2]} and 4 more."
-    # long names are cut at a word with an ellipsis, and the cut keeps different listings apart
+    # long names are cut in the middle with an ellipsis (the tail stays), and the cut keeps different listings apart
     limit = DEFAULT.online.name_max_chars
-    assert all(len(n) <= limit and n.endswith("…") for n in shown) and len(set(shown)) == 3 + 4
+    assert all(len(n) <= limit and "…" in n for n in shown) and len(set(shown)) == 3 + 4
 
 
 def test_names_are_whole_unless_long():
     res = build(fixture_entries())
     for r in res:
         shown = home._name(r, DEFAULT)
-        assert shown == r.listing.label or shown.endswith("…")
+        assert shown == r.listing.label or "…" in shown
     two = [home._name(r, DEFAULT) for r in res if "Test Business B" in r.listing.label or "Test Business C" in r.listing.label]
     assert len(set(two)) == 2
 

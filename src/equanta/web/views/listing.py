@@ -6,6 +6,7 @@ data says so, or is left out (the price line needs two saved prices).
 """
 
 import datetime
+import re
 from urllib.parse import urlsplit
 
 from ...changes import nice_date, pieces
@@ -344,6 +345,15 @@ def _plain(text: str) -> str:
     return gloss(friendly(text))
 
 
+# "2.81x" in a part's words is written "2.81×", the sign the rest of the page uses (same digits, so the
+# table keeps the exact figure, like its "Covers the loan 1.54×" line)
+_TIMES = re.compile(r"(\d(?:\.\d+)?)x(?![A-Za-z])")
+
+
+def _times(text: str) -> str:
+    return _TIMES.sub(r"\1×", text)
+
+
 def _part_raw(p, sources: bool) -> str:
     # the debt part's raw value is the bare ratio (1.54); say what it is.
     # A rated factor's reason is Claude's own text, shown as it is.
@@ -351,7 +361,7 @@ def _part_raw(p, sources: bool) -> str:
         return p.raw
     if p.name == DEBT and p.raw != "n/a":
         return f"Covers the loan {p.raw}× (DSCR)"
-    return friendly(p.raw)
+    return _times(friendly(p.raw))
 
 
 def _part_rows(parts, numbers: dict[str, int], sources: bool) -> str:
@@ -363,7 +373,7 @@ def _part_rows(parts, numbers: dict[str, int], sources: bool) -> str:
         elif sources and p.raw == p.note:  # not rated yet
             why = f"Unrated, counted as {p.score:g}"
         else:
-            note = f" ({p.note if sources else friendly(p.note)})" if p.note and p.note != p.raw else ""
+            note = f" ({p.note if sources else _times(friendly(p.note))})" if p.note and p.note != p.raw else ""
             why = e(raw + note if sources else gloss(raw + note))  # one pass, so brackets never nest
         rows.append(f'<tr><th scope="row"><span class="key"></span>{e(p.name)}<span class="why">{why}</span></th>'
                     f'<td class="num">{p.weight:.0%}</td><td class="num">{p.score:.1f}</td>'

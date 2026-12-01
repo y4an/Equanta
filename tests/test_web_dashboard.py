@@ -118,7 +118,7 @@ def test_no_changes_means_no_strip():
 
 
 def test_shortlist_comes_first_then_the_strip():
-    out = render(build(fixture_entries(A={"added": TODAY})))
+    out = render(build(fixture_entries(A={"added": TODAY}, F=DOWN)))
     assert out.index('id="dash-h"') < out.index('id="short-h"') < out.index("New and changed")
 
 
@@ -219,7 +219,7 @@ def test_strip_stops_at_the_shortlist_size_and_links_to_the_rest():
     out = render(res)
     strip = section(out, "New and changed")
     assert strip.count('class="item"') == DEFAULT.online.shortlist_size
-    assert "and 27 more changed." in strip and 'href="/portfolio"' in strip
+    assert "and 22 more new or changed." in strip and 'href="/portfolio"' in strip  # 5 are on the shortlist above
 
 
 def test_strip_puts_price_moves_and_gone_before_plain_new_ones():
@@ -257,3 +257,82 @@ def test_about_has_the_front_page_as_its_canonical_link_and_is_not_in_the_sitema
         r = browser.get("/about")
         assert f'<link rel="canonical" href="{DEFAULT.site.base_url}/">' in r.body
     assert "/about" not in DEFAULT.site.sitemap_paths
+
+
+# --- review fixes ---------------------------------------------------------------
+
+NOT_ADVICE = "Screening only, not financial advice."
+
+
+def lead_text(out):
+    return text(re.search(r'<p class="lead dash__lead">(.*?)</p>', out, re.S).group(1))
+
+
+def test_the_head_says_screening_only_with_no_listings_some_and_all_gone():
+    gone = build(numbered(2))
+    for r in gone:
+        r.listing.gone = "2026-11-26"
+    for res in ([], build(numbered(3)), gone):
+        head = section(render(res), 'id="dash-h"')
+        assert NOT_ADVICE in text(head)
+        assert 'class="small muted dash__note"' in head and "style=" not in head
+        if res:  # the line sits under the quick actions
+            assert head.index("dash__actions") < head.index(NOT_ADVICE)
+
+
+def test_the_strip_counts_the_rest_as_new_or_changed():
+    entries = numbered(12, new=12)
+    entries[11][1].update(DOWN)  # one price move, so the strip also lists a non-new item
+    entries[11][1]["price"] = "360000"
+    out = render(build(entries))
+    more = text(re.search(r'<p class="win__more small">(.*?)</p>', out, re.S).group(1))
+    assert more.startswith("and 7 more new or changed.") and "more changed" not in more
+
+
+def test_when_every_item_is_new_the_strip_does_not_repeat_the_shortlist():
+    out = render(build(numbered(32, new=32)))
+    short = {row for row, _ in cards(out)}
+    strip = section(out, "New and changed")
+    listed = {int(i) for i in re.findall(r'<a class="item" href="/listing/(\d+)"', strip)}
+    assert listed and not listed & short
+    assert f"and {32 - len(short) - len(listed)} more new or changed." in strip
+    # every new listing is already on the shortlist: nothing is left to show, so no strip
+    assert "New and changed" not in render(build(numbered(3, new=3)))
+
+
+def test_the_strip_keeps_shortlisted_listings_when_something_else_changed():
+    strip = section(render(build(fixture_entries(A={"added": TODAY}, F=DOWN))), "New and changed")
+    assert "chip--new" in strip and "chip--down" in strip
+
+
+def test_two_long_names_with_the_same_start_stay_apart_and_keep_their_tail():
+    base = "Sample Co B - Residential Plumbing and Heating Service"
+    entries = numbered(3, new=3)
+    for entry, suffix in zip(entries, ("", " (copy 2)", " (copy 3)")):
+        entry[0]["name"] = base + suffix
+    res = build(entries)
+    by_label = {r.listing.label: home._name(r, DEFAULT) for r in res}  # the rows are ranked, not in input order
+    shown = [by_label[base + s] for s in ("", " (copy 2)", " (copy 3)")]
+    limit = DEFAULT.online.name_max_chars
+    assert len(set(shown)) == 3 and all(len(n) <= limit for n in shown)
+    assert shown[1].endswith("(copy 2)") and shown[2].endswith("(copy 3)")
+    assert all(n.startswith("Sample Co B") and "…" in n for n in shown)
+    lead = lead_text(render(res))  # the lead and the To do links use the same cut
+    assert shown[1] in lead and shown[2] in lead
+
+
+def test_a_long_name_without_a_tail_is_cut_in_the_middle_and_short_names_stay_whole():
+    limit = DEFAULT.online.name_max_chars
+    assert home._name(build(numbered(1))[0], DEFAULT) == "Biz 0"
+    entries = numbered(2)
+    entries[0][0]["name"] = "A" * limit + "-one"
+    entries[1][0]["name"] = "A" * limit + "-two"
+    one, two = (home._name(r, DEFAULT) for r in build(entries))
+    assert one != two and len(one) <= limit and one.endswith("one") and two.endswith("two")
+
+
+def test_the_assumptions_caption_dates_the_prime_rate_like_the_tile():
+    out = render(build(numbered(2)))
+    box = text(section(out, 'id="as-h"'))
+    assert "last checked 26 Nov 2026" in box  # the tile
+    assert "(checked 26 Nov 2026)" in box and "2026-11-26" not in box
