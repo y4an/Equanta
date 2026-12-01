@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from ...changes import nice_date
 from ...config import Config
-from ...models import pct_text
+from ...models import gloss, pct_text
 from ...ratings import FACTOR_LABELS, RATED_FACTORS
 from ...report import money
 from .common import DELETE_ACCOUNT_PHRASE, e, icon, notice as notice_html, plural
@@ -41,7 +41,7 @@ PLAIN = (
 def _plain(text: str) -> str:
     for pattern, words in PLAIN:
         text = pattern.sub(words, text)
-    return text
+    return gloss(text)
 
 
 def _sentence(text: str) -> str:
@@ -97,6 +97,7 @@ def _row(label: str, value: str, desc: str, notes: Notes | None, key: str = "") 
     # only a tagged note says where a value came from; the rest is the file's own jotting
     source = _sentence(_note(notes, key)) if notes and notes.get(key, ("", ""))[0] else ""
     source = _without_repeat(desc, source)
+    label, desc = gloss(label), gloss(desc)
     parts = [e(desc)] if desc else []
     if source:
         parts.append(f'<span class="srcnote">{e(source)}</span>')
@@ -274,8 +275,8 @@ def _industries(cfg: Config, notes: Notes | None) -> str:
     src = f"Medians and margins: {', '.join(sources)}. " if sources else ""
     foot = (f"{src}The fit scores are your own view. An industry not listed scores {cfg.scoring.industry_default:g}.")
     table = ('<div class="tblwrap"><table class="tbl"><thead><tr><th>Industry</th><th class="r">Your fit (0 to 100)</th>'
-             '<th class="r">Median multiple</th><th class="r">Typical margin</th></tr></thead>'
-             f'<tbody>{"".join(rows)}</tbody></table></div><p class="small muted mt-8">{e(foot)}</p>')
+             f'<th class="r">{e(gloss("Median multiple"))}</th><th class="r">Typical margin</th></tr></thead>'
+             f'<tbody>{"".join(rows)}</tbody></table></div><p class="small muted mt-8">{e(gloss(foot))}</p>')
     return _group("Industries", f"{len(rows)} listed", table)
 
 

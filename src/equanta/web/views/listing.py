@@ -13,11 +13,12 @@ from ...config import Config
 from ...glance import glance
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
-from ...models import FIELDS, SCORED_FIELDS, Issue, ScoreResult, pct_text
+from ...models import FIELDS, SCORED_FIELDS, Issue, ScoreResult, friendly, gloss, pct_text
 from ...page import FIELD_NAMES
 from ...portfolio import STATUSES, safe_url
 from ...ratings import NOT_RATED, footnote
 from ...report import dscr_text, money
+from ...scoring import DEBT
 from ...sba import sba_footer, sba_notes
 from ...research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from ...seller_email import HEADING as ASK_HEADING, email_body
@@ -33,6 +34,7 @@ CHART_W, CHART_H, CHART_PAD = 320, 120, 10
 # A gauge label this far (%) from the left edge is written rightwards, so it stays inside the card.
 GAUGE_FLIP = 50
 
+CAP_GUARD = "The cap is Equanta's guard against an inflated SDE."
 NO_FLAGS = "No red flags found by screening. That does not mean there are none."
 NO_RESEARCH = "No research yet. Ask Claude to research this listing."
 
@@ -95,7 +97,7 @@ def _verdict(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
     why = why if why.endswith((".", "!", "?")) else why + "."
     why = sentence_case(why)  # the meaning is written to follow the label, so it starts in lower case
     return (f'<p class="verdict verdict--{verdict_key(v.label)} fade">{e(v.label)}</p>'
-            f'<p class="verdict__why small muted fade">{e(why)}{_verdict_sources(r, cfg, numbers)}</p>')
+            f'<p class="verdict__why small muted fade">{e(gloss(why))}{_verdict_sources(r, cfg, numbers)}</p>')
 
 
 def _big(label: str, total: float, capped: bool, raw: float | None) -> str:
@@ -111,8 +113,8 @@ def _scores(r: ScoreResult) -> str:
     boxes += _big("On paper", r.total, r.capped, r.raw_total)
     note = ""
     if r.capped or r.full_capped:
-        note = (f'<p class="capnote small muted fade">* {e(r.cap_reason)}. '
-                "The cap is Equanta's guard against an inflated SDE.</p>")
+        note = (f'<p class="capnote small muted fade">* {e(gloss(friendly(r.cap_reason)))}. '
+                f"{e(gloss(CAP_GUARD))}</p>")
     label = (f"Full picture {r.full_total:.1f} and On paper {r.total:.1f}" if two else f"On paper {r.total:.1f}") \
         + " on a scale of 0 to 100"
     pts = ""
@@ -156,7 +158,7 @@ def _glance(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
         if not points:
             return f'<p class="gbox__empty">{e(empty)}</p>'
         lis = "".join(
-            f'<li><span class="ic">{icon(mark)}</span><span>{e(p.text)}{_refs(p.urls, numbers)}</span></li>'
+            f'<li><span class="ic">{icon(mark)}</span><span>{e(gloss(p.text))}{_refs(p.urls, numbers)}</span></li>'
             for p in points)
         return f"<ul>{lis}</ul>"
 
@@ -170,7 +172,7 @@ def _flags(r: ScoreResult) -> str:
     flags = r.shown_flags
     if not flags:
         return f'<section class="flagbox flagbox--none" aria-labelledby="rf"><h2 id="rf">Red flags</h2><p class="muted">{NO_FLAGS}</p></section>'
-    lis = "".join(f'<li>{icon("alert")}<span>{e(f)}</span></li>' for f in flags)
+    lis = "".join(f'<li>{icon("alert")}<span>{e(gloss(f))}</span></li>' for f in flags)
     return (f'<section class="flagbox" aria-labelledby="rf"><h2 id="rf">Red flags <span class="tag">{plural(len(flags), "flag")}</span></h2>'
             f'<p class="small">Check each one with the seller before going further.</p><ul>{lis}</ul></section>')
 
@@ -180,7 +182,7 @@ def _haircut(r: ScoreResult, cfg: Config) -> str:
     t = haircut_table(r, cfg)
     lead = f'<h2 id="hc">{e(HAIRCUT_HEADING)}</h2><p class="measure">{e(HAIRCUT_EXPLAIN)}</p>'
     if not t.rows:
-        body = f'<p class="small muted mt-12">n/a: {e(t.reason)}.</p>'
+        body = f'<p class="small muted mt-12">n/a: {e(gloss(friendly(t.reason)))}.</p>'
     else:
         head = "".join(
             f'<th scope="col" class="r">{e(h)}</th>' if i else f'<th scope="col">{e(h)}</th>'
@@ -191,7 +193,7 @@ def _haircut(r: ScoreResult, cfg: Config) -> str:
             for row in t.rows)
         body = ('<div class="tblwrap mt-12" tabindex="0" role="region" aria-label="Earnings cut table, scrolls sideways">'
                 f'<table class="tbl"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
-                + (f'<p class="small muted mt-12">{e(t.debt_note)}.</p>' if t.debt_note else '')
+                + (f'<p class="small muted mt-12">{e(gloss(t.debt_note))}.</p>' if t.debt_note else '')
                 + '<p class="small muted mt-12">Display only; it never changes a score.</p>')
     return f'<section class="card mt-24" aria-labelledby="hc">{lead}{body}</section>'
 
@@ -200,7 +202,7 @@ def _questions(r: ScoreResult) -> str:
     # a plain email from the red flags; the copy button in app.js reads the element it names
     return (f'<section class="card mt-24" aria-labelledby="sq"><h2 id="sq">{e(ASK_HEADING)}</h2>'
             '<p class="measure">A plain email you can edit and send. It uses only the red flags above.</p>'
-            f'<pre id="seller-email" class="emailbox">{e(email_body(r))}</pre>'
+            f'<pre id="seller-email" class="emailbox">{e(gloss(email_body(r)))}</pre>'
             '<div class="btn-row mt-12"><button class="btn btn--secondary" type="button" data-copy="seller-email">'
             f'{icon("copy")}Copy as email</button></div></section>')
 
@@ -211,10 +213,10 @@ def _sba(r: ScoreResult, cfg: Config) -> str:
              "info": ("notes__item--info", "")}
     # one mark column for every item, so the text lines up; an info note gets a plain dot from the CSS
     lis = "".join(f'<li class="notes__item {marks[n.kind][0]}"><span class="notes__mark">{marks[n.kind][1]}</span>'
-                  f'<span>{e(n.text)}</span></li>' for n in sba_notes(r, cfg))
+                  f'<span>{e(gloss(n.text))}</span></li>' for n in sba_notes(r, cfg))
     return (f'<section class="card mt-24" aria-labelledby="sba"><h2 id="sba">SBA 7(a) notes</h2>'
             f'<p class="small muted">If you finance this with an SBA 7(a) loan. Display only; it never changes a score.</p>'
-            f'<ul class="notes small">{lis}</ul><p class="small muted">{e(sba_footer(cfg))}</p></section>')
+            f'<ul class="notes small">{lis}</ul><p class="small muted">{e(gloss(sba_footer(cfg)))}</p></section>')
 
 
 # --- accordions -------------------------------------------------------------------------
@@ -251,7 +253,7 @@ def _quote_rows(r: ScoreResult) -> tuple[str, int]:
     for field in FIELDS:
         if field == "established_year" and field not in issues and l.established_year is None:
             continue  # optional: a row only when the listing gave one
-        label = e(FIELD_NAMES[field])
+        label = e(gloss(FIELD_NAMES[field]))
         quote = l.quotes.get(field, "")
         num = ' class="num"' if field in ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct", "established_year") else ""
         issue = issues.get(field)
@@ -296,15 +298,31 @@ def _stack(parts, total: float, label: str) -> str:
             f'{"".join(segs)}</div>')
 
 
+def _plain(text: str) -> str:
+    # a part's own words, with field names and jargon in plain words
+    return gloss(friendly(text))
+
+
+def _part_raw(p, sources: bool) -> str:
+    # the debt part's raw value is the bare ratio (1.54); say what it is.
+    # A rated factor's reason is Claude's own text, shown as it is.
+    if sources:
+        return p.raw
+    if p.name == DEBT and p.raw != "n/a":
+        return f"Covers the loan {p.raw}× (DSCR)"
+    return _plain(p.raw)
+
+
 def _part_rows(parts, numbers: dict[str, int], sources: bool) -> str:
     rows = []
     for p in parts:
+        raw = _part_raw(p, sources)
         if sources and p.urls:
-            why = f'{e(p.raw)}{_refs(p.urls, numbers)}'
+            why = f'{e(raw)}{_refs(p.urls, numbers)}'
         elif sources and p.raw == p.note:  # not rated yet
             why = f"Unrated, counted as {p.score:g}"
         else:
-            why = e(p.raw) + (f" ({e(p.note)})" if p.note and p.note != p.raw else "")
+            why = e(raw) + (f" ({e(p.note if sources else _plain(p.note))})" if p.note and p.note != p.raw else "")
         rows.append(f'<tr><th scope="row"><span class="key"></span>{e(p.name)}<span class="why">{why}</span></th>'
                     f'<td class="num">{p.weight:.0%}</td><td class="num">{p.score:.1f}</td>'
                     f'<td class="num">{p.points:.1f}</td></tr>')
@@ -316,7 +334,7 @@ def _score_table(parts, head: tuple[str, str], total_label: str, total: float, r
     body = _part_rows(parts, numbers, sources)
     if capped:
         body += f'<tr class="sum"><th scope="row">Sum of parts</th><td></td><td></td><td class="num">{raw_total:.1f}</td></tr>'
-        body += (f'<tr class="tot"><th scope="row">{total_label}, capped<span class="why">{e(reason)}</span></th>'
+        body += (f'<tr class="tot"><th scope="row">{total_label}, capped<span class="why">{e(gloss(friendly(reason)))}</span></th>'
                  f'<td></td><td></td><td class="num">{total:.1f}</td></tr>')
     else:
         body += f'<tr class="tot"><th scope="row">{total_label}</th><td></td><td></td><td class="num">{total:.1f}</td></tr>'
@@ -422,7 +440,7 @@ def _changes(r: ScoreResult) -> str:
     if l.added:
         rows.append(f"<dt>{e(nice_date(l.added))}</dt><dd>First saved.</dd>")
     for h in l.history:
-        rows.append(f"<dt>{e(nice_date(h['date']))}</dt><dd>{e('; '.join(pieces(h['changes'])))}</dd>")
+        rows.append(f"<dt>{e(nice_date(h['date']))}</dt><dd>{e(gloss('; '.join(pieces(h['changes']))))}</dd>")
     if l.gone:
         rows.append(f"<dt>{e(nice_date(l.gone))}</dt><dd>No longer listed.</dd>")
     n = len(rows)
@@ -472,14 +490,14 @@ def _cushion(r: ScoreResult, cfg: Config) -> str:
     if not s:
         cell = stress_cell(m)
         s = "No debt, so there is no loan payment to cover." if cell == "no debt" else \
-            f"Not worked out: {m.notes.get('sde_cushion', 'an input is missing')}."
+            f"Not worked out: {_plain(m.notes.get('sde_cushion', 'an input is missing'))}."
     gauge = _gauge(r)
     facts = ""
     if gauge and m.total_debt_service is not None and m.manager_salary is not None:
         facts = (f'<p class="small muted mt-8">Loan payments are {money(m.total_debt_service)} a year; '
                  f'a replacement manager costs {money(m.manager_salary)}. Loan cover (DSCR) {e(dscr_text(r))}.</p>')
     return (f'<section class="card" aria-labelledby="sx"><h2 id="sx">Earnings cushion</h2>'
-            f'<p class="measure">{e(s)} Display only; it never changes a score.</p>{gauge}{facts}</section>')
+            f'<p class="measure">{e(gloss(s))} Display only; it never changes a score.</p>{gauge}{facts}</section>')
 
 
 def _evidence(r: ScoreResult, cfg: Config) -> str:
