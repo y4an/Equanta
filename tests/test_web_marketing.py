@@ -2,6 +2,7 @@
 escaping, and the sample figures the page shows (checked against the real
 pipeline, so the page cannot drift from what the product prints)."""
 
+import copy
 import html as htmllib
 import re
 from decimal import ROUND_HALF_UP, Decimal
@@ -63,7 +64,7 @@ def test_both_views_are_full_documents(home, priv):
         assert '<html lang="en"' in doc and doc.rstrip().endswith("</html>")
         assert doc.count("<main") == 1 and '<main id="top"' in doc
         assert '<meta name="viewport"' in doc and "<title>" in doc and '<meta name="description"' in doc
-    assert "<h1" in home and HERO_A[0] in text(home)
+    assert "<h1" in home and HERO_B[0] in text(home)
     assert "<title>Privacy · Equanta</title>" in priv
 
 
@@ -335,10 +336,10 @@ def test_plumbing_figures_match_the_pipeline(results, home):
     assert f"{m.sde_cushion:.0%}" == "10%"
     assert f"{m.annual_rate:.2%}" == "10.00%"
     assert f"${r.listing.sde - m.breakeven_sde:,.0f}" == "$16,639"
-    assert whole(r.total) == "79"
+    assert whole(r.total) == "71"
     full = sum(p.points for p in factor_parts(r.listing, r.total, DEFAULT))
-    assert whole(full) == "61"
-    for figure in ("$72,000", "$88,000", "$57,089", "1.54", "$143,361", "10%", "10.00%", "$16,639", "On paper 79", "Full picture 61"):
+    assert whole(full) == "57"
+    for figure in ("$72,000", "$88,000", "$57,089", "1.54", "$143,361", "10%", "10.00%", "$16,639", "On paper 71", "Full picture 57"):
         assert figure in shown, figure
 
 
@@ -405,12 +406,12 @@ def section(doc: str, key: str) -> str:
     return re.search(rf'<section[^>]*id="{key}".*?</section>', doc, flags=re.S).group(0)
 
 
-def test_head_text_is_v3(home):
+def test_head_text_is_hero_b(home):
     desc = ("Equanta scores and ranks the businesses for sale you save, checks the price and the loan, and writes a memo "
             "of questions for the seller. Screening only, not financial advice.")
     og_desc = "A ranked shortlist and a memo of questions for every listing you save. Early-access requests are open."
-    title = "Screen businesses for sale like a private-equity buyer"
-    assert f"<title>Equanta · {title}</title>" in home
+    title = "Check whether a listing's earnings cover the loan, before you call the broker"
+    assert f"<title>Equanta · {htmllib.escape(title)}</title>" in home
     assert marketing.TITLE == f"Equanta · {title}" and marketing.OG_TITLE == title
     assert marketing.DESCRIPTION == desc and marketing.OG_DESCRIPTION == og_desc
     # the link-preview tags (og and twitter) are filled in from these same words by seo.decorate
@@ -421,9 +422,9 @@ def test_head_text_is_v3(home):
     assert heads["og:description"] == heads["twitter:description"] == og_desc
 
 
-def test_hero_b_head_uses_its_own_headline():
-    doc = page(hero="b")
-    title = "Check whether a listing's earnings cover the loan, before you call the broker"
+def test_hero_a_head_uses_its_own_headline():
+    doc = page(hero="a")
+    title = "Screen businesses for sale like a private-equity buyer"
     assert f"<title>Equanta · {htmllib.escape(title)}</title>" in doc
     served = seo.decorate(doc, "https://example.test", "/")
     heads = {k: htmllib.unescape(v) for k, v in re.findall(r'<meta (?:name|property)="([^"]+)" content="([^"]*)"', served)}
@@ -435,10 +436,10 @@ def test_front_page_never_says_no_seller_pays_us(home):
     assert "no seller pays us" not in page(screening=False).lower()
 
 
-def test_hero_setting_is_one_constant_and_a_is_the_default(home):
-    assert marketing.HERO == "a" and set(marketing.HEROES) == {"a", "b"}
-    assert page() == page(hero="a") == page(hero="") == page(hero="nonsense")
-    assert page(hero="b") != page()
+def test_hero_setting_is_one_constant_and_b_is_the_default(home):
+    assert marketing.HERO == "b" and set(marketing.HEROES) == {"a", "b"}
+    assert page() == page(hero="b") == page(hero="") == page(hero="nonsense")
+    assert page(hero="a") != page()
 
 
 @pytest.mark.parametrize("which,words", [("a", HERO_A), ("b", HERO_B)])
@@ -459,7 +460,7 @@ def test_both_heroes_render_in_full(which, words, screening):
     assert len(forms(doc)) == 2
     # the heroes differ only in their headline, lead and title; every section after the hero is the same
     after = lambda d: d[d.index('id="where"'):]
-    assert after(doc) == after(page(hero="a", screening=screening))
+    assert after(doc) == after(page(hero="b", screening=screening))
 
 
 def test_the_line_under_the_button_is_exact_in_both_forms():
@@ -657,13 +658,13 @@ def test_the_prime_date_on_the_page_is_the_settings_date(home):
 def test_scores_on_the_marketing_page_are_whole_numbers(results, home):
     r = results["Sample Co B - Residential Plumbing"]
     full = sum(p.points for p in factor_parts(r.listing, r.total, DEFAULT))
-    assert (whole(full), whole(r.total)) == ("61", "79")
+    assert (whole(full), whole(r.total)) == ("57", "71")
     t = text(home)
-    assert "Full picture 61, On paper 79" in home and "Why this score 61 and 79" in t
-    for decimal_score in ("61.1", "78.7", "56.6", "47.1", "45.0", "50.0", "90.0", "40.8"):
-        assert decimal_score not in t, decimal_score
+    assert "Full picture 57, On paper 71" in home and "Why this score 57 and 71" in t
+    for decimal_score in ("57.3", "71.2", "56.6", "47.1", "45.0", "50.0", "90.0", "40.8"):
+        assert not re.search(r"(?<![\d.])" + re.escape(decimal_score) + r"(?!\d)", t), decimal_score  # 57.34 in the table is not the 57.3 headline
     # each ranked row in the hero window is its pipeline score, rounded half up
-    for name in ("Sample Co C - Commercial Cleaning", "Sample Co A - HVAC Service", "Sample Co F - Landscaping",
+    for name in ("Sample Co C - Commercial Cleaning", "Sample Co A - HVAC Service", "Sample Co E - Online Pet Supplies",
                  "Sample Co G - Gift Shop"):
         res = results[name]
         shown = whole(sum(p.points for p in factor_parts(res.listing, res.total, DEFAULT)))
@@ -678,9 +679,11 @@ def test_table_points_are_the_pipeline_rounded_and_still_add_up(results, home):
     assert [(c[1], c[2]) for c in cells[:5]] == paper
     assert sum(int(p) for _, p in paper) == int(whole(r.total))  # rounded points still add to the rounded total
     fparts = factor_parts(r.listing, r.total, DEFAULT)
-    full = [(whole(p.score), whole(p.points)) for p in fparts]
+    # the Full picture table shows points to two decimals so the rows add up to the total exactly
+    full = [(whole(p.score), f"{p.points:.2f}") for p in fparts]
     assert [(c[1], c[2]) for c in cells[6:12]] == full
-    assert sum(int(p) for _, p in full) == int(whole(sum(p.points for p in fparts)))
+    assert sum(Decimal(p) for _, p in full) == Decimal(f"{sum(p.points for p in fparts):.2f}")
+    assert f"<td>{sum(p.points for p in fparts):.2f}</td></tr></tfoot>" in section(home, "math")
 
 
 def test_copy_numbers_come_from_the_settings():
@@ -820,7 +823,7 @@ def test_the_new_parts_have_their_styles():
     for gone in (".hero__statement", ".hero__for", ".hero__math"):
         assert not re.search(re.escape(gone) + r"(?![\w-])", css), gone
     doc = page(hero="b")
-    assert 'class="hero hero--centred hero--long"' in doc and 'class="hero hero--centred"' in page()
+    assert 'class="hero hero--centred hero--long"' in doc and 'class="hero hero--centred"' in page(hero="a")
 
 
 def test_strong_on_paper_wording_matches_the_verdict_rule():
@@ -869,3 +872,45 @@ def test_signed_in_the_nav_and_the_example_bar_say_dashboard():
     nav = re.search(r'<nav class="nav__links".*?</nav>', doc, flags=re.S).group(0)
     assert re.findall(r'<a class="nav__link" href="[^"]+">([^<]+)</a>', nav) == ["Dashboard", "Portfolio", "Settings"]
     assert "<span>Home</span>" not in doc and "<span>Dashboard</span>" in doc  # the mock bars follow the app's words
+
+
+def test_hero_window_shows_what_the_code_computes(results, home):
+    # every score, verdict and line in the hero window, the popup and the diagram is the real result for the sample
+    from equanta.glance import glance
+    from equanta.verdict import verdict
+    from equanta.web.views.sample import whole
+    results = {k: copy.copy(r) for k, r in results.items()}  # the shared results stay as they were
+    for r in results.values():
+        r.factors = factor_parts(r.listing, r.total, DEFAULT)  # unrated factors count as cautious, as in the app
+    plumb = results["Sample Co B - Residential Plumbing"]
+    v = verdict(plumb, DEFAULT)
+    favour, _ = glance(plumb, DEFAULT)
+    paper, full = whole(plumb.total), whole(plumb.full_total)
+    assert (paper, full, v.label) == ("71", "57", "Keep watching")  # the honest verdict for this sample
+    win = text(section(home, "hero"))
+    assert f"Full picture {full}, On paper {paper}" in section(home, "hero") and v.label in win  # the label reads it aloud
+    assert v.reason in win and favour[0].text in win
+    assert f"On paper {paper} · Full picture {full}" in text(home) and f"Score {full}" in text(home)
+    # the ranked rows: Full picture order, each with its own score and verdict
+    rows = re.findall(r'<span class="ui-list__n">(\d)</span><span class="ui-list__name">([^<]+)<span class="ui-chip[^>]*>([^<]+)</span></span>'
+                      r'<span class="ui-list__score">([^<]+)</span>', home)
+    order = sorted(results.values(), key=lambda r: (r.has_data_issues, -r.full_total, -r.total))
+    assert len(rows) == 5
+    for (n, name, label, score), res in zip(rows, order):
+        assert name == res.listing.name and label == verdict(res, DEFAULT).label, name
+        assert score == whole(res.full_total) + ("*" if res.capped else ""), name
+    # the old wording is gone: the real no-flags wording is used
+    assert "No risk flags from the listing" not in home
+    # the gift shop memo card: capped scores and the uncapped total
+    gift = results["Sample Co G - Gift Shop"]
+    card = text(section(home, "verdicts"))
+    assert f"{whole(gift.full_total)} Full picture" in card and f"{whole(gift.total)}* On paper" in card
+    assert f"{whole(gift.raw_total)} before the cap" in card
+    assert f"{len(gift.shown_flags)} flags" in card
+
+
+def test_the_sample_link_stays_under_the_form_at_every_width():
+    # on wide screens it used to sit beside the form, which made the form look off-centre
+    css = (STATIC / "mk-site.css").read_text()
+    assert not re.search(r"\.hero__demo\s*\{[^}]*grid-column", css)
+    assert not re.search(r"\.hero__form\s*\{[^}]*grid-template-columns", css)

@@ -21,9 +21,11 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from ...config import Config, load_config
+from ...glance import glance
 from ...haircut import haircut_table
 from ...report import DISCLAIMER, money, ratio
 from ...stress import stress_sentence
+from ...verdict import verdict
 from .common import chrome, e, mailto, with_code
 from .layout import COPYRIGHT, MARK, NOT_AFFILIATED, STATEMENT, account_menu, footer_links, sheet_sign_out, sheet_usage
 from .seo import ICON_LINKS
@@ -33,7 +35,7 @@ REPO_CONFIG = Path(__file__).resolve().parents[4] / "config.toml"  # the page's 
 DASHBOARD = "Dashboard"  # the signed-in front page's name in the app bar, as on the app's own pages
 # Which hero the page opens with: "a" (the private-equity line) or "b" (the loan-first line). Only the
 # headline and the lead differ; render(hero=...) shows the other one for a preview.
-HERO = "a"
+HERO = "b"
 HEROES = {
     "a": ("Screen businesses for sale like a private-equity buyer.",
           "Built for first-time buyers. Equanta scores and ranks the listings you save, shows what's left after a "
@@ -176,6 +178,11 @@ class Figures:
     prime: str
     prime_date: str
     unrated: str
+    paper: str  # the sample's On paper score, whole number
+    full: str  # its Full picture score
+    verdict: str  # its verdict label
+    why: str  # the line the listing page prints under the verdict
+    favour: str  # the first "Working in its favour" line the listing page prints
     site: str  # the site's own address, from the settings
 
 
@@ -190,8 +197,10 @@ def _pct_list(cuts: tuple[float, ...]) -> str:
 
 
 def figures(cfg: Config) -> Figures:
-    from .sample import build  # sample.py imports this module, so only when the page is drawn
+    from .sample import build, whole  # sample.py imports this module, so only when the page is drawn
     s = build(cfg)
+    v = verdict(s.result, cfg)
+    favour, _ = glance(s.result, cfg)
     m, a = s.result.metrics, cfg.assumptions
     cut = min(haircut_table(s.result, cfg).rows[1:], key=lambda r: abs(r.cut - WHAT_IF_CUT))
     when = date.fromisoformat(str(cfg.loan_rate.prime_checked))
@@ -205,7 +214,8 @@ def figures(cfg: Config) -> Figures:
         cuts=_pct_list(cfg.stress.haircuts), concern=f"{cfg.stress.concern_below:.0%}",
         labels=(f"{cfg.verdict.move_at:g}", f"{cfg.verdict.call_at:g}", f"{cfg.verdict.watch_at:g}"),
         prime=f"{cfg.loan_rate.prime_rate:.2%}", prime_date=f"{when.day} {when:%b %Y}",
-        unrated=f"{cfg.factors.unrated_score:g}", site=urlparse(cfg.site.base_url).hostname or "")
+        unrated=f"{cfg.factors.unrated_score:g}", paper=whole(s.result.total), full=whole(s.full_total),
+        verdict=v.label, why=v.reason, favour=favour[0].text if favour else "", site=urlparse(cfg.site.base_url).hostname or "")
 
 
 def _form(*, key: str, csrf: str, state: str, error: str, line: str = "") -> str:
@@ -245,13 +255,13 @@ def _bar(extra: str = "") -> str:
             f'{extra}<span class="ui-badge">Sample data</span></div>')
 
 
-def _hero_window() -> str:
+def _hero_window(f: Figures) -> str:
     rows = (
-        ("1", "Sample Co B - Residential Plumbing", "61", "Worth a call", "call", True),
+        ("1", "Sample Co B - Residential Plumbing", f.full, f.verdict, "watch", True),
         ("2", "Sample Co C - Commercial Cleaning", "57", "Keep watching", "watch", False),
         ("3", "Sample Co A - HVAC Service", "47", "Keep watching", "watch", False),
         ("4", "Sample Co G - Gift Shop", "45*", "Keep watching", "watch", False),
-        ("5", "Sample Co F - Landscaping", "41", "Likely a pass", "pass", False),
+        ("5", "Sample Co E - Online Pet Supplies", "38", "Likely a pass", "pass", False),
     )
     items = "".join(
         f'<li class="ui-list__row{" is-on" if on else ""}"><span class="ui-list__n">{n}</span>'
@@ -260,7 +270,7 @@ def _hero_window() -> str:
         for n, name, score, verdict, key, on in rows
     )
     return f"""<div class="hero__window lit" data-enter-media>
-  <div class="app-frame app-frame--hero" data-ui role="img" aria-label="Made-up example in Equanta: Sample Co B - Residential Plumbing, Worth a call, Full picture 61, On paper 79">
+  <div class="app-frame app-frame--hero" data-ui role="img" aria-label="Made-up example in Equanta: Sample Co B - Residential Plumbing, {f.verdict}, Full picture {f.full}, On paper {f.paper}">
     {_bar()}
     <div class="ui-split">
       <div class="ui-list"><p class="ui-list__head"><span>Portfolio</span><span>Full picture</span></p><ol>{items}</ol></div>
@@ -269,25 +279,25 @@ def _hero_window() -> str:
         <div class="ui-head">
           <div class="ui-head__v">
             <p class="ui-name">Sample Co B - Residential Plumbing</p>
-            <p class="ui-verdict">Worth a call</p>
+            <p class="ui-verdict">{f.verdict}</p>
           </div>
           <div class="ui-scores">
-            <p class="ui-score"><b>61</b><span>Full picture</span></p>
-            <p class="ui-score ui-score--paper"><b>79</b><span>On paper</span></p>
+            <p class="ui-score"><b>{f.full}</b><span>Full picture</span></p>
+            <p class="ui-score ui-score--paper"><b>{f.paper}</b><span>On paper</span></p>
           </div>
         </div>
-        <p class="ui-why">Promising, a few things to check first. No warning signs in the margin, history or sale reason. No sources yet.</p>
+        <p class="ui-why">{e(f.why)} No sources yet.</p>
         <div class="ui-bars">
           <div class="ui-line" aria-hidden="true">
-            <span class="ui-line__pt ui-line__pt--full">Full picture <b>61</b></span>
+            <span class="ui-line__pt ui-line__pt--full">Full picture <b>{f.full}</b></span>
             <span class="ui-line__rail"><i class="ui-line__paper"></i><i class="ui-line__full"></i></span>
-            <span class="ui-line__pt ui-line__pt--paper">On paper <b>79</b></span>
+            <span class="ui-line__pt ui-line__pt--paper">On paper <b>{f.paper}</b></span>
             <span class="ui-line__tk ui-line__tk--0">0</span><span class="ui-line__tk ui-line__tk--50">50</span><span class="ui-line__tk ui-line__tk--100">100</span>
           </div>
         </div>
         <div class="ui-peek">
-          <p class="ui-peek__h">Earnings cushion (room to fall)</p>
-          <p>Earnings can fall 10% (to $143,361) before the loan payments are no longer covered 1.25×.</p>
+          <p class="ui-peek__h">Working in its favour</p>
+          <p>{e(f.favour)}</p>
         </div>
       </div>
     </div>
@@ -315,7 +325,7 @@ def _hero(*, csrf: str, state: str, error: str, screening: bool, hero: str, fig:
         <p class="hero__demo"><a class="link" href="/sample">See a sample memo</a> <span class="hero__demo-note">(a made-up business, no email needed)</span></p>
       </div>
     </div>
-    {_hero_window()}
+    {_hero_window(fig)}
   </div></div>
 </section>"""
 
@@ -464,21 +474,21 @@ def _sc_rows(rows: tuple[tuple[str, str, str, str, str], ...]) -> str:
 
 def _math(f: Figures) -> str:
     paper = _sc_rows((
-        ("Price vs market (price ÷ yearly earnings)", "25%", "80", "20", "2.81x (default range: 100 at 2.00x, 0 at 6.00x). Where we have a sourced industry median, we score against that instead."),
+        ("Price vs market (price ÷ yearly earnings)", "25%", "49", "12", "2.81x (industry median 2.24x: 100 at 1.68x, 0 at 3.92x). Where we have a sourced industry median, we score against that instead."),
         ("Cash return", "25%", "81", "20", "34% a year (cash after manager and all loan payments ÷ down payment), before taxes and other costs (made-up example)"),
         ("Debt safety (loan cover)", "25%", "54", "14", "1.54 (DSCR: earnings cover the payments 1.54 times)"),
         ("Risk flags", "15%", "100", "15", "0 flags"),
         ("Data completeness", "10%", "100", "10", "8/8 fields"),
     ))
     full = _sc_rows((
-        ("On paper", "50%", "79", "39", ""),
-        ("Hands-off", "15%", "40", "6", "Unrated, counted as 40"),
-        ("Risk exposure", "15%", "40", "6", "Unrated, counted as 40"),
-        ("Revenue durability", "10%", "40", "4", "Unrated, counted as 40"),
-        ("Claims hold up", "5%", "40", "2", "Unrated, counted as 40"),
-        ("Industry fit", "5%", "75", "4", "Industry fit 75, your setting for Plumbing"),
+        ("On paper", "50%", "71", "35.59", ""),
+        ("Hands-off", "15%", "40", "6.00", "Unrated, counted as 40"),
+        ("Risk exposure", "15%", "40", "6.00", "Unrated, counted as 40"),
+        ("Revenue durability", "10%", "40", "4.00", "Unrated, counted as 40"),
+        ("Claims hold up", "5%", "40", "2.00", "Unrated, counted as 40"),
+        ("Industry fit", "5%", "75", "3.75", "Industry fit 75, your setting for Plumbing"),
     ))
-    bar = _bar('<span class="ui-bar__title">Why this score <b>61 and 79</b></span>')
+    bar = _bar('<span class="ui-bar__title">Why this score <b>57 and 71</b></span>')
     return f"""<section class="section g2 ground-surface" id="math" aria-labelledby="math-h">
   <div class="wrap">
     <div class="group">
@@ -499,12 +509,12 @@ def _math(f: Figures) -> str:
           </ul>
           <p>L is the loan, r the monthly rate and n the number of monthly payments.</p>
         </div>
-        <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, On paper: 79 from five parts">
+        <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, On paper: 71 from five parts">
           {bar}
           <div class="sc-wrap">
             <p class="sc__title">On paper: the listing's own numbers</p>
             <table class="sc"><thead><tr><th>Part</th><th>Weight</th><th>Part score</th><th>Points</th></tr></thead>
-            <tbody>{paper}</tbody><tfoot><tr><th scope="row">On paper</th><td></td><td></td><td>79</td></tr></tfoot></table>
+            <tbody>{paper}</tbody><tfoot><tr><th scope="row">On paper</th><td></td><td></td><td>71</td></tr></tfoot></table>
           </div>
         </div>
       </div>
@@ -514,12 +524,12 @@ def _math(f: Figures) -> str:
         <div class="split__text">
           <p class="t-lead"><b>Full picture</b> adds what matters if you won't run it yourself: how hands-off it is, how risky, whether sales will last, whether the claims hold up. These ratings come from Claude when you ask, each citing a source. They are judgement, not maths. Until you ask, each counts as a cautious {f.unrated}.</p>
         </div>
-        <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, Full picture: 61 from On paper and five buyer factors">
+        <div class="split__visual app-frame app-frame--sc" data-ui role="img" aria-label="Why this score, Full picture: 57 from On paper and five buyer factors">
           {bar}
           <div class="sc-wrap">
             <p class="sc__title">Full picture: On paper plus how the business fits a hands-off, low-risk buyer</p>
             <table class="sc"><thead><tr><th>Part</th><th>Weight</th><th>Rating</th><th>Points</th></tr></thead>
-            <tbody>{full}</tbody><tfoot><tr><th scope="row">Full picture</th><td></td><td></td><td>61</td></tr></tfoot></table>
+            <tbody>{full}</tbody><tfoot><tr><th scope="row">Full picture</th><td></td><td></td><td>57.34</td></tr></tfoot></table>
           </div>
         </div>
       </div>
@@ -528,22 +538,22 @@ def _math(f: Figures) -> str:
 </section>"""
 
 
-def _popup() -> str:
+def _popup(f: Figures) -> str:
     return f"""<div class="popup">
   <div class="popup__top"><span class="popup__brand">Equanta</span><span class="ui-badge">Sample data</span><span class="popup__opt">Options</span></div>
   <span class="popup__btn">Screen this page</span>
   <p class="popup__title">Sample Co B - Residential Plumbing</p>
-  <p class="popup__line">On paper 79 · Full picture 61</p>
-  <p class="popup__verdict">Worth a call</p>
+  <p class="popup__line">On paper {f.paper} · Full picture {f.full}</p>
+  <p class="popup__verdict">{f.verdict}</p>
   <p class="popup__open">Open in Equanta</p>
   <p class="popup__legal">{e(DISCLAIMER)}</p>
 </div>"""
 
 
-def _diagram() -> str:
+def _diagram(f: Figures) -> str:
     # One input, the core, three lanes; the pulses run along the lines (mk-site.css), and rest
     # on a phone, under reduced motion and when paused.
-    return """<div class="dgm" data-m-loop role="img" aria-label="A listing page goes into Equanta and comes out as a score, a memo and a place on your shortlist">
+    return f"""<div class="dgm" data-m-loop role="img" aria-label="A listing page goes into Equanta and comes out as a score, a memo and a place on your shortlist">
   <svg class="dgm__lines" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true">
     <path class="dgm__path" d="M150 150 H250"/>
     <path class="dgm__path" d="M350 150 C 400 150, 400 60, 450 60"/>
@@ -556,7 +566,7 @@ def _diagram() -> str:
   </svg>
   <span class="dgm__node dgm__in">Listing page</span>
   <span class="dgm__node dgm__core">Equanta</span>
-  <span class="dgm__node dgm__out dgm__out--1">Score 61</span>
+  <span class="dgm__node dgm__out dgm__out--1">Score {f.full}</span>
   <span class="dgm__node dgm__out dgm__out--2">Memo</span>
   <span class="dgm__node dgm__out dgm__out--3">Shortlist #1</span>
 </div>"""
@@ -587,14 +597,14 @@ def _connector_card() -> str:
 </div>"""
 
 
-def _where(screening: bool = True) -> str:
+def _where(f: Figures, screening: bool = True) -> str:
     first = (("Screen the page you're on.",
               "Click Screen this page in Chrome once the Equanta extension is added. Equanta reads the tab you're on when you click.")
              if screening else
              ("Save a listing by asking Claude.",
               "On your Mac, ask Claude to add the listing page you're reading. Claude copies out each number with the exact words it came from, and Equanta refuses any listing number that isn't in those words. Figures from outside the listing are labelled as outside sources."))
     first_visual = (
-        f'<div class="ui-solo" role="img" aria-label="The Equanta extension popup after screening Sample Co B - Residential Plumbing">{_popup()}</div>'
+        f'<div class="ui-solo" role="img" aria-label="The Equanta extension popup after screening Sample Co B - Residential Plumbing">{_popup(f)}</div>'
         if screening else _connector_card())
     steps = (
         (*first, first_visual),
@@ -602,7 +612,7 @@ def _where(screening: bool = True) -> str:
          "Every saved listing gets a score from 0 to 100 and a plain verdict, from \"Strong on paper\" to \"Likely a pass\". "
          "Track each one with your own status (new, contacted, under NDA, passed) and notes. Ask Claude to re-check a saved link, "
          "and Equanta records what changed: Price down, Price up or Changed. If the listing has come down, mark it No longer listed.",
-         _diagram()),
+         _diagram(f)),
         ("Dig deeper when one looks good.",
          "Ask Claude to research a listing. Every finding it saves comes with a source link.",
          _research_card()),
@@ -795,7 +805,7 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics
     h1 = HEROES[hero][0].rstrip(".")
     main = f"""<main id="top">
 {_hero(csrf=csrf, state=state, error=hero_error, screening=screening, hero=hero, fig=fig)}
-{_where(screening)}
+{_where(fig, screening)}
 {_lender(fig)}
 {_break_even(fig)}
 {_verdicts(fig)}
