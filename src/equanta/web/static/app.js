@@ -137,18 +137,21 @@
       return true;
     };
 
-    // The chart: sort by the score shown, number the places, put each dot on the
+    // The chart: order the rows like the list below, put each dot on the
     // axis range the server sent for this score, and draw the tick labels.
     const draw = () => {
       const m = state.mode;
       chart.dataset.show = m;
       const [lo, hi, step] = chart.dataset['axis' + m[0].toUpperCase() + m.slice(1)].split(' ').map(Number);
       const key = (li) => num(li, m);
-      const sorted = [...items].sort((p, q) => (key(q) ?? -1) - (key(p) ?? -1) || num(p, 'rank') - num(q, 'rank'));
+      // the list's own order: Full picture is the rank order; On paper keeps clean rows first
+      const dirty = (li) => (li.dataset.dash === 'yes' ? 1 : 0);
+      const sorted = [...items].sort(m === 'full'
+        ? (p, q) => num(p, 'rank') - num(q, 'rank')
+        : (p, q) => dirty(p) - dirty(q) || (key(q) ?? -1) - (key(p) ?? -1) || num(p, 'rank') - num(q, 'rank'));
       const span = hi - lo;
       sorted.forEach((li, i) => {
         clist.append(li);
-        $('.crow__rank', li).textContent = String(i + 1);
         const v = key(li);
         li.classList.toggle('is-na', v === null);
         li.style.setProperty('--x', v === null ? 0 : (((v - lo) / span) * 100).toFixed(2));

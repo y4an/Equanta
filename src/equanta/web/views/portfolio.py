@@ -70,7 +70,7 @@ def _range_note(values: list[float], lo: int, hi: int) -> str:
             f"{SCALE_MIN} to {SCALE_MAX}. {spread}")
 
 
-def _crow(place: int, rank: int, r: ScoreResult, cfg: Config, two: bool, extra: bool) -> str:
+def _crow(rank: int, r: ScoreResult, cfg: Config, two: bool, extra: bool) -> str:
     """One chart row: rank, name, a dot on the zoomed axis, the score and the verdict."""
     i = listing_id(r)
     name = e(r.listing.label)
@@ -84,25 +84,28 @@ def _crow(place: int, rank: int, r: ScoreResult, cfg: Config, two: bool, extra: 
     cls = "crow" + (" is-dash" if dash else "")
     note = '<span class="vh">Needs better data, so the score may still move.</span>' if dash else ""
     return (f'<li class="{cls}" data-id="{i}" data-rank="{rank}" data-full="{_attr(r.full_total)}" '
-            f'data-paper="{_attr(r.total)}"{" data-extra" if extra else ""}>'
-            f'<span class="crow__rank">{place}</span>'
+            f'data-paper="{_attr(r.total)}" data-dash="{'yes' if dash else 'no'}"{" data-extra" if extra else ""}>'
+            f'<span class="crow__rank">{rank}</span>'
             f'<a class="crow__name" href="/listing/{i}" title="{name}">{name}</a>'
             f'<span class="crow__track" aria-hidden="true"><i class="crow__dot"></i></span>'
             f'{scores}<span class="crow__verdict">{e(verdict(r, cfg).label)}</span>{note}</li>')
 
 
 def _chart(results: list[ScoreResult], two: bool, cfg: Config) -> str:
-    """The score chart: one row per business, best first, on an axis zoomed to the scores."""
+    """The score chart: one row per business, in the list's order, on an axis zoomed to the scores."""
     chart = cfg.chart
     modes = ("full", "paper") if two else ("paper",)
     shown = modes[0]
     pick = {"full": lambda r: r.full_total, "paper": lambda r: r.total}
-    # rows start in the order of the score shown first; the buttons in app.js re-sort them
-    order = sorted(enumerate(results, 1), key=lambda t: (-(pick[shown](t[1]) if pick[shown](t[1]) is not None else -1), t[0]))
+    # Same order and numbers as the list below. `results` is already in rank order, which is
+    # what the Full picture view shows; the On paper view keeps clean rows first, then sorts
+    # each group by On paper (app.js does the same when the buttons are used).
+    ranked = list(enumerate(results, 1))
+    if shown == "paper":
+        ranked.sort(key=lambda t: (t[1].has_data_issues, -t[1].total, t[0]))
     more = len(results) > chart.visible_rows
-    # the number shown is the place in this chart; data-rank keeps the portfolio rank for ties
-    rows = "".join(_crow(place, rank, r, cfg, two, more and place > chart.visible_rows)
-                   for place, (rank, r) in enumerate(order, 1))
+    rows = "".join(_crow(rank, r, cfg, two, more and place > chart.visible_rows)
+                   for place, (rank, r) in enumerate(ranked, 1))
     axes, info = {}, ""
     for m in modes:
         values = [v for v in (pick[m](r) for r in results) if v is not None]
@@ -110,7 +113,7 @@ def _chart(results: list[ScoreResult], two: bool, cfg: Config) -> str:
         axes[m] = f"{lo} {hi} {step}"
         label = "Full picture" if m == "full" else "On paper"
         info += (f'<div class="scorechart__info" data-info="{m}"{"" if m == shown else " hidden"}>'
-                 f'<p class="scorechart__mode">{label} score, highest first.</p>'
+                 f'<p class="scorechart__mode">{label} score. Same order and numbers as the list below.</p>'
                  f'<p class="scorechart__range">{_range_note(values, lo, hi)}</p></div>')
     seg = (
         '<div class="seg" role="group" aria-label="Score shown in the chart">'

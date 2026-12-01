@@ -372,14 +372,14 @@ mark { background: var(--blue-l); color: var(--ink); box-shadow: inset 0 -2px 0 
    A ranked dot list: one row per business, best first. The axis zooms to the scores
    (the server sends its range), so bunched scores still read apart. Dots only, no bars:
    a bar from a cut-off axis would lie about size. */
-.scorechart { --cols: 1.75rem minmax(0, 1fr) 6.5rem; --tw: 600px; --off: 0; --stp: 10; position: relative; margin-top: var(--s6); }
+.scorechart { --cols: 1.75rem minmax(0, 1fr) 4.5rem; --tw: 600px; --off: 0; --stp: 10; position: relative; margin-top: var(--s6); }
 .scorechart__ctl { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: flex-start; justify-content: space-between; margin-bottom: var(--s5); }
 .scorechart__infos { flex: 1 1 22rem; max-width: 40rem; }
 .scorechart__mode { font-size: 1.125rem; font-weight: 500; letter-spacing: -.01em; }
 .scorechart__range { margin-top: 4px; font-size: .9375rem; color: rgba(255, 255, 255, .92); }
 .scorechart__range b { font-weight: 600; color: #fff; }
 .scorechart__axis, .crow { display: grid; grid-template-columns: var(--cols); column-gap: 12px; align-items: center;
-  grid-template-areas: "rank name score" ". track verdict"; }
+  grid-template-areas: "rank name name" ". track score" ". verdict score"; }
 .scorechart__axis { align-items: end; }
 .scorechart__ticks { grid-area: track; position: relative; height: 22px; margin-inline: 10px; font: 500 .8125rem/1 var(--mono); }
 .scorechart__ticks span { position: absolute; top: 0; left: calc(var(--x) * 1%); transform: translateX(-50%); white-space: nowrap; }
@@ -387,11 +387,11 @@ mark { background: var(--blue-l); color: var(--ink); box-shadow: inset 0 -2px 0 
 .crow { position: relative; padding-block: 8px; row-gap: 2px; border-top: 1px solid rgba(255, 255, 255, .2); transition: background-color var(--m-in); }
 .crow:last-child { border-bottom: 1px solid rgba(255, 255, 255, .2); }
 .crow:hover { background: rgba(255, 255, 255, .1); }
-.crow:has(.crow__name:focus-visible) { outline: 2px solid #fff; outline-offset: -2px; }
+.crow:has(.crow__name:focus-visible) { background: rgba(255, 255, 255, .14); }
 .crow__rank { grid-area: rank; font: 500 .9375rem var(--mono); text-align: right; }
-.crow__name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; text-decoration: none; }
+.crow__name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3; font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
 .crow__name::after { content: ""; position: absolute; inset: 0; }
-.crow__name:focus-visible { outline: 0; }
+.crow__name:focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 2px; }
 .crow__track { grid-area: track; position: relative; align-self: stretch; min-height: 22px; margin-inline: 10px;
   background: linear-gradient(90deg, rgba(255, 255, 255, .26) 0 1px, transparent 1px) calc(var(--tw) * var(--off) / 100) 0 / calc(var(--tw) * var(--stp) / 100) 100% repeat-x; }
 .crow__track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: rgba(255, 255, 255, .3); }
@@ -402,18 +402,18 @@ mark { background: var(--blue-l); color: var(--ink); box-shadow: inset 0 -2px 0 
 .crow:first-child .crow__dot { background: var(--ink); }
 .crow.is-dash .crow__dot { background: transparent; border-style: dashed; }
 .crow:hover .crow__dot { box-shadow: 0 0 0 4px rgba(255, 255, 255, .28); }
-.crow__score { grid-area: score; justify-self: end; font: 500 1.125rem/1.2 var(--mono); letter-spacing: -.02em; white-space: nowrap; }
-.crow__verdict { grid-area: verdict; justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; color: rgba(255, 255, 255, .92); }
+.crow__score { grid-area: score; justify-self: end; align-self: center; font: 500 1.125rem/1.2 var(--mono); letter-spacing: -.02em; white-space: nowrap; }
+.crow__verdict { grid-area: verdict; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; color: rgba(255, 255, 255, .92); }
 .scorechart[data-show="full"] .s-paper, .scorechart[data-show="paper"] .s-full { display: none; }
 .scorechart:not(.is-all) .crow[data-extra] { display: none; }
 .scorechart__foot { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-top: var(--s4); }
 .scorechart__note { font-size: .875rem; color: rgba(255, 255, 255, .92); display: flex; gap: 10px; align-items: center; max-width: 44rem; }
 .crow__key { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px dashed #fff; }
-@media (min-width: 900px) {
-  .scorechart { --cols: 2rem minmax(0, 15rem) minmax(8rem, 1fr) 4.5rem 9rem; }
+@media (min-width: 1100px) {
+  .scorechart { --cols: 2rem minmax(0, 20rem) minmax(8rem, 1fr) 4.5rem 8rem; }
   .scorechart__axis, .crow { grid-template-areas: "rank name track score verdict"; }
-  .crow { padding-block: 0; min-height: 44px; }
-  .crow__verdict { font-size: .875rem; }
+  .crow { padding-block: 6px; min-height: 48px; }
+  .crow__verdict { font-size: .875rem; justify-self: end; }
 }
 .seg { display: inline-flex; border: 1px solid #fff; border-radius: var(--r-btn); padding: 2px; gap: 2px; }
 .seg button { min-height: 44px; padding: 0 16px; border: 0; background: transparent; color: #fff; font-weight: 500; border-radius: 2px; cursor: pointer; transition: background-color var(--m-in), color var(--m-in); }

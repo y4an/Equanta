@@ -121,12 +121,12 @@ def test_bunched_32_zoom_in_and_show_the_range(b32):
     assert "Across all 32 businesses: lowest 66.0, highest 72.4." in html
 
 
-def test_bunched_32_rows_are_best_first_with_places(b32):
+def test_bunched_32_rows_carry_the_tables_numbers(b32):
     rows = rows_of(chart_html(b32))
     assert len(rows) == 32
-    full = [float(re.search(r'data-full="([\d.]+)"', r).group(1)) for r in rows]
-    assert full == sorted(full, reverse=True)
+    # the number on a row is the portfolio rank, the same as the table's #
     assert [int(re.search(r'crow__rank">(\d+)<', r).group(1)) for r in rows] == list(range(1, 33))
+    assert [int(re.search(r'data-rank="(\d+)"', r).group(1)) for r in rows] == list(range(1, 33))
 
 
 def test_bunched_32_only_the_first_rows_show_until_show_all(b32):
@@ -154,18 +154,43 @@ def test_both_scores_are_in_the_page_and_the_toggle_names_the_one_showing(b32):
     assert 'data-mode="full" aria-pressed="true"' in html and 'data-mode="paper" aria-pressed="false"' in html
     assert 'class="seg" role="group" aria-label="Score shown in the chart"' in html
     assert 'data-info="full">' in html and 'data-info="paper" hidden>' in html
-    assert "Full picture score, highest first." in html and "On paper score, highest first." in html
+    assert "Full picture score. Same order and numbers as the list below." in html
+    assert "On paper score. Same order and numbers as the list below." in html
     # the On paper axis is its own (it is zoomed to the On paper scores)
     lo, hi, _ = axis_of(html, "paper")
     assert lo >= 90 and hi <= 100
 
 
-def test_rows_start_in_the_order_of_the_score_shown_first():
-    full = [60.0, 70.0, 65.0, 80.0]
-    paper = [90.0, 91.0, 99.0, 50.0]
-    rows = rows_of(chart_html(scored(numbered(4), full, paper)))
-    assert [re.search(r'data-full="([\d.]+)"', r).group(1) for r in rows] == ["80.0", "70.0", "65.0", "60.0"]
-    assert [r.split('data-paper="')[1].split('"')[0] for r in rows] == ["50.0", "91.0", "99.0", "90.0"]
+def test_rows_are_in_the_tables_order_not_re_ranked():
+    # `build` ranks by the real pipeline; the chart must keep that order whatever totals are set after
+    res = scored(numbered(4), [60.0, 70.0, 65.0, 80.0], [90.0, 91.0, 99.0, 50.0])
+    rows = rows_of(chart_html(res))
+    assert [re.search(r'data-id="(\d+)"', r).group(1) for r in rows] == [str(r.listing.row) for r in res]
+
+
+def test_chart_numbers_and_order_match_the_table_for_real_results():
+    from test_web_views import fixture_entries
+    res = build(fixture_entries(D={"gone": "2026-11-26", "status": "passed"}))
+    out = portfolio_view.render(res, [], DEFAULT, TODAY, **KW)
+    chart = out[out.index("<ol class=\"scorechart__list\""): out.index("</ol>")]
+    table = out[out.index('class="rows rows__list"'):]
+    chart_ids = re.findall(r'<li class="crow[^"]*" data-id="(\d+)" data-rank="(\d+)"', chart)
+    table_ids = re.findall(r'<a class="row[^"]*" href="/listing/(\d+)" data-id="\d+" data-rank="(\d+)"', table)
+    assert chart_ids == table_ids and len(chart_ids) == len(res)
+    shown = re.findall(r'crow__rank">(\d+)<', chart)
+    assert shown == [rank for _, rank in table_ids]  # the printed number is the table's #
+    assert any(r.has_data_issues for r in res)  # data-issue rows come after the clean ones, as below
+
+
+def test_on_paper_view_keeps_clean_rows_first_then_on_paper_score():
+    res = scored(messy_entries(6, [0, 3]), bunched(6), [95.0, 70.0, 80.0, 99.0, 60.0, 90.0])
+    html = chart_html(res)
+    # the server renders the first mode in the table's order; the script re-sorts for On paper, and the
+    # same rule is what the script uses: dirty last, then On paper high to low, then rank
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "dirty(p) - dirty(q) || (key(q) ?? -1) - (key(p) ?? -1) || num(p, 'rank') - num(q, 'rank')" in js
+    assert 'data-dash="yes"' in html and 'data-dash="no"' in html
+    assert "data-paper=" in html and "data-rank=" in html
 
 
 def test_equal_scores_keep_the_portfolio_order():
@@ -237,14 +262,14 @@ def test_without_full_picture_there_is_no_toggle_and_on_paper_shows():
     html = chart_html(res)
     assert 'data-two="no"' in html and 'data-show="paper"' in html
     assert "data-mode=" not in html and "s-full" not in html
-    assert "On paper score, highest first." in html and "Full picture score" not in html
+    assert "On paper score. Same order and numbers as the list below." in html and "Full picture score" not in html
 
 
-def test_a_business_without_a_full_picture_score_sorts_last_and_reads_na():
+def test_a_business_without_a_full_picture_score_reads_na_in_place():
     res = scored(numbered(3), [70.0, None, 60.0], [80.0, 85.0, 75.0])
     rows = rows_of(chart_html(res))
-    assert [re.search(r'data-rank="(\d+)"', r).group(1) for r in rows] == ["1", "3", "2"]
-    assert 'data-full=""' in rows[-1] and "n/a" in rows[-1]
+    assert [re.search(r'data-rank="(\d+)"', r).group(1) for r in rows] == ["1", "2", "3"]
+    assert 'data-full=""' in rows[1] and "n/a" in rows[1]
 
 
 # --- dashed markers: "needs better data" -------------------------------------
@@ -307,6 +332,15 @@ def test_long_names_are_clipped_by_css_and_kept_whole_in_the_markup():
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     rule = re.search(r"\.crow__name \{([^}]*)\}", css).group(1)
     assert "text-overflow: ellipsis" in rule and "overflow: hidden" in rule and "min-width: 0" in rule
+    assert "-webkit-line-clamp: 2" in rule and "white-space: nowrap" not in rule  # two lines before any ellipsis
+
+
+def test_the_whole_name_is_the_link_with_a_visible_focus_ring():
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert re.search(r"\.crow__name:focus-visible \{[^}]*outline: 2px solid", css)
+    assert re.search(r"\.crow__name::after \{[^}]*inset: 0", css)  # the link covers the whole row
+    html = chart_html(scored(numbered(3), bunched(3), bunched(3, 80, 90)))
+    assert html.count('<a class="crow__name" href="/listing/') == 3
 
 
 def test_chart_names_are_escaped():
@@ -318,8 +352,8 @@ def test_chart_names_are_escaped():
 
 def test_css_lays_the_chart_out_for_phones_and_wide_screens():
     css = (STATIC / "style.css").read_text(encoding="utf-8")
-    assert re.search(r"@media \(min-width: 900px\) \{\s*\.scorechart \{ --cols:", css)  # one row on wide screens
-    assert '"rank name score" ". track verdict"' in css  # two lines on a phone
+    assert re.search(r"@media \(min-width: 1100px\) \{\s*\.scorechart \{ --cols:", css)  # one row on wide screens
+    assert '"rank name name" ". track score" ". verdict score"' in css  # two lines on a phone
     assert ".scorechart__axis, .crow { display: grid" in css  # the axis shares the rows' columns
     assert ".no-js .crow__track" in css  # without script the list is plain numbers
 
