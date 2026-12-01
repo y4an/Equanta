@@ -80,6 +80,49 @@ FORMAT_HELP = ("Write the amount in the source's own digits with k, M or B, e.g.
                "Equanta never guesses a conversion.")
 CODE = re.compile(r"[A-Z]{3}")
 YEAR = re.compile(r"[0-9]{4}")
+
+# Strict grammar for an amount in another currency. The deny-lists above are kept as extra defence;
+# this is the rule that decides. The amount is one token: digits, optional ",ddd" groups, optional
+# decimals (1 or 2, or more only before a scale), then optional k, M, MM, B, thousand, million or
+# billion, the scales Equanta reads. A currency marker or code may sit on either side.
+_LETTER = r"[^\W\d_]"  # a letter of any script
+_SCALE = r"(?i:thousand|million|billion|mm|k|m|b)(?!" + _LETTER + ")"
+TOKEN = re.compile(r"(?<!\d)(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+(?= ?" + _SCALE + r")|\.\d{1,2})? ?(?:" + _SCALE + ")?")
+SIGNED_TOKEN = re.compile(r"[-−]?" + TOKEN.pattern)
+# characters that split digit groups in other countries: spaces of every kind, apostrophes, comma, dot
+SEPARATORS = frozenset(" \t\u00a0\u2007\u2009\u202f\u200b\u2060'’‘`´,._")
+_CODES = ("EUR|GBP|CHF|CAD|AUD|NZD|AED|SAR|INR|JPY|CNY|RMB|HKD|SGD|SEK|NOK|DKK|PLN|CZK|HUF|MXN|BRL|ZAR"
+          "|KRW|TRY|RUB|ILS|THB|IDR|MYR|PHP|TWD|NGN|EGP|QAR|KWD|BHD|OMR|USD")
+_SYMBOL = r"[€£¥₹₩₽₺₪₫₱฿₦$]"
+_CODE_ALONE = r"(?<![A-Za-z])(?:" + _CODES + r")"
+# scale and unit words Equanta does not read, in any case, glued to anything but another letter
+_WORDS = (r"(?i:thousands?|millions?|billions?|trillions?|mn|mm|bn|bln|mln|mio|mrd|mdr|md|mld|mia|tn|tsd|tys|"
+          r"tkr|mkr|mill(?=\.)|bio(?=\.)|mil|mila|mille|milliers|miles(?= de\b)|tausend|tusen|duizend|tuhat\w*|"
+          r"tysi\w*|tisíc\w*|milion\w*|miljo\w*|milh\w*|mill[oó]n\w*|million\w*|milliard\w*|miliard\w*|"
+          r"miljard\w*|milyon\w*|milyar\w*|crores?|cr|lakhs?|lacs?)")
+_L1 = "[mkbtMKBT]"  # single scale letters: they count only next to a digit, currency, bracket or colon
+_DASH = r"[\-‐‑‒–—]"
+STRAY = [re.compile(p) for p in (
+    r"(?<!" + _LETTER + r")(?P<s>" + _WORDS + r")\.?(?!" + _LETTER + ")",
+    r"(?<![A-Za-z])(?i:" + _CODES + r")(?P<s>" + _WORDS + r")(?!" + _LETTER + ")",  # "EURmn", "GBPbn"
+    r"(?<!" + _LETTER + r")(?P<s>" + _WORDS + r")\.?(?=(?i:" + _CODES + r")(?![A-Za-z]))",  # "MioEUR"
+    r"[億亿万萬千仟兆억]",
+    r"\d ?(?P<s>[만천조])",
+    r"\d ?" + _DASH + r"? ?(?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "33.5t", "12-m", "12 – m"
+    r"(?<!" + _LETTER + r")(?P<s>" + _L1 + r")\.? ?" + _DASH + r"? ?(?=\d)",  # "m 33.5"
+    r"(?:" + _SYMBOL + "|" + _CODE_ALONE + r") ?(?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "€m", "EUR m"
+    r"(?<![A-Za-z])(?i:" + _CODES + r")(?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "EURm", "eurm"
+    r"(?<!" + _LETTER + r")(?P<s>" + _L1 + r")\.? ?(?=" + _SYMBOL + "|(?:" + _CODES + r")(?![A-Za-z]))",  # "k€", "M EUR"
+    r"(?<!" + _LETTER + r")(?P<s>" + _L1 + r")(?=(?i:" + _CODES + r")(?![A-Za-z]))",  # "MEUR", "teur"
+    r"[(\[] ?(?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "(m)"
+    r"(?<!" + _LETTER + r")(?P<s>" + _L1 + r") ?(?=[)\]:])",  # "m:", "(in m)"
+    r"(?i:\bin) (?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "in m"
+)]
+# a letter, digit, letter word such as "B2B" is not an amount with a scale
+B2B = re.compile(r"(?<!" + _LETTER + r")[A-Za-z]\d[A-Za-z](?!" + _LETTER + ")")
+# a bare year is not an amount, so a scale letter after it ("2024 m: 33.5") is a header, not its own
+BARE_YEAR = re.compile(r"(?:1[89]|20)\d\d(?![\d.,])")
+REQUOTE = 'Quote just the amount with its currency, e.g. "Revenue €33.5M".'
 # what each marker can mean (a marker such as "kr" or "Rs" is shared by several currencies)
 _RUPEE, _DIRHAM, _RIYAL, _FRANC, _KRONA = ("INR PKR LKR NPR", "AED MAD", "SAR QAR OMR YER", "CHF XAF XOF",
                                           "SEK NOK DKK ISK")
@@ -217,9 +260,7 @@ def _check_format(field: str, value: str, quote: str, note: str, code: str, fx: 
     # allow-list: after the amount itself only a scale Equanta reads (already part of the amount) or a
     # currency word or code may follow; any other word or script could be a scale it cannot read
     number = to_number(_strip_markers(value))
-    if number is None:
-        return
-    for where in (quote, note):
+    for where in (quote, note) if number is not None else ():
         for a in AMOUNT.finditer(where):
             n = to_number(a.group("num"))
             if n is None or not _same(abs(n), abs(number)):
@@ -230,6 +271,98 @@ def _check_format(field: str, value: str, quote: str, note: str, code: str, fx: 
                     f"{field}: the amount \"{a.group('num').strip()}\" is followed by \"{after.group(1)}\", which Equanta "
                     f"does not read as a scale or a currency. {FORMAT_HELP} Quote just the amount, "
                     "e.g. \"Revenue €33.5M\".")
+    _strict_amount(field, value, quote, note, code)
+
+
+def _marker_spans(text: str, code: str) -> list[tuple[int, int]]:
+    """Where currency markers sit in the text, including the stated code glued to a number ("EUR33.5M")."""
+    spans = [m.span("after") if m.group("after") else m.span() for m in CURRENCY.finditer(text)]
+    spans += [m.span() for m in DOLLAR.finditer(text)]
+    spans += [m.span() for m in re.finditer(r"(?<![A-Za-z])" + re.escape(code) + r"(?![A-Za-z])", text)]
+    return spans
+
+
+def _token_spans(text: str, code: str) -> list[tuple[int, int, int, int]]:
+    """Each amount token as (start, end) with its markers, and (start, end) of the number itself."""
+    markers = _marker_spans(text, code)
+    out = []
+    for m in TOKEN.finditer(text):
+        s, e = m.span()
+        e -= text[s:e].endswith(" ")  # the optional space before a scale that was not there
+        start, end = s, e
+        for ms, me in markers:  # one marker on each side, right next to it or one space away
+            if me == s or (me == s - 1 and text[s - 1] == " "):
+                start = min(start, ms)
+            if ms == e or (ms == e + 1 and text[e] == " "):
+                end = max(end, me)
+        out.append((start, end, s, e))
+    return out
+
+
+def _crowded(text: str, start: int, end: int) -> str:
+    """What sits next to a token that makes it unsafe: a digit, a separator then a digit, or a letter."""
+    left, right = text[max(0, start - 2):start], text[end:end + 2]
+    if left[-1:].isdigit() or (left[-1:] in SEPARATORS and left[:-1][-1:].isdigit() and len(left) == 2):
+        return "digits"
+    if right[:1].isdigit() or (right[:1] in SEPARATORS and right[1:2].isdigit()):
+        return "digits"
+    for ch in (left[-1:], right[:1]):
+        if ch and re.fullmatch(_LETTER, ch):
+            return ch
+    return ""
+
+
+def _strict_amount(field: str, value: str, quote: str, note: str, code: str) -> None:
+    """The strict grammar for a figure in another currency (see TOKEN). The value must be one plain
+    token in the quote (or, for a derived figure, the note), with nothing that splits digit groups
+    next to it, and no scale or unit Equanta does not read anywhere else in the quote or note."""
+    plain = _strip_markers(value)
+    if not SIGNED_TOKEN.fullmatch(plain) or to_number(plain.lstrip("-−")) is None:
+        raise PortfolioError(f"{field}: \"{value[:40]}\" is not a plain amount. {FORMAT_HELP} {REQUOTE}")
+    number = to_number(plain.lstrip("-−"))
+    for where in (quote, note):
+        m = THOUSANDS_HEADER.search(where)
+        if m:
+            raise PortfolioError(f"{field}: the source states its amounts in thousands (\"{m.group(0).strip()}\"), "
+                                 f"so the number is not the full amount. {REQUOTE} Equanta never guesses a conversion.")
+    found = None  # (which text, span) of the amount
+    for i, where in enumerate((quote, note)):
+        tokens = _token_spans(where, code)
+        same = [t for t in tokens if _same(to_number(where[t[2]:t[3]]) or 0.0, number)]
+        if not same:
+            continue
+        found = (i, same[0][:2])
+        if len(same) > 1:
+            raise PortfolioError(f"{field}: the amount {plain} appears more than once in the quote, so Equanta "
+                                 f"cannot tell which one is meant. {REQUOTE} Equanta never guesses a conversion.")
+        start, end, _, _ = same[0]
+        why = _crowded(where, start, end)
+        if why == "digits":
+            near = where[max(0, start - 4):end + 4]
+            raise PortfolioError(f"{field}: the amount \"{where[start:end]}\" has digits right next to it (\"{near}\"), "
+                                 "so it may be part of a bigger number written with spaces, apostrophes or dots. "
+                                 f"{FORMAT_HELP} {REQUOTE}")
+        if why:
+            raise PortfolioError(f"{field}: the amount \"{where[start:end]}\" is glued to \"{why}\", which Equanta does "
+                                 f"not read as a currency or a scale. {FORMAT_HELP} {REQUOTE}")
+        break
+    if found is None:
+        # e.g. "33.5" in "33.5 m" (read as 33.5M), or "1,00,000"
+        raise PortfolioError(f"{field}: \"{plain}\" does not appear in the quote as one plain amount. Copy the "
+                             f"amount exactly as the source states it, with its scale. {FORMAT_HELP} {REQUOTE}")
+    for i, where in enumerate((quote, note)):
+        # a scale letter belongs to another amount only if that amount is clean and not a bare year
+        own = [(s, e) for s, e, ns, ne in _token_spans(where, code)
+               if (i, (s, e)) == found or (not _crowded(where, s, e) and not BARE_YEAR.match(where, ns, ne))]
+        own += [m.span() for m in B2B.finditer(where)]
+        for pattern in STRAY:
+            for m in pattern.finditer(where):
+                s, e = m.span("s") if "s" in pattern.groupindex else m.span()
+                if not any(a <= s and e <= b for a, b in own):
+                    raise PortfolioError(
+                        f"{field}: the text shows a scale or unit Equanta does not read (\"{where[s:e]}\") outside "
+                        "the amount, so the number may be in thousands or millions. Leave the figure out if the "
+                        f"source gives no plain amount. {REQUOTE} Equanta never guesses a conversion.")
 
 
 def _currency_of(f: dict, field: str, value: str, quote: str, note: str, as_of: str,

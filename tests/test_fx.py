@@ -858,3 +858,140 @@ def test_a_us_dollar_quote_with_a_thousands_header_is_not_touched_by_this_check(
     a = actions()
     lid = add(a)
     saved(a, lid, fig(value="$33,500", quote="Revenue $33,500 in thousands"))
+
+
+# --- third review: a strict amount grammar for figures in another currency ---
+# The amount must be one plain token (digits, optional ",ddd" groups, optional decimals, optional
+# k/M/MM/B/thousand/million/billion, optional currency), with no digits next to it and no other
+# scale or unit anywhere in the quote or note. Each probe is checked twice: through the save
+# path, and against the strict check alone, so it holds even without the older deny-lists.
+
+NBSP, NNBSP = " ", " "
+STRICT_REFUSED = [
+    ("GBP", "33.5", "Revenue (£m) 33.5"), ("EUR", "33.5", "€m 33.5"), ("GBP", "1.2", "£bn 1.2"),
+    ("EUR", "33.5", "EURm 33.5"), ("EUR", "33.5", "in Mio. €: 33.5"), ("EUR", "33.5", "Mio € 33.5"),
+    ("EUR", "33.5", "(€ millions) 33.5"), ("EUR", "33.5", "€ million: 33.5"),
+    ("EUR", "33,500", "(EUR thousands) 33,500"), ("EUR", "33,500", "(thousands of euros) 33,500"),
+    ("EUR", "33,500", "EUR thousand: 33,500"), ("EUR", "33,500", "(€k) 33,500"), ("EUR", "33,500", "k€ 33,500"),
+    ("EUR", "33,500", "T€ 33,500"), ("ZAR", "12", "Revenue R12-million"), ("EUR", "12", "12-million euros"),
+    ("EUR", "12", "12–million euros"),
+    ("EUR", "500", "Umsatz 33 500 €"), ("EUR", "33", "Umsatz 33 500 €"),
+    ("EUR", "500", f"Umsatz 33{NBSP}500 €"), ("EUR", "33", f"Umsatz 33{NBSP}500 €"),
+    ("EUR", "500", f"Umsatz 33{NNBSP}500 €"), ("EUR", "33", f"Umsatz 33{NNBSP}500 €"),
+    ("CHF", "500", "33'500 CHF"), ("CHF", "500", "33’500 CHF"),
+    ("EUR", "125.000", "Umsatz 125.000 €"), ("EUR", "125", "Umsatz 125.000 €"),
+    ("EUR", "33,5M", "€33,5M"), ("EUR", "5M", "€33,5M"), ("INR", "1,00,000", "1,00,000 INR"),
+    ("JPY", "50", "売上高 50億円"), ("EUR", "33.5", "€33.5 millions d'euros"),
+    # more of the same family
+    ("EUR", "33.5", "Revenue (m) 33.5"), ("EUR", "33.5", "Revenue m: 33.5"), ("EUR", "33.5", "Revenue in m, 33.5"),
+    ("EUR", "33.5", "Revenue 33.5 MEUR"), ("EUR", "33.5", "Revenue €33.5mn"), ("SEK", "120", "Revenue MSEK 120"),
+    ("EUR", "33.5", "Revenue TEUR: 33.5"), ("EUR", "2B", "B2B"), ("EUR", "33.5M", "Revenue GBP33.5M"),
+    ("EUR", "33.5M", "Revenue €33.5M, up from €33.5M"), ("EUR", "33.5", "Revenue 33.5 (milioni)"),
+    ("EUR", "33.5", "Umsatz 33.5 Tsd. €"), ("EUR", "1.234", "Revenue €1.234"), ("EUR", "33.5", "Revenue €33.5 2024"),
+]
+STRICT_CONVERTS = [
+    ("EUR", "33.5M", "Revenue €33.5M", 33_500_000 * 1.0824), ("EUR", "33.5k", "33.5 k€", 33_500 * 1.0824),
+    ("EUR", "33.5M", "33.5M€", 33_500_000 * 1.0824), ("EUR", "33.5m", "EUR 33.5m", 33_500_000 * 1.0824),
+    ("EUR", "33.5 million", "€33.5 million", 33_500_000 * 1.0824),
+    ("GBP", "12,500,000", "£12,500,000", 12_500_000 * 1.25),
+    ("EUR", "33.5M", "FY2024 revenue €33.5M", 33_500_000 * 1.0824),
+    ("EUR", "33.5M", "Revenue 2024: €33.5M", 33_500_000 * 1.0824), ("CAD", "$4M", "Revenue $4M", 4_000_000 / 1.25),
+    ("EUR", "33.5M", "Revenue EUR33.5M", 33_500_000 * 1.0824),
+    ("EUR", "33.5M", "B2B revenue €33.5M", 33_500_000 * 1.0824),
+]
+
+
+@pytest.mark.parametrize("code,value,quote", STRICT_REFUSED)
+def test_a_probe_that_could_hide_a_scale_is_refused_when_saved(code, value, quote):
+    a = actions()
+    lid = add(a)
+    with pytest.raises(ActionError) as err:
+        a.save_outside_figures(lid, [cur(code, value, quote)])
+    text = str(err.value)
+    assert "never guesses a conversion" in text, text  # a format refusal, not a rate or marker one
+    assert "exchange rate" not in text
+    assert not a.store.read()["listings"][0].get("outside")
+
+
+@pytest.mark.parametrize("code,value,quote", STRICT_REFUSED)
+def test_the_strict_check_alone_refuses_every_probe(code, value, quote):
+    from equanta.outside import _strict_amount
+    from equanta.research import _one_line
+    with pytest.raises(PortfolioError, match="never guesses a conversion"):
+        _strict_amount("revenue", value, _one_line(quote), "", code)
+
+
+@pytest.mark.parametrize("code,value,quote,usd", STRICT_CONVERTS)
+def test_a_plain_amount_with_its_currency_converts(code, value, quote, usd):
+    a = actions()
+    lid = add(a)
+    saved(a, lid, cur(code, value, quote))
+    assert one(a).listing.revenue == pytest.approx(usd)
+
+
+@pytest.mark.parametrize("code,value,quote,usd", STRICT_CONVERTS)
+def test_the_strict_check_alone_passes_every_plain_amount(code, value, quote, usd):
+    from equanta.outside import _strict_amount
+    _strict_amount("revenue", value, quote, "", code)
+
+
+def test_the_strict_refusals_say_what_to_quote():
+    a = actions()
+    lid = add(a)
+    for i, (quote, value, words) in enumerate([
+        ("Revenue (£m) 33.5", "33.5", '"m"'), ("Umsatz 33 500 €", "500", "digits right next to it"),
+        ("Revenue €33.5M, up from €33.5M", "33.5M", "more than once"), ("Revenue GBP33.5M", "33.5M", 'glued to "P"'),
+    ]):
+        code = "GBP" if "£" in quote else "EUR"
+        with pytest.raises(ActionError) as err:
+            a.save_outside_figures(lid, [cur(code, value, quote, url=CH + f"/s{i}")])
+        text = str(err.value)
+        assert words in text and 'e.g. "Revenue €33.5M"' in text, text
+
+
+def test_a_derived_figure_may_take_its_amount_from_the_note():
+    a = actions()
+    lid = add(a, sde="")
+    saved(a, lid, fig("sde", "3.35M", "derived", "Revenue €33.5M, reported margin 10%",
+                      note="33.5M x 10% = 3.35M", currency="EUR", year=2024, as_of="2024"))
+    refused(a, lid, fig("sde", "3.35M", "derived", "Revenue €33.5M, reported margin 10%", url=CH + "/n",
+                        note="33.5M x 10% = 3.35M (in €m)", currency="EUR", year=2024, as_of="2024"), '"m"')
+
+
+SCALE_WORDS = """m mn mm bn b k t mio mio. mrd mrd. md mld mia mln million millions thousand thousands billion billions
+milioni miljoen milhões millones millionen milliarden miljoner tusen tausend milliers crore cr lakh lac 億 万 千
+'000 ’000 000s (000) £000 €000 €m £m £bn EURm €k k€ T€ TEUR MEUR MSEK""".split() + [
+    "millions d'euros", "in thousands", "in millions"]
+
+
+@pytest.mark.parametrize("word", SCALE_WORDS)
+def test_no_scale_or_unit_may_sit_anywhere_outside_the_amount(word):
+    from equanta.outside import _strict_amount
+    for form in (f"Revenue ({word}) 33.5", f"Revenue {word}: 33.5", f"Revenue 33.5 ({word})", f"Revenue 33.5-{word}",
+                 f"Revenue 33.5 –{word}", f"{word} 33.5", f"Revenue 33.5 {word}"):
+        for quote in (form, form.upper(), form.lower()):
+            with pytest.raises(PortfolioError, match="never guesses a conversion"):
+                _strict_amount("revenue", "33.5", quote, "", "EUR")
+
+
+@pytest.mark.parametrize("quote", ["Revenue 2024 m: 33.5", "Revenue 2024 m 33.5", "FY2024m 33.5"])
+def test_a_scale_letter_after_a_year_is_a_header_not_part_of_the_year(quote):
+    from equanta.outside import _strict_amount
+    with pytest.raises(PortfolioError, match="scale or unit"):
+        _strict_amount("revenue", "33.5", quote, "", "EUR")
+
+
+@pytest.mark.parametrize("quote", ["Revenue 33.5 of which marketing 2.1, team of 12", "Bakery mark-up 33.5 at market"])
+def test_ordinary_words_with_scale_letters_in_them_are_fine(quote):
+    from equanta.outside import _strict_amount
+    _strict_amount("revenue", "33.5", quote, "", "EUR")
+
+
+@pytest.mark.parametrize("value,quote,expected", [
+    ("500", "Turnover 33 500", 500), ("$33.5", "Revenue (m) $33.5", 33.5), ("12", "Revenue $12-million", 12),
+])
+def test_the_strict_grammar_does_not_touch_us_dollar_figures(value, quote, expected):
+    a = actions()
+    lid = add(a)
+    saved(a, lid, fig(value=value, quote=quote))  # as before: the quote check alone decides
+    assert one(a).listing.revenue == expected
