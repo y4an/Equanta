@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+      xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+      xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+      xmlns:core="http://xbrl.frc.org.uk/fr/2023-01-01/core" xmlns:bus="http://xbrl.frc.org.uk/cd/2023-01-01/business">
+<!-- FAKE company for tests: Fakeville Widgets Ltd (company number 00000001). Not real data. -->
+<head><title>Fake accounts</title><script>alert("never run")</script></head>
+<body>
+<div style="display:none"><ix:header><ix:hidden>
+<ix:nonNumeric name="bus:EndDateForPeriodCoveredByReport" contextRef="cur">31 March 2024</ix:nonNumeric>
+</ix:hidden><ix:resources>
+<xbrli:context id="cur"><xbrli:entity><xbrli:identifier scheme="http://www.companieshouse.gov.uk/">00000001</xbrli:identifier></xbrli:entity>
+ <xbrli:period><xbrli:startDate>2023-04-01</xbrli:startDate><xbrli:endDate>2024-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+<xbrli:context id="prior"><xbrli:entity><xbrli:identifier scheme="http://www.companieshouse.gov.uk/">00000001</xbrli:identifier></xbrli:entity>
+ <xbrli:period><xbrli:startDate>2022-04-01</xbrli:startDate><xbrli:endDate>2023-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+<xbrli:context id="seg"><xbrli:entity><xbrli:identifier scheme="http://www.companieshouse.gov.uk/">00000001</xbrli:identifier>
+ <xbrli:segment><xbrldi:explicitMember dimension="core:SegmentsDimension">core:ExportSales</xbrldi:explicitMember></xbrli:segment></xbrli:entity>
+ <xbrli:period><xbrli:startDate>2023-04-01</xbrli:startDate><xbrli:endDate>2024-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+<xbrli:context id="bs"><xbrli:entity><xbrli:identifier scheme="http://www.companieshouse.gov.uk/">00000001</xbrli:identifier></xbrli:entity>
+ <xbrli:period><xbrli:instant>2024-03-31</xbrli:instant></xbrli:period></xbrli:context>
+<xbrli:context id="bsprior"><xbrli:entity><xbrli:identifier scheme="http://www.companieshouse.gov.uk/">00000001</xbrli:identifier></xbrli:entity>
+ <xbrli:period><xbrli:instant>2023-03-31</xbrli:instant></xbrli:period></xbrli:context>
+<xbrli:unit id="GBP"><xbrli:measure>iso4217:GBP</xbrli:measure></xbrli:unit>
+</ix:resources></ix:header></div>
+<h1>Fakeville Widgets Ltd</h1>
+<table>
+<tr><td>Turnover</td>
+ <td><ix:nonFraction name="core:TurnoverRevenue" contextRef="cur" unitRef="GBP" decimals="-2" scale="3" format="ixt2:numdotdecimal">1,234.5</ix:nonFraction></td>
+ <td><ix:nonFraction name="core:TurnoverRevenue" contextRef="prior" unitRef="GBP" decimals="-2" scale="3">1,100.0</ix:nonFraction></td></tr>
+<tr><td>Export turnover</td>
+ <td><ix:nonFraction name="core:TurnoverRevenue" contextRef="seg" unitRef="GBP" decimals="0">999,999</ix:nonFraction></td></tr>
+<tr><td>Operating loss</td>
+ <td>(<ix:nonFraction name="core:OperatingProfitLoss" contextRef="cur" unitRef="GBP" decimals="0" sign="-">12,000</ix:nonFraction>)</td></tr>
+<tr><td>Profit for the year</td>
+ <td><ix:nonFraction name="core:ProfitLoss" contextRef="cur" unitRef="GBP" decimals="0">56,789</ix:nonFraction></td>
+ <td><ix:nonFraction name="core:ProfitLoss" contextRef="prior" unitRef="GBP" decimals="0">40,000</ix:nonFraction></td></tr>
+<tr><td>Net assets</td>
+ <td><ix:nonFraction name="core:NetAssetsLiabilities" contextRef="bs" unitRef="GBP" decimals="0">300,000</ix:nonFraction></td>
+ <td><ix:nonFraction name="core:NetAssetsLiabilities" contextRef="bsprior" unitRef="GBP" decimals="0">250,000</ix:nonFraction></td></tr>
+<tr><td>Other</td><td><ix:nonFraction name="core:Other" contextRef="cur" unitRef="GBP" decimals="0" format="ixt:numspacecomma">1 2,5</ix:nonFraction></td></tr>
+</table>
+</body></html>

@@ -181,6 +181,14 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
         if found:
             raise PortfolioError(f"{field}: only US dollar figures for now; this one is in {found.group("after") or found.group(0)}. "
                                  "Nothing is converted.")
+    ch = cfg.companies_house
+    link = urlsplit(url)
+    if (field in AMOUNT_FIELDS and "$" not in value + quote + note
+            and (link.hostname or "").endswith(ch.source_host_suffix) and ch.source_path_marker in link.path):
+        # Companies House accounts are in pounds, and a tagged number carries no pound sign in its
+        # text, so a figure from there needs an explicit dollar sign to pass
+        raise PortfolioError(f"{field}: Companies House accounts are in pounds; only US dollar figures for now. "
+                             "Nothing is converted.")
     # the value must be in its quote, the same check listings use. A derived figure is worked out
     # from reported ones, so its result may sit in the note instead.
     problems = check_quotes({field: value}, {field: quote})

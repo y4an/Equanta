@@ -3,6 +3,7 @@
 equanta <csv>          screen a CSV (as in v0.1)
 equanta add|import|list|remove|restore|status|gone|clear|report|export|open   work with your saved portfolio
 equanta login|logout|upload   use the online portfolio from this Mac
+equanta uk-accounts    look up a UK company's filed accounts at Companies House
 """
 
 import argparse
@@ -56,7 +57,7 @@ from .verdict import verdict
 OK, EMPTY, BAD_INPUT = 0, 1, 2
 
 COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "clear", "report", "export", "open",
-            "login", "logout", "upload")
+            "login", "logout", "upload", "uk-accounts")
 
 ONLINE_NOT_HERE = ("This Mac uses your online portfolio. Add listings with the Chrome extension "
                    "or Claude on your Mac (the Equanta connector), and see the report on the website.")
@@ -636,8 +637,12 @@ def portfolio_main(argv: list[str], services: Services | None = None) -> int:
         return _fail(f"can't use the portfolio at {path}: {e}")
 
 
-def main(argv: list[str] | None = None, services: Services | None = None) -> int:
+def main(argv: list[str] | None = None, services: Services | None = None, house=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "uk-accounts":
+        from .companies_house import cli as uk_accounts  # only needed here
+
+        return uk_accounts(argv[1:], house)
     if argv and argv[0] in COMMANDS:
         return portfolio_main(argv, services)
     return csv_main(argv)

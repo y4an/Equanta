@@ -91,7 +91,7 @@ To add it to Claude Code (run from the project folder):
 claude mcp add equanta -- uv run --directory "$PWD" --extra mcp equanta-mcp --config "$PWD/config.toml"
 ```
 
-Tools: `add_listing` (fields include the optional `established_year`), `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_dossier`, `save_ratings`, `mark_listing_gone`, `clear_listing_fields`, `remove_listing`, `restore_listing`, `write_portfolio_page`.
+Tools: `add_listing` (fields include the optional `established_year`), `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_dossier`, `save_ratings`, `mark_listing_gone`, `clear_listing_fields`, `remove_listing`, `restore_listing`, `write_portfolio_page`, `uk_company_accounts`.
 
 **Re-checking.** Calling `add_listing` with a link that's already saved updates that listing (price drops show as "Price down 12%") or replies "No changes since <date>". `mark_listing_gone` marks a saved listing as no longer for sale. A link you removed counts as new: adding it again makes a fresh listing (restore the old one instead if you want its history).
 
@@ -104,6 +104,16 @@ Tools: `add_listing` (fields include the optional `established_year`), `show_por
 **Numbers must be backed by the listing's own words.** `add_listing` takes a quote for every number, the exact listing text it came from, and refuses any number that doesn't appear in its quote. A misread, converted or estimated value is never saved; a value the listing doesn't state is left blank and flagged. Claude reads the page; Equanta does all the math. If the listing states a founding year ("Established: 2012"), Claude copies the year exactly into `established_year` with its quote; Equanta works out the years in business from it, only when the listing gives no years of its own.
 
 The check also requires the same sign (a loss stays a loss) and a written percentage for seller financing. One limit remains: a number can appear in the quote but mean something else, so each memo shows the quotes for you to check.
+
+## UK company accounts (Companies House)
+
+For a UK company, Equanta can read the accounts it filed at Companies House. It is free and runs on your Mac only; the website never calls it. It needs a free API key.
+
+1. Get a key at https://developer.company-information.service.gov.uk (register, create an application, choose a REST key).
+2. Save it once: `uv run equanta uk-accounts --set-key`. You are asked for it with nothing shown on screen, and it goes in the macOS Keychain, never in a file.
+3. Look a company up: `uv run equanta uk-accounts 01234567` (or a company name, which lists matching companies and their numbers). Claude can do the same with the `uk_company_accounts` tool.
+
+You get the latest accounts' turnover, profit and net assets, each with the exact filed text, the tag, the period and a link to the filed document. Many small companies file without a profit and loss account; then only what was filed (usually net assets) is shown and the answer says turnover and profit were not filed. Nothing is saved and no score changes. Figures are in pounds as filed and are never converted; saved outside figures take US dollars only for now, and a figure from a Companies House document without a `$` is refused. Companies House data is public under the Open Government Licence v3.0. Limits, hosts and tag names are in `[companies_house]` in `config.toml`. Officers and owners are never looked up.
 
 ## Online: keep your portfolio on your site
 
