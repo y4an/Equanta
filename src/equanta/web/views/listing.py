@@ -14,7 +14,7 @@ from ...glance import glance
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
 from ...models import FIELDS, OLD_FIGURE, SCORED_FIELDS, Issue, ScoreResult, friendly, gloss, pct_text
-from ...outside import label as outside_label
+from ...outside import label as outside_label, why_not_used
 from ...page import FIELD_NAMES
 from ...portfolio import STATUSES, safe_url
 from ...ratings import NOT_RATED, footnote
@@ -309,7 +309,7 @@ def _outside(r: ScoreResult, cfg: Config) -> str:
     for f in figs:
         counted = f"Counted as {f.eff_kind}" + (f" because it is an {OLD_FIGURE}" if f.stale and f.eff_kind != f.kind else "")
         use = (f"Filled the blank in {outside_label(f.target)}. {counted}, weight {cfg.outside.weight(f.eff_kind):.0%}."
-               if f.used else "Not used: the listing has its own figure, or a better outside one does.")
+               if f.used else why_not_used(f))
         link = _link(f.source_url, f.source_title) if safe_url(f.source_url) else ""
         note = f'<p class="small muted">Arithmetic: {e(f.note)}</p>' if f.note else ""
         items.append(f'<div class="find"><div class="find__head"><span class="chip chip--src">{e(outside_label(f.field))}: {e(f.value)}</span>'

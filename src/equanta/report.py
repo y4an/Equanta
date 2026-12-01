@@ -128,10 +128,10 @@ def ranked_table(
                f"{badge_text(r.listing, today, cfg.recent_days)} |" if show_status else "")
         )
 
-    if any(r.capped and r.cap_kind != "outside" for r in results):
+    if any((r.capped or r.full_capped) and r.cap_kind != "outside" for r in results):
         lines += ["", "\\* Score capped: SDE is over the configured share of revenue, "
                   "so multiple and DSCR may be inflated."]
-    if any(r.capped and r.cap_kind == "outside" for r in results):
+    if any((r.capped or r.full_capped) and r.cap_kind == "outside" for r in results):
         lines += ["", "\\* Score capped: price, revenue or SDE rests on an outside estimate or benchmark."]
     if any(r.uses_outside for r in results):
         lines += ["", f"{OUTSIDE_MARK} = {OUTSIDE_MEANING}"]

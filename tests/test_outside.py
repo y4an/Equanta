@@ -270,7 +270,7 @@ def test_asking_price_from_a_reported_figure_fills_a_blank_price():
 def test_completeness_counts_an_outside_field_by_its_kind_weight(kind, have):
     a = actions()
     lid = add(a)
-    extra = {"note": "1.8M x 10% reported margin = 180,000 in the accounts"} if kind == "derived" else {}
+    extra = {"note": "1.5M = 1,500,000 per the accounts"} if kind == "derived" else {}
     a.save_outside_figures(lid, [fig(kind=kind, **extra)])
     r = one(a)
     assert completeness(r.listing, SPEC.outside) == (have, 8)
@@ -595,7 +595,7 @@ def test_a_figure_the_listing_overrides_is_shown_as_not_used():
     lid = add(a, revenue="1.2M")
     a.save_outside_figures(lid, [fig()])
     memo = a.get_memo(lid)
-    assert "not used" in memo and "◇ outside" not in memo
+    assert "Not used" in memo and "◇ outside" not in memo
 
 
 def test_hostile_text_is_escaped_in_the_memo():
@@ -784,3 +784,151 @@ def test_an_uploaded_portfolio_with_a_bad_figure_or_unknown_key_is_refused():
 
 def test_shipped_config_gives_the_same_outside_numbers_as_the_spec_file():
     assert DEFAULT.outside == SPEC.outside
+
+
+# --- review fixes ---
+
+def _sde_blank():
+    a = actions()
+    return a, add(a, sde="", revenue="1.8M")
+
+
+def test_a_derived_figure_cannot_hide_a_benchmark_in_its_note():
+    a, lid = _sde_blank()
+    bad = fig("sde", "900,000", "derived", "revenue $1.8M", note="1.8M x 50% benchmark margin = 900,000",
+              title="Annual report")
+    refused(a, lid, bad, "benchmark|industry|average|typical|median|not in the quote")
+
+
+def test_every_other_number_in_a_derived_note_must_be_in_the_quote():
+    a, lid = _sde_blank()
+    refused(a, lid, fig("sde", "900,000", "derived", "Revenue $1.8M", note="1.8M x 50% = 900,000"),
+            "not in the quote")
+    # the same sum with every input in the quote is accepted
+    a.save_outside_figures(lid, [fig("sde", "900,000", "derived", "Revenue $1.8M, reported margin 50%",
+                                     note="1.8M x 50% = 900,000")])
+    assert one(a).listing.sde == 900_000
+
+
+@pytest.mark.parametrize("word", ["benchmark", "industry average", "typical margin", "median", "Industry"])
+def test_a_derived_note_with_margin_words_is_refused(word):
+    a, lid = _sde_blank()
+    refused(a, lid, fig("sde", "900,000", "derived", "Revenue $1.8M, margin 50%",
+                        note=f"1.8M x 50% {word} = 900,000"), "benchmark|industry|average|typical|median")
+
+
+@pytest.mark.parametrize("quote,value", [
+    ("Revenue €33.5M", "33.5M"), ("Revenue EUR 33.5m", "33.5m"), ("Revenue £2.1m", "2.1m"),
+    ("Revenue AED 120m", "120m"), ("Revenue ¥500M", "500M"), ("Revenue ₹40M", "40M"),
+    ("Revenue CHF 12m", "12m"), ("Revenue C$4M", "4M"), ("Revenue 5M GBP", "5M"),
+])
+def test_only_us_dollar_figures_are_accepted_for_now(quote, value):
+    a = actions()
+    lid = add(a)
+    refused(a, lid, fig(value=value, quote=quote), "only US dollar figures for now; this one is in ")
+    refused(a, lid, fig("sde", value, quote=quote, as_of="2024"), "only US dollar figures for now")
+    assert not a.store.read()["listings"][0].get("outside")
+
+
+def test_the_currency_refusal_names_the_currency_and_a_dollar_quote_still_passes():
+    a = actions()
+    lid = add(a)
+    with pytest.raises(ActionError, match="in £"):
+        a.save_outside_figures(lid, [fig(value="2.1m", quote="Revenue £2.1m")])
+    with pytest.raises(ActionError, match="in EUR"):
+        a.save_outside_figures(lid, [fig(value="33.5m", quote="Revenue EUR 33.5m")])
+    a.save_outside_figures(lid, [fig(value="$2.1m", quote="Revenue $2.1m")])
+    a.save_outside_figures(lid, [fig(value="2.1m", quote="Revenue US$2.1m", as_of="2024")])
+
+
+def test_a_currency_word_in_a_years_quote_is_not_an_amount():
+    a = actions()
+    lid = add(a, years_in_business="")
+    a.save_outside_figures(lid, [fig("years_in_business", "12", quote="Trading for 12 years in the euro area")])
+
+
+def _rate_all(a, lid):
+    a.save_ratings(lid, {k: {"score": 100, "reason": "Checked.", "evidence": [URL]}
+                         for k in ("hands_off", "risk_exposure", "durability", "claims")})
+
+
+def _full_capped_only():
+    a = actions(replace(SPEC, outside=replace(SPEC.outside, estimate_cap=100)))
+    lid = add(a)
+    a.save_outside_figures(lid, [fig(kind="estimate", title="ZoomInfo", url=ZI)])
+    _rate_all(a, lid)
+    raw = one(a).raw_total
+    cfg = replace(SPEC, outside=replace(SPEC.outside, estimate_cap=raw + 1))
+    return Actions(a.store, cfg, today=lambda: TODAY)
+
+
+def test_the_cap_legends_also_show_when_only_the_full_picture_is_capped():
+    a = _full_capped_only()
+    r = one(a)
+    assert not r.capped and r.full_capped and r.cap_kind == "outside"
+    assert "Score capped: price, revenue or SDE rests on an outside estimate" in a.show_portfolio()
+    port = _html(a, "Harbor HVAC")[1]
+    assert "rests on an outside estimate or benchmark" in port
+
+
+def test_the_margin_cap_legend_also_shows_when_only_the_full_picture_is_capped():
+    a = actions()
+    lid = add(a, **STRONG, revenue="300k")  # a 67% margin, so the margin cap
+    _rate_all(a, lid)
+    r = one(a)
+    assert r.cap_kind == "margin" and r.full_capped
+    assert "SDE is over the configured share of revenue" in a.show_portfolio()
+
+
+def test_a_saved_kind_the_field_does_not_allow_is_an_unreadable_portfolio(tmp_path):
+    a = Actions(FileStore(tmp_path), SPEC, today=lambda: TODAY)
+    lid = add(a, asking_price="")
+    a.save_outside_figures(lid, [fig("asking_price", "$650,000", "reported", "Deal value $650,000")])
+    path = tmp_path / "portfolio.json"
+    doc = json.loads(path.read_text())
+    saved = doc["listings"][0]["outside"][0]
+    saved["kind"] = "estimate"
+    path.write_text(json.dumps(doc))
+    with pytest.raises(PortfolioError):
+        portfolio.load(path)
+    with pytest.raises(PortfolioError):
+        check_outside([{**saved, "field": "sde", "kind": "benchmark"}])
+
+
+def _unreadable():
+    a = actions()
+    lid = add(a)
+    a.save_outside_figures(lid, [fig()])
+    with a.store.change() as data:
+        data["listings"][0]["outside"][0]["value"] = "lots"  # a hand edit that no longer parses
+    return a, lid
+
+
+def test_an_unreadable_saved_figure_says_so_not_that_the_listing_has_its_own():
+    from equanta.page import render_page
+    a, lid = _unreadable()
+    f = one(a).listing.outside[0]
+    assert f.unreadable and not f.used
+    memo = a.get_memo(lid)
+    assert "Can't be read" in memo and "the listing has its own figure" not in memo
+    page, _ = _html(a, "Harbor HVAC")
+    assert "Can&#x27;t be read" in page and "the listing has its own figure" not in page
+    local = render_page(a.results(), SPEC)
+    assert "Can&#x27;t be read" in local and "Not used." not in local
+
+
+def test_a_readable_figure_the_listing_overrides_is_not_unreadable():
+    a = actions()
+    lid = add(a, revenue="1.2M")
+    a.save_outside_figures(lid, [fig()])
+    f = one(a).listing.outside[0]
+    assert not f.unreadable and not f.used
+
+
+def test_completeness_keeps_full_precision():
+    from equanta.models import Listing, OutsideFigure
+    o = replace(SPEC.outside, weight_estimate=0.123456789)
+    used = OutsideFigure("revenue", "1", "estimate", "estimate", False, "q", "https://x.test", "t", "2025", "", "",
+                         True, False)
+    have, total = completeness(Listing(row=1, outside=[used]), o)
+    assert have == pytest.approx(7 + 0.123456789, abs=1e-12) and have != round(have, 4)

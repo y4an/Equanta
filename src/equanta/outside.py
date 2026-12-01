@@ -13,8 +13,8 @@ from dataclasses import replace
 from urllib.parse import urlsplit
 
 from .config import Config, OutsideSettings, Sanity
-from .evidence import MAX_QUOTE, check_quotes
-from .ingest import parse_row
+from .evidence import AMOUNT, MAX_QUOTE, _candidates, _same, check_quotes
+from .ingest import parse_row, to_number
 from .models import FIELD_NAMES, KINDS, OLD_FIGURE, OUTSIDE_FIELDS, Listing, OutsideFigure
 from .portfolio import PortfolioError, checked_link, safe_url
 from .research import _one_line
@@ -35,6 +35,18 @@ STORED_KEYS = KEYS + ("added",)
 
 AS_OF = re.compile(r"[0-9]{4}(-[0-9]{2}-[0-9]{2})?")
 DAYS_IN_YEAR = 365.25  # calendar constant, for the age of a figure
+
+AMOUNT_FIELDS = ("asking_price", "revenue", "sde")
+# only US dollar figures are accepted for now: a marker for any other currency is refused, never converted
+CURRENCY = re.compile(
+    r"[€£¥₹₩₽₺₪₫₱฿₦]"
+    r"|(?<![A-Za-z])(?:C|A|NZ|HK|S|CA|AU|R)\$"
+    r"|\b(?:EUR|GBP|CHF|CAD|AUD|NZD|AED|SAR|INR|JPY|CNY|RMB|HKD|SGD|SEK|NOK|DKK|PLN|CZK|HUF|MXN|BRL|ZAR"
+    r"|KRW|TRY|RUB|ILS|THB|IDR|MYR|PHP|TWD|NGN|EGP|QAR|KWD|BHD|OMR)\b"
+    r"|\b(?i:euros?|pounds? sterling|yuan|rupees?|dirhams?|yen|riyals?|francs?)\b")
+# a derived note that names where a margin came from is not arithmetic on reported figures
+MARGIN_WORDS = re.compile(r"\b(?:benchmark\w*|industry|averag\w*|typical\w*|median|assum\w*|estimat\w*)\b",
+                          re.IGNORECASE)
 
 # personal data is refused: an email address, a phone number, a LinkedIn personal profile
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+", re.ASCII)
@@ -91,6 +103,22 @@ def _field_issue(field: str, value: str, sanity: Sanity, today: str) -> bool:
     return getattr(trial, field) is None
 
 
+def _check_note(field: str, value: str, quote: str, note: str) -> None:
+    """A derived figure is arithmetic on reported figures. The result may be in the note; every other
+    number in the note must be in the quote, and the note may not lean on a margin from elsewhere."""
+    words = MARGIN_WORDS.search(note)
+    if words:
+        raise PortfolioError(f"{field}: a derived figure may only use numbers from its quote, not an outside "
+                             f"margin or average (\"{words.group(0)}\" in the note). Save it as a benchmark "
+                             "or estimate if it is one.")
+    known = [abs(c) for c in _candidates("revenue", quote) + _candidates("revenue", value)]
+    for m in AMOUNT.finditer(note):
+        n = to_number(m.group("num"))
+        if n is not None and not any(_same(n, k) for k in known):
+            raise PortfolioError(f"{field}: the note's number \"{m.group('num').strip()}\" is not in the quote. "
+                                 "A derived figure may only use numbers from its quote.")
+
+
 def _text(f: dict, key: str, what: str) -> str:
     v = f.get(key, "")
     if v is None:
@@ -145,6 +173,11 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
                              f"YYYY-MM-DD, not in the future and not before {cfg.sanity.min_established_year}.")
     if _personal(value, quote, note, title, url):
         raise PortfolioError(f"{field}: " + PERSONAL)
+    if field in AMOUNT_FIELDS:
+        found = CURRENCY.search(" ".join((value, quote, note)))
+        if found:
+            raise PortfolioError(f"{field}: only US dollar figures for now; this one is in {found.group(0)}. "
+                                 "Nothing is converted.")
     # the value must be in its quote, the same check listings use. A derived figure is worked out
     # from reported ones, so its result may sit in the note instead.
     problems = check_quotes({field: value}, {field: quote})
@@ -152,6 +185,8 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
         problems = check_quotes({field: value}, {field: note})
     if problems:
         raise PortfolioError("Not saved. " + " ".join(problems))
+    if kind == "derived":
+        _check_note(field, value, quote, note)
     if _field_issue(field, value, cfg.sanity, today):
         raise PortfolioError(f"{field}: \"{value[:80]}\" is not a value Equanta can read for this field. "
                              "Copy the number exactly as the source writes it.")
@@ -208,6 +243,7 @@ def check_outside(obj, where: str = "") -> None:
             and set(f) <= set(STORED_KEYS)
             and f.get("field") in OUTSIDE_FIELDS
             and f.get("kind") in KINDS
+            and f["kind"] in ALLOWED_KINDS[f["field"]]
             and all(isinstance(f.get(k), str) for k in ("value", "quote", "source_title", "as_of", "added"))
             and isinstance(f.get("note", ""), str)
             and isinstance(f.get("source_url"), str)
@@ -242,21 +278,31 @@ def apply(fields: dict[str, str], figures: list[dict], listing: Listing, sanity:
     attached to the listing, with `used` set on the ones that filled a blank."""
     today = today or datetime.date.today().isoformat()
     figs = [_read(f, today, o) for f in figures]
+    figs = [replace(f, unreadable=_field_issue(f.field, f.value, sanity, today)) for f in figs]
     newest_saved = sorted(figs, key=lambda f: f.added, reverse=True)  # the tie-break for _order
     row = dict(fields)
     chosen: dict[str, OutsideFigure] = {}
     for target in FILLABLE:
         if getattr(listing, target) is not None:
             continue  # the listing's own value always wins
-        for fig in sorted((f for f in newest_saved if f.target == target), key=_order):
-            if not _field_issue(fig.field, fig.value, sanity, today):
-                row[fig.field] = fig.value
-                chosen[target] = fig
-                break
+        for fig in sorted((f for f in newest_saved if f.target == target and not f.unreadable), key=_order):
+            row[fig.field] = fig.value
+            chosen[target] = fig
+            break
     if chosen:
         listing = parse_row(listing.row, row, sanity, today)
     listing.outside = [replace(f, used=True) if chosen.get(f.target) is f else f for f in figs]
     return listing
+
+
+CANT_READ = "Can't be read"
+CANT_READ_WHY = "Equanta could not read this saved value, so it was not used."
+NOT_USED_WHY = "Not used: the listing has its own figure, or a better outside one does."
+
+
+def why_not_used(fig: OutsideFigure) -> str:
+    """Why a figure did not fill a blank, in plain words."""
+    return f"{CANT_READ}. {CANT_READ_WHY}" if fig.unreadable else NOT_USED_WHY
 
 
 # --- plain words for the flags ---

@@ -293,7 +293,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
         if any((r.capped or r.full_capped) and r.cap_kind != "outside" for r in results):
             legend = (f"* Capped at {cfg.scoring.suspect_sde_cap:g}: the listing's margin looks inflated, so both scores "
                       "stop there. ")
-        if any(r.capped and r.cap_kind == "outside" for r in results):
+        if any((r.capped or r.full_capped) and r.cap_kind == "outside" for r in results):
             legend += (f"* Capped at {cfg.outside.estimate_cap:g}: price, revenue or cash flow rests on an outside estimate "
                        "or benchmark, so both scores stop there. ")
         legend += "Rows marked ⚠ have data problems and sit after the clean ones."

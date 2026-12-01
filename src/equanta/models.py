@@ -117,6 +117,7 @@ class OutsideFigure:
     added: str
     note: str = ""  # the arithmetic, for a derived figure
     used: bool = False  # it filled a blank on the listing
+    unreadable: bool = False  # its value no longer parses (a hand-edited file), so it can't be used
 
     @property
     def target(self) -> str:

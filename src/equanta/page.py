@@ -22,7 +22,7 @@ from .glance import glance
 from .verdict import MOVE, CALL, WATCH, verdict, verdict_sources
 from .ratings import RATED_FACTORS, footnote, rated_count
 from .stress import stress_cell, stress_sentence
-from .outside import label as outside_label
+from .outside import label as outside_label, why_not_used
 from .report import DISCLAIMER, OUTSIDE_MARK, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
@@ -286,7 +286,7 @@ def _outside(r: ScoreResult) -> str:
     items = "".join(
         f"<div><dt>{e(outside_label(f.field))}: {e(f.value)}</dt>"
         f"<dd><b>{e(OUTSIDE_MARK)} {e(f.chip)}</b>. As of {e(f.as_of)}. "
-        f"{'Filled a blank.' if f.used else 'Not used.'} “{e(f.quote)}”"
+        f"{'Filled a blank.' if f.used else e(why_not_used(f))} “{e(f.quote)}”"
         + (f" Arithmetic: {e(f.note)}." if f.note else "")
         + (f' <a href="{e(f.source_url)}" rel="noopener noreferrer" target="_blank">Source</a>' if safe_url(f.source_url) else "")
         + "</dd></div>"

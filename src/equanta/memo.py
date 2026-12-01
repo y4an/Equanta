@@ -6,7 +6,7 @@ import re
 from .changes import badge_text, history_lines, nice_date
 from .config import Config
 from .models import OLD_FIGURE, ScoreResult, pct_text
-from .outside import label as outside_label
+from .outside import label as outside_label, why_not_used
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .glance import glance
@@ -287,7 +287,7 @@ def _outside_lines(result: ScoreResult, cfg: Config) -> list[str]:
         counted = f"counted as {f.eff_kind}" + (f" because it is an {OLD_FIGURE}" if f.stale and f.eff_kind != f.kind else "")
         use = (f"filled the blank in {md(outside_label(f.target))}; {counted}, "
                f"weight {cfg.outside.weight(f.eff_kind):.0%}" if f.used
-               else "not used: the listing has its own figure, or a better outside one does")
+               else why_not_used(f))
         lines.append(f"- **{md(outside_label(f.field))}: {md(f.value)}** · {md(f.chip)} · as of {md(f.as_of)} · {use}")
         lines.append(f'  - Quote: "{md(f.quote)}"')
         if f.note:

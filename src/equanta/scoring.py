@@ -121,7 +121,7 @@ def completeness(listing: Listing, outside=None) -> tuple[float, int]:
         for target, fig in listing.outside_used.items():
             if target in SCORED_FIELDS:
                 have -= 1 - outside.weight(fig.eff_kind)
-    return (int(have) if have == int(have) else round(have, 4)), len(SCORED_FIELDS)
+    return (int(have) if have == int(have) else have), len(SCORED_FIELDS)
 
 
 def industry_part(listing: Listing, weight: float, cfg: Config) -> ScorePart:
