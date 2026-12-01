@@ -92,6 +92,9 @@ def _clean(findings, limits: ResearchLimits) -> list[dict]:
             url = str(s.get("url", "")).strip()
             if not safe_url(url):
                 raise PortfolioError("source link must start with http:// or https:// and have no spaces or < >")
+            if len(url) > limits.url_max_chars:
+                raise PortfolioError(f"a source link is {len(url)} characters; the limit is "
+                                     f"{limits.url_max_chars} (research.url_max_chars)")
             title = s.get("title")
             title = (_one_line(title) if isinstance(title, str) else "") or url
             if len(title) > limits.source_title_max_chars:
