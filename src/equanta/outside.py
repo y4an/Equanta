@@ -398,6 +398,8 @@ def _strict_core(field: str, value: str, quote: str, note: str, code: str) -> No
         if why:
             raise PortfolioError(f"{field}: the amount \"{where[start:end]}\" is glued to \"{why}\", which Equanta does "
                                  f"not read as a currency or a scale. {FORMAT_HELP} {REQUOTE}")
+        nxt = re.match(r" (\S+)", where[end:])
+        next_word = (where[start:end], nxt.group(1).strip(".,;:!?()[]{}\"'") if nxt else "")
         break
     if found is None:
         # e.g. "33.5" in "33.5 m" (read as 33.5M), or "1,00,000"
@@ -416,6 +418,13 @@ def _strict_core(field: str, value: str, quote: str, note: str, code: str) -> No
                         f"{field}: the text shows a scale or unit Equanta does not read (\"{where[s:e]}\") outside "
                         "the amount, so the number may be in thousands or millions. Leave the figure out if the "
                         f"source gives no plain amount. {REQUOTE} Equanta never guesses a conversion.")
+    # the word after the amount: plain English words are fine ("revenue", "vs"); a word with any other
+    # letters ("тыс.", "millió") may be a scale not listed above, so only this currency's own name passes
+    amount, word = next_word
+    if any(ch.isalpha() and not ch.isascii() for ch in word) \
+            and not any(code in codes for _, codes, _ in _currency_names(word)):
+        raise PortfolioError(f"{field}: the amount \"{amount}\" is followed by \"{word}\", which Equanta does not "
+                             f"read as a currency or a scale, so it may be a scale. {FORMAT_HELP} {REQUOTE}")
 
 
 def _currency_of(f: dict, field: str, value: str, quote: str, note: str, as_of: str,

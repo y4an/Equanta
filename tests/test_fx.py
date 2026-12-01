@@ -1108,3 +1108,36 @@ def test_the_strict_check_alone_refuses_every_round_four_format_probe(code, valu
     from equanta.research import _one_line
     with pytest.raises(PortfolioError, match="never guesses a conversion"):
         _strict_amount("revenue", value, _one_line(quote), "", code)
+
+
+# --- fourth review, last guard: a non-English word right after the amount ---
+
+@pytest.mark.parametrize("quote", ["€33.5 тыс.", "€33.5 χιλ.", "€33.5 ألف", "€33.5 milhão", "€33.5 millió",
+                                   "€33.5 Mrđ", "€33.5 düzine"])
+def test_a_word_with_other_letters_right_after_the_amount_is_refused(quote):
+    from equanta.outside import _strict_amount
+    with pytest.raises(PortfolioError, match="never guesses a conversion"):
+        _strict_amount("revenue", "33.5", quote, "", "EUR")
+    a = wide()
+    lid = add(a)
+    refused(a, lid, cur("EUR", "33.5", quote), "never guesses a conversion")
+
+
+@pytest.mark.parametrize("code,value,quote,amount", [
+    ("EUR", "33.5M", "€33.5M revenue", 33.5e6), ("CHF", "33.5M", "33.5M Swiss francs", 33.5e6),
+    ("DKK", "12m", "12m kr (Danish kroner)", 12e6), ("EUR", "33.5M", "€33.5M vs budget", 33.5e6),
+    ("EUR", "33.5M", "€33.5M per year, in 2024", 33.5e6),
+])
+def test_an_english_word_or_the_currency_name_after_the_amount_still_converts(code, value, quote, amount):
+    a = wide()
+    lid = add(a)
+    saved(a, lid, cur(code, value, quote))
+    assert one(a).listing.revenue == pytest.approx(amount * 1.0824)
+
+
+def test_a_local_currency_name_with_accents_after_the_amount_is_fine_for_its_own_currency():
+    from equanta.outside import _strict_amount
+    _strict_amount("revenue", "9m", "Revenue 9m zł", "", "PLN")
+    a = wide()
+    lid = add(a)
+    refused(a, lid, cur("EUR", "9m", "Revenue 9m zł"), 'shows "zł" but the currency is EUR')  # the marker check
