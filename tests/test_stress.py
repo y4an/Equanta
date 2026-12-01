@@ -326,3 +326,30 @@ def test_glance_names_the_dscr_threshold_once():
         assert earns[0].count(t) == 1
     # on its own the sentence still names it once
     assert stress_sentence(compute_metrics(listing(), SPEC), SPEC).count(t) == 1
+
+
+def near_breakeven(offset: float):
+    # sde a hair off the breakeven, so the cushion is `offset` (a tiny fraction)
+    be, _ = expected(SPEC)
+    return compute_metrics(listing(sde=be / (1 - offset)), SPEC)
+
+
+def test_tiny_shortfall_never_says_zero_percent():
+    m = near_breakeven(-0.003)
+    assert m.sde_cushion < 0
+    one = stress_sentence(m, SPEC)
+    joined = stress_sentence(m, SPEC, joined=True)
+    assert "less than 1%" in one and "0%" not in one
+    assert joined == "Earnings would need to rise less than 1% to reach that."
+    assert stress_cell(m) == "-<1%"
+
+
+def test_tiny_cushion_never_says_zero_percent():
+    m = near_breakeven(0.003)
+    assert "less than 1%" in stress_sentence(m, SPEC) and "0%" not in stress_sentence(m, SPEC)
+    assert stress_cell(m) == "<1%"
+
+
+def test_whole_percents_are_unchanged():
+    m = near_breakeven(-0.05)
+    assert "rise 5%" in stress_sentence(m, SPEC) and stress_cell(m) == "-5%"

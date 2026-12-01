@@ -13,11 +13,11 @@ from ...config import Config
 from ...models import gloss, pct_text
 from ...ratings import FACTOR_LABELS, RATED_FACTORS
 from ...report import money
+from ...scoring import industry_name
 from .common import DELETE_ACCOUNT_PHRASE, e, icon, notice as notice_html, plural
 from .layout import page
 
 DELETE_WORD = "delete"  # typed to confirm Delete all data; the server checks the same word
-ACRONYMS = frozenset({"hvac", "it"})  # industry names shown in capitals
 
 Notes = dict[str, tuple[str, str]]
 
@@ -64,8 +64,7 @@ def _when(text: str) -> str:
 
 
 def _industry(name: str) -> str:
-    words = [w.upper() if w in ACRONYMS else w for w in name.split()]
-    out = " ".join(words)
+    out = industry_name(name)
     return out[:1].upper() + out[1:] if out and out[0].islower() else out
 
 

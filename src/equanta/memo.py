@@ -9,13 +9,13 @@ from .models import OLD_FIGURE, ScoreResult, pct_text
 from .outside import label as outside_label, why_not_used
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
-from .dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
-                      ordered_sections, source_title, tables_for)
+from .dossier import (ANSWERS, DESK_VIEW, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, NOT_ADVICE,
+                      one_line_summary, ordered_sections, source_title, tables_for, verdict_link)
 from .glance import glance
 from .haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from .ratings import footnote
 from .sba import sba_footer, sba_notes
-from .seller_email import HEADING as ASK_HEADING, email_body
+from .seller_email import EXPLAIN as ASK_EXPLAIN, HEADING as ASK_HEADING, email_body
 from .stress import stress_cell, stress_sentence
 from .verdict import verdict, verdict_sources
 from .report import DISCLAIMER, assumptions_line, md, money, ratio
@@ -157,7 +157,7 @@ def _haircut_lines(result: ScoreResult, cfg: Config) -> list[str]:
 def _seller_lines(result: ScoreResult) -> list[str]:
     # the same email text the website copies, as a quote
     body = [("> " + md(x) + "  ") if x else ">" for x in email_body(result).split("\n")]
-    return ["", f"## {ASK_HEADING}", "", "A plain email you can edit and send. It uses only the red flags above.", "", *body]
+    return ["", f"## {ASK_HEADING}", "", ASK_EXPLAIN, "", *body]
 
 
 def _sba_lines(result: ScoreResult, cfg: Config) -> list[str]:
@@ -292,7 +292,7 @@ def _dossier_table(tb: dict) -> list[str]:
     return lines
 
 
-def _dossier_lines(l) -> list[str]:
+def _dossier_lines(l, verdict_label: str) -> list[str]:
     # the saved buyer's dossier: the verdict first, then every section in a fixed order
     d = l.dossier
     if not d:
@@ -302,9 +302,11 @@ def _dossier_lines(l) -> list[str]:
     if d.get("brand"):
         meta.append(f"Brand researched: {md(d['brand'])}")
     lines = ["", "## Buyer's dossier", "", DOSSIER_HEADER, "", " · ".join(meta), "",
-             f"**Would we buy it? {ANSWERS[v['answer']]}.** {md(v['summary'])}", "",
+             f"**{DESK_VIEW}: {ANSWERS[v['answer']]}.** {md(v['summary'])}", "",
+             verdict_link(verdict_label), "",
              f"**Price:** {md(v['price_note'])}", "", "**The things that decide it:**", ""]
     lines += [f"{i}. {md(x)}" for i, x in enumerate(v["deciders"], 1)]
+    lines += ["", NOT_ADVICE]
     for s in ordered_sections(d):
         lines += ["", f"### {md(s['title'])}", ""]
         for p in s["points"]:
@@ -422,6 +424,6 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
     lines += _seller_lines(result)
     lines += _changes_lines(l)
     lines += _research_lines(l)
-    lines += _dossier_lines(l)
+    lines += _dossier_lines(l, vd.label)
     lines += ["", "---", "", DISCLAIMER, ""]
     return "\n".join(lines)

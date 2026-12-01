@@ -515,7 +515,11 @@ def test_the_memo_has_a_buyers_dossier_with_the_header_the_verdict_and_the_exact
     memo = a.get_memo(lid)
     assert "## Buyer's dossier" in memo
     assert "Desk research from public sources. Not verified with the seller." in memo
-    assert "**Would we buy it? Only as a turnaround.**" in memo and "Target 0 to 1m cash" in memo
+    assert "**Desk research view: Only as a turnaround.**" in memo and "Target 0 to 1m cash" in memo
+    assert "Would we buy it" not in memo
+    assert "Equanta's screening verdict above is " in memo
+    # the not-advice line sits directly under the verdict card (after its last decider)
+    assert "3. 2026 trading\n\nScreening only, not financial advice.\n" in memo
     assert "1. Who carries the loans" in memo and "3. 2026 trading" in memo
     assert "[Reported] Corporate tax is 9%" in memo and "[Our maths] Staff gratuity" in memo
     assert "Working: 21 days a year, 5 years" in memo
@@ -565,9 +569,9 @@ def test_the_listing_page_shows_the_verdict_card_and_folded_sections():
     assert "Only as a turnaround" in card and "Target 0 to 1m cash" in card and "Who carries the loans" in card
     assert "Desk research from public sources. Not verified with the seller." in html
     assert html.index("Working in its favour") < html.index("Buyer") and html.index("dossier") < html.index(">Red flags")
-    # every section is folded; its "What it means for you" lines sit outside the fold
+    # every section is folded except the seller questions; its "What it means for you" lines sit outside the fold
     folds = re.findall(r'<details class="dtog"[^>]*>', html)
-    assert len(folds) == 3 and all("open" not in f for f in folds)
+    assert len(folds) == 3 and [("open" in f) for f in folds] == [False, False, True]  # country, risks, questions
     assert html.count("What it means for you") == 3
     assert html.index("Tax is not the problem.") < html.index("<details class=\"dtog\"")
     # the label chips, in plain words
@@ -601,7 +605,7 @@ def test_the_portfolio_page_file_shows_the_dossier_without_a_script():
     a = actions()
     lid = add(a)
     saved(a, lid, sections=[section("market", [point(text=EVIL)])])
-    html = render_page(a.results(), SPEC, today=TODAY)
+    html = render_page(a.results(), SPEC, ids=[1], today=TODAY)
     assert "Buyer&#x27;s dossier" in html or "Buyer's dossier" in html
     assert "Only as a turnaround" in html and "Desk research from public sources" in html
     assert "<script>alert(1)</script>" not in html and e(EVIL) in html
@@ -776,7 +780,7 @@ def test_every_table_row_shows_its_label_working_and_source_in_the_memo_and_on_b
     assert ">Basis</th>" in box and ">Source</th>" in box
     assert ">Reported</span>" in box and ">Our maths</span>" in box and "2 x 3 = 6" in box
     assert f'href="{SRC[0]["url"]}"' in box and "Companies House" in box
-    page_file = render_page(a.results(), SPEC, today=TODAY)
+    page_file = render_page(a.results(), SPEC, ids=[1], today=TODAY)
     assert "2 x 3 = 6" in page_file and ">Basis</th>" in page_file and SRC[0]["url"] in page_file
 
 
@@ -829,3 +833,55 @@ def test_a_tables_row_label_is_a_small_chip_and_its_sources_are_numbered_links_l
     assert "Working: Gap: 2 x 3 = 6" in after  # a footnote line under the table
     assert after.index('class="dsources') < after.index("</div></details>") and "Gulf News</a></li>" in after
     assert ">Companies House</a></li>" in after
+
+
+# --- review fixes: plain labels, desk view, no "no research" under a dossier ---
+
+def test_toggles_are_named_by_what_is_inside_not_points():
+    a = actions()
+    lid = add(a)
+    saved(a, lid)
+    html = _page(a)
+    assert "Show 2 findings" in html and "Show 1 question" in html and "Show 1 risk" in html
+    assert "The evidence" not in html and "Show 4 points" not in html and "Show 1 point" not in html
+    page_file = render_page(a.results(), SPEC, ids=[1], today=TODAY)
+    assert "Show 2 findings" in page_file and "Show 1 question" in page_file and "The evidence" not in page_file
+
+
+def test_the_page_file_opens_the_questions_section_only():
+    a = actions()
+    lid = add(a)
+    saved(a, lid)
+    html = render_page(a.results(), SPEC, ids=[1], today=TODAY)
+    assert re.findall(r"<details( open)?><summary>Show", html) == ["", "", " open"]
+
+
+def test_the_dossier_verdict_is_a_desk_view_tied_to_the_main_verdict_and_not_advice():
+    a = actions()
+    lid = add(a)
+    saved(a, lid)
+    r = a.results()[0]
+    label = verdict(r, SPEC).label
+    for html in (_page(a), render_page(a.results(), SPEC, today=TODAY)):
+        assert "Would we buy it" not in html and "Desk research view" in html
+        assert f"Equanta&#x27;s screening verdict above is {label}." in html
+        # the exact line sits straight after the verdict card's deciders
+        assert re.search(r"</ol>\s*(</div>)?\s*<p class=\"[^\"]*\">Screening only, not financial advice\.</p>", html)
+
+
+def test_research_box_points_at_the_dossier_instead_of_saying_none():
+    a = actions()
+    lid = add(a)
+    saved(a, lid)
+    page = _page(a)
+    assert "See the buyer&#x27;s dossier above." in page and "No research yet" not in page and "none yet" not in page
+    page_file = render_page(a.results(), SPEC, ids=[1], today=TODAY)
+    assert "See the buyer&#x27;s dossier above." in page_file and "No research yet" not in page_file
+    assert page_file.index("Buyer's dossier") < page_file.index("See the buyer&#x27;s dossier above.")  # "above" is true
+
+
+def test_without_a_dossier_the_research_box_still_says_none_yet():
+    a = actions()
+    add(a)
+    assert "none yet" in _page(a)
+    assert "No research yet" in render_page(a.results(), SPEC, ids=[1], today=TODAY)

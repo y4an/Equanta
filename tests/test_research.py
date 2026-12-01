@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import DEFAULT
+from conftest import DEFAULT, SPEC
 from equanta.config import ConfigError, load_config
 from equanta.portfolio import PortfolioError, add, empty, load, save, to_listings
 from equanta.research import DEPTHS, TOPICS, run_summary, set_research
@@ -74,6 +74,43 @@ def test_text_cleaned_to_one_line():
 def test_limits_enforced(bad, key):
     with pytest.raises(PortfolioError, match=key):
         save_quick(one(), bad)
+
+
+def test_source_link_length_capped():
+    n = LIMITS.url_max_chars
+    assert n == 500 and SPEC.research.url_max_chars == 500
+    pad = "https://example.com/"
+    at = pad + "a" * (n - len(pad))
+    data = one()
+    save_quick(data, [finding(sources=[{"title": "t", "url": at}])])  # at the limit: accepted
+    assert data["listings"][0]["research"]["quick"]["findings"][0]["sources"][0]["url"] == at
+    with pytest.raises(PortfolioError, match=r"501.*500.*research\.url_max_chars"):
+        save_quick(one(), [finding(sources=[{"title": "t", "url": at + "a"}])])
+    with pytest.raises(PortfolioError, match="url_max_chars"):  # no title: the link would be the title
+        save_quick(one(), [finding(sources=[{"url": at + "a"}])])
+
+
+def test_uploaded_research_with_an_over_limit_link_is_refused():
+    from equanta.importcheck import check_import
+    from equanta.portfolio import validate
+    n = LIMITS.url_max_chars
+    at = "https://example.com/" + "a" * (n - 20)
+    data = one()
+    save_quick(data, [finding(sources=[{"title": "t", "url": at}])])
+    assert check_import(validate(copy.deepcopy(data)), DEFAULT)  # at the limit: accepted
+    data["listings"][0]["research"]["quick"]["findings"][0]["sources"][0]["url"] = at + "a" * 21
+    doc = validate(copy.deepcopy(data))  # a plain load has no config, so it reads
+    with pytest.raises(PortfolioError):
+        check_import(doc, DEFAULT)
+
+
+def test_url_limit_must_be_a_whole_number_above_zero(tmp_path):
+    for bad in ("0", "-5", "1.5", "true"):
+        c = tmp_path / "c.toml"
+        c.write_text(CONFIG.read_text().replace("url_max_chars = 500       # one source link. ASSUMPTION: same as dossier",
+                                                f"url_max_chars = {bad}  # ", 1))
+        with pytest.raises(ConfigError, match="research.url_max_chars"):
+            load_config(c)
 
 
 def test_researcher_count_limited():

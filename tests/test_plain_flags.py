@@ -116,18 +116,19 @@ def test_email_keeps_real_flags_in_plain_words():
 
 # --- P61: capital at sentence start, label under the heading, scroll hint ---
 
-def test_industry_sentence_starts_with_a_capital():
+def test_industry_sentence_names_the_settings_and_keeps_the_acronym_in_capitals():
     assert industry_sentence(ScorePart("Industry fit", "restaurant", 30.0, 0.05)) == \
-        "Restaurant is an industry you rate 30 of 100."
-    assert industry_sentence(ScorePart("Industry fit", "HVAC", 75.0, 0.05)).startswith("HVAC is")
+        "Your settings rate restaurant at 30 of 100."
+    for raw in ("HVAC", "Hvac", "hvac"):  # never "Hvac"
+        assert industry_sentence(ScorePart("Industry fit", raw, 75.0, 0.05)) == "Your settings rate HVAC at 75 of 100."
 
 
-def test_glance_shows_the_capitalised_industry():
+def test_glance_shows_the_industry_from_the_settings():
     l = listing(industry="restaurant", origin="portfolio #1")
     r = score_listing(l, DEFAULT)
     texts = [p.text for side in glance(r, DEFAULT) for p in side]
-    assert "Restaurant is an industry you rate 30 of 100." in texts
-    assert not [t for t in texts if t.startswith("restaurant ")]
+    assert "Your settings rate restaurant at 30 of 100." in texts
+    assert not [t for t in texts if "an industry you rate" in t]
 
 
 def test_label_drops_under_heading_below_400px():
@@ -141,3 +142,20 @@ def test_sideways_tables_fade_at_the_edge():
     assert "overflow-x: auto" in block
     # one cover and one shadow gradient per side, so the fade only shows while more table is hidden
     assert block.count("local") == 2 and block.count("scroll") == 2
+
+
+def test_the_price_sentence_rounds_like_the_score_table():
+    # 6.25 must not show as 6.2 in one place and 6.25 in another
+    r = score_listing(listing(asking_price=1_250_000, sde=200_000, revenue=5_000_000), DEFAULT)
+    assert r.metrics.multiple == 6.25
+    texts = [p.text for side in glance(r, DEFAULT) for p in side]
+    assert any(t.startswith("Price is 6.25× a year's earnings") for t in texts)
+
+
+def test_no_risk_sentence_does_not_contradict_a_red_flag():
+    # a loan-cover red flag can sit next to a clean margin, history and sale reason
+    r = score_listing(listing(sde=90_000), SPEC)
+    assert any(f.startswith("DSCR ") for f in r.red_flags)
+    favour = [p.text for p in glance(r, SPEC)[0]]
+    assert "No warning signs in the margin, history or sale reason." in favour
+    assert not [t for t in favour if "risk flags" in t.lower()]
