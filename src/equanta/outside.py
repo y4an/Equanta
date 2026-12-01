@@ -103,7 +103,8 @@ _CODES = ("EUR|GBP|CHF|CAD|AUD|NZD|AED|SAR|INR|JPY|CNY|RMB|HKD|SGD|SEK|NOK|DKK|P
 _SYMBOL = r"[€£¥₹₩₽₺₪₫₱฿₦$]"
 _CODE_ALONE = r"(?<![A-Za-z])(?:" + _CODES + r")"
 # scale and unit words Equanta does not read, in any case, glued to anything but another letter
-_WORDS = (r"(?i:thousands?|millions?|billions?|trillions?|mn|mm|bn|bln|mln|mio|mrd|mdr|mld|tn|tsd|tys|"
+_WORDS = (r"(?i:thousands?|millions?|billions?|trillions?|mn|mm|bn|bln|mln|mio|mrd|mdr|mld|tn|tsd|tys|mnkr|mdkr|"
+          r"ths|thsd|cror\w*|"
           r"tkr|mkr|mill(?=\.)|bio(?=\.)|mil|mila|mille|milliers|miles(?= de\b)|tausend|tusen|duizend|tuhat\w*|"
           r"tysi\w*|tisíc\w*|milion\w*|miljo\w*|milh\w*|mill[oó]n\w*|million\w*|milliard\w*|miliard\w*|"
           r"miljard\w*|milyon\w*|milyar\w*|miliar\w*|milli[oó]\w*|milliárd\w*|crores?|cr|lakhs?|lacs?|thou|ezer|"
@@ -113,7 +114,7 @@ _WORDS = (r"(?i:thousands?|millions?|billions?|trillions?|mn|mm|bn|bln|mln|mio|m
 _ANYWHERE = r"ล้าน|พัน|लाख|करोड़|करोड|हज़ार|हजार|مليون|مليار|ألف|آلاف|מיליון|מיליארד|אלף"
 # single scale letters, and short words that are also ordinary words ("MD says", "Mia"): they count only
 # next to a digit, currency, bracket or colon
-_L1 = "(?:(?i:mds?|mia|grand|bin|mii)|[mkbtMKBT])"
+_L1 = "(?:(?i:mds?|mia|grand|bin|mii|mill|bill?|lk|kilo\\w*|mega\\w*|giga\\w*)|[mkbtMKBT])"
 _DASH = r"[\-‐‑‒–—]"
 STRAY = [re.compile(p) for p in (
     r"(?<!" + _LETTER + r")(?P<s>" + _WORDS + r")\.?(?!" + _LETTER + ")",
@@ -130,6 +131,7 @@ STRAY = [re.compile(p) for p in (
     r"[(\[] ?(?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "(m)"
     r"(?<!" + _LETTER + r")(?P<s>" + _L1 + r") ?(?=[)\]:])",  # "m:", "(in m)"
     r"(?i:\bin) (?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "in m"
+    r"\d (?P<s>th)\.?(?!" + _LETTER + r")|(?<!" + _LETTER + r")(?P<t>th)\.(?!" + _LETTER + ")",  # "12 th.", not "4th"
 )]
 # a letter, digit, letter word such as "B2B" is not an amount with a scale
 B2B = re.compile(r"(?<!" + _LETTER + r")[A-Za-z]\d[A-Za-z](?!" + _LETTER + ")")
@@ -137,7 +139,13 @@ B2B = re.compile(r"(?<!" + _LETTER + r")[A-Za-z]\d[A-Za-z](?!" + _LETTER + ")")
 BARE_YEAR = re.compile(r"(?:1[89]|20)\d\d(?![\d.,])")
 REQUOTE = 'Quote just the amount with its currency, e.g. "Revenue €33.5M".'
 # a multiplier written next to the figures: "(×1000)", "(x1,000)", "(10^6 EUR)"
-MULTIPLIER = re.compile(r"(?<!" + _LETTER + r")[xX×*] ?1(?:[,. ’']?000)+|10 ?(?:\^|\*\*) ?[-+]?\d")
+MULTIPLIER = re.compile(r"(?:(?<!" + _LETTER + r")[xX×*]|(?i:\btimes)) ?1(?:[,. ’']?000)+|10 ?(?:\^|\*\*) ?[-+]?\d"
+                        r"|(?:(?<!" + _LETTER + r")[xX×]|(?i:\btimes)) ?10+(?![\d%.,])")  # "x10 6", "times 100"
+# the word after an amount, after a space or a quote mark, slash or tilde ("€12 'k'", "€12/k", "€12~M")
+NEXT_LATIN = re.compile(r"(?P<gap> ?)(?P<sym>['\"’‘`´/~\\|^*]*) ?(?P<word>[A-Za-z]+)\.?(?!" + _LETTER + ")")
+# short words that may follow an amount; any other word of 1-5 letters could be a scale ("mill", "ths")
+NEXT_OK = frozenset("in of for to from and vs the a at on up was per net total is or by with over as than but "
+                    "sales gross ebit pa year years yr fy ytd down rose grew fell while after".split())
 # what each marker can mean (a marker such as "kr" or "Rs" is shared by several currencies)
 _RUPEE, _DIRHAM, _RIYAL, _FRANC, _KRONA = ("INR PKR LKR NPR", "AED MAD", "SAR QAR OMR YER", "CHF XAF XOF",
                                           "SEK NOK DKK ISK")
@@ -399,7 +407,7 @@ def _strict_core(field: str, value: str, quote: str, note: str, code: str) -> No
             raise PortfolioError(f"{field}: the amount \"{where[start:end]}\" is glued to \"{why}\", which Equanta does "
                                  f"not read as a currency or a scale. {FORMAT_HELP} {REQUOTE}")
         nxt = re.match(r" (\S+)", where[end:])
-        next_word = (where[start:end], nxt.group(1).strip(".,;:!?()[]{}\"'") if nxt else "")
+        next_word = (where[start:end], nxt.group(1).strip(".,;:!?()[]{}\"'") if nxt else "", where[end:])
         break
     if found is None:
         # e.g. "33.5" in "33.5 m" (read as 33.5M), or "1,00,000"
@@ -412,7 +420,8 @@ def _strict_core(field: str, value: str, quote: str, note: str, code: str) -> No
         own += [m.span() for m in B2B.finditer(where)]
         for pattern in STRAY:
             for m in pattern.finditer(where):
-                s, e = m.span("s") if "s" in pattern.groupindex else m.span()
+                g = next((k for k in ("s", "t") if k in pattern.groupindex and m.group(k)), None)
+                s, e = m.span(g) if g else m.span()
                 if not any(a <= s and e <= b for a, b in own):
                     raise PortfolioError(
                         f"{field}: the text shows a scale or unit Equanta does not read (\"{where[s:e]}\") outside "
@@ -420,11 +429,22 @@ def _strict_core(field: str, value: str, quote: str, note: str, code: str) -> No
                         f"source gives no plain amount. {REQUOTE} Equanta never guesses a conversion.")
     # the word after the amount: plain English words are fine ("revenue", "vs"); a word with any other
     # letters ("тыс.", "millió") may be a scale not listed above, so only this currency's own name passes
-    amount, word = next_word
-    if any(ch.isalpha() and not ch.isascii() for ch in word) \
-            and not any(code in codes for _, codes, _ in _currency_names(word)):
+    amount, word, rest = next_word
+
+    def own_currency(w: str) -> bool:
+        return any(code in codes for _, codes, _ in _currency_names(w))
+    if any(ch.isalpha() and not ch.isascii() for ch in word) and not own_currency(word):
         raise PortfolioError(f"{field}: the amount \"{amount}\" is followed by \"{word}\", which Equanta does not "
                              f"read as a currency or a scale, so it may be a scale. {FORMAT_HELP} {REQUOTE}")
+    # a short Latin word ("mill", "ths", "Lk"), or any word behind a quote mark, slash or tilde, must be
+    # an ordinary word on NEXT_OK or this currency's name
+    m = NEXT_LATIN.match(rest)
+    if m and (m.group("gap") or m.group("sym")):
+        w = m.group("word")
+        if (m.group("sym") or len(w) <= 5) and w.lower() not in NEXT_OK and not own_currency(w):
+            raise PortfolioError(f"{field}: the amount \"{amount}\" is followed by \"{m.group(0).strip()}\", which "
+                                 f"Equanta does not read as a currency or a scale, so it may be a scale. "
+                                 f"{FORMAT_HELP} {REQUOTE}")
 
 
 def _currency_of(f: dict, field: str, value: str, quote: str, note: str, as_of: str,
@@ -477,7 +497,7 @@ def _currency_of(f: dict, field: str, value: str, quote: str, note: str, as_of: 
     rate = Rate(code, year, cfg.outside.fx)
     if rate.problem:
         raise PortfolioError(f"{field}: {rate.problem}")
-    _check_named(field, code, " ".join((value, quote, note)), set(cfg.outside.fx.currencies))
+    _check_named(field, code, value, quote, note, set(cfg.outside.fx.currencies))
     return code, year, _strip_markers(value)
 
 
@@ -495,15 +515,21 @@ def _currency_names(text: str) -> list[tuple[str, frozenset, bool]]:
     return out
 
 
-def _check_named(field: str, code: str, text: str, supported: set) -> None:
-    """The text must name the stated currency, and at least once in a way no other supported currency
-    (or the US dollar) shares: "kr" alone could be SEK, NOK or DKK; "$" alone could be US dollars."""
-    names = _currency_names(text)
-    for shown, codes, must_agree in names:
+def _check_named(field: str, code: str, value: str, quote: str, note: str, supported: set) -> None:
+    """The quote must name the stated currency, and at least once in a way no other supported currency
+    (or the US dollar) shares: "kr" alone could be SEK, NOK or DKK; "$" alone could be US dollars.
+    Only the source's own words count: a currency in the note or on the value is Claude's, not the
+    source's (a "TEUR" table header left out of the quote would make the figure 1000x too small)."""
+    for shown, codes, must_agree in _currency_names(" ".join((value, quote, note))):
         if must_agree and code not in codes:
             raise PortfolioError(f"{field}: the quote shows \"{shown.strip()}\" but the currency is {code}. "
                                  "State the currency the source uses.")
-    naming = [(shown, codes) for shown, codes, _ in names if code in codes]
+    for shown, _, _ in _currency_names(value):
+        if shown.strip() not in quote:
+            raise PortfolioError(f"{field}: the value shows \"{shown.strip()}\" but the quote does not. Quote the "
+                                 "line where the source shows the amount with its currency, e.g. \"Revenue €33.5M\". "
+                                 "Equanta never guesses a currency.")
+    naming = [(shown, codes) for shown, codes, _ in _currency_names(quote) if code in codes]
     if not naming:
         raise PortfolioError(f"{field}: the quote does not show the currency. Quote the line where the amount "
                              f"has its currency ({code}, its symbol or its name), e.g. \"Revenue €33.5M\". "

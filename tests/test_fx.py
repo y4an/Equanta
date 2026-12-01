@@ -1141,3 +1141,72 @@ def test_a_local_currency_name_with_accents_after_the_amount_is_fine_for_its_own
     a = wide()
     lid = add(a)
     refused(a, lid, cur("EUR", "9m", "Revenue 9m zł"), 'shows "zł" but the currency is EUR')  # the marker check
+
+
+# --- fifth review: the currency comes from the quote, short scale words, the upload names the figure ---
+
+@pytest.mark.parametrize("code,figure,match", [
+    ("EUR", dict(value="33,500", quote="Umsatzerlöse 33,500", note="EUR (table header)"), "does not show the currency"),
+    ("EUR", dict(value="€33,500", quote="Umsatzerlöse 33,500", note="EUR (table header)"),
+     'value shows "€" but the quote does not'),
+    ("EUR", dict(value="€33,500", quote="Umsatzerlöse 33,500"), 'value shows "€" but the quote does not'),
+    ("JPY", dict(value="33.5M", quote="Revenue 33.5M", note="yen"), "does not show the currency"),
+    ("CAD", dict(value="$4M", quote="Revenue $4M", note="Canadian company"), 'only "\\$".*can also mean'),
+    ("AUD", dict(value="4M", quote="Revenue A$4M", note="Canadian dollars"), "but the currency is AUD"),
+])
+def test_the_currency_must_come_from_the_quote_never_the_note_or_the_value(code, figure, match):
+    a = wide()
+    lid = add(a)
+    refused(a, lid, cur(code, figure.pop("value"), figure.pop("quote"), **figure), match)
+
+
+ROUND5_SCALES = [
+    ("NOK", "12", "NOK 12 mill"), ("NOK", "12", "12 mill NOK"), ("SEK", "12", "SEK 12 mnkr"), ("SEK", "12", "SEK 12 mdkr"),
+    ("EUR", "1.2", "EUR 1.2 bil"), ("EUR", "1.2", "€1.2 bill."), ("EUR", "12", "EUR 12 ths"), ("EUR", "12", "EUR 12 th."),
+    ("GBP", "12", "£12 mill"), ("INR", "12", "INR 12 Lk"), ("INR", "12", "INR 12 Cror"), ("EUR", "12", "€12 'k'"),
+    ("EUR", "12", "€12 /k"), ("EUR", "12", "€12~M"), ("EUR", "33,500", "(times 1,000) €33,500"),
+    ("EUR", "33.5", "(x10 6) €33.5"), ("EUR", "33.5", "€33.5 kiloeuros"), ("EUR", "33.5", "€33.5 megaeuros"),
+    ("EUR", "12", "€12 thsd"), ("EUR", "12", "€12 xyz"), ("GBP", "12", "£12 p"),
+]
+
+
+@pytest.mark.parametrize("code,value,quote", ROUND5_SCALES)
+def test_a_short_scale_word_or_a_symbol_before_a_scale_is_refused(code, value, quote):
+    from equanta.outside import _strict_amount
+    with pytest.raises(PortfolioError, match="never guesses a conversion"):
+        _strict_amount("revenue", value, quote, "", code)
+    a = wide()
+    lid = add(a)
+    refused(a, lid, cur(code, value, quote), "never guesses a conversion")
+
+
+@pytest.mark.parametrize("quote", [
+    "Old Mill Bakery revenue €33.5M", "Revenue €33.5M, 3 times last year", "€33.5M sales in 2024",
+    "Revenue for the 4th quarter €33.5M", "Mega Mart revenue €33.5M", "Bill Smith says revenue €33.5M",
+    "€33.5M total", "€33.5M net of returns", "€33.5M EBIT margin aside", "€33.5M a year", "€33.5M up 4%",
+])
+def test_ordinary_words_around_the_amount_still_convert(quote):
+    a = wide()
+    lid = add(a)
+    saved(a, lid, cur("EUR", "33.5M", quote))
+    assert one(a).listing.revenue == pytest.approx(33.5e6 * 1.0824)
+
+
+def test_an_upload_that_a_new_currency_makes_ambiguous_names_the_figure_and_says_what_to_do():
+    a = wide()
+    lid = add(a)
+    saved(a, lid, cur("JPY", "500M", "Revenue ¥500M"))  # "¥" is JPY while CNY has no rate
+    doc = a.store.read()
+    fx = SPEC.outside.fx
+    extra = {c: fx.currencies["EUR"] for c in "JPY CNY".split()}
+    with_cny = replace(SPEC, outside=replace(SPEC.outside, fx=replace(fx, currencies={**fx.currencies, **extra})))
+    without_cny = replace(SPEC, outside=replace(SPEC.outside, fx=replace(
+        fx, currencies={**fx.currencies, "JPY": fx.currencies["EUR"]})))
+    assert check_import(portfolio.validate(copy.deepcopy(doc)), without_cny) == doc
+    with pytest.raises(PortfolioError) as err:
+        check_import(portfolio.validate(copy.deepcopy(doc)), with_cny)
+    text = str(err.value)
+    from equanta.outside import label
+    assert f"Listing #{lid}: outside figure 1 (its {label('revenue')} figure)" in text
+    assert "Save it again with a fresh quote, or remove it, then upload" in text
+    assert "¥500M" not in text  # never repeats the document
