@@ -6,14 +6,18 @@ data says so, or is left out (the price line needs two saved prices).
 """
 
 import datetime
+import re
 from urllib.parse import urlsplit
 
 from ...changes import nice_date, pieces
 from ...config import Config
+from ...dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
+                        ordered_sections, source_title, tables_for)
 from ...glance import glance
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
-from ...models import FIELDS, SCORED_FIELDS, Issue, ScoreResult, friendly, gloss, pct_text
+from ...models import FIELDS, OLD_FIGURE, SCORED_FIELDS, Issue, ScoreResult, friendly, gloss, pct_text
+from ...outside import label as outside_label, why_not_used
 from ...page import FIELD_NAMES
 from ...portfolio import STATUSES, safe_url
 from ...ratings import NOT_RATED, footnote
@@ -35,6 +39,11 @@ CHART_W, CHART_H, CHART_PAD = 320, 120, 10
 GAUGE_FLIP = 50
 
 CAP_GUARD = "The cap is Equanta's guard against an inflated SDE."
+OUTSIDE_CAP_GUARD = "The cap is Equanta's guard against leaning on an outside figure nobody has checked."
+OUTSIDE_MARK = "◇"
+OUTSIDE_CHIP = f"{OUTSIDE_MARK} Uses outside figures"
+OUTSIDE_NOTE = ("Found outside the listing, each labelled by how far it can be trusted. A figure the listing "
+                "states itself always wins; an outside one only fills a blank.")
 NO_FLAGS = "No red flags found by screening. That does not mean there are none."
 NO_RESEARCH = "No research yet. Ask Claude to research this listing."
 
@@ -114,7 +123,7 @@ def _scores(r: ScoreResult) -> str:
     note = ""
     if r.capped or r.full_capped:
         note = (f'<p class="capnote small muted fade">* {e(gloss(friendly(r.cap_reason)))}. '
-                f"{e(gloss(CAP_GUARD))}</p>")
+                f"{e(gloss(OUTSIDE_CAP_GUARD if r.cap_kind == 'outside' else CAP_GUARD))}</p>")
     label = (f"Full picture {r.full_total:.1f} and On paper {r.total:.1f}" if two else f"On paper {r.total:.1f}") \
         + " on a scale of 0 to 100"
     pts = ""
@@ -249,10 +258,20 @@ def _years_value(l) -> str | None:
 def _quote_rows(r: ScoreResult) -> tuple[str, int]:
     l = r.listing
     issues: dict[str, Issue] = {i.field: i for i in l.issues}
+    from_outside = {}
+    for fig in l.outside_used.values():
+        from_outside[fig.target] = from_outside[fig.field] = fig
     rows, flagged = [], 0
     for field in FIELDS:
         if field == "established_year" and field not in issues and l.established_year is None:
             continue  # optional: a row only when the listing gave one
+        if field in from_outside:  # filled from outside: say where it came from
+            fig = from_outside[field]
+            num = ' class="num"' if field in ("asking_price", "revenue", "sde", "years_in_business", "established_year") else ""
+            rows.append(f'<tr><td>{e(gloss(FIELD_NAMES[field]))}</td>'
+                        f'<td{num}>{e(_field_value(r, field))} <span class="chip chip--data">{e(OUTSIDE_MARK)} {e(fig.chip)}</span></td>'
+                        f'<td><q>{e(fig.quote)}</q> <span class="muted">An outside figure, not from the listing.</span></td></tr>')
+            continue
         label = e(gloss(FIELD_NAMES[field]))
         quote = l.quotes.get(field, "")
         num = ' class="num"' if field in ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct", "established_year") else ""
@@ -284,6 +303,31 @@ def _numbers(r: ScoreResult) -> str:
     return _acc("Numbers and quotes", tag, table)
 
 
+def _outside(r: ScoreResult, cfg: Config) -> str:
+    # every saved outside figure: its chip, source text, link and whether it filled a blank
+    figs = r.listing.outside
+    if not figs:
+        return ""
+    items = []
+    for f in figs:
+        counted = f"Counted as {f.eff_kind}" + (f" because it is an {OLD_FIGURE}" if f.stale and f.eff_kind != f.kind else "")
+        use = (f"Filled the blank in {outside_label(f.target)}. {counted}, weight {cfg.outside.weight(f.eff_kind):.0%}."
+               if f.used else why_not_used(f))
+        link = _link(f.source_url, f.source_title) if safe_url(f.source_url) else ""
+        note = f'<p class="small muted">Arithmetic: {e(f.note)}</p>' if f.note else ""
+        items.append(f'<div class="find"><div class="find__head"><span class="chip chip--src">{e(outside_label(f.field))}: {e(f.value)}</span>'
+                     f'<span class="chip chip--data">{e(OUTSIDE_MARK)} {e(f.chip)}</span></div>'
+                     f'<p><q>{e(f.quote)}</q></p>{note}<p class="small muted">As of {e(f.as_of)}. {e(use)}</p>'
+                     f'<div class="find__links">{link}</div></div>')
+    weak = ""
+    if r.listing.weak_outside:
+        weak = (f'<p class="small muted mt-12">An estimate or benchmark is not checked accounts: the listing stays in the '
+                f"data-issues group, and if price, revenue or cash flow (SDE) rests on one, both scores stop at "
+                f"{cfg.outside.estimate_cap:g}.</p>")
+    body = f'<p class="small muted">{e(gloss(OUTSIDE_NOTE))}</p>{"".join(items)}{weak}'
+    return _acc("Outside figures", plural(len(figs), "figure"), body)
+
+
 def _stack(parts, total: float, label: str) -> str:
     # each segment's width is the running total rounded to a tenth, less the last one,
     # so the pieces add up to the bar's end and match the table to the nearest tenth
@@ -303,6 +347,15 @@ def _plain(text: str) -> str:
     return gloss(friendly(text))
 
 
+# "2.81x" in a part's words is written "2.81×", the sign the rest of the page uses (same digits, so the
+# table keeps the exact figure, like its "Covers the loan 1.54×" line)
+_TIMES = re.compile(r"(\d(?:\.\d+)?)x(?![A-Za-z])")
+
+
+def _times(text: str) -> str:
+    return _TIMES.sub(r"\1×", text)
+
+
 def _part_raw(p, sources: bool) -> str:
     # the debt part's raw value is the bare ratio (1.54); say what it is.
     # A rated factor's reason is Claude's own text, shown as it is.
@@ -310,7 +363,7 @@ def _part_raw(p, sources: bool) -> str:
         return p.raw
     if p.name == DEBT and p.raw != "n/a":
         return f"Covers the loan {p.raw}× (DSCR)"
-    return friendly(p.raw)
+    return _times(friendly(p.raw))
 
 
 def _part_rows(parts, numbers: dict[str, int], sources: bool) -> str:
@@ -322,7 +375,7 @@ def _part_rows(parts, numbers: dict[str, int], sources: bool) -> str:
         elif sources and p.raw == p.note:  # not rated yet
             why = f"Unrated, counted as {p.score:g}"
         else:
-            note = f" ({p.note if sources else friendly(p.note)})" if p.note and p.note != p.raw else ""
+            note = f" ({p.note if sources else _times(friendly(p.note))})" if p.note and p.note != p.raw else ""
             why = e(raw + note if sources else gloss(raw + note))  # one pass, so brackets never nest
         rows.append(f'<tr><th scope="row"><span class="key"></span>{e(p.name)}<span class="why">{why}</span></th>'
                     f'<td class="num">{p.weight:.0%}</td><td class="num">{p.score:.1f}</td>'
@@ -377,6 +430,101 @@ def _research(r: ScoreResult, numbers: dict[str, int]) -> str:
     brand = f'<p class="small muted mt-12">{e(BRAND_NOTE)}</p>' if needs_brand_note(run) else ""
     body = f'{meta}{"".join(finds)}{brand}<p class="small muted mt-12">{e(BACKGROUND)}</p>'
     return _acc("Research", plural(len(run["findings"]), "finding"), body)
+
+
+# --- the buyer's dossier ----------------------------------------------------------------------
+
+# the class for each label and answer, written out so the stylesheet check can see them
+LABEL_CLASS = {"reported": "dlabel--reported", "derived": "dlabel--derived", "estimate": "dlabel--estimate",
+               "benchmark": "dlabel--benchmark", "assumption": "dlabel--assumption"}
+ANSWER_CLASS = {"buy": "dverdict--buy", "buy_if": "dverdict--buy_if",
+                "turnaround_only": "dverdict--turnaround_only", "pass": "dverdict--pass"}
+
+
+def _dossier_links(sources) -> str:
+    links = "".join(_link(s["url"], source_title(s)) for s in sources if safe_url(s["url"]))
+    return f'<div class="find__links">{links}</div>' if links else ""
+
+
+def _dossier_table(tb: dict) -> str:
+    # a row's label is a small chip (its working is the chip's hover text and a line under the table);
+    # its sources are numbered links, listed in full under the table
+    numbers: dict[str, int] = {}
+    titles: dict[str, str] = {}
+
+    def refs(sources) -> str:
+        marks = []
+        for s in sources:
+            if not safe_url(s["url"]):
+                continue
+            n = numbers.setdefault(s["url"], len(numbers) + 1)
+            titles[s["url"]] = source_title(s)
+            marks.append(f'<a href="{e(s["url"])}" title="{e(titles[s["url"]])}" aria-label="Source {n}: '
+                         f'{e(titles[s["url"]])}" rel="noopener noreferrer" target="_blank">[{n}]</a>')
+        return " ".join(marks)
+
+    head = "".join(f'<th scope="col">{e(c)}</th>' for c in [*tb["columns"], "Basis", "Source"])
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{e(c)}</td>" for c in row["cells"])
+        + f'<td><span class="chip chip--src dlabel {LABEL_CLASS[row["label"]]}"'
+        + (f' title="{e(row["note"])}"' if row.get("note") else "")
+        + f'>{e(LABEL_WORDS[row["label"]])}</span></td><td class="dsrc">{refs(row["sources"])}</td></tr>'
+        for row in tb["rows"])
+    refs(tb["sources"])  # a table-level source is listed too
+    working = "; ".join(f"{row['cells'][0]}: {row['note']}" for row in tb["rows"] if row.get("note"))
+    work_html = f'<p class="small muted mt-12">Working: {e(working)}</p>' if working else ""
+    listed = "".join(
+        f'<li><a href="{e(u)}" rel="noopener noreferrer" target="_blank">{e(title)}</a></li>'
+        for u, title in titles.items())
+    list_html = f'<ol class="dsources small">{listed}</ol>' if listed else ""
+    return (f'<div class="dtable"><p class="subh">{e(tb["title"])}</p>'
+            f'<div class="tblwrap" tabindex="0" role="region" aria-label="{e(tb["title"])}, scrolls sideways">'
+            f'<table class="tbl dtbl"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
+            f'{work_html}{list_html}</div>')
+
+
+def _dossier_point(p: dict) -> str:
+    chip = (f'<span class="chip chip--src dlabel {LABEL_CLASS[p["label"]]}">{e(LABEL_WORDS[p["label"]])}</span>'
+            if p["label"] else "")
+    work = f'<p class="small muted">Working: {e(p["note"])}</p>' if p.get("note") else ""
+    return (f'<li class="find">{chip}<p>{e(p["text"])}</p>{work}{_dossier_links(p["sources"])}</li>')
+
+
+def _dossier_section(s: dict, tables: list[dict]) -> str:
+    meaning = "".join(f"<li>{e(m)}</li>" for m in s["buyer_meaning"])
+    points = "".join(_dossier_point(p) for p in s["points"])
+    n = len(s["points"])
+    return (f'<div class="dsec"><h3>{e(s["title"])}</h3>'
+            f'<div class="dmean"><p class="label">{e(MEANING_HEADING)}</p><ul>{meaning}</ul></div>'
+            f'<details class="dtog"><summary>The evidence<span class="tag">{plural(n, "point")}</span>'
+            f'<span class="chev">{icon("chev")}</span></summary>'
+            f'<div class="dtog__body"><ul class="dpoints">{points}</ul>'
+            f'{"".join(_dossier_table(tb) for tb in tables)}</div></details></div>')
+
+
+def _dossier(r: ScoreResult) -> str:
+    # saved by Claude from public sources; display only, never scored. Verdict first, sections folded.
+    d = r.listing.dossier
+    if not d:
+        return ""
+    v = d["verdict"]
+    meta = [f"Saved {e(nice_date(d['date']))}", e(one_line_summary(d))]
+    if d.get("brand"):
+        meta.append(f"Brand researched: {e(d['brand'])}")
+    deciders = "".join(f"<li>{e(x)}</li>" for x in v["deciders"])
+    card = (f'<div class="dverdict {ANSWER_CLASS[v["answer"]]}">'
+            f'<p class="label">Would we buy it?</p>'
+            f'<p class="dverdict__ans">{e(ANSWERS[v["answer"]])}</p>'
+            f'<p class="dverdict__sum">{e(v["summary"])}</p>'
+            f'<p class="dverdict__price"><b>Price.</b> {e(v["price_note"])}</p>'
+            f'<p class="label mt-12">The things that decide it</p><ol class="dverdict__list">{deciders}</ol></div>')
+    sections = "".join(_dossier_section(s, tables_for(d, s["key"])) for s in ordered_sections(d))
+    loose = "".join(_dossier_table(tb) for tb in tables_for(d, None))
+    return (f'<section class="card mt-24 dossier" aria-labelledby="bd"><h2 id="bd">Buyer\'s dossier</h2>'
+            f'<p class="measure">{e(DOSSIER_HEADER)}</p>'
+            f'<p class="small muted">{" · ".join(meta)}</p>{card}{sections}{loose}'
+            '<p class="small muted mt-12">Display only; it never changes a score, a rank or a red flag. '
+            'Ratings and outside figures do.</p></section>')
 
 
 # --- changes and the price line ------------------------------------------------------
@@ -528,6 +676,8 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
     status = status_label(r)
     row = ([f'<span class="chip chip--src">{e(status)}</span>'] if status and l.status != "new" else [])
     row += [badge_chip(b, cfg) for b in recent_badges(r, today, cfg)]
+    if r.uses_outside:
+        row.append(f'<span class="chip chip--data">{e(OUTSIDE_CHIP)}</span>')
     chips_row = f'<div class="chips-row fade">{"".join(row)}</div>' if row else ""
     verdict_html = _verdict(r, cfg, numbers)
     glance_html = _glance(r, cfg, numbers)
@@ -549,6 +699,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
   <div class="wrap cols">
     <div>
       {glance_html}
+      {_dossier(r)}
       {_flags(r)}
       {_haircut(r, cfg)}
       {_questions(r)}
@@ -556,6 +707,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
       {_numbers(r)}
       {_why(r, cfg, numbers)}
       {_research(r, numbers)}
+      {_outside(r, cfg)}
       {_changes(r)}
       {_remove(r, cfg, csrf)}
     </div>

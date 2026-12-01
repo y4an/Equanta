@@ -7,12 +7,15 @@ same length limits as everything else, and not repeat a live link.
 Messages are fixed text: they never repeat anything from the document.
 """
 
+import datetime
 import math
 
 from .config import Config
 from .links import norm_url
 from .models import FIELDS
 from .portfolio import PortfolioError, safe_url
+from . import dossier as dossier_mod
+from .outside import STORED_KEYS as OUTSIDE_KEYS, clean_saved
 from .ratings import RATED_FACTORS, _clean as _clean_rating, _evidence_pool
 from .research import DEPTHS, _clean as _clean_findings, check_researchers
 
@@ -26,12 +29,14 @@ UNSAFE_LINK = "A listing link isn't a safe http or https link."
 ID_TOO_BIG = "A listing ID or next_id is too large."
 NEXT_ID = "next_id must be above every listing ID."
 DUPLICATE_LINK = "Two listings have the same link."
+TOO_LONG_OR_BAD_FIGURE = "An outside figure is not allowed (its source, kind, value or quote, or too many)."
+BAD_DOSSIER = "A buyer's dossier is not allowed (its sources, labels, size or text, or personal data)."
 TOO_LONG = "A note, rating reason, finding or source title is longer than allowed."
 
 # the keys each part of portfolio.json may hold: what portfolio.py, research.py and ratings.py write
 TOP_KEYS = {"version", "next_id", "listings", "archived"}
 LISTING_KEYS = {"id", "added", "source_url", "fields", "quotes", "status", "note", "status_changed",
-                "removed", "history", "gone", "last_checked", "research", "ratings"}
+                "removed", "history", "gone", "last_checked", "research", "ratings", "outside", "dossier"}
 HISTORY_KEYS = {"date", "changes", "quotes"}
 RUN_KEYS = {"date", "researchers", "brand", "findings"}
 FINDING_KEYS = {"topic", "text", "signal", "sources"}
@@ -42,6 +47,25 @@ RATING_KEYS = {"score", "reason", "date", "evidence"}
 def _only(obj: dict, allowed) -> None:
     if not set(obj) <= set(allowed):
         raise PortfolioError(UNKNOWN_KEY)
+
+
+def _check_dossier_keys(d: dict) -> None:
+    # the keys dossier.py writes, at every level (portfolio.validate has already checked the shape)
+    if not d:
+        return
+    m = dossier_mod
+    _only(d, m.TOP_KEYS)
+    _only(d["verdict"], m.VERDICT_KEYS)
+    for s in d["sections"]:
+        _only(s, m.SECTION_PARTS)
+        for p in s["points"]:
+            _only(p, m.POINT_KEYS)
+            for src in p["sources"]:
+                _only(src, m.SOURCE_KEYS)
+    for tb in d.get("tables", []):
+        _only(tb, m.TABLE_KEYS)
+        for src in tb["sources"]:
+            _only(src, m.SOURCE_KEYS)
 
 
 def _check_keys(doc: dict) -> None:
@@ -61,6 +85,9 @@ def _check_keys(doc: dict) -> None:
                 _only(f, FINDING_KEYS)
                 for s in f.get("sources", []):
                     _only(s, SOURCE_KEYS)
+        for fig in e.get("outside", []):
+            _only(fig, OUTSIDE_KEYS)
+        _check_dossier_keys(e.get("dossier", {}))
         _only(e.get("ratings", {}), RATED_FACTORS)
         for r in e.get("ratings", {}).values():
             _only(r, RATING_KEYS)
@@ -151,6 +178,24 @@ def _check_saved_limits(doc: dict, cfg: Config) -> None:
             _clean_rating(name, rating, pool, cfg)
 
 
+def _check_outside(doc: dict, cfg: Config) -> None:
+    today = datetime.date.today().isoformat()
+    for e in doc["listings"] + doc.get("archived", []):
+        try:
+            clean_saved(e.get("outside", []), cfg, today)
+        except PortfolioError:
+            raise PortfolioError(TOO_LONG_OR_BAD_FIGURE) from None  # fixed text: never repeat the document
+
+
+def _check_dossiers(doc: dict, cfg: Config) -> None:
+    for e in doc["listings"] + doc.get("archived", []):
+        if e.get("dossier"):
+            try:
+                dossier_mod.clean_saved(e["dossier"], cfg)
+            except PortfolioError:
+                raise PortfolioError(BAD_DOSSIER) from None  # fixed text: never repeat the document
+
+
 def check_import(doc: dict, cfg: Config) -> dict:
     """Refuse an uploaded portfolio that is not strictly clean. Call after portfolio.validate."""
     _check_keys(doc)
@@ -160,4 +205,6 @@ def check_import(doc: dict, cfg: Config) -> dict:
     _check_links(doc)
     _check_lengths(doc, cfg)
     _check_saved_limits(doc, cfg)
+    _check_outside(doc, cfg)
+    _check_dossiers(doc, cfg)
     return doc

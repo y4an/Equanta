@@ -844,3 +844,26 @@ def test_strong_on_paper_wording_matches_the_verdict_rule():
     r.cap = None
     r.parts = [ScorePart("score", "", DEFAULT.verdict.move_at - 1, 1.0)]
     assert verdict(r, cfg).label != MOVE
+
+
+def signed_in_page(**kw) -> str:
+    from equanta.web.views.common import Chrome, reset_chrome, use_chrome
+    token = use_chrome(Chrome(account="o@x.test", csrf=CSRF))
+    try:
+        return page(**kw)
+    finally:
+        reset_chrome(token)
+
+
+def test_signed_in_the_early_access_form_gives_way_to_a_plain_line(home):
+    doc = signed_in_page()
+    assert 'action="/early-access"' not in doc and "data-access>" not in doc and 'name="email"' not in doc
+    assert doc.count(marketing.SIGNED_IN_LINE) == 2  # the hero and the close each say it
+    assert 'action="/early-access"' in home and marketing.SIGNED_IN_LINE not in home  # signed out is unchanged
+
+
+def test_signed_in_the_nav_and_the_example_bar_say_dashboard():
+    doc = signed_in_page()
+    nav = re.search(r'<nav class="nav__links".*?</nav>', doc, flags=re.S).group(0)
+    assert re.findall(r'<a class="nav__link" href="[^"]+">([^<]+)</a>', nav) == ["Dashboard", "Portfolio", "Settings"]
+    assert "<span>Home</span>" not in doc and "<span>Dashboard</span>" in doc  # the mock bars follow the app's words

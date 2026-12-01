@@ -490,6 +490,7 @@ class _Site:
         # (path, {method: handler}, needs a session)
         self.routes = [
             (re.compile(r"/"), {"GET": self.root}, False),
+            (re.compile(r"/about"), {"GET": self.about_page}, False),
             (re.compile(r"/early-access"), {"POST": self.request_access}, False),
             (re.compile(r"/privacy"), {"GET": self.privacy_page}, False),
             (re.compile(r"/sample"), {"GET": self.sample_page}, False),
@@ -1013,7 +1014,7 @@ class _Site:
             raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
         except OSError as e:
             raise ActionError(f"can't read the portfolio: {e.strerror}") from None
-        results = score_all(to_listings(data, self.cfg.sanity, self.today()), self.cfg)
+        results = score_all(to_listings(data, self.cfg.sanity, self.today(), self.cfg.outside), self.cfg)
         removed = [(e["id"], (e["fields"].get("name") or "").strip() or "(unnamed)", e.get("removed", ""))
                    for e in data.get("archived", [])]
         return results, removed
@@ -1041,6 +1042,18 @@ class _Site:
         page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error,
                                            **self._analytics(), **self._screening(), **extra)
         return self.html(seo.decorate(page, self.cfg.site.base_url, "/"), status)
+
+    def about_page(self, req: _Req) -> _Out:
+        """The public front page at its own address, so a signed-in user (whose / is their dashboard) can
+        reach it. Same page and same words as the signed-out /. The reply depends on the cookies."""
+        try:
+            if req.cookie("at") or req.cookie("rt"):
+                self.session(req)
+        except (AuthError, _Stop, _Busy):  # never refused: sign-in down, or an account no longer allowed
+            pass
+        out = self._marketing(req)
+        out.headers.append(("Vary", "Cookie"))
+        return out
 
     def privacy_page(self, req: _Req) -> _Out:
         """Public, but a signed-in visitor sees the signed-in bar. The reply depends on the cookies."""

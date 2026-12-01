@@ -145,6 +145,8 @@ class _App:
             (re.compile(rf"/api/listings/{ints}/status"), {"POST": self.status}),
             (re.compile(rf"/api/listings/{ints}/research"), {"POST": self.research}),
             (re.compile(rf"/api/listings/{ints}/ratings"), {"POST": self.ratings}),
+            (re.compile(rf"/api/listings/{ints}/outside"), {"POST": self.outside}),
+            (re.compile(rf"/api/listings/{ints}/dossier"), {"POST": self.dossier}),
             (re.compile(rf"/api/listings/{ints}/gone"), {"POST": self.gone}),
             (re.compile(rf"/api/listings/{ints}/clear"), {"POST": self.clear}),
             (re.compile(rf"/api/listings/{ints}/remove"), {"POST": self.remove}),
@@ -340,6 +342,18 @@ class _App:
         if not isinstance(ratings, dict):
             raise _bad("ratings must be an object.")
         return {"message": actions.save_ratings(listing_id, ratings)}
+
+    def outside(self, actions, user, body, listing_id):
+        figures = body.get("figures")
+        if not isinstance(figures, list):
+            raise _bad("figures must be a list.")
+        return {"message": actions.save_outside_figures(listing_id, figures)}
+
+    def dossier(self, actions, user, body, listing_id):
+        dossier = body.get("dossier")
+        if not isinstance(dossier, dict):
+            raise _bad("dossier must be an object.")
+        return {"message": actions.save_dossier(listing_id, dossier)}
 
     def gone(self, actions, user, body, listing_id):
         return {"message": actions.mark_gone(listing_id, _flag(body, "gone", True))}

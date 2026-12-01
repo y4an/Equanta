@@ -9,6 +9,7 @@ import math
 from ...changes import badges, nice_date
 from ...config import ChartSettings, Config
 from ...models import ScoreResult
+from ...outside import label as outside_label
 from ...portfolio import STATUSES
 from ...report import dscr_text, ratio
 from ...verdict import CALL, MOVE, PASS, WATCH, verdict
@@ -22,6 +23,7 @@ MULTIPLE, PRICE_SALES, LOAN_COVER = "Price ÷ earnings", "Price ÷ sales", "Loan
 MULTIPLE_HEAD = f'<abbr title="Multiple: asking price ÷ SDE (the owner\'s yearly earnings)">{MULTIPLE}</abbr>'
 PRICE_SALES_HEAD = f'<abbr title="P/R: asking price ÷ yearly revenue">{PRICE_SALES}</abbr>'
 LOAN_COVER_HEAD = f'<abbr title="DSCR: how many times earnings cover the yearly loan payments">{LOAN_COVER}</abbr>'
+OUTSIDE_MARK = "◇"
 CHIPS = (("all", "All"), ("move", MOVE), ("call", CALL), ("watch", WATCH), ("pass", PASS), ("data", "Needs better data"))
 
 
@@ -163,6 +165,11 @@ def _row(rank: int, r: ScoreResult, cfg: Config, today: str) -> str:
     status_chip = f'<span class="chip chip--src">{e(status)}</span>' if status else ""
     inline = f'<span class="chip chip--src status-inline">{e(status)}</span>' if status else ""
     chips = "".join(badge_chip(b, cfg) for b in badges(l, today, cfg.recent_days))
+    # one chip for each number filled from outside, with its kind and source
+    # the long source name is cut here; the full chip text stays in the hover title
+    cut = cfg.outside.chip_title_max_chars
+    chips += "".join(f'<span class="chip chip--data" title="Found outside the listing: {e(f.chip)}">{OUTSIDE_MARK} '
+                     f'{e(outside_label(f.target))}: {e(f.short_chip(cut))}</span>' for f in l.outside_used.values())
     industry = f"<span>{e(l.industry)}</span>" if l.industry else ""
     full = r.full_total
 
@@ -181,7 +188,7 @@ def _row(rank: int, r: ScoreResult, cfg: Config, today: str) -> str:
         "id": i, "rank": rank, "name": l.label, "full": _attr(full), "paper": _attr(r.total),
         "verdict": verdict_key(v.label), "vlabel": v.label, "status": l.status if status else "",
         "industry": (l.industry or "").strip().casefold(), "flags": n_flags,
-        "clean": "no" if r.has_data_issues else "yes",
+        "clean": "no" if r.has_data_issues else "yes", "outside": "yes" if r.uses_outside else "no",
         "multiple": _attr(m.multiple), "dscr": "nodebt" if dscr_nodebt else _attr(m.dscr),
         "capfull": "yes" if r.full_capped else "no", "cappaper": "yes" if r.capped else "no",
     }
@@ -285,10 +292,15 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
                             "fields, so its score may still move.</div>")
             rows.append(_row(rank, r, cfg, today))
         legend = ""
-        if any(r.capped or r.full_capped for r in results):
+        if any((r.capped or r.full_capped) and r.cap_kind != "outside" for r in results):
             legend = (f"* Capped at {cfg.scoring.suspect_sde_cap:g}: the listing's margin looks inflated, so both scores "
                       "stop there. ")
+        if any((r.capped or r.full_capped) and r.cap_kind == "outside" for r in results):
+            legend += (f"* Capped at {cfg.outside.estimate_cap:g}: price, revenue or cash flow rests on an outside estimate "
+                       "or benchmark, so both scores stop there. ")
         legend += "Rows marked ⚠ have data problems and sit after the clean ones."
+        if any(r.uses_outside for r in results):
+            legend += f" {OUTSIDE_MARK} marks a number found outside the listing; its chip says where from."
         listing = f"""<section aria-labelledby="list-h">
   <div class="wrap">
     <h2 class="vh" id="list-h">The ranked list</h2>

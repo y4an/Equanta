@@ -91,11 +91,13 @@ To add it to Claude Code (run from the project folder):
 claude mcp add equanta -- uv run --directory "$PWD" --extra mcp equanta-mcp --config "$PWD/config.toml"
 ```
 
-Tools: `add_listing` (fields include the optional `established_year`), `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_ratings`, `mark_listing_gone`, `clear_listing_fields`, `remove_listing`, `restore_listing`, `write_portfolio_page`.
+Tools: `add_listing` (fields include the optional `established_year`), `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_dossier`, `save_ratings`, `mark_listing_gone`, `clear_listing_fields`, `remove_listing`, `restore_listing`, `write_portfolio_page`.
 
 **Re-checking.** Calling `add_listing` with a link that's already saved updates that listing (price drops show as "Price down 12%") or replies "No changes since <date>". `mark_listing_gone` marks a saved listing as no longer for sale. A link you removed counts as new: adding it again makes a fresh listing (restore the old one instead if you want its history).
 
 **Research.** Claude can look into a listing's market, claims, comparable sales and risks, and save what it finds with `save_research`. Every finding needs a source link. Equanta checks it, stores it with the listing, and shows it on the page and in the memo, marked as background. Each finding can be marked `good`, `concern` or `info`; good and concern findings show up in the listing's "At a glance" lists. Research never changes the On paper score, and Equanta itself still makes no network calls.
+
+**Buyer's dossier.** After a deep dive Claude can save a fuller write-up with `save_dossier`: a one-screen verdict (would you buy it, at what price, the three things that decide it), then up to seven sections (country, competitors, market, valuation, risks, questions, gaps) and three tables. Every point carries its sources and a label (Reported, Our maths, Estimate, Benchmark, Assumption); our own working must be shown. Personal data is refused. It shows on the listing page (each section folded), in the memo and in the CSV export. It is desk research from public sources, never verified with the seller, and it never changes a score, a rank or a red flag.
 
 **Ratings.** Claude can rate four buyer factors with `save_ratings`: hands-off, risk exposure, revenue durability and whether the listing's claims hold up. Each rating is 0–100 with a one-line reason and must cite the listing's own link or a saved research source; Equanta refuses anything else. Ratings feed the Full picture score only. Limits are in `[research]` in `config.toml`.
 

@@ -18,11 +18,14 @@ from .config import Config
 from .models import FIELD_NAMES, ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
+from .dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
+                      ordered_sections, source_title, tables_for)
 from .glance import glance
 from .verdict import MOVE, CALL, WATCH, verdict, verdict_sources
 from .ratings import RATED_FACTORS, footnote, rated_count
 from .stress import stress_cell, stress_sentence
-from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
+from .outside import label as outside_label, why_not_used
+from .report import DISCLAIMER, OUTSIDE_MARK, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
 MAX_LANES = 5
@@ -277,6 +280,28 @@ def _quotes(r: ScoreResult) -> str:
     return f'<h4>What the listing says</h4><dl class="quotes">{items}</dl>'
 
 
+def _outside(r: ScoreResult) -> str:
+    # figures found outside the listing, each with its kind, source and source text
+    figs = r.listing.outside
+    if not figs:
+        return ""
+    items = "".join(
+        f"<div><dt>{e(outside_label(f.field))}: {e(f.value)}</dt>"
+        f"<dd><b>{e(OUTSIDE_MARK)} {e(f.chip)}</b>. As of {e(f.as_of)}. "
+        f"{'Filled a blank.' if f.used else e(why_not_used(f))} “{e(f.quote)}”"
+        + (f" Arithmetic: {e(f.note)}." if f.note else "")
+        + (f' <a href="{e(f.source_url)}" rel="noopener noreferrer" target="_blank">Source</a>' if safe_url(f.source_url) else "")
+        + "</dd></div>"
+        for f in figs
+    )
+    return f'<h4>Outside figures</h4><dl class="quotes">{items}</dl>'
+
+
+def _outside_chips(r: ScoreResult) -> str:
+    return "".join(f'<span class="status" title="Found outside the listing">{e(OUTSIDE_MARK)} {e(outside_label(f.target))}: {e(f.chip)}</span>'
+                   for f in r.listing.outside_used.values())
+
+
 def _meta(r: ScoreResult) -> str:
     l = r.listing
     bits = []
@@ -333,6 +358,60 @@ def _research(l, pid: int | None, numbers: dict[str, int]) -> str:
     )
 
 
+def _dossier_links(sources) -> str:
+    return "".join(f'<a href="{e(s["url"])}" rel="noopener noreferrer" target="_blank">{e(source_title(s))}</a> '
+                   for s in sources)
+
+
+def _dossier_table(tb: dict) -> str:
+    head = "".join(f'<th scope="col">{e(c)}</th>' for c in [*tb["columns"], "Basis", "Source"])
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{e(c)}</td>" for c in row["cells"])
+        + f'<td><span class="dchip">{e(LABEL_WORDS[row["label"]])}</span>'
+        + (f' <span class="quiet small">{e(row["note"])}</span>' if row.get("note") else "")
+        + f"</td><td>{_dossier_links(row['sources'])}</td></tr>"
+        for row in tb["rows"])
+    links = f'<p class="quiet small">Sources: {_dossier_links(tb["sources"])}</p>' if tb["sources"] else ""
+    return (f'<div class="dtable"><h5>{e(tb["title"])}</h5><div class="dscroll">'
+            f'<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{links}</div>')
+
+
+def _dossier(l) -> str:
+    # the saved buyer's dossier: the verdict first, every section folded; display only
+    d = l.dossier
+    if not d:
+        return ""
+    v = d["verdict"]
+    deciders = "".join(f"<li>{e(x)}</li>" for x in v["deciders"])
+    meta = [f"Saved {_date(d['date'])}", e(one_line_summary(d))]
+    if d.get("brand"):
+        meta.append(f"Brand researched: {e(d['brand'])}")
+    parts = []
+    for s in ordered_sections(d):
+        pts = []
+        for p in s["points"]:
+            chip = f'<span class="dchip">{e(LABEL_WORDS[p["label"]])}</span> ' if p["label"] else ""
+            work = f'<span class="quiet small"> Working: {e(p["note"])}</span>' if p.get("note") else ""
+            links = f' <span class="quiet small">{_dossier_links(p["sources"])}</span>' if p["sources"] else ""
+            pts.append(f"<li>{chip}{e(p['text'])}{work}{links}</li>")
+        tables = "".join(_dossier_table(tb) for tb in tables_for(d, s["key"]))
+        meaning = "".join(f"<li>{e(m)}</li>" for m in s["buyer_meaning"])
+        parts.append(f'<div class="dsec"><h5>{e(s["title"])}</h5>'
+                     f'<p class="meaning"><b>{e(MEANING_HEADING)}</b></p><ul>{meaning}</ul>'
+                     f'<details><summary>The evidence ({len(s["points"])})</summary><ul>{"".join(pts)}</ul>'
+                     f'{tables}</details></div>')
+    loose = "".join(_dossier_table(tb) for tb in tables_for(d, None))
+    return (
+        '<section class="research dossier"><h4>Buyer\'s dossier</h4>'
+        f'<p class="quiet">{e(DOSSIER_HEADER)}</p>'
+        f'<p class="rmeta">{" · ".join(meta)}</p>'
+        f'<p><b>Would we buy it? {e(ANSWERS[v["answer"]])}.</b> {e(v["summary"])}</p>'
+        f'<p><b>Price:</b> {e(v["price_note"])}</p><p><b>The things that decide it:</b></p><ol>{deciders}</ol>'
+        f'{"".join(parts)}{loose}'
+        '<p class="quiet small">Desk research. It never changes a score; ratings and outside figures do.</p></section>'
+    )
+
+
 def _note(l) -> str:
     if not l.note:
         return ""
@@ -360,7 +439,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     glance_html = _glance(r, cfg, numbers)
     vd = verdict(r, cfg)
     factors_html = _factors(r, numbers)
-    research_html = _research(l, pid, numbers)
+    research_html = _research(l, pid, numbers) + _dossier(l)
     n_flags = len(r.flags)
     links = []
     if memo:
@@ -386,7 +465,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
   <details>
     <summary>
       <span class="rank">{rank}</span>
-      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{_badges(l, today, cfg)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
+      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{_outside_chips(r)}{_badges(l, today, cfg)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
       <span class="score"><b>{_big(r):.1f}</b>{score_note}<small class="badge {_verdict_class(vd.label)}">{e(vd.label)}</small></span>
       <span class="fig"><span>Multiple</span><b>{ratio(m.multiple, '×')}</b></span>
       <span class="fig"><span>Price to revenue</span><b>{ratio(m.price_to_revenue)}</b></span>
@@ -396,7 +475,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     <div class="body">
       {glance_html}
       <section><h4>Why this score</h4>{'<h4 class="sub">On paper</h4>' if r.factors else ''}{_parts(r)}{factors_html}{research_html}</section>
-      <section>{_note(l)}{_stress(r, cfg)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
+      <section>{_note(l)}{_stress(r, cfg)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}{_outside(r)}
         <p class="links">{''.join(links)}</p></section>
     </div>
   </details>
@@ -627,6 +706,17 @@ summary:hover .name { text-decoration: underline; text-decoration-color: var(--b
 .src { font-size: 11px; line-height: 0; white-space: nowrap; }
 .src a { color: var(--brass-text); text-decoration: none; font-weight: 600; padding: 0 1px; }
 .src a:hover { text-decoration: underline; }
+.dossier ol, .dossier ul { margin: 0 0 12px; padding-left: 20px; overflow-wrap: anywhere; }
+.dsec { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.dsec h5, .dtable h5 { margin: 0 0 4px; font: 600 16px/1.3 var(--text); }
+.dsec summary { cursor: pointer; font-size: 15px; color: var(--soft); }
+.dchip { display: inline-block; padding: 0 6px; border: 1px solid var(--rule); border-radius: 3px;
+  font-size: 12px; color: var(--soft); }
+.dscroll { overflow-x: auto; max-width: 100%; }
+.dscroll table { border-collapse: collapse; font-size: 14px; }
+.dscroll th, .dscroll td { padding: 6px 12px 6px 0; text-align: left; vertical-align: top;
+  border-bottom: 1px solid var(--rule); }
+.dscroll th { color: var(--soft); font-weight: 500; white-space: nowrap; }
 .research .quiet { margin: 0 0 8px; font-size: 15px; }
 .research .quiet.small { font-size: 13px; margin: 0; }
 .note { margin: 0 0 22px; padding-left: 14px; border-left: 2px solid var(--brass); max-width: 60ch; overflow-wrap: anywhere; }

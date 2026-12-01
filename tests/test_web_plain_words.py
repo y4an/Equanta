@@ -177,3 +177,18 @@ def test_settings_has_no_stray_punctuation_before_a_comma():
     out = text(settings.render(DEFAULT, [], None, notes=NOTES, **KW))
     assert not re.search(r"[.!?],", out)
     assert "Used only when a fixed salary is chosen, or when revenue is missing." in out
+
+
+def test_the_score_table_writes_the_price_multiple_like_the_rest_of_the_page(results):
+    # the glance says "Price is 2.8×"; the table said "2.81x" and "100 at 2.00x": same digits, the page's × sign
+    for label, out in all_listing_pages(results).items():
+        t = text(out)
+        assert not re.search(r"\d[x](?![a-z])", t), label
+    t = text(listing.render(1, len(results), results[0], DEFAULT, TODAY, **KW))
+    assert re.search(r"Price vs market\s*\d\.\d\d× \(", t) and re.search(r"100 at \d\.\d\d×, 0 at \d\.\d\d×", t)
+    assert re.search(r"Price is \d\.\d×", t)
+
+
+def test_the_seller_email_says_owner_earnings_first(results):
+    t = text(listing.render(1, len(results), results[0], DEFAULT, TODAY, **KW))
+    assert "add-backs behind the owner earnings (SDE)" in t and "the owner earnings figure" not in t

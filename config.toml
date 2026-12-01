@@ -198,7 +198,40 @@ finding_max_chars = 400   # one finding is one line, at most this long
 max_findings = 12         # findings per run (quick read or deep dive)
 max_sources_per_finding = 4
 source_title_max_chars = 120
-max_researchers = 4       # researchers in one deep dive (charter cap)
+max_researchers = 7       # researchers in one deep dive or dossier (Chairman, 2026-12-01: up to 7)
+
+[dossier]                 # the buyer's dossier Claude saves next to a listing (save_dossier):
+                          # a verdict, up to 7 sections and 3 tables, each point sourced. It never
+                          # changes a score, a rank or a red flag. Chairman, 2026-12-01 (spec:
+                          # buyer dossier). The limits below are ASSUMPTIONs sized from the
+                          # Maristo worked example (about 15,000 characters in all).
+point_max_chars = 600     # one point is one line, at most this long. ASSUMPTION
+line_max_chars = 400      # ASSUMPTION: a verdict line, a "what it means" line or a point's working
+cell_max_chars = 200      # a table cell, column name or title. ASSUMPTION
+max_points_per_section = 25  # ASSUMPTION: the country section of the example has about 20
+max_rows_per_table = 20   # ASSUMPTION: the example's risk register has 12
+max_columns = 6           # per table. ASSUMPTION: the example has at most 5
+max_tables = 3            # competitor comparison, comparables, risk register (the spec's limit)
+max_deciders = 3          # the "three things that decide it" (the spec's limit)
+max_meaning_lines = 5     # "what it means for you" lines per section (the spec's limit)
+max_total_chars = 40000   # all the text and links in one dossier. ASSUMPTION: about 2.5x the example
+url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filing or news link
+
+[outside]                 # real figures found outside the listing (filings, registries,
+                          # press, databases) that fill its blanks and count in its score,
+                          # each capped by how far it can be trusted. Chairman, 2026-12-01
+                          # (B57). The numbers below are ASSUMPTIONs from that spec.
+weight_reported = 1.0     # a filing or the company's own statement counts in full
+weight_derived = 0.75     # simple arithmetic on reported figures. ASSUMPTION
+weight_estimate = 0.5     # a third-party database or analyst. ASSUMPTION
+weight_benchmark = 0.25   # an industry average. ASSUMPTION
+estimate_cap = 60         # ASSUMPTION: both scores stop here when price, revenue or SDE
+                          # rests on an estimate or benchmark
+stale_years = 3           # a figure older than this counts one kind lower. ASSUMPTION
+max_figures = 20          # saved figures per listing. ASSUMPTION: room for a few per field
+title_max_chars = 120     # a figure's source name. ASSUMPTION: same as research
+chip_title_max_chars = 40 # source name shown in a portfolio row chip (full name on hover). ASSUMPTION: keeps the chip to about one line on a phone
+note_max_chars = 200      # the arithmetic behind a derived figure. ASSUMPTION
 
 [sanity]                  # red flags for numbers that look wrong. ASSUMPTION
 min_multiple = 0.5        # price under 0.5x SDE is suspicious
@@ -307,10 +340,12 @@ auth_timeout_seconds = 10  # wait for one sign-in call. ASSUMPTION: Supabase Aut
                           # answers in under a second; a password check is a bit slower
 auth_max_response_bytes = 100000  # biggest sign-in reply read. ASSUMPTION: a
                           # session reply is about 2 KB, so 100 KB is far more than enough
-shortlist_size = 3        # businesses on Home's shortlist. ASSUMPTION: the
-                          # top three are enough to act on this week
+shortlist_size = 5        # businesses on the dashboard's shortlist. ASSUMPTION: the
+                          # top five (the Chairman's pick, B53) are enough to act on this week
 lead_names_max = 3        # most names in a line on Home ("New: A, B, C and 4 more").
                           # ASSUMPTION: three fit on a line; more is a wall of text
+name_max_chars = 40       # longest listing name shown on the dashboard's lead and links; longer ones are cut
+                          # in the middle (the tail stays). ASSUMPTION: 40 fits a line on a phone and keeps names apart
 client_timeout_seconds = 20  # wait for one API call from the Mac. ASSUMPTION: a
                           # screen with a Claude read takes a few seconds
 login_wait_seconds = 300  # how long `equanta login` waits for you to sign in and

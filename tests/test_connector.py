@@ -50,7 +50,7 @@ def test_tools_are_listed_with_safety_hints(server):
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(tools) == {"add_listing", "show_portfolio", "get_memo", "remove_listing", "restore_listing",
                           "set_listing_status", "save_research", "save_ratings", "write_portfolio_page",
-                          "mark_listing_gone", "clear_listing_fields"}
+                          "mark_listing_gone", "clear_listing_fields", "save_outside_figures", "save_dossier"}
     assert tools["show_portfolio"].annotations.read_only_hint is True
     assert tools["remove_listing"].annotations.destructive_hint is True
 
@@ -160,7 +160,7 @@ def test_real_stdio_handshake(tmp_path):
         send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = reply_to(2)
-        assert len(tools["result"]["tools"]) == 11
+        assert len(tools["result"]["tools"]) == 13
     finally:
         proc.stdin.close()
         proc.terminate()

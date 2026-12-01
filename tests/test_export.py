@@ -51,7 +51,7 @@ def test_header_is_the_plain_column_names():
     assert COLUMNS == ("rank", "id", "name", "verdict", "full_picture", "on_paper", "data_issues",
                        "asking_price", "revenue", "sde", "industry", "years_in_business", "multiple",
                        "price_to_revenue", "dscr", "cash_return", "red_flags", "status", "gone", "note",
-                       "link", "date_added")
+                       "link", "date_added", "figures_from", "dossier")
     assert export(build()).splitlines()[0] == ",".join(COLUMNS)
 
 

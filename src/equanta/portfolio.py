@@ -127,6 +127,12 @@ def _check_shape(data) -> None:
         from .ratings import check_ratings
 
         check_ratings(e.get("ratings", {}))
+        from .outside import check_outside
+
+        check_outside(e.get("outside", []))
+        from .dossier import check_dossier
+
+        check_dossier(e.get("dossier", {}))
         ids.append(e["id"])
     if any(not isinstance(e.get("removed"), str) for e in archived):
         raise bad  # an archived entry must say when it was removed
@@ -474,11 +480,16 @@ def set_status(
     return entry
 
 
-def to_listings(data: dict, sanity=None, today: str | None = None) -> list[Listing]:
-    """Parse every saved listing the same way as a CSV row (see ingest.parse_row)."""
+def to_listings(data: dict, sanity=None, today: str | None = None, outside=None) -> list[Listing]:
+    """Parse every saved listing the same way as a CSV row (see ingest.parse_row).
+    With outside (the [outside] settings and a sanity), saved outside figures fill its blank fields."""
+    from .outside import apply  # outside imports this module
+
     out = []
     for e in data["listings"]:
         listing = parse_row(e["id"], e["fields"], sanity, today)
+        if outside is not None and sanity is not None and e.get("outside"):
+            listing = apply(e["fields"], e["outside"], listing, sanity, today, outside)
         listing.origin = f"portfolio #{e['id']}"
         listing.source_url = e.get("source_url", "")
         listing.quotes = dict(e.get("quotes", {}))
@@ -487,6 +498,7 @@ def to_listings(data: dict, sanity=None, today: str | None = None) -> list[Listi
         listing.status_changed = e.get("status_changed", "")
         listing.research = dict(e.get("research", {}))
         listing.ratings = dict(e.get("ratings", {}))
+        listing.dossier = dict(e.get("dossier", {}))
         listing.added = e.get("added", "")
         listing.history = list(e.get("history", []))
         listing.gone = e.get("gone", "")

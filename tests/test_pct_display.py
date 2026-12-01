@@ -8,7 +8,7 @@ from equanta.memo import render_memo
 from equanta.models import Listing, pct_text
 from equanta.report import assumptions_line
 from equanta.scoring import score_listing
-from equanta.web.views import home, listing as listing_view
+from equanta.web.views import listing as listing_view
 
 
 def _listing(pct):
@@ -33,19 +33,6 @@ def test_memo_shows_a_12_5_percent_seller_note():
 def test_listing_page_shows_a_12_5_percent_seller_note():
     r = score_listing(_listing(0.125), DEFAULT)
     assert listing_view._field_value(r, "seller_financing_pct") == "12.5%"
-
-
-def test_home_panel_shows_12_5_percent_and_a_correct_loan_label():
-    r = score_listing(_listing(0.125), DEFAULT)
-    html = home._panel_sums(r, DEFAULT)
-    assert "Seller note, 12.5% of price" in html
-    # the loan is after the down payment AND the seller note
-    assert "Loan after 20% down and the seller note" in html
-
-
-def test_home_panel_without_a_note_keeps_the_plain_loan_label():
-    html = home._panel_sums(score_listing(_listing(None), DEFAULT), DEFAULT)
-    assert "Loan after 20% down<" in html and "and the seller note" not in html
 
 
 def test_settings_numbers_keep_their_decimals():

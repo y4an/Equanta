@@ -30,6 +30,7 @@ from .seo import ICON_LINKS
 
 REPO_CONFIG = Path(__file__).resolve().parents[4] / "config.toml"  # the page's figures come from the shipped settings
 
+DASHBOARD = "Dashboard"  # the signed-in front page's name in the app bar, as on the app's own pages
 # Which hero the page opens with: "a" (the private-equity line) or "b" (the loan-first line). Only the
 # headline and the lead differ; render(hero=...) shows the other one for a preview.
 HERO = "a"
@@ -59,6 +60,8 @@ REQUIRES_ON = f"{STATEMENT} Works in Chrome or through Claude on your Mac."
 # The sample's "what if earnings are lower" row uses the configured cut nearest this one.
 # ASSUMPTION (a copy choice): 20% is the page's example; hero B's lead says "20% lower" too.
 WHAT_IF_CUT = 0.20
+# a signed-in visitor already has an account, so the sign-up form gives way to this
+SIGNED_IN_LINE = "You're signed in, so there is nothing to sign up for here. Your dashboard is your home page."
 
 # The taste-skill deal for this page, kept in a comment at the top of <body>.
 DEAL = ("software page (site-kind software). Deal: hero centred; house colours through start.mjs brand "
@@ -129,7 +132,7 @@ def _nav(*, page: str) -> str:
 
 def _nav_signed_in(who) -> str:
     links = "".join(f'<a class="nav__link" href="{href}">{label}</a>'
-                    for href, label in (("/", "Home"), ("/portfolio", "Portfolio"), ("/settings", "Settings")))
+                    for href, label in (("/", DASHBOARD), ("/portfolio", "Portfolio"), ("/settings", "Settings")))
     return f"""<header class="nav nav--centre">
   <div class="wrap nav__bar">
     <a class="skip-link" href="#top">Skip to content</a>
@@ -207,7 +210,10 @@ def figures(cfg: Config) -> Figures:
 
 def _form(*, key: str, csrf: str, state: str, error: str, line: str = "") -> str:
     """The early-access form. key names this copy ("hero" or "close") so ids stay unique.
-    `line` is the small line right under the button, before the privacy note."""
+    `line` is the small line right under the button, before the privacy note. Signed in,
+    there is no form (the sign-up would land on the dashboard with no thanks): one plain line instead."""
+    if chrome().account:
+        return f'<div class="access access--done" id="access-{key}"><p>{SIGNED_IN_LINE}</p></div>'
     if state == "done":
         return (f'<div class="access access--done" id="access-{key}" role="status">'
                 f'<p class="access__done-h">{DONE_HEAD}</p><p>{DONE_LINE}</p></div>')
@@ -235,7 +241,7 @@ def _form(*, key: str, csrf: str, state: str, error: str, line: str = "") -> str
 def _bar(extra: str = "") -> str:
     """An app bar like the signed-in pages': the mark, the words, the Sample data badge."""
     return (f'<div class="ui-bar"><span class="ui-bar__brand">{MARK}Equanta</span>'
-            f'<span class="ui-bar__nav"><span>Home</span><span class="is-on">Portfolio</span><span>Settings</span></span>'
+            f'<span class="ui-bar__nav"><span>{DASHBOARD if chrome().account else "Home"}</span><span class="is-on">Portfolio</span><span>Settings</span></span>'
             f'{extra}<span class="ui-badge">Sample data</span></div>')
 
 

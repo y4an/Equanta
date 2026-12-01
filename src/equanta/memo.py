@@ -5,9 +5,12 @@ import re
 
 from .changes import badge_text, history_lines, nice_date
 from .config import Config
-from .models import ScoreResult, pct_text
+from .models import OLD_FIGURE, ScoreResult, pct_text
+from .outside import label as outside_label, why_not_used
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
+from .dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
+                      ordered_sections, source_title, tables_for)
 from .glance import glance
 from .haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from .ratings import footnote
@@ -73,8 +76,19 @@ def _input_rows(result: ScoreResult) -> list[str]:
         rows = ["| Field | Value | Check | Listing says |", "|---|---|---|---|"]
     else:
         rows = ["| Field | Value | Check |", "|---|---|---|"]
+    by_row = {}
+    for fig in l.outside_used.values():
+        by_row[fig.target] = by_row[fig.field] = fig
     for field, value in shown.items():
         issue = issues.get(field)
+        if field in by_row:  # filled from outside: say where it came from, with its source text
+            fig = by_row[field]
+            row = f"| {field} | {md(value)} | ◇ outside: {md(fig.chip)} |"
+            quote = fig.quote
+            if l.quotes:
+                row += f' "{md(quote)}" |' if quote else " |"
+            rows.append(row)
+            continue
         if issue:
             raw = f'"{md(issue.raw)}"' if issue.raw.strip() else "(blank)"
             row = f"| {field} | {raw} | ⚠ {issue.message} |"
@@ -261,6 +275,80 @@ def _research_lines(l) -> list[str]:
     return lines
 
 
+def _dossier_sources(sources) -> list[str]:
+    # the link is raw inside <>: safe_url already bars < > and spaces
+    return [f"{md(source_title(s))}: <{s['url']}>" for s in sources]
+
+
+def _dossier_table(tb: dict) -> list[str]:
+    cols = [md(c) for c in [*tb["columns"], "Basis", "Source"]]
+    lines = ["", f"**{md(tb['title'])}**", "", "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for row in tb["rows"]:
+        basis = LABEL_WORDS[row["label"]] + (f" ({md(row['note'])})" if row.get("note") else "")
+        links = "; ".join(_dossier_sources(row["sources"]))
+        lines.append("| " + " | ".join([*(md(c) for c in row["cells"]), basis, links]) + " |")
+    if tb["sources"]:
+        lines += ["", "Sources: " + "; ".join(_dossier_sources(tb["sources"]))]
+    return lines
+
+
+def _dossier_lines(l) -> list[str]:
+    # the saved buyer's dossier: the verdict first, then every section in a fixed order
+    d = l.dossier
+    if not d:
+        return []
+    v = d["verdict"]
+    meta = [f"Saved {md(nice_date(d['date']))}", one_line_summary(d)]
+    if d.get("brand"):
+        meta.append(f"Brand researched: {md(d['brand'])}")
+    lines = ["", "## Buyer's dossier", "", DOSSIER_HEADER, "", " · ".join(meta), "",
+             f"**Would we buy it? {ANSWERS[v['answer']]}.** {md(v['summary'])}", "",
+             f"**Price:** {md(v['price_note'])}", "", "**The things that decide it:**", ""]
+    lines += [f"{i}. {md(x)}" for i, x in enumerate(v["deciders"], 1)]
+    for s in ordered_sections(d):
+        lines += ["", f"### {md(s['title'])}", ""]
+        for p in s["points"]:
+            tag = f"[{LABEL_WORDS[p['label']]}] " if p["label"] else ""
+            lines.append(f"- {tag}{md(p['text'])}")
+            if p.get("note"):
+                lines.append(f"  - Working: {md(p['note'])}")
+            lines += [f"  - {x}" for x in _dossier_sources(p["sources"])]
+        for tb in tables_for(d, s["key"]):
+            lines += _dossier_table(tb)
+        lines += ["", f"**{MEANING_HEADING}:**", ""] + [f"- {md(m)}" for m in s["buyer_meaning"]]
+    for tb in tables_for(d, None):
+        lines += _dossier_table(tb)
+    lines += ["", "_Desk research. It never changes a score; ratings and outside figures do._"]
+    return lines
+
+
+OUTSIDE_INTRO = ("Figures found outside the listing, each labelled by how far it can be trusted. "
+                 "A figure the listing states itself always wins; an outside one only fills a blank.")
+
+
+def _outside_lines(result: ScoreResult, cfg: Config) -> list[str]:
+    # every saved outside figure with its source text, kind, date and whether it was used
+    figs = result.listing.outside
+    if not figs:
+        return []
+    lines = ["", "## Outside figures", "", OUTSIDE_INTRO, ""]
+    for f in figs:
+        counted = f"counted as {f.eff_kind}" + (f" because it is an {OLD_FIGURE}" if f.stale and f.eff_kind != f.kind else "")
+        use = (f"filled the blank in {md(outside_label(f.target))}; {counted}, "
+               f"weight {cfg.outside.weight(f.eff_kind):.0%}" if f.used
+               else why_not_used(f))
+        lines.append(f"- **{md(outside_label(f.field))}: {md(f.value)}** · {md(f.chip)} · as of {md(f.as_of)} · {use}")
+        lines.append(f'  - Quote: "{md(f.quote)}"')
+        if f.note:
+            lines.append(f"  - Arithmetic: {md(f.note)}")
+        lines.append(f"  - Source: <{f.source_url}>" if safe_url(f.source_url)
+                     else f"  - Source: {md(f.source_url)} (not a valid link)")
+    if result.listing.weak_outside:
+        lines += ["", f"_An estimate or benchmark is not checked accounts: the listing stays in the data-issues group, "
+                  f"and if price, revenue or SDE rests on one, both scores stop at {cfg.outside.estimate_cap:g}._"]
+    return lines
+
+
 def _change_badges(l, cfg: Config, today: str) -> list[str]:
     # header line, e.g. "Changes: New, Price down 12%"; only saved listings have any
     text = badge_text(l, today, cfg.recent_days)
@@ -328,8 +416,10 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         lines += [f"- {md(f)}" for f in shown]
     else:
         lines.append("- None found by screening. That does not mean there are none.")
+    lines += _outside_lines(result, cfg)
     lines += _seller_lines(result)
     lines += _changes_lines(l)
     lines += _research_lines(l)
+    lines += _dossier_lines(l)
     lines += ["", "---", "", DISCLAIMER, ""]
     return "\n".join(lines)

@@ -170,6 +170,12 @@ class RemoteActions:
     def save_ratings(self, listing_id: int, ratings: dict[str, dict]) -> str:
         return self._write(f"/api/listings/{int(listing_id)}/ratings", {"ratings": ratings})
 
+    def save_outside_figures(self, listing_id: int, figures: list[dict]) -> str:
+        return self._write(f"/api/listings/{int(listing_id)}/outside", {"figures": figures})
+
+    def save_dossier(self, listing_id: int, dossier: dict) -> str:
+        return self._write(f"/api/listings/{int(listing_id)}/dossier", {"dossier": dossier})
+
     def mark_gone(self, listing_id: int, gone: bool = True) -> str:
         return self._write(f"/api/listings/{int(listing_id)}/gone", {"gone": gone})
 
