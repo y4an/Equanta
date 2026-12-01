@@ -368,45 +368,57 @@ mark { background: var(--blue-l); color: var(--ink); box-shadow: inset 0 -2px 0 
 .phead .label { margin-bottom: 16px; display: block; }
 .phead h1 { max-width: 16em; }
 
-/* ---------- Portfolio: the 0-100 scale ---------- */
-.scale { --tw: 1000px; --lh: 56px; --mw: 48px; --lanes: 3; position: relative; margin-top: var(--s7); padding-top: 12px; }
-.scale__stage { position: relative; height: calc(var(--lanes) * var(--lh) + var(--mw) + 24px); transition: height 300ms var(--ease); }
-.scale__markers { position: absolute; inset: 0; }
-.scale__markers li { position: absolute; left: 0; bottom: 0; width: 0; height: 0; }
-.marker { position: absolute; left: 0; bottom: 20px; width: var(--mw); height: var(--mw); margin-left: calc(var(--mw) / -2); border-radius: 50%; background: #fff; color: var(--ink); display: grid; place-items: center; font: 500 1.25rem/1 var(--mono); letter-spacing: -.04em; text-decoration: none; border: 2px solid #fff;
-  transform: translate(calc(var(--tw) * var(--x, 0) / 100), calc(var(--lane, 0) * var(--lh) * -1)); transition: transform 700ms var(--ease-enter), opacity 300ms, background-color var(--m-in), color var(--m-in); }
-.marker::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: calc(var(--lane, 0) * var(--lh) + 20px); background: rgba(255, 255, 255, .7); transform: translateX(-.5px); pointer-events: none; }
-.marker.is-cap::before { content: "*"; position: absolute; top: 2px; right: 7px; font-size: 1rem; line-height: 1; }
-.marker.is-top { background: var(--ink); color: #fff; border-color: #fff; }
-.marker.is-paper { background: transparent; color: #fff; border: 2px dashed #fff; }
-.marker.is-off { opacity: 0; pointer-events: none; }
-.marker.is-dim { opacity: .3; }
-.marker.is-hot { background: var(--blue-d); color: #fff; border-color: #fff; z-index: 3; }
-.marker.is-hot.is-paper { background: rgba(255, 255, 255, .2); }
-.scale.drop .marker { transition-delay: calc(var(--i) * 70ms), calc(var(--i) * 70ms), 0s, 0s; }
-.scale.pre .marker { opacity: 0; transform: translate(calc(var(--tw) * var(--x, 0) / 100), calc(var(--lane, 0) * var(--lh) * -1 - 90px)); }
-.scale__track { position: relative; height: 16px; background: rgba(255, 255, 255, .22); margin-top: 0; }
-.scale__track::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(5% - 1px), rgba(255, 255, 255, .7) calc(5% - 1px) 5%); }
-.scale__labels { position: relative; height: 40px; margin-top: 8px; font: 500 1rem/1 var(--mono); }
-.scale__labels span { position: absolute; top: 0; transform: translateX(-50%); }
-.scale__labels span:nth-child(1) { left: 0; }
-.scale__labels span:nth-child(2) { left: 25%; }
-.scale__labels span:nth-child(3) { left: 50%; }
-.scale__labels span:nth-child(4) { left: 75%; }
-.scale__labels span:nth-child(5) { left: 100%; }
-.scale__labels span:first-child { transform: none; }
-.scale__labels span:last-child { transform: translateX(-100%); }
-.scale__labels small { display: block; font: 400 .8125rem var(--sans); margin-top: 6px; color: rgba(255, 255, 255, .86); }
-.scale__ctl { display: flex; gap: 16px 24px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-top: 8px; }
+/* ---------- Portfolio: the score chart ----------
+   A ranked dot list: one row per business, best first. The axis zooms to the scores
+   (the server sends its range), so bunched scores still read apart. Dots only, no bars:
+   a bar from a cut-off axis would lie about size. */
+.scorechart { --cols: 1.75rem minmax(0, 1fr) 6.5rem; --tw: 600px; --off: 0; --stp: 10; position: relative; margin-top: var(--s6); }
+.scorechart__ctl { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: flex-start; justify-content: space-between; margin-bottom: var(--s5); }
+.scorechart__infos { flex: 1 1 22rem; max-width: 40rem; }
+.scorechart__mode { font-size: 1.125rem; font-weight: 500; letter-spacing: -.01em; }
+.scorechart__range { margin-top: 4px; font-size: .9375rem; color: rgba(255, 255, 255, .92); }
+.scorechart__range b { font-weight: 600; color: #fff; }
+.scorechart__axis, .crow { display: grid; grid-template-columns: var(--cols); column-gap: 12px; align-items: center;
+  grid-template-areas: "rank name score" ". track verdict"; }
+.scorechart__axis { align-items: end; }
+.scorechart__ticks { grid-area: track; position: relative; height: 22px; margin-inline: 10px; font: 500 .8125rem/1 var(--mono); }
+.scorechart__ticks span { position: absolute; top: 0; left: calc(var(--x) * 1%); transform: translateX(-50%); white-space: nowrap; }
+.scorechart__list { margin: 0; }
+.crow { position: relative; padding-block: 8px; row-gap: 2px; border-top: 1px solid rgba(255, 255, 255, .2); transition: background-color var(--m-in); }
+.crow:last-child { border-bottom: 1px solid rgba(255, 255, 255, .2); }
+.crow:hover { background: rgba(255, 255, 255, .1); }
+.crow:has(.crow__name:focus-visible) { outline: 2px solid #fff; outline-offset: -2px; }
+.crow__rank { grid-area: rank; font: 500 .9375rem var(--mono); text-align: right; }
+.crow__name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; text-decoration: none; }
+.crow__name::after { content: ""; position: absolute; inset: 0; }
+.crow__name:focus-visible { outline: 0; }
+.crow__track { grid-area: track; position: relative; align-self: stretch; min-height: 22px; margin-inline: 10px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, .26) 0 1px, transparent 1px) calc(var(--tw) * var(--off) / 100) 0 / calc(var(--tw) * var(--stp) / 100) 100% repeat-x; }
+.crow__track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: rgba(255, 255, 255, .3); }
+.crow__dot { position: absolute; top: 50%; left: 0; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 2px solid #fff; opacity: 0;
+  transition: left 400ms var(--ease), opacity 300ms; }
+.scorechart.is-ready .crow__dot { left: calc(var(--x, 0) * 1%); opacity: 1; }
+.scorechart.is-ready .crow.is-na .crow__dot { opacity: 0; }
+.crow:first-child .crow__dot { background: var(--ink); }
+.crow.is-dash .crow__dot { background: transparent; border-style: dashed; }
+.crow:hover .crow__dot { box-shadow: 0 0 0 4px rgba(255, 255, 255, .28); }
+.crow__score { grid-area: score; justify-self: end; font: 500 1.125rem/1.2 var(--mono); letter-spacing: -.02em; white-space: nowrap; }
+.crow__verdict { grid-area: verdict; justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; color: rgba(255, 255, 255, .92); }
+.scorechart[data-show="full"] .s-paper, .scorechart[data-show="paper"] .s-full { display: none; }
+.scorechart:not(.is-all) .crow[data-extra] { display: none; }
+.scorechart__foot { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-top: var(--s4); }
+.scorechart__note { font-size: .875rem; color: rgba(255, 255, 255, .92); display: flex; gap: 10px; align-items: center; max-width: 44rem; }
+.crow__key { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px dashed #fff; }
+@media (min-width: 900px) {
+  .scorechart { --cols: 2rem minmax(0, 15rem) minmax(8rem, 1fr) 4.5rem 9rem; }
+  .scorechart__axis, .crow { grid-template-areas: "rank name track score verdict"; }
+  .crow { padding-block: 0; min-height: 44px; }
+  .crow__verdict { font-size: .875rem; }
+}
 .seg { display: inline-flex; border: 1px solid #fff; border-radius: var(--r-btn); padding: 2px; gap: 2px; }
 .seg button { min-height: 44px; padding: 0 16px; border: 0; background: transparent; color: #fff; font-weight: 500; border-radius: 2px; cursor: pointer; transition: background-color var(--m-in), color var(--m-in); }
 .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); }
 @media (hover: hover) and (pointer: fine) { .seg button:hover:not([aria-pressed="true"]) { background: rgba(255, 255, 255, .18); } }
-.readout { font-size: 1rem; min-height: 28px; display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: baseline; }
-.readout b { font-weight: 500; font-size: 1.25rem; letter-spacing: -.02em; }
-.readout .num { font-size: 1rem; }
-.scale__note { margin-top: 16px; font-size: .875rem; color: rgba(255, 255, 255, .9); }
-@media (max-width: 639px) { .scale { --lh: 50px; --mw: 44px; } .marker { font-size: .9375rem; } .scale__track { height: 12px; } .scale__labels { font-size: .875rem; } .scale__labels span:nth-child(even) { display: none; } }
 
 /* filters */
 .filters { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; justify-content: space-between; padding-block: var(--s6) var(--s5); }
@@ -429,8 +441,8 @@ textarea.txt { padding: 12px; min-height: 108px; width: 100%; resize: vertical; 
 .rows__head .r, .row .r { text-align: right; }
 .row { padding: 16px; border-bottom: 1px solid var(--g200); text-decoration: none; position: relative; transition: background-color var(--m-in), transform 180ms var(--ease); }
 .row::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--blue); transform: scaleY(0); transform-origin: top; transition: transform var(--m-in) var(--ease); }
-.row:hover, .row.is-hot { background: var(--blue-l); }
-.row:hover::before, .row.is-hot::before, .row:focus-visible::before { transform: scaleY(1); }
+.row:hover { background: var(--blue-l); }
+.row:hover::before, .row:focus-visible::before { transform: scaleY(1); }
 .row__rank { font: 500 1.25rem/1 var(--mono); letter-spacing: -.04em; }
 .row__name { font-weight: 500; font-size: 1.0625rem; letter-spacing: -.02em; line-height: 1.25; }
 .row__sub { font-size: .875rem; color: var(--g600); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
@@ -711,7 +723,8 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
 /* ---------- no-JS: the page is the plain ranked list ---------- */
-.no-js .scale, .no-js .filters, .no-js .count { display: none; }
+.no-js .filters, .no-js .count, .no-js .seg, .no-js .scorechart__axis, .no-js .crow__track, .no-js .scorechart__more { display: none; }
+.no-js .scorechart .crow[data-extra] { display: grid; }
 .no-js .confirm { display: block; }
 .no-js [data-confirm] { display: none; }
 
@@ -873,7 +886,6 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 /* ---------- reduced motion: everything rests ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation: none !important; }
-  .marker { transition: opacity 1ms !important; }
 }
 
 .bare { padding-top: 0; }

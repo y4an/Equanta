@@ -4,8 +4,10 @@ The rows come in exactly the order `results` has; this page never re-ranks
 (the buttons in app.js only reorder what is already on the page).
 """
 
+import math
+
 from ...changes import badges, nice_date
-from ...config import Config
+from ...config import ChartSettings, Config
 from ...models import ScoreResult
 from ...portfolio import STATUSES
 from ...report import dscr_text, ratio
@@ -14,7 +16,7 @@ from .common import (badge_chip, e, fill, flag_count, icon, listing_id, next_ste
                      status_label, verdict_chip, verdict_key)
 from .layout import page
 
-SCALE_TICKS = (0, 25, 50, 75, 100)  # the scale is always 0 to 100
+SCALE_MIN, SCALE_MAX = 0, 100  # scores always run 0 to 100; the chart axis zooms inside that
 # Plain words first; the usual abbreviation sits in the hover text of the column headers.
 MULTIPLE, PRICE_SALES, LOAN_COVER = "Price ÷ earnings", "Price ÷ sales", "Loan cover"
 MULTIPLE_HEAD = f'<abbr title="Multiple: asking price ÷ SDE (the owner\'s yearly earnings)">{MULTIPLE}</abbr>'
@@ -31,16 +33,87 @@ def _attr(x: float | None) -> str:
     return "" if x is None else f"{x:.1f}"
 
 
-def _scale(results: list[ScoreResult], two: bool) -> str:
-    markers = []
-    for rank, r in enumerate(results, 1):
-        i = listing_id(r)
-        label = f"Rank {rank}, {r.listing.label}, "
-        label += f"Full picture {r.full_total:.1f}, " if two and r.full_total is not None else ""
-        label += f"On paper {r.total:.1f}" + (", capped" if r.capped or r.full_capped else "")
-        markers.append(f'<li><a class="marker" href="/listing/{i}" data-id="{i}" aria-label="{e(label)}">{rank}</a></li>')
+def axis(values: list[float], chart: ChartSettings) -> tuple[int, int, int]:
+    """The chart's axis as whole numbers (low, high, tick step).
+
+    It zooms to the scores plus `zoom_pad` each side, is never narrower than `min_span`,
+    and never leaves 0 to 100. With no scores it is the whole scale.
+    """
+    if not values:
+        lo, hi = SCALE_MIN, SCALE_MAX
+    else:
+        lo, hi = min(values) - chart.zoom_pad, max(values) + chart.zoom_pad
+        if hi - lo < chart.min_span:
+            mid = (lo + hi) / 2
+            lo, hi = mid - chart.min_span / 2, mid + chart.min_span / 2
+        if lo < SCALE_MIN:  # slide it back inside the scale, keeping its width
+            lo, hi = SCALE_MIN, hi - lo + SCALE_MIN
+        if hi > SCALE_MAX:
+            lo, hi = lo - (hi - SCALE_MAX), SCALE_MAX
+        lo, hi = max(SCALE_MIN, math.floor(lo)), min(SCALE_MAX, math.ceil(hi))
+    span = hi - lo
+    # a 1-2-5 step with fewer than `tick_target` intervals, so at most that many ticks
+    step = next(m * 10 ** k for k in range(3) for m in (1, 2, 5) if span / (m * 10 ** k) < chart.tick_target)
+    return lo, hi, step
+
+
+def _range_note(values: list[float], lo: int, hi: int) -> str:
+    if not values:
+        return "No scores to show yet."
+    if len(values) == 1:
+        spread = f"The score is {values[0]:.1f}."
+    else:
+        spread = f"Across all {len(values)} businesses: lowest {min(values):.1f}, highest {max(values):.1f}."
+    if (lo, hi) == (SCALE_MIN, SCALE_MAX):
+        return f"<b>Full scale: {SCALE_MIN} to {SCALE_MAX}.</b> {spread}"
+    return (f"<b>Zoomed in: {lo} to {hi}.</b> This makes small differences show; the full scale runs "
+            f"{SCALE_MIN} to {SCALE_MAX}. {spread}")
+
+
+def _crow(place: int, rank: int, r: ScoreResult, cfg: Config, two: bool, extra: bool) -> str:
+    """One chart row: rank, name, a dot on the zoomed axis, the score and the verdict."""
+    i = listing_id(r)
+    name = e(r.listing.label)
+    dash = r.has_data_issues
+    scores = ""
+    if two:
+        scores += (f'<span class="crow__score s-full"><span class="vh">Full picture </span>'
+                   f'{score_text(r.full_total, r.full_capped)}</span>')
+    scores += (f'<span class="crow__score s-paper"><span class="vh">On paper </span>'
+               f'{score_text(r.total, r.capped)}</span>')
+    cls = "crow" + (" is-dash" if dash else "")
+    note = '<span class="vh">Needs better data, so the score may still move.</span>' if dash else ""
+    return (f'<li class="{cls}" data-id="{i}" data-rank="{rank}" data-full="{_attr(r.full_total)}" '
+            f'data-paper="{_attr(r.total)}"{" data-extra" if extra else ""}>'
+            f'<span class="crow__rank">{place}</span>'
+            f'<a class="crow__name" href="/listing/{i}" title="{name}">{name}</a>'
+            f'<span class="crow__track" aria-hidden="true"><i class="crow__dot"></i></span>'
+            f'{scores}<span class="crow__verdict">{e(verdict(r, cfg).label)}</span>{note}</li>')
+
+
+def _chart(results: list[ScoreResult], two: bool, cfg: Config) -> str:
+    """The score chart: one row per business, best first, on an axis zoomed to the scores."""
+    chart = cfg.chart
+    modes = ("full", "paper") if two else ("paper",)
+    shown = modes[0]
+    pick = {"full": lambda r: r.full_total, "paper": lambda r: r.total}
+    # rows start in the order of the score shown first; the buttons in app.js re-sort them
+    order = sorted(enumerate(results, 1), key=lambda t: (-(pick[shown](t[1]) if pick[shown](t[1]) is not None else -1), t[0]))
+    more = len(results) > chart.visible_rows
+    # the number shown is the place in this chart; data-rank keeps the portfolio rank for ties
+    rows = "".join(_crow(place, rank, r, cfg, two, more and place > chart.visible_rows)
+                   for place, (rank, r) in enumerate(order, 1))
+    axes, info = {}, ""
+    for m in modes:
+        values = [v for v in (pick[m](r) for r in results) if v is not None]
+        lo, hi, step = axis(values, chart)
+        axes[m] = f"{lo} {hi} {step}"
+        label = "Full picture" if m == "full" else "On paper"
+        info += (f'<div class="scorechart__info" data-info="{m}"{"" if m == shown else " hidden"}>'
+                 f'<p class="scorechart__mode">{label} score, highest first.</p>'
+                 f'<p class="scorechart__range">{_range_note(values, lo, hi)}</p></div>')
     seg = (
-        '<div class="seg" role="group" aria-label="Score shown on the scale">'
+        '<div class="seg" role="group" aria-label="Score shown in the chart">'
         '<button type="button" data-mode="full" aria-pressed="true">Full picture</button>'
         '<button type="button" data-mode="paper" aria-pressed="false">On paper</button></div>'
         if two else ""
@@ -48,18 +121,24 @@ def _scale(results: list[ScoreResult], two: bool) -> str:
     messy = sum(1 for r in results if r.has_data_issues)
     note = ""
     if messy:
-        note = (f'<p class="scale__note">{plural(messy, "business", "businesses")} marked with a dashed disc '
+        note = (f'<p class="scorechart__note"><i class="crow__key" aria-hidden="true"></i>'
+                f'{plural(messy, "business", "businesses")} with a dashed dot '
                 f'need{"s" if messy == 1 else ""} better data, so the score may still move.</p>')
-    ticks = "".join(f"<span>{t}</span>" for t in SCALE_TICKS)
-    return f"""<div class="scale" data-scale data-two="{'yes' if two else 'no'}" aria-label="The 0 to 100 scale">
-      <div class="scale__ctl fade">
+    button = ""
+    if more:
+        button = (f'<button class="btn btn--secondary scorechart__more" type="button" data-more aria-expanded="false" '
+                  f'aria-controls="scorechart-list" data-all="Show all {len(results)}" '
+                  f'data-top="Show top {chart.visible_rows}">Show all {len(results)}</button>')
+    attrs = " ".join(f'data-axis-{m}="{v}"' for m, v in axes.items())
+    return f"""<div class="scorechart" data-scorechart data-two="{'yes' if two else 'no'}" data-show="{shown}" {attrs}>
+      <div class="scorechart__ctl fade">
         {seg}
-        <p class="readout" aria-live="polite"></p>
+        <div class="scorechart__infos" aria-live="polite">{info}</div>
       </div>
-      <div class="scale__stage"><ol class="scale__markers">{"".join(markers)}</ol></div>
-      <div class="scale__track" aria-hidden="true"></div>
-      <div class="scale__labels" aria-hidden="true">{ticks}</div>
-      {note}
+      <div class="scorechart__axis" aria-hidden="true"><span class="scorechart__ticks" data-ticks></span></div>
+      <ol class="scorechart__list" id="scorechart-list" aria-label="Businesses by score">{rows}</ol>
+      <div class="scorechart__axis" aria-hidden="true"><span class="scorechart__ticks" data-ticks></span></div>
+      <div class="scorechart__foot">{button}{note}</div>
     </div>"""
 
 
@@ -184,7 +263,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
     if results:
         n = len(results)
         heading = f"{plural(n, 'business', 'businesses')}, ranked by how well they screen."
-        scale = _scale(results, two)
+        scale = _chart(results, two, cfg)
         rows = []
         warned = False
         for rank, r in enumerate(results, 1):
