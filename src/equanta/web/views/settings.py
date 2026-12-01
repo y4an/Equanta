@@ -34,6 +34,8 @@ PLAIN = (
     (re.compile(r"The v0\.1 spec left the note out \(false\); v0\.2 counts it\. true: DSCR counts the note's payments "
                 r"\(after standby\)\. Memo also shows bank-only DSCR\."),
      "The original spec left the note out."),  # the rest of the sentence follows the real setting (_seller_note)
+    (re.compile(r'Used when mode = "fixed", or revenue is missing\.?'),
+     "Used only when a fixed salary is chosen, or when revenue is missing."),
     (re.compile(r'Used when mode = "fixed"\.?'), "Used only when a fixed rate is chosen."),
 )
 

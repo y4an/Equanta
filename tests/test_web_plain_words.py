@@ -158,3 +158,22 @@ def test_no_debt_listing_page_is_plain(results):
     res = build(fixture_entries(), cfg=nodebt)
     for label, out in all_listing_pages(res, nodebt).items():
         assert bare_terms(text(out)) == [], label
+
+
+def test_gloss_never_nests_brackets():
+    assert gloss("DSCR here is 1.54 (SDE minus a manager's salary)") == \
+        "Loan cover (DSCR) here is 1.54 (cash flow minus a manager's salary)"
+
+
+def test_no_page_has_nested_brackets(results):
+    pages = [text(o) for o in all_listing_pages(results).values()]
+    pages.append(text(settings.render(DEFAULT, [], None, notes=NOTES, **KW)))
+    nested = re.compile(r"\([^()]*\([^()]*\)[^()]*\)")
+    for t in pages:
+        assert not nested.search(t), nested.search(t).group(0)
+
+
+def test_settings_has_no_stray_punctuation_before_a_comma():
+    out = text(settings.render(DEFAULT, [], None, notes=NOTES, **KW))
+    assert not re.search(r"[.!?],", out)
+    assert "Used only when a fixed salary is chosen, or when revenue is missing." in out

@@ -310,7 +310,7 @@ def _part_raw(p, sources: bool) -> str:
         return p.raw
     if p.name == DEBT and p.raw != "n/a":
         return f"Covers the loan {p.raw}× (DSCR)"
-    return _plain(p.raw)
+    return friendly(p.raw)
 
 
 def _part_rows(parts, numbers: dict[str, int], sources: bool) -> str:
@@ -322,7 +322,8 @@ def _part_rows(parts, numbers: dict[str, int], sources: bool) -> str:
         elif sources and p.raw == p.note:  # not rated yet
             why = f"Unrated, counted as {p.score:g}"
         else:
-            why = e(raw) + (f" ({e(p.note if sources else _plain(p.note))})" if p.note and p.note != p.raw else "")
+            note = f" ({p.note if sources else friendly(p.note)})" if p.note and p.note != p.raw else ""
+            why = e(raw + note if sources else gloss(raw + note))  # one pass, so brackets never nest
         rows.append(f'<tr><th scope="row"><span class="key"></span>{e(p.name)}<span class="why">{why}</span></th>'
                     f'<td class="num">{p.weight:.0%}</td><td class="num">{p.score:.1f}</td>'
                     f'<td class="num">{p.points:.1f}</td></tr>')
