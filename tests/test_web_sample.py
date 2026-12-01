@@ -5,6 +5,7 @@ import html as htmllib
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import replace
+from decimal import Decimal
 
 import pytest
 
@@ -192,8 +193,8 @@ def test_both_score_tables_show_each_part_and_it_adds_up(built, doc, shown):
         assert f"{p.weight:.0%}" in shown
     assert [p.name for p in r.factors] == ["On paper", "Hands-off", "Risk exposure", "Revenue durability",
                                            "Claims hold up", "Industry fit"]
-    tfoots = re.findall(r'<tfoot><tr><th scope="row">([^<]+)</th>.*?<td class="sx-n" data-label="Points">(\d+)</td></tr></tfoot>', doc)
-    assert tfoots == [("On paper", sample.whole(r.total)), ("Full picture", sample.whole(built.full_total))]
+    tfoots = re.findall(r'<tfoot><tr><th scope="row">([^<]+)</th>.*?<td class="sx-n" data-label="Points">([\d.]+)</td></tr></tfoot>', doc)
+    assert tfoots == [("On paper", sample.whole(r.total)), ("Full picture", f"{built.full_total:.2f}")]
     assert f"Unrated, counted as {DEFAULT.factors.unrated_score:g}" in shown
 
 
@@ -338,7 +339,7 @@ def test_plain_words_replace_the_jargon(shown):
     assert "the same code that screens" not in shown
     assert "the bank's base rate (prime)" in shown
     assert "Equanta's default view of plumbing: 75 of 100" in shown
-    assert "an industry you rate" not in shown
+    assert "Your settings rate" not in shown
 
 
 def test_hvac_keeps_its_capitals_in_the_fit_words():
@@ -383,3 +384,12 @@ def test_scrolling_tables_are_labelled_keyboard_regions(doc):
         label = re.search(r'aria-label="([^"]*)"', w)
         assert label and label.group(1).strip()
     assert 'aria-label="Earnings cut by each step table, scrolls sideways"' in doc
+
+
+def test_full_picture_rows_add_up_to_the_shown_total(built, doc):
+    # each Full picture row shows two decimals, so the rows add up to the total printed under them
+    shown = [f"{p.points:.2f}" for p in built.result.factors]
+    assert sum(Decimal(x) for x in shown) == Decimal(f"{built.full_total:.2f}")
+    cells = re.findall(r'<td class="sx-n" data-label="Points">([\d.]+)</td>', doc.split("<caption class=\"sx-cap\">Full picture: On paper plus")[1])
+    assert cells == shown + [f"{built.full_total:.2f}"]  # the six rows, then the total
+    assert "the Full picture points show two decimals so the rows add up" in doc

@@ -631,8 +631,8 @@ def test_the_score_section_shows_the_proof_and_the_formulas(home):
             "in your own spreadsheet. No email needed.") in t
     assert '<a class="link" href="/sample">The sample memo</a>' in section(home, "math")
     assert ("Every number has its quote. A number Claude saves must appear in a quote it copied from the listing, or Equanta "
-            "refuses it. That proves the number was copied right, not that the seller's number is true. The \"earnings 20% "
-            "lower\" test and your accountant are for that.") in t
+            "refuses it. That proves the number was copied right, not that the seller's number is true. A figure found outside the "
+            "listing is shown as a labelled outside source. The \"earnings 20% lower\" test and your accountant are for that.") in t
     assert ("The bank rate is dated. It shows when prime was last checked (7.00%, 26 Nov 2026), and every memo repeats that "
             "date. The other assumptions are listed on the Settings page; sourced ones name the source, the rest are marked "
             "as assumptions.") in t
@@ -739,7 +739,8 @@ def test_the_questions_section(home):
         "You can, and you should compare. The sample memo shows every figure with its formula, so check ours against yours.",
         "It reads the listing, not the seller's financial statements.",
         "No. Equanta doesn't search for listings. Save listings from the sites you already browse, and it scores and ranks the ones you save.",
-        "That proves the number was copied right, not that the seller's number is true. The maths is fixed code, not AI: "
+        "That proves the number was copied right, not that the seller's number is true. A figure found outside the "
+        "listing is shown as a labelled outside source. The maths is fixed code, not AI: "
         "the same saved numbers always give the same On paper score. Equanta can't see the page itself, so check anything "
         "important against the listing.",
         "It shows what happens if earnings come in 10, 20 or 30% lower, flags earnings that look too high, and lists what to verify. "
@@ -760,7 +761,8 @@ def test_how_it_works_steps_and_data_section(home):
     assert ("Bring listings from the sites you already browse. Equanta scores each one on the same yardstick, so the highest "
             "scores sit on top and the weak ones sink, with the reason written next to them.") in t
     assert ("Save a listing by asking Claude. On your Mac, ask Claude to add the listing page you're reading. Claude copies "
-            "out each number with the exact words it came from, and Equanta refuses any number that isn't in those words.") in t
+            "out each number with the exact words it came from, and Equanta refuses any listing number that isn't in those words. Figures from outside the listing are labelled "
+            "as outside sources.") in t
     assert ("See the highest scores on top. Every saved listing gets a score from 0 to 100 and a plain verdict, from "
             "\"Strong on paper\" to \"Likely a pass\". Track each one with your own status (new, contacted, under NDA, "
             "passed) and notes. Ask Claude to re-check a saved link, and Equanta records what changed: Price down, Price up "
@@ -785,7 +787,7 @@ def test_mock_panels_show_the_apps_own_words(results, home):
     for p in plumb.parts:  # the part names the score table prints
         assert p.name in t, p.name
     assert "Why this score" in t and "Earnings cushion (room to fall)" in t
-    assert "No risk flags from the listing's own numbers." in t and "No sources yet." in t
+    assert "No warning signs in the margin, history or sale reason." in t and "No sources yet." in t
     assert gift.flags[1] in t  # "Only 2 years in business (under 3)"
     assert "Portfolio" in t and "Saved listings" not in t
 

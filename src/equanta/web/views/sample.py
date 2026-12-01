@@ -251,6 +251,11 @@ def _fit_words(p: ScorePart) -> str:
     return f"Equanta's default view of {name}: {p.score:g} of 100"
 
 
+def points(p: ScorePart, factor: bool) -> str:
+    """Full picture points show two decimals, so the rows add up to the shown total."""
+    return f"{p.points:.2f}" if factor else whole(p.points)
+
+
 def _score_rows(parts: list[ScorePart], cfg: Config, *, factor: bool) -> list[str]:
     rows = []
     for p in parts:
@@ -262,7 +267,7 @@ def _score_rows(parts: list[ScorePart], cfg: Config, *, factor: bool) -> list[st
             why = e(_fit_words(p))
         else:
             why = e(p.raw) + (f" ({e(p.note)})" if p.note and p.note != p.raw else "")
-        rows.append(_row(e(PLAIN_NAMES.get(p.name, p.name)), f"{p.weight:.0%}", whole(p.score) + OF_100, whole(p.points),
+        rows.append(_row(e(PLAIN_NAMES.get(p.name, p.name)), f"{p.weight:.0%}", whole(p.score) + OF_100, points(p, factor),
                          why=why, labels=LABELS))
     return rows
 
@@ -271,21 +276,21 @@ def _scores(s: Sample, cfg: Config) -> str:
     r = s.result
     head = ["Part", "Weight", "Score", "Points"]
 
-    def foot(label: str, total: float) -> str:
+    def foot(label: str, shown: str) -> str:
         return (f'<tr><th scope="row">{label}</th><td class="sx-n"></td><td class="sx-n"></td>'
-                f'<td class="sx-n" data-label="Points">{whole(total)}</td></tr>')
+                f'<td class="sx-n" data-label="Points">{shown}</td></tr>')
 
     paper = _table("On paper: the listing's own numbers", head, _score_rows(r.parts, cfg, factor=False),
-                   foot("On paper", r.total), kind="parts")
+                   foot("On paper", whole(r.total)), kind="parts")
     full = _table("Full picture: On paper plus how the business suits a hands-off, low-risk buyer", head,
-                  _score_rows(r.factors, cfg, factor=True), foot("Full picture", s.full_total), kind="parts")
+                  _score_rows(r.factors, cfg, factor=True), foot("Full picture", f"{s.full_total:.2f}"), kind="parts")
     return f"""<h3>On paper</h3>
       <p>Scores the listing on its own numbers. Each part gets 0 to 100, is multiplied by its weight, and the points add up to the total.</p>
       {paper}
       <h3>Full picture</h3>
       <p>Adds what matters if you won't run the business yourself: how hands-off it is, how risky, whether the sales will last and whether the claims hold up. Claude rates these on request, and every rating cites a source. Until then each counts as a cautious {cfg.factors.unrated_score:g}, as here.</p>
       {full}
-      <p class="sx-note">Scores are rounded to whole numbers. The weights are in the settings.</p>"""
+      <p class="sx-note">Scores are rounded to whole numbers; the Full picture points show two decimals so the rows add up. The weights are in the settings.</p>"""
 
 
 def _glance(s: Sample, cfg: Config) -> str:

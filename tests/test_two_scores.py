@@ -379,9 +379,9 @@ def test_glance_sides_follow_thresholds():
     ], metrics=m, l=listing(industry="Space Tourism"))  # no benchmark
     favour, checking = glance(r, DEFAULT)
     assert texts(favour) == [
-        "No risk flags from the listing's own numbers.",
+        "No warning signs in the margin, history or sale reason.",
         "Every number on the listing is filled in.",
-        "Price is 2.8× a year's earnings; Equanta's default range is 2–6×.",
+        "Price is 2.80× a year's earnings; Equanta's default range is 2–6×.",
     ]
     assert texts(checking) == ["A cash return of 18% a year on the money put in."]
 
@@ -391,7 +391,7 @@ def test_price_sentence_uses_industry_median():
     cfg = replace(DEFAULT, industries={"hvac": Industry(fit=70, multiple_median=2.8)})
     r = result([ScorePart("Price vs market", "2.10x", 90.0, 0.25)], metrics=Metrics(multiple=2.1))
     favour, _ = glance(r, cfg)
-    assert texts(favour) == ["Price is 2.1× a year's earnings; the typical HVAC sale is 2.8×."]
+    assert texts(favour) == ["Price is 2.10× a year's earnings; the typical HVAC sale is 2.80×."]
 
 
 def test_negative_cash_return_sentence():
@@ -626,7 +626,7 @@ def test_research_footer_no_longer_says_not_part_of_score():
 
 # --- second review fixes ---
 
-NO_RISK = "No risk flags from the listing's own numbers."
+NO_RISK = "No warning signs in the margin, history or sale reason."
 
 
 def test_no_risk_flags_sentence_only_with_zero_flags():

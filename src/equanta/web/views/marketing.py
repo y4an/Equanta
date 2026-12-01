@@ -276,7 +276,7 @@ def _hero_window() -> str:
             <p class="ui-score ui-score--paper"><b>79</b><span>On paper</span></p>
           </div>
         </div>
-        <p class="ui-why">Promising, a few things to check first. No risk flags from the listing's own numbers. No sources yet.</p>
+        <p class="ui-why">Promising, a few things to check first. No warning signs in the margin, history or sale reason. No sources yet.</p>
         <div class="ui-bars">
           <div class="ui-line" aria-hidden="true">
             <span class="ui-line__pt ui-line__pt--full">Full picture <b>61</b></span>
@@ -485,7 +485,7 @@ def _math(f: Figures) -> str:
       <h2 id="math-h">Check our work. <span class="muted">Every point is shown.</span></h2>
       <ol class="proof">
         <li><b>Read a finished memo first.</b> <a class="link" href="/sample">The sample memo</a> shows every figure with the formula behind it, so you can rebuild it in your own spreadsheet. No email needed.</li>
-        <li><b>Every number has its quote.</b> A number Claude saves must appear in a quote it copied from the listing, or Equanta refuses it. That proves the number was copied right, not that the seller's number is true. The "earnings {f.cut} lower" test and your accountant are for that.</li>
+        <li><b>Every number has its quote.</b> A number Claude saves must appear in a quote it copied from the listing, or Equanta refuses it. That proves the number was copied right, not that the seller's number is true. A figure found outside the listing is shown as a labelled outside source. The "earnings {f.cut} lower" test and your accountant are for that.</li>
         <li><b>The bank rate is dated.</b> It shows when prime was last checked ({f.prime}, {f.prime_date}), and every memo repeats that date. The other assumptions are listed on the Settings page; sourced ones name the source, the rest are marked as assumptions.</li>
       </ol>
       <div class="grid split">
@@ -592,7 +592,7 @@ def _where(screening: bool = True) -> str:
               "Click Screen this page in Chrome once the Equanta extension is added. Equanta reads the tab you're on when you click.")
              if screening else
              ("Save a listing by asking Claude.",
-              "On your Mac, ask Claude to add the listing page you're reading. Claude copies out each number with the exact words it came from, and Equanta refuses any number that isn't in those words."))
+              "On your Mac, ask Claude to add the listing page you're reading. Claude copies out each number with the exact words it came from, and Equanta refuses any listing number that isn't in those words. Figures from outside the listing are labelled as outside sources."))
     first_visual = (
         f'<div class="ui-solo" role="img" aria-label="The Equanta extension popup after screening Sample Co B - Residential Plumbing">{_popup()}</div>'
         if screening else _connector_card())
@@ -678,7 +678,7 @@ def _faq(screening: bool, f: Figures) -> str:
          "No. Equanta doesn't search for listings. Save listings from the sites you already browse, and it scores and ranks the ones you save."),
         ("Can I trust numbers an AI pulled off a page?",
          "Each number Claude saves must appear in a quote it copied from the listing, or Equanta refuses it, so you can read the source "
-         "line beside every figure. That proves the number was copied right, not that the seller's number is true. The maths is fixed "
+         "line beside every figure. That proves the number was copied right, not that the seller's number is true. A figure found outside the listing is shown as a labelled outside source. The maths is fixed "
          "code, not AI: the same saved numbers always give the same On paper score. Equanta can't see the page itself, so check "
          "anything important against the listing."),
         ("The seller's numbers might be padded. What good is a score on them?",

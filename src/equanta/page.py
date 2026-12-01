@@ -18,8 +18,9 @@ from .config import Config
 from .models import FIELD_NAMES, ScoreResult
 from .portfolio import STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
-from .dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
-                      ordered_sections, source_title, tables_for)
+from .dossier import (ANSWERS, DESK_VIEW, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, NOT_ADVICE,
+                      OPEN_KEY, SEE_DOSSIER, one_line_summary, ordered_sections, source_title, tables_for,
+                      toggle_text, verdict_link)
 from .glance import glance
 from .verdict import MOVE, CALL, WATCH, verdict, verdict_sources
 from .ratings import RATED_FACTORS, footnote, rated_count
@@ -334,6 +335,8 @@ def _research(l, pid: int | None, numbers: dict[str, int]) -> str:
     if not shown:
         if pid is None:
             return ""
+        if l.dossier:  # the dossier is the research, so never say there is none
+            return f'<section class="research"><h4>Research</h4><p class="quiet">{e(SEE_DOSSIER)}</p></section>'
         return ('<section class="research"><h4>Research</h4>'
                 '<p class="quiet">No research yet. Ask Claude to research this listing.</p></section>')
     depth, run = shown
@@ -376,7 +379,7 @@ def _dossier_table(tb: dict) -> str:
             f'<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{links}</div>')
 
 
-def _dossier(l) -> str:
+def _dossier(l, verdict_label: str) -> str:
     # the saved buyer's dossier: the verdict first, every section folded; display only
     d = l.dossier
     if not d:
@@ -398,15 +401,18 @@ def _dossier(l) -> str:
         meaning = "".join(f"<li>{e(m)}</li>" for m in s["buyer_meaning"])
         parts.append(f'<div class="dsec"><h5>{e(s["title"])}</h5>'
                      f'<p class="meaning"><b>{e(MEANING_HEADING)}</b></p><ul>{meaning}</ul>'
-                     f'<details><summary>The evidence ({len(s["points"])})</summary><ul>{"".join(pts)}</ul>'
+                     f'<details{" open" if s["key"] == OPEN_KEY else ""}>'
+                     f'<summary>{e(toggle_text(s["key"], len(s["points"])))}</summary><ul>{"".join(pts)}</ul>'
                      f'{tables}</details></div>')
     loose = "".join(_dossier_table(tb) for tb in tables_for(d, None))
     return (
         '<section class="research dossier"><h4>Buyer\'s dossier</h4>'
         f'<p class="quiet">{e(DOSSIER_HEADER)}</p>'
         f'<p class="rmeta">{" · ".join(meta)}</p>'
-        f'<p><b>Would we buy it? {e(ANSWERS[v["answer"]])}.</b> {e(v["summary"])}</p>'
+        f'<p><b>{e(DESK_VIEW)}: {e(ANSWERS[v["answer"]])}.</b> {e(v["summary"])}</p>'
+        f'<p class="quiet small">{e(verdict_link(verdict_label))}</p>'
         f'<p><b>Price:</b> {e(v["price_note"])}</p><p><b>The things that decide it:</b></p><ol>{deciders}</ol>'
+        f'<p class="quiet small">{e(NOT_ADVICE)}</p>'
         f'{"".join(parts)}{loose}'
         '<p class="quiet small">Desk research. It never changes a score; ratings and outside figures do.</p></section>'
     )
@@ -439,7 +445,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     glance_html = _glance(r, cfg, numbers)
     vd = verdict(r, cfg)
     factors_html = _factors(r, numbers)
-    research_html = _research(l, pid, numbers) + _dossier(l)
+    research_html = _dossier(l, vd.label) + _research(l, pid, numbers)
     n_flags = len(r.flags)
     links = []
     if memo:
@@ -506,7 +512,7 @@ def render_page(
     if messy:
         messy_block = (
             '<section class="group"><h2>Needs better data</h2>'
-            '<p class="lede">These have missing or invalid numbers, so they rank below the rest. '
+            '<p class="lede">These have missing or invalid numbers, or rest on an estimate, so they rank below the rest. '
             "Fill in the gaps and they move up on their own.</p>"
             f'<ol class="listings">{rows(messy)}</ol></section>'
         )
