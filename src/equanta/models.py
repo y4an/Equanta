@@ -93,6 +93,43 @@ class Issue:
     message: str
 
 
+# Outside figures (see outside.py): kinds best first, and the ones that are not checked accounts.
+KINDS = ("reported", "derived", "estimate", "benchmark")
+KIND_WORDS = {"reported": "Reported", "derived": "Derived", "estimate": "Estimate", "benchmark": "Benchmark"}
+WEAK_KINDS = ("estimate", "benchmark")
+OUTSIDE_FIELDS = ("revenue", "sde", "asking_price", "years_in_business", "established_year")
+OLD_FIGURE = "old figure"
+
+
+@dataclass(frozen=True)
+class OutsideFigure:
+    """One saved figure from outside the listing, as it was read and scored."""
+
+    field: str
+    value: str  # as written in the source
+    kind: str  # as saved
+    eff_kind: str  # as counted: one lower when the figure is old
+    stale: bool
+    quote: str
+    source_url: str
+    source_title: str
+    as_of: str  # YYYY or YYYY-MM-DD
+    added: str
+    note: str = ""  # the arithmetic, for a derived figure
+    used: bool = False  # it filled a blank on the listing
+
+    @property
+    def target(self) -> str:
+        """The listing field it fills (an established year gives years in business)."""
+        return "years_in_business" if self.field == "established_year" else self.field
+
+    @property
+    def chip(self) -> str:
+        """e.g. "Reported 2024 · Companies House"; an old figure says so."""
+        old = f" · {OLD_FIGURE}" if self.stale else ""
+        return f"{KIND_WORDS[self.kind]} {self.as_of[:4]} · {self.source_title}{old}"
+
+
 @dataclass
 class Listing:
     """One parsed CSV row. Bad values are None and noted in issues."""
@@ -122,6 +159,17 @@ class Listing:
     history: list = field(default_factory=list)  # [{"date", "changes"}], oldest first
     gone: str = ""  # date it was marked no longer listed; blank if still listed
     last_checked: str = ""  # date the link was last re-added
+    outside: list = field(default_factory=list)  # every saved OutsideFigure; `used` says which filled a blank
+
+    @property
+    def outside_used(self) -> dict:
+        """listing field -> the outside figure that filled it."""
+        return {f.target: f for f in self.outside if f.used}
+
+    @property
+    def weak_outside(self) -> list:
+        """Used figures that are only an estimate or benchmark, as counted."""
+        return [f for f in self.outside if f.used and f.eff_kind in WEAK_KINDS]
 
     @property
     def where(self) -> str:
@@ -189,6 +237,8 @@ class ScoreResult:
     cap: float | None = None  # max total, if a cap rule applies
     cap_reason: str = ""
     margin_flag: str = ""  # the SDE-margin red flag, which the cap reason restates
+    cap_flags: tuple = ()  # outside-figure flags the cap reason restates
+    cap_kind: str = ""  # "margin" or "outside": what the cap guards against
     factors: list[ScorePart] = field(default_factory=list)  # Full picture; empty for CSV
 
     @property
@@ -227,7 +277,7 @@ class ScoreResult:
         # SDE-margin flag, so that one problem is listed and counted once.
         if not (self.capped or self.full_capped):
             return list(self.red_flags)
-        rest = [f for f in self.red_flags if f != self.margin_flag]
+        rest = [f for f in self.red_flags if f != self.margin_flag and f not in self.cap_flags]
         return [self.cap_reason] + rest
 
     @property
@@ -237,4 +287,9 @@ class ScoreResult:
 
     @property
     def has_data_issues(self) -> bool:
-        return bool(self.listing.issues)
+        # an estimate or benchmark filling a blank keeps the row in the data-issues group
+        return bool(self.listing.issues) or bool(self.listing.weak_outside)
+
+    @property
+    def uses_outside(self) -> bool:
+        return any(f.used for f in self.listing.outside)

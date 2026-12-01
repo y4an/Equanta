@@ -19,6 +19,7 @@ from .portfolio import (
     STATUSES, PortfolioError, clear_fields, mark_gone, remove, restore, save_listing, set_status,
     to_listings,
 )
+from .outside import label as outside_label, set_outside
 from .ratings import set_ratings
 from .report import DISCLAIMER, ranked_table, score_summary
 from .research import run_summary, set_research
@@ -85,7 +86,7 @@ class Actions:
             raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
         except OSError as e:
             raise ActionError(f"can't read the portfolio: {e.strerror}") from None
-        return score_all(to_listings(data, self.cfg.sanity, self.today()), self.cfg)
+        return score_all(to_listings(data, self.cfg.sanity, self.today(), self.cfg.outside), self.cfg)
 
     def _find(self, listing_id: int):
         """The listing's rank and result, or ActionError if it was removed meanwhile."""
@@ -188,6 +189,25 @@ class Actions:
         _, r, _ = self._find(listing_id)
         n = len(saved)
         return f"Saved {n} rating{'' if n == 1 else 's'} for ID {listing_id}. {score_summary(r)}. {_verdict_line(r, self.cfg)}"
+
+    def save_outside_figures(self, listing_id: int, figures: list[dict]) -> str:
+        with self._changing("Not saved: ") as data:
+            saved = set_outside(data, listing_id, figures, self.today(), self.cfg)
+        _, r, _ = self._find(listing_id)
+        keys = {(f["field"], f["source_url"], f["as_of"]) for f in saved}
+        mine = [f for f in r.listing.outside if (f.field, f.source_url, f.as_of) in keys]
+        used = [f for f in mine if f.used]
+        n = len(saved)
+        lines = [f"Saved {n} outside figure{'' if n == 1 else 's'} for ID {listing_id}."]
+        if used:
+            lines.append("Filled a blank: " + "; ".join(
+                f"{outside_label(f.target)} ({f.chip})" for f in used) + ".")
+        idle = [f for f in mine if not f.used]
+        if idle:
+            lines.append("Kept, not used (the listing has its own figure, or a better outside one does): "
+                         + ", ".join(outside_label(f.field) for f in idle) + ".")
+        lines.append(f"{score_summary(r)}. {_verdict_line(r, self.cfg)}")
+        return " ".join(lines)
 
     def mark_gone(self, listing_id: int, gone: bool = True) -> str:
         with self._changing("Not changed: ") as data:

@@ -13,7 +13,8 @@ from ...config import Config
 from ...glance import glance
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
-from ...models import FIELDS, SCORED_FIELDS, Issue, ScoreResult, friendly, gloss, pct_text
+from ...models import FIELDS, OLD_FIGURE, SCORED_FIELDS, Issue, ScoreResult, friendly, gloss, pct_text
+from ...outside import label as outside_label
 from ...page import FIELD_NAMES
 from ...portfolio import STATUSES, safe_url
 from ...ratings import NOT_RATED, footnote
@@ -35,6 +36,11 @@ CHART_W, CHART_H, CHART_PAD = 320, 120, 10
 GAUGE_FLIP = 50
 
 CAP_GUARD = "The cap is Equanta's guard against an inflated SDE."
+OUTSIDE_CAP_GUARD = "The cap is Equanta's guard against leaning on an outside figure nobody has checked."
+OUTSIDE_MARK = "◇"
+OUTSIDE_CHIP = f"{OUTSIDE_MARK} Uses outside figures"
+OUTSIDE_NOTE = ("Found outside the listing, each labelled by how far it can be trusted. A figure the listing "
+                "states itself always wins; an outside one only fills a blank.")
 NO_FLAGS = "No red flags found by screening. That does not mean there are none."
 NO_RESEARCH = "No research yet. Ask Claude to research this listing."
 
@@ -114,7 +120,7 @@ def _scores(r: ScoreResult) -> str:
     note = ""
     if r.capped or r.full_capped:
         note = (f'<p class="capnote small muted fade">* {e(gloss(friendly(r.cap_reason)))}. '
-                f"{e(gloss(CAP_GUARD))}</p>")
+                f"{e(gloss(OUTSIDE_CAP_GUARD if r.cap_kind == 'outside' else CAP_GUARD))}</p>")
     label = (f"Full picture {r.full_total:.1f} and On paper {r.total:.1f}" if two else f"On paper {r.total:.1f}") \
         + " on a scale of 0 to 100"
     pts = ""
@@ -249,10 +255,20 @@ def _years_value(l) -> str | None:
 def _quote_rows(r: ScoreResult) -> tuple[str, int]:
     l = r.listing
     issues: dict[str, Issue] = {i.field: i for i in l.issues}
+    from_outside = {}
+    for fig in l.outside_used.values():
+        from_outside[fig.target] = from_outside[fig.field] = fig
     rows, flagged = [], 0
     for field in FIELDS:
         if field == "established_year" and field not in issues and l.established_year is None:
             continue  # optional: a row only when the listing gave one
+        if field in from_outside:  # filled from outside: say where it came from
+            fig = from_outside[field]
+            num = ' class="num"' if field in ("asking_price", "revenue", "sde", "years_in_business", "established_year") else ""
+            rows.append(f'<tr><td>{e(gloss(FIELD_NAMES[field]))}</td>'
+                        f'<td{num}>{e(_field_value(r, field))} <span class="chip chip--data">{e(OUTSIDE_MARK)} {e(fig.chip)}</span></td>'
+                        f'<td><q>{e(fig.quote)}</q> <span class="muted">An outside figure, not from the listing.</span></td></tr>')
+            continue
         label = e(gloss(FIELD_NAMES[field]))
         quote = l.quotes.get(field, "")
         num = ' class="num"' if field in ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct", "established_year") else ""
@@ -282,6 +298,31 @@ def _numbers(r: ScoreResult) -> str:
     table = ('<table class="quotes"><thead><tr><th>Field</th><th>Value</th><th>Quote from the listing</th></tr></thead>'
              f"<tbody>{rows}</tbody></table>")
     return _acc("Numbers and quotes", tag, table)
+
+
+def _outside(r: ScoreResult, cfg: Config) -> str:
+    # every saved outside figure: its chip, source text, link and whether it filled a blank
+    figs = r.listing.outside
+    if not figs:
+        return ""
+    items = []
+    for f in figs:
+        counted = f"Counted as {f.eff_kind}" + (f" because it is an {OLD_FIGURE}" if f.stale and f.eff_kind != f.kind else "")
+        use = (f"Filled the blank in {outside_label(f.target)}. {counted}, weight {cfg.outside.weight(f.eff_kind):.0%}."
+               if f.used else "Not used: the listing has its own figure, or a better outside one does.")
+        link = _link(f.source_url, f.source_title) if safe_url(f.source_url) else ""
+        note = f'<p class="small muted">Arithmetic: {e(f.note)}</p>' if f.note else ""
+        items.append(f'<div class="find"><div class="find__head"><span class="chip chip--src">{e(outside_label(f.field))}: {e(f.value)}</span>'
+                     f'<span class="chip chip--data">{e(OUTSIDE_MARK)} {e(f.chip)}</span></div>'
+                     f'<p><q>{e(f.quote)}</q></p>{note}<p class="small muted">As of {e(f.as_of)}. {e(use)}</p>'
+                     f'<div class="find__links">{link}</div></div>')
+    weak = ""
+    if r.listing.weak_outside:
+        weak = (f'<p class="small muted mt-12">An estimate or benchmark is not checked accounts: the listing stays in the '
+                f"data-issues group, and if price, revenue or cash flow (SDE) rests on one, both scores stop at "
+                f"{cfg.outside.estimate_cap:g}.</p>")
+    body = f'<p class="small muted">{e(gloss(OUTSIDE_NOTE))}</p>{"".join(items)}{weak}'
+    return _acc("Outside figures", plural(len(figs), "figure"), body)
 
 
 def _stack(parts, total: float, label: str) -> str:
@@ -528,6 +569,8 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
     status = status_label(r)
     row = ([f'<span class="chip chip--src">{e(status)}</span>'] if status and l.status != "new" else [])
     row += [badge_chip(b, cfg) for b in recent_badges(r, today, cfg)]
+    if r.uses_outside:
+        row.append(f'<span class="chip chip--data">{e(OUTSIDE_CHIP)}</span>')
     chips_row = f'<div class="chips-row fade">{"".join(row)}</div>' if row else ""
     verdict_html = _verdict(r, cfg, numbers)
     glance_html = _glance(r, cfg, numbers)
@@ -556,6 +599,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
       {_numbers(r)}
       {_why(r, cfg, numbers)}
       {_research(r, numbers)}
+      {_outside(r, cfg)}
       {_changes(r)}
       {_remove(r, cfg, csrf)}
     </div>

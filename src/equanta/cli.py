@@ -255,7 +255,7 @@ def _parse_quotes(items: list[str]) -> dict[str, str]:
 
 
 def _scored(data: dict, cfg: Config, today: str | None = None) -> list[ScoreResult]:
-    return score_all(to_listings(data, cfg.sanity, today), cfg)
+    return score_all(to_listings(data, cfg.sanity, today, cfg.outside), cfg)
 
 
 def _change(args, cfg: Config, path: Path, today: str) -> int:

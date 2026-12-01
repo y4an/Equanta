@@ -135,6 +135,21 @@ max_sources_per_finding = 4
 source_title_max_chars = 120
 max_researchers = 4       # researchers in one deep dive (charter cap)
 
+[outside]                 # real figures found outside the listing (filings, registries,
+                          # press, databases) that fill its blanks and count in its score,
+                          # each capped by how far it can be trusted. Chairman, 2026-12-01
+                          # (B57). The numbers below are ASSUMPTIONs from that spec.
+weight_reported = 1.0     # a filing or the company's own statement counts in full
+weight_derived = 0.75     # simple arithmetic on reported figures. ASSUMPTION
+weight_estimate = 0.5     # a third-party database or analyst. ASSUMPTION
+weight_benchmark = 0.25   # an industry average. ASSUMPTION
+estimate_cap = 60         # ASSUMPTION: both scores stop here when price, revenue or SDE
+                          # rests on an estimate or benchmark
+stale_years = 3           # a figure older than this counts one kind lower. ASSUMPTION
+max_figures = 20          # saved figures per listing. ASSUMPTION: room for a few per field
+title_max_chars = 120     # a figure's source name. ASSUMPTION: same as research
+note_max_chars = 200      # the arithmetic behind a derived figure. ASSUMPTION
+
 [sanity]
 min_multiple = 0.5
 max_multiple = 10.0

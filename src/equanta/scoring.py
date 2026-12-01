@@ -4,6 +4,7 @@ from .config import Config, Industry
 from .formulas import compute_metrics
 from .ratings import FACTOR_LABELS, NOT_RATED, RATED_FACTORS
 from .models import SCORED_FIELDS, Listing, Metrics, ScorePart, ScoreResult
+from .outside import cap_figures, weak_flag
 
 # On paper part names, as shown to people
 PRICE, CASH, DEBT = "Price vs market", "Cash return", "Debt safety"
@@ -111,10 +112,16 @@ def sanity_flags(listing: Listing, m: Metrics, cfg: Config) -> list[str]:
     return flags
 
 
-def completeness(listing: Listing) -> tuple[int, int]:
-    # fields present and valid / all fields (blank optional pct counts as valid)
+def completeness(listing: Listing, outside=None) -> tuple[float, int]:
+    # fields present and valid / all fields (blank optional pct counts as valid).
+    # A field filled from outside counts as present x its kind's weight (outside = [outside] settings).
     bad = {i.field for i in listing.issues if i.field in SCORED_FIELDS}
-    return len(SCORED_FIELDS) - len(bad), len(SCORED_FIELDS)
+    have: float = len(SCORED_FIELDS) - len(bad)
+    if outside is not None:
+        for target, fig in listing.outside_used.items():
+            if target in SCORED_FIELDS:
+                have -= 1 - outside.weight(fig.eff_kind)
+    return (int(have) if have == int(have) else round(have, 4)), len(SCORED_FIELDS)
 
 
 def industry_part(listing: Listing, weight: float, cfg: Config) -> ScorePart:
@@ -181,8 +188,9 @@ def score_parts(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> 
         )
     )
 
-    have, total = completeness(listing)
-    parts.append(ScorePart("Data completeness", f"{have}/{total} fields", 100 * have / total, w.completeness))
+    have, total = completeness(listing, cfg.outside)
+    note = f"{len(listing.outside_used)} from outside figures" if listing.outside_used else ""
+    parts.append(ScorePart("Data completeness", f"{have:g}/{total} fields", 100 * have / total, w.completeness, note))
     # a part with no weight doesn't count, so don't show it
     return [p for p in parts if p.weight > 0]
 
@@ -218,6 +226,8 @@ def red_flags(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> li
             continue
         raw = f' ("{issue.raw}")' if issue.raw.strip() else ""
         flags.append(f"{DATA_PREFIX} {issue.field} {issue.message}{raw}")
+    # a field filled from an estimate or benchmark is not checked: say so
+    flags += [weak_flag(f) for f in listing.weak_outside]
     return flags
 
 
@@ -232,11 +242,19 @@ def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
     )
     # Inflated sde makes multiple and dscr look too good, so cap the total.
     margin = margin_suspect(listing, cfg)
-    if margin:
-        cap = cfg.scoring.suspect_sde_cap
-        result.cap = cap
-        result.margin_flag = f"{margin}; check add-backs"
-        result.cap_reason = f"{margin}, so multiple and DSCR may be inflated; scores capped at {cap:g}"
+    weak = [weak_flag(f) for f in cap_figures(listing)]
+    # the lower cap wins; on a tie the margin cap, which came first
+    caps = ([(cfg.scoring.suspect_sde_cap, "margin")] if margin else []) \
+        + ([(cfg.outside.estimate_cap, "outside")] if weak else [])
+    if caps:
+        cap, kind = min(caps, key=lambda c: c[0])
+        result.cap, result.cap_kind = cap, kind
+        if kind == "margin":
+            result.margin_flag = f"{margin}; check add-backs"
+            result.cap_reason = f"{margin}, so multiple and DSCR may be inflated; scores capped at {cap:g}"
+        else:
+            result.cap_flags = tuple(weak)
+            result.cap_reason = f"{'; '.join(weak)}; scores capped at {cap:g}"
     # Full picture starts from the capped On paper, so inflated SDE can't lift it
     if listing.origin:  # saved listings only; a CSV has no ratings
         result.factors = factor_parts(listing, result.total, cfg)

@@ -22,7 +22,8 @@ from .glance import glance
 from .verdict import MOVE, CALL, WATCH, verdict, verdict_sources
 from .ratings import RATED_FACTORS, footnote, rated_count
 from .stress import stress_cell, stress_sentence
-from .report import DISCLAIMER, assumptions_line, dscr_text, money, ratio
+from .outside import label as outside_label
+from .report import DISCLAIMER, OUTSIDE_MARK, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
 MAX_LANES = 5
@@ -277,6 +278,28 @@ def _quotes(r: ScoreResult) -> str:
     return f'<h4>What the listing says</h4><dl class="quotes">{items}</dl>'
 
 
+def _outside(r: ScoreResult) -> str:
+    # figures found outside the listing, each with its kind, source and source text
+    figs = r.listing.outside
+    if not figs:
+        return ""
+    items = "".join(
+        f"<div><dt>{e(outside_label(f.field))}: {e(f.value)}</dt>"
+        f"<dd><b>{e(OUTSIDE_MARK)} {e(f.chip)}</b>. As of {e(f.as_of)}. "
+        f"{'Filled a blank.' if f.used else 'Not used.'} “{e(f.quote)}”"
+        + (f" Arithmetic: {e(f.note)}." if f.note else "")
+        + (f' <a href="{e(f.source_url)}" rel="noopener noreferrer" target="_blank">Source</a>' if safe_url(f.source_url) else "")
+        + "</dd></div>"
+        for f in figs
+    )
+    return f'<h4>Outside figures</h4><dl class="quotes">{items}</dl>'
+
+
+def _outside_chips(r: ScoreResult) -> str:
+    return "".join(f'<span class="status" title="Found outside the listing">{e(OUTSIDE_MARK)} {e(outside_label(f.target))}: {e(f.chip)}</span>'
+                   for f in r.listing.outside_used.values())
+
+
 def _meta(r: ScoreResult) -> str:
     l = r.listing
     bits = []
@@ -386,7 +409,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
   <details>
     <summary>
       <span class="rank">{rank}</span>
-      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{_badges(l, today, cfg)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
+      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{_outside_chips(r)}{_badges(l, today, cfg)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
       <span class="score"><b>{_big(r):.1f}</b>{score_note}<small class="badge {_verdict_class(vd.label)}">{e(vd.label)}</small></span>
       <span class="fig"><span>Multiple</span><b>{ratio(m.multiple, '×')}</b></span>
       <span class="fig"><span>Price to revenue</span><b>{ratio(m.price_to_revenue)}</b></span>
@@ -396,7 +419,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     <div class="body">
       {glance_html}
       <section><h4>Why this score</h4>{'<h4 class="sub">On paper</h4>' if r.factors else ''}{_parts(r)}{factors_html}{research_html}</section>
-      <section>{_note(l)}{_stress(r, cfg)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}
+      <section>{_note(l)}{_stress(r, cfg)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}{_outside(r)}
         <p class="links">{''.join(links)}</p></section>
     </div>
   </details>
