@@ -64,7 +64,7 @@ def test_at_a_glance_has_no_raw_names():
 def test_listing_page_flags_have_no_raw_names():
     out, _, r = page(results_with(), "J")  # J has no SDE and a bad seller financing figure
     box = out.split('aria-labelledby="rf"')[1].split("</section>")[0]
-    assert "Cash flow for debt: missing SDE" in box
+    assert "Cash flow for debt: missing cash flow (SDE)" in box
     assert not RAW_NAME.search(box)
 
 
