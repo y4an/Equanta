@@ -207,11 +207,14 @@ def _questions(r: ScoreResult) -> str:
 
 def _sba(r: ScoreResult, cfg: Config) -> str:
     # display only: plain checks against SBA 7(a) rules, never scored
-    marks = {"ok": icon("check"), "check": icon("alert"), "info": ""}
-    lis = "".join(f'<li>{marks[n.kind]}<span>{e(n.text)}</span></li>' for n in sba_notes(r, cfg))
-    return (f'<section class="card" aria-labelledby="sba"><h2 id="sba">SBA 7(a) notes</h2>'
+    marks = {"ok": ("notes__item--ok", icon("check")), "check": ("notes__item--check", icon("alert")),
+             "info": ("notes__item--info", "")}
+    # one mark column for every item, so the text lines up; an info note gets a plain dot from the CSS
+    lis = "".join(f'<li class="notes__item {marks[n.kind][0]}"><span class="notes__mark">{marks[n.kind][1]}</span>'
+                  f'<span>{e(n.text)}</span></li>' for n in sba_notes(r, cfg))
+    return (f'<section class="card mt-24" aria-labelledby="sba"><h2 id="sba">SBA 7(a) notes</h2>'
             f'<p class="small muted">If you finance this with an SBA 7(a) loan. Display only; it never changes a score.</p>'
-            f'<ul class="small">{lis}</ul><p class="small muted">{e(sba_footer(cfg))}</p></section>')
+            f'<ul class="notes small">{lis}</ul><p class="small muted">{e(sba_footer(cfg))}</p></section>')
 
 
 # --- accordions -------------------------------------------------------------------------
@@ -492,7 +495,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
     numbers: dict[str, int] = {}  # source links, numbered in the order they first appear
     status = status_label(r)
     row = ([f'<span class="chip chip--src">{e(status)}</span>'] if status and l.status != "new" else [])
-    row += [badge_chip(b) for b in recent_badges(r, today, cfg)]
+    row += [badge_chip(b, cfg) for b in recent_badges(r, today, cfg)]
     chips_row = f'<div class="chips-row fade">{"".join(row)}</div>' if row else ""
     verdict_html = _verdict(r, cfg, numbers)
     glance_html = _glance(r, cfg, numbers)
