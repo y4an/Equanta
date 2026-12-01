@@ -104,7 +104,7 @@ _SYMBOL = r"[€£¥₹₩₽₺₪₫₱฿₦$]"
 _CODE_ALONE = r"(?<![A-Za-z])(?:" + _CODES + r")"
 # scale and unit words Equanta does not read, in any case, glued to anything but another letter
 _WORDS = (r"(?i:thousands?|millions?|billions?|trillions?|mn|mm|bn|bln|mln|mio|mrd|mdr|mld|tn|tsd|tys|mnkr|mdkr|"
-          r"ths|thsd|cror\w*|"
+          r"ths|thsd|cror\w*|tusind\w*|t\.?kr|hundreds?|"
           r"tkr|mkr|mill(?=\.)|bio(?=\.)|mil|mila|mille|milliers|miles(?= de\b)|tausend|tusen|duizend|tuhat\w*|"
           r"tysi\w*|tisíc\w*|milion\w*|miljo\w*|milh\w*|mill[oó]n\w*|million\w*|milliard\w*|miliard\w*|"
           r"miljard\w*|milyon\w*|milyar\w*|miliar\w*|milli[oó]\w*|milliárd\w*|crores?|cr|lakhs?|lacs?|thou|ezer|"
@@ -145,7 +145,11 @@ MULTIPLIER = re.compile(r"(?:(?<!" + _LETTER + r")[xX×*]|(?i:\btimes)) ?1(?:[,.
 NEXT_LATIN = re.compile(r"(?P<gap> ?)(?P<sym>['\"’‘`´/~\\|^*]*) ?(?P<word>[A-Za-z]+)\.?(?!" + _LETTER + ")")
 # short words that may follow an amount; any other word of 1-5 letters could be a scale ("mill", "ths")
 NEXT_OK = frozenset("in of for to from and vs the a at on up was per net total is or by with over as than but "
-                    "sales gross ebit pa year years yr fy ytd down rose grew fell while after".split())
+                    "sales gross ebit pa year years yr fy ytd down rose grew fell while after last this so now "
+                    "today since until under via mid loss cash deal plus ex excl only each opex capex ltm ttm "
+                    "yoy".split())
+# a period or comparison right after the amount: "H1", "Q3", "y/y"
+NEXT_PERIOD = re.compile(r" ?(?:[HQhq][1-4]|[yY]/[yY])(?![\w/])")
 # what each marker can mean (a marker such as "kr" or "Rs" is shared by several currencies)
 _RUPEE, _DIRHAM, _RIYAL, _FRANC, _KRONA = ("INR PKR LKR NPR", "AED MAD", "SAR QAR OMR YER", "CHF XAF XOF",
                                           "SEK NOK DKK ISK")
@@ -439,7 +443,7 @@ def _strict_core(field: str, value: str, quote: str, note: str, code: str) -> No
     # a short Latin word ("mill", "ths", "Lk"), or any word behind a quote mark, slash or tilde, must be
     # an ordinary word on NEXT_OK or this currency's name
     m = NEXT_LATIN.match(rest)
-    if m and (m.group("gap") or m.group("sym")):
+    if m and (m.group("gap") or m.group("sym")) and not NEXT_PERIOD.match(rest):
         w = m.group("word")
         if (m.group("sym") or len(w) <= 5) and w.lower() not in NEXT_OK and not own_currency(w):
             raise PortfolioError(f"{field}: the amount \"{amount}\" is followed by \"{m.group(0).strip()}\", which "

@@ -1210,3 +1210,44 @@ def test_an_upload_that_a_new_currency_makes_ambiguous_names_the_figure_and_says
     assert f"Listing #{lid}: outside figure 1 (its {label('revenue')} figure)" in text
     assert "Save it again with a fresh quote, or remove it, then upload" in text
     assert "¥500M" not in text  # never repeats the document
+
+
+# --- before merge: Danish thousands, hundred, and more ordinary words after the amount ---
+
+@pytest.mark.parametrize("code,value,quote", [
+    ("DKK", "12", "Omsætning 12 tusind DKK"), ("DKK", "12,500", "DKK 12,500 tusinde"),
+    ("DKK", "12,500", "Nettoomsætning t.kr. 12,500 DKK"), ("EUR", "12", "€12 hundred"), ("EUR", "12", "€12 hundreds"),
+    ("DKK", "12,500", "Nettoomsætning tkr 12,500 DKK"),
+])
+def test_danish_thousands_and_hundred_are_refused(code, value, quote):
+    from equanta.outside import _strict_amount
+    with pytest.raises(PortfolioError, match="never guesses a conversion"):
+        _strict_amount("revenue", value, quote, "", code)
+    a = wide()
+    lid = add(a)
+    refused(a, lid, cur(code, value, quote), "never guesses a conversion")
+
+
+@pytest.mark.parametrize("quote", [
+    "€12M last year", "€12M LTM", "€12M in H1", "€12M opex", "€12M H1", "€12M Q3 2024", "€12M y/y", "€12M ttm",
+    "€12M this year", "€12M since 2020", "€12M excl. VAT", "€12M plus fees", "€12M via resellers", "€12M capex",
+    "€12M yoy", "€12M ex VAT", "€12M only", "€12M cash", "€12M loss",
+])
+def test_more_ordinary_words_and_periods_after_the_amount_still_convert(quote):
+    a = wide()
+    lid = add(a)
+    saved(a, lid, cur("EUR", "12M", quote))
+    assert one(a).listing.revenue == pytest.approx(12e6 * 1.0824)
+
+
+@pytest.mark.parametrize("quote", ["€12 H5", "€12 Q9", "€12 /Q1", "€12 y/k"])
+def test_a_period_lookalike_is_not_a_free_pass(quote):
+    from equanta.outside import _strict_amount
+    with pytest.raises(PortfolioError, match="never guesses a conversion"):
+        _strict_amount("revenue", "12", quote, "", "EUR")
+
+
+def test_no_word_on_the_after_amount_list_is_a_scale_word():
+    import re
+    from equanta.outside import _L1, _SCALE, _WORDS, NEXT_OK
+    assert [w for w in sorted(NEXT_OK) if re.fullmatch(_WORDS, w) or re.fullmatch(_L1, w) or re.fullmatch(_SCALE, w)] == []
