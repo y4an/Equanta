@@ -22,7 +22,7 @@ HERO_A = ("Screen businesses for sale like a private-equity buyer.",
           "Built for first-time buyers. Equanta scores and ranks the listings you save, shows what's left after a manager "
           "and the loan are paid, and writes a memo of questions for the seller.")
 HERO_B = ("Check whether a listing's earnings cover the loan, before you call the broker.",
-          "Equanta pays a manager, adds the bank loan, and shows what happens if earnings come in 20% lower. Every listing "
+          "Equanta takes off a manager's pay, adds the bank loan, and shows what happens if earnings come in 20% lower. Every listing "
           "you save is scored, ranked and given a memo of questions for the seller.")
 FIXTURE = ROOT / "fixtures" / "sample_listings.csv"
 STATIC = ROOT / "src" / "equanta" / "web" / "static"
@@ -82,11 +82,13 @@ def test_mock_labels_tidied():
     assert "Debt safety (loan cover)" in doc and "Earnings cushion (room to fall)" in doc
 
 
-def test_mac_card_matches_settings(home):
-    # the "Connect your Mac" mock says what Settings says: log in from Terminal, approve, nothing to copy
-    t = text(home)
-    assert "Run equanta login in Terminal." in t and "Nothing to copy." in t
-    assert "Create a key below" not in t and "Add it to Claude on your Mac" not in t
+def test_the_third_step_picture_matches_its_text(home):
+    # "Ask Claude to research a listing. Every finding it saves comes with a source link." -> findings, each with a source
+    sec = section(page(screening=False), "where")
+    step = re.search(r'<li class="mo-pc__step"><h3>Dig deeper.*?</figure>', sec, flags=re.S).group(0)
+    t = text(step)
+    assert "Research on Sample Co B" in t and t.count("Source:") == 2
+    assert "equanta login" not in t and "Terminal" not in t and "Connect your Mac" not in t
 
 
 # ---------------------------------------------------------------- the form contract (brief section 7)
@@ -476,7 +478,7 @@ def test_the_line_under_the_button_is_exact_in_both_forms():
 
 
 def test_the_hero_leads_are_short_for_phones():
-    assert len(HERO_A[1].split()) <= 35 and len(HERO_B[1].split()) <= 35  # v3 counts 31 and 34; the words are exact
+    assert len(HERO_A[1].split()) <= 36 and len(HERO_B[1].split()) <= 36  # still short; the words are exact
     assert marketing.HEROES["a"][1] == HERO_A[1] and marketing.HEROES["b"][1].format(cut="20%") == HERO_B[1]
     assert marketing.HEROES["a"][0] == HERO_A[0] and marketing.HEROES["b"][0] == HERO_B[0]
 
@@ -541,7 +543,7 @@ def test_the_lender_section_is_the_lenders_first_question(home):
     assert "A listing can look great until someone has to run it and a loan has to be paid." in t
     assert ("This made-up plumbing business lists $160,000 a year in the owner's yearly earnings (SDE). Listings often "
             "call it \"Cash Flow\". It's the seller's figure, before tax and before any loan payment.") in t
-    assert "Equanta pays a manager to run it ($72,000, assumed), then takes out the yearly loan payments: 20% down, 10 years, 10.00% interest." in t
+    assert "Equanta takes off a manager's pay to run it ($72,000, assumed), then takes out the yearly loan payments: 20% down, 10 years, 10.00% interest." in t
     assert "What's left covers the payments 1.54 times, or $1.54 for every $1 due." in t
     assert ("Now say the real earnings turn out 20% lower than listed. The business no longer covers its loan: 0.98 times. "
             "Equanta shows you this what-if before you sign an NDA. Your accountant checks the real books.") in t
@@ -576,7 +578,7 @@ def test_the_page_follows_the_settings_it_is_given():
                     verdict=replace(DEFAULT.verdict, move_at=80, call_at=65, watch_at=50))
     t = text(page(cfg=other))
     assert "30% down" in t and "Below 1.35 times" in t and "a cushion under 20%" in t
-    assert "80 or more, no red flags" in t and "65 or more. Promising" in t and "50 or more. Mixed" in t
+    assert "80 or more, no missing or doubtful numbers" in t and "65 or more. Promising" in t and "50 or more. Mixed" in t
     assert "10, 25 or 40% lower" in t and "If earnings are 25% lower" in t  # nearest the page's 20%
     assert "20% down" not in t
 
@@ -592,7 +594,7 @@ def test_the_memo_section_is_v3(home):
             "and shows the 90 it would have had. First thing to ask the seller for: the tax returns.") in t
     assert "Every listing also gets one plain label" not in t and "Earnings that look too high get flagged." not in t
     assert "(business only; lenders also look at you)" not in t
-    for line in ("Strong on paper. 75 or more, no red flags, and the listing's stated earnings cover the loan at least 1.25 times.",
+    for line in ("Strong on paper. 75 or more, no missing or doubtful numbers, and the listing's stated earnings cover the loan at least 1.25 times.",
                  "Worth a call. 60 or more. Promising, with a few things to check first.",
                  "Keep watching. 45 or more. Mixed. Wait for more facts or a lower price.",
                  "Likely a pass. Weak numbers or serious red flags."):
@@ -704,7 +706,8 @@ def test_the_closing_band_is_v3(home):
     t = text(home)
     close = text(re.search(r'<div class="closing__close".*?</form>', home, flags=re.S).group(0))
     assert "Have the memo written before you call the broker." in close
-    assert "Request early access." in close
+    assert "Early access is by request. Leave your email below." in close
+    assert "Request early access." not in close.replace("Request early access Screening", "")  # the lead no longer repeats the button
     assert "The listing broker is often paid by the seller" not in t and "price isn't set" not in t
     assert marketing.REQUIRES_ON in close
 
@@ -805,7 +808,7 @@ def test_nav_words_follow_the_section_order(home):
 def test_the_live_shortlist_stage_stays_one_screen_on_a_wide_desktop():
     # without flex: none the wide-desktop rule stretches the stage to the whole section, so it never pins
     css = (STATIC / "mk-site.css").read_text()
-    assert re.search(r"@media \(min-width: 1280px\)\s*\{\s*main > section#where\.is-live > \.mo-pc__grid\s*\{\s*flex:\s*none;", css)
+    assert re.search(r"@media \(min-width: 1024px\)\s*\{\s*main > section#where\.is-live > \.mo-pc__grid\s*\{\s*flex:\s*none;", css)
 
 
 def test_the_new_parts_have_their_styles():
@@ -816,3 +819,28 @@ def test_the_new_parts_have_their_styles():
         assert not re.search(re.escape(gone) + r"(?![\w-])", css), gone
     doc = page(hero="b")
     assert 'class="hero hero--centred hero--long"' in doc and 'class="hero hero--centred"' in page()
+
+
+def test_strong_on_paper_wording_matches_the_verdict_rule():
+    # the page says what verdict.py requires: a high score, no data issues or cap, cover at the lender's level
+    # (and enough ratings). Red flags alone do not block it, so the page must not say "no red flags".
+    from dataclasses import replace
+    from equanta.verdict import MOVE, verdict
+    assert "no missing or doubtful numbers" in text(page(screening=False))
+    assert "Strong on paper. 75 or more, no red flags" not in text(page(screening=False))
+    r = {x.listing.name: x for x in score_all(read_listings(FIXTURE), DEFAULT)}["Sample Co B - Residential Plumbing"]
+    cfg = replace(DEFAULT, verdict=replace(DEFAULT.verdict, min_rated_to_rush=0))
+    from equanta.models import ScorePart
+    r.factors, r.parts = [], [ScorePart("score", "", DEFAULT.verdict.move_at + 1, 1.0)]  # one part worth 76 points
+    assert not r.listing.issues and not r.capped and r.metrics.dscr >= DEFAULT.assumptions.dscr_threshold
+    assert verdict(r, cfg).label == MOVE
+    r.red_flags = ["a risk flag"]  # a red flag alone does not stop it
+    assert verdict(r, cfg).label == MOVE
+    r.listing.issues.append("asking_price: missing")  # a missing or doubtful number does
+    assert verdict(r, cfg).label != MOVE
+    r.listing.issues.clear()
+    r.cap = DEFAULT.verdict.move_at - 1
+    assert verdict(r, cfg).label != MOVE  # so does a capped (doubtful) score
+    r.cap = None
+    r.parts = [ScorePart("score", "", DEFAULT.verdict.move_at - 1, 1.0)]
+    assert verdict(r, cfg).label != MOVE

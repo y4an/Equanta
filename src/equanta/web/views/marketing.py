@@ -38,7 +38,7 @@ HEROES = {
           "Built for first-time buyers. Equanta scores and ranks the listings you save, shows what's left after a "
           "manager and the loan are paid, and writes a memo of questions for the seller."),
     "b": ("Check whether a listing's earnings cover the loan, before you call the broker.",
-          "Equanta pays a manager, adds the bank loan, and shows what happens if earnings come in {cut} lower. Every "
+          "Equanta takes off a manager's pay, adds the bank loan, and shows what happens if earnings come in {cut} lower. Every "
           "listing you save is scored, ranked and given a memo of questions for the seller."),  # {cut}: the what-if cut
 }
 
@@ -323,7 +323,7 @@ def _lender(f: Figures) -> str:
         <p class="lender__lead">A listing can look great until someone has to run it and a loan has to be paid.</p>
         <ol class="lender__steps">
           <li>This made-up plumbing business lists {f.sde} a year in the owner's yearly earnings (SDE). Listings often call it "Cash Flow". It's the seller's figure, before tax and before any loan payment.</li>
-          <li>Equanta pays a manager to run it ({f.manager}, assumed), then takes out the yearly loan payments: {f.down} down, {f.term} years, {f.rate} interest.</li>
+          <li>Equanta takes off a manager's pay to run it ({f.manager}, assumed), then takes out the yearly loan payments: {f.down} down, {f.term} years, {f.rate} interest.</li>
           <li>What's left covers the payments {f.dscr} times, or {f.dscr_dollars} for every $1 due.</li>
           <li>Now say the real earnings turn out {f.cut} lower than listed. The business no longer covers its loan: {f.cut_dscr} times. Equanta shows you this what-if before you sign an NDA. Your accountant checks the real books.</li>
           <li>If the seller finances part of the price, Equanta counts that note too, and shows the bank's cover on its own while the note is on standby.</li>
@@ -378,7 +378,7 @@ def _break_even(f: Figures) -> str:
 def _verdicts(f: Figures) -> str:
     strong, call, watch = f.labels
     labels = (
-        ("Strong on paper.", f"{strong} or more, no red flags, and the listing's stated earnings cover the loan at least {f.threshold} times.", ""),
+        ("Strong on paper.", f"{strong} or more, no missing or doubtful numbers, and the listing's stated earnings cover the loan at least {f.threshold} times.", ""),
         ("Worth a call.", f"{call} or more. Promising, with a few things to check first.", " vlabel--call"),
         ("Keep watching.", f"{watch} or more. Mixed. Wait for more facts or a lower price.", ""),
         ("Likely a pass.", "Weak numbers or serious red flags.", ""),
@@ -556,12 +556,16 @@ def _diagram() -> str:
 </div>"""
 
 
-def _mac_card() -> str:
-    return """<div class="app-frame app-frame--card" data-ui role="img" aria-label="Equanta settings: Connect your Mac in three steps">
+def _research_card() -> str:
+    # what "Ask Claude to research a listing" leaves on the listing's page: findings, each with its source
+    return """<div class="app-frame app-frame--card" data-ui role="img" aria-label="Equanta listing page: research findings, each with its source link">
   """ + _bar() + """
   <div class="ui-card">
-    <p class="ui-card__h">Connect your Mac</p>
-    <ol class="ui-steps"><li><span>Run <code>equanta login</code> in Terminal.</span></li><li>Approve it on the page that opens. Nothing to copy.</li><li>Ask Claude to research a saved listing. The findings appear on its page.</li></ol>
+    <p class="ui-card__h">Research on Sample Co B</p>
+    <ul class="ui-finds">
+      <li><span>The business holds a current trade licence.</span><small>Source: a made-up licence register</small></li>
+      <li><span>Other plumbing firms serve the same suburb.</span><small>Source: a made-up business directory</small></li>
+    </ul>
   </div>
 </div>"""
 
@@ -595,7 +599,7 @@ def _where(screening: bool = True) -> str:
          _diagram()),
         ("Dig deeper when one looks good.",
          "Ask Claude to research a listing. Every finding it saves comes with a source link.",
-         _mac_card()),
+         _research_card()),
     )
     items = "".join(
         f'<li class="mo-pc__step"><h3>{h}</h3><p>{p}</p>'
@@ -722,7 +726,7 @@ def _close(*, csrf: str, state: str, error: str, screening: bool) -> str:
     return f"""<div class="closing__close" id="access">
       <div class="closing__head">
         <h2 id="access-h">Have the memo written before you call the broker.</h2>
-        <p class="t-lead">Request early access.</p>
+        <p class="t-lead">Early access is by request. Leave your email below.</p>
       </div>
       {_form(key="close", csrf=csrf, state=state, error=error, line=_requires(screening))}
     </div>"""

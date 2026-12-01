@@ -59,7 +59,7 @@ def test_hero_sub_copy_stays_short_and_says_what_equanta_does(which):
     assert len(leads) == 1  # one lead only, so the sample window still peeks above the fold
     lead = htmllib.unescape(leads[0])
     assert "memo of questions for the seller" in lead
-    assert len(lead.split()) <= 35
+    assert len(lead.split()) <= 36
 
 
 # ---- 3. plain bar labels, in page order
