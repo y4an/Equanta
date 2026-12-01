@@ -1,4 +1,4 @@
-"""Read a listing page's text into the 8 fields, each with its quote.
+"""Read a listing page's text into the listing fields, each with its quote.
 
 One Claude Haiku call with structured output. The result goes through
 evidence.check_quotes later. This module never saves anything.
@@ -67,6 +67,8 @@ came from as the quote.
 in business, no EBITDA to SDE, no "financing available" to a percentage.
 - Leave a value blank (and its quote blank) if the page does not state it, \
 gives a range, or says "approximately".
+- established_year is the founding year when the page states one ("Established: \
+2012"). Copy the year exactly. Equanta works out the years in business itself.
 - sde is the Cash Flow or SDE figure, not EBITDA.
 - If the page is not a business-for-sale listing, set is_listing to false and \
 leave every field blank.

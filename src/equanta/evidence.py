@@ -15,7 +15,8 @@ import re
 
 from .ingest import _to_number
 
-NUMBER_FIELDS = ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct")
+NUMBER_FIELDS = ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct",
+                 "established_year")
 MAX_QUOTE = 500  # characters; a quote should be the one relevant line
 
 # An amount as written in a listing: $1,100,000  1.1M  $380K  2.4 million  10%  -$5,000  ($5,000)
@@ -25,6 +26,7 @@ AMOUNT = re.compile(
     r"(?P<pct>\s?(?:%|percent\b|pct\b))?(?P<close>\s?\))?",
     re.IGNORECASE | re.ASCII,
 )
+YEAR = re.compile(r"\d{4}", re.ASCII)  # a founding year is written as four plain digits
 LOSS_WORDS = re.compile(r"\b(loss|losses|negative|deficit)\b", re.IGNORECASE)
 
 
@@ -38,6 +40,8 @@ def _pct(text: str) -> float | None:
 
 
 def _read(field: str, text: str) -> float | None:
+    if field == "established_year":
+        return float(text) if YEAR.fullmatch(text.strip()) else None  # ingest flags anything else
     return _pct(text) if field == "seller_financing_pct" else _to_number(text)
 
 
@@ -50,6 +54,12 @@ def _candidates(field: str, quote: str) -> list[float]:
     out = []
     loss = bool(LOSS_WORDS.search(quote))
     for m in AMOUNT.finditer(quote):
+        if field == "established_year":
+            # only a bare four-digit year counts: not money, a percent or a bigger number
+            plain = not (m.group("minus") or m.group("pct") or m.group("open"))
+            if plain and YEAR.fullmatch(m.group("num").strip()):
+                out.append(float(m.group("num").strip()))
+            continue
         if field == "seller_financing_pct":
             if not m.group("pct"):
                 continue  # a percentage must be written as one

@@ -270,6 +270,7 @@ FIELD_NAMES = {
     "name": "Name", "asking_price": "Asking price", "revenue": "Revenue", "sde": "SDE",
     "industry": "Industry", "years_in_business": "Years in business",
     "reason_for_sale": "Reason for sale", "seller_financing_pct": "Seller financing",
+    "established_year": "Established year",
 }
 
 # the calculated numbers' names as the memo shows them (flags start with the raw name)
