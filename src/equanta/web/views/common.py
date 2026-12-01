@@ -159,9 +159,11 @@ def verdict_chip(label: str) -> str:
     return f'<span class="chip chip--{verdict_key(label)}">{e(label)}</span>'
 
 
-def badge_chip(b: Badge) -> str:
+def badge_chip(b: Badge, cfg: Config) -> str:
     if b.kind == "new":
-        return f'<span class="chip chip--new">{e(b.text)}</span>'
+        # not just "New": that is also a status word. Say it means recently added, and for how long.
+        text = f"Added in the last {plural(cfg.recent_days, 'day')}"
+        return f'<span class="chip chip--new">{e(text)}</span>'
     if b.kind in ("down", "up"):
         # one down arrow; the up chip turns it round in CSS
         return f'<span class="chip chip--{b.kind}"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg>{e(b.text)}</span>'

@@ -82,7 +82,7 @@ def _window(results: list[ScoreResult], cfg: Config, today: str) -> str:
         if not bs:
             continue
         gone = " is-gone" if r.listing.gone else ""
-        chips = "".join(badge_chip(b) for b in bs)
+        chips = "".join(badge_chip(b, cfg) for b in bs)
         if not r.listing.gone:
             chips += verdict_chip(verdict(r, cfg).label)
         score = score_text(headline(r), r.capped or r.full_capped)

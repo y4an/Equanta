@@ -342,6 +342,7 @@ mark { background: var(--blue-l); color: var(--ink); box-shadow: inset 0 -2px 0 
 .statement { padding-block: var(--s10); }
 .statement h2 { font-size: clamp(3.25rem, 11.5vw, 10.5rem); letter-spacing: -.06em; line-height: .92; font-weight: 500; }
 .statement h2 .lw { display: inline-block; white-space: nowrap; }
+@media (max-width: 639px) { .statement h2 .lw { white-space: normal; overflow-wrap: anywhere; } }
 .statement h2 .ch { display: inline-block; will-change: transform; transform: translate(calc(var(--dx, 0) * (1 - var(--p, 1)) * 1em), calc(var(--dy, 0) * (1 - var(--p, 1)) * 1em)) rotate(calc(var(--rt, 0) * (1 - var(--p, 1)) * 1deg)); opacity: calc(.12 + .88 * var(--p, 1)); }
 .statement .hl { color: var(--blue-hi); }
 .statement p { margin-top: var(--s6); max-width: 34em; color: #d4d4d4; }
@@ -444,11 +445,16 @@ textarea.txt { padding: 12px; min-height: 108px; width: 100%; resize: vertical; 
 .empty { padding: 48px 16px; border-bottom: 1px solid var(--g200); }
 .rows__divider { padding: 14px 16px 8px; font-size: .875rem; color: var(--g600); border-bottom: 1px solid var(--g200); background: var(--g50); }
 @media (max-width: 1179px) {
-  .rows__head, .row { grid-template-columns: 40px minmax(150px, 1fr) 110px 110px 112px 122px 80px 74px; column-gap: 10px; }
+  .rows__head, .row { grid-template-columns: 40px minmax(130px, 1fr) 100px 100px 112px 112px 76px 70px; column-gap: 10px; }
   .rows__head .c-pr, .row .c-pr, .rows__head .c-status, .row .c-status { display: none; }
   .row .status-inline { display: inline-flex !important; }
 }
 .status-inline { display: none; }
+/* below 1440 the full table is wider than the page, so Price / sales goes first (as it already does at 1024) */
+@media (min-width: 1180px) and (max-width: 1439px) {
+  .rows__head, .row { grid-template-columns: 40px minmax(160px, 1fr) 88px 112px 112px 112px 112px 80px 70px; column-gap: 10px; }
+  .rows__head .c-pr, .row .c-pr { display: none; }
+}
 @media (max-width: 1023px) {
   .rows__head { display: none; }
   .row { grid-template-columns: 36px 1fr auto; grid-template-areas: "rank main verdict" ". scores scores" ". nums nums"; row-gap: 12px; padding: 20px 16px; border: 1px solid var(--ink); border-radius: var(--r-lg); margin-bottom: 12px; align-items: start; }
@@ -518,6 +524,7 @@ textarea.txt { padding: 12px; min-height: 108px; width: 100%; resize: vertical; 
 @media (max-width: 759px) { .controls { grid-template-columns: 1fr; } }
 .savednote { font-size: .875rem; color: var(--g600); min-height: 1.4em; }
 .cols { display: grid; grid-template-columns: 7fr 5fr; gap: 48px; align-items: start; }
+.cols > *, .glance > *, .short > *, .setcards > * { min-width: 0; }
 @media (max-width: 1023px) { .cols { grid-template-columns: 1fr; gap: 32px; } }
 .glance { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
 @media (max-width: 1279px) { .glance { grid-template-columns: 1fr; } }
@@ -578,6 +585,15 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .sc tr:nth-child(2) .key { background: var(--blue-d); } .sc tr:nth-child(3) .key { background: var(--ink); } .sc tr:nth-child(4) .key { background: var(--g500); } .sc tr:nth-child(5) .key { background: var(--blue-hi); } .sc tr:nth-child(6) .key { background: var(--g300); }
 .sc .tot td, .sc .tot th { border-bottom: 0; border-top: 2px solid var(--ink); font-weight: 500; font-size: 1.0625rem; color: var(--ink); }
 .sc th .why, .sc td .why { display: block; text-align: left; font-size: .8125rem; color: var(--g600); max-width: 36ch; }
+.notes { margin-block: 12px; }
+.notes__item { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--g200); }
+.notes__item:last-child { border-bottom: 1px solid var(--g200); }
+.notes__mark { width: 24px; height: 24px; border-radius: var(--r-sm); display: grid; place-items: center; }
+.notes__mark svg { width: 14px; height: 14px; }
+.notes__item--ok .notes__mark { background: var(--blue); color: #fff; }
+.notes__item--check .notes__mark { background: var(--ink); color: #fff; }
+.notes__item--info .notes__mark::before { content: ""; width: 6px; height: 6px; background: var(--g500); }
+.notes__item > span:last-child { overflow-wrap: anywhere; }
 .subh { font-size: 1.0625rem; font-weight: 500; margin-block: 24px 4px; }
 .side { display: grid; gap: 24px; position: sticky; top: calc(var(--nav) + 24px); }
 @media (max-width: 1023px) { .side { position: static; } }
@@ -710,6 +726,7 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .short__empty { border: 1px solid var(--ink); border-radius: var(--r-lg); padding: 24px; }
 .mt-0 { margin-top: 0; } .mt-8 { margin-top: 8px; } .mt-12 { margin-top: 12px; } .mt-16 { margin-top: 16px; } .mt-24 { margin-top: 24px; }
 .rows__note { padding-block: 24px 96px; }
+.csvbar { margin-top: var(--s5); }
 
 /* ---------- Removed (Portfolio) ---------- */
 .removed { padding-block: 0 var(--s9); }

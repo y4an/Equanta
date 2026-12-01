@@ -71,7 +71,7 @@ def _row(rank: int, r: ScoreResult, cfg: Config, today: str) -> str:
     status = status_label(r)
     status_chip = f'<span class="chip chip--src">{e(status)}</span>' if status else ""
     inline = f'<span class="chip chip--src status-inline">{e(status)}</span>' if status else ""
-    chips = "".join(badge_chip(b) for b in badges(l, today, cfg.recent_days))
+    chips = "".join(badge_chip(b, cfg) for b in badges(l, today, cfg.recent_days))
     industry = f"<span>{e(l.industry)}</span>" if l.industry else ""
     full = r.full_total
 
@@ -201,7 +201,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
         listing = f"""<section aria-labelledby="list-h">
   <div class="wrap">
     <h2 class="vh" id="list-h">The ranked list</h2>
-    <p><a class="btn btn--secondary" href="/portfolio.csv">{icon("dl")}Download CSV</a></p>
+    <p class="csvbar"><a class="btn btn--secondary" href="/portfolio.csv">{icon("dl")}Download CSV</a></p>
     {_filters(results, two)}
     <p class="count" aria-live="polite">Showing {n} of {n}</p>
     <div class="rows__head" aria-hidden="true"><span>#</span><span>Business</span><span class="c-status">Status</span><span>Full picture</span><span>On paper</span><span>Verdict</span><span class="r">{MULTIPLE_HEAD}</span><span class="r c-pr">{PRICE_SALES_HEAD}</span><span class="r">{LOAN_COVER_HEAD}</span><span class="r">Flags</span></div>
