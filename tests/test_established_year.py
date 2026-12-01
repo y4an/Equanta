@@ -49,9 +49,17 @@ def test_stated_years_always_win():
     assert l.years_in_business == 9 and not l.years_derived and l.issues == []
 
 
-def test_invalid_years_fall_back_to_the_year():
-    l = parse(years_in_business="lots", established_year="2012")
-    assert l.years_in_business == 14 and l.years_derived and l.issues == []
+@pytest.mark.parametrize("stated,why", [("lots", "not a number"), ("-3", "cannot be negative")])
+def test_invalid_years_fall_back_to_the_year_but_stay_flagged(stated, why):
+    l = parse(years_in_business=stated, established_year="2012")
+    assert l.years_in_business == 14 and l.years_derived
+    assert issues(l) == {("years_in_business", f"{why}; used established year 2012")}
+    assert l.issues[0].raw == stated  # what the listing said is not lost
+    assert completeness(l) == (7, 8)  # conservative: years still count as not complete
+
+
+def test_only_the_missing_flag_is_dropped_when_the_year_fills_in():
+    assert parse(established_year="2012").issues == []
 
 
 def test_founded_this_year_is_zero_years():
@@ -73,9 +81,12 @@ def test_blank_year_keeps_the_old_missing_flag():
 @pytest.mark.parametrize("text,message", [
     ("1799", "must be 1800 or later"),
     ("2027", "is in the future"),
-    ("abc", "not a whole year"),
-    ("2012.5", "not a whole year"),
-    ("-2012", "not a whole year"),
+    ("abc", "not a 4-digit year"),
+    ("2012.5", "not a 4-digit year"),
+    ("-2012", "not a 4-digit year"),
+    ("02012", "not a 4-digit year"),
+    ("212", "not a 4-digit year"),
+    ("٢٠١٢", "not a 4-digit year"),
 ])
 def test_bad_year_is_flagged_and_not_used(text, message):
     l = parse(established_year=text)
@@ -229,6 +240,8 @@ def test_year_found_in_quote(quote):
 
 
 @pytest.mark.parametrize("value,quote", [
+    ("2012", "Model X2012 van included"),
+    ("2012", "Established 02012"),
     ("2012", "Established 2013"),
     ("2012", "Serving the area for 14 years"),
     ("2012", "Cash flow $2,012 a month"),
@@ -240,8 +253,15 @@ def test_year_not_in_quote_is_refused(value, quote):
     assert len(problems) == 1 and "established_year" in problems[0]
 
 
+def test_known_limit_year_in_a_clause_about_money_is_accepted():
+    # documented in evidence.py: the quote is shown in the memo so a person can check it
+    quote = "Revenue in 2012: $400k"
+    assert check_quotes({"established_year": "2012"}, {"established_year": quote}) == []
+
+
 def test_text_that_is_not_a_year_is_left_to_ingest():
     assert check_quotes({"established_year": "about 2012"}, {"established_year": "Established 2012"}) == []
+    assert check_quotes({"established_year": "02012"}, {"established_year": "Established 02012"}) == []
 
 
 # --- actions / connector / reader --------------------------------------------------
@@ -343,3 +363,17 @@ def test_page_meta_uses_derived_years():
 def test_flag_text_reads_plainly():
     from equanta.web.views.home import friendly
     assert friendly("established_year is in the future") == "established year is in the future"
+
+
+def test_listing_page_count_leaves_out_the_optional_year():
+    from equanta.web.views import listing as view
+    html = view._numbers(scored(years_in_business="9", established_year="2999"))
+    assert "8 fields</span>" in html  # the optional year is not a counted flag
+    assert "flagged" not in html.split("</summary>")[0]
+    assert "Not used." in html
+
+
+def test_listing_page_count_still_counts_real_flags():
+    from equanta.web.views import listing as view
+    html = view._numbers(scored(years_in_business="lots", established_year="2012"))
+    assert "8 fields, 1 flagged" in html

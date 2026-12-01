@@ -156,7 +156,7 @@ The `anthropic` package is only needed once `ANTHROPIC_API_KEY` is set. Adding t
 | years_in_business | yes | |
 | reason_for_sale | yes | |
 | seller_financing_pct | no | `10%`, `10` or `0.10` all mean 10% of asking price; blank means none |
-| established_year | no | the founding year the listing states, e.g. `2012` ("Established: 2012"). When `years_in_business` is blank or invalid, Equanta works out years in business as this year minus the founding year, and the memo says so. A stated `years_in_business` always wins. A year before `min_established_year` in `[sanity]` (default 1800) or in the future is flagged and not used. Copy the year exactly as written; Equanta does the maths. It is not a ninth scored field |
+| established_year | no | the founding year the listing states, e.g. `2012` ("Established: 2012"). When `years_in_business` is blank or invalid, Equanta works out years in business as this year minus the founding year, and the memo says so. A stated `years_in_business` always wins; an unreadable one is still flagged (and not counted complete) even though the year is used. The year must be exactly four digits. A year before `min_established_year` in `[sanity]` (default 1800) or in the future is flagged and not used. Copy the year exactly as written; Equanta does the maths. It is not a ninth scored field |
 
 Missing or invalid values are flagged, never silently dropped. Rows with data issues are still scored and get memos, but they rank below clean rows and are marked ⚠.
 

@@ -2,6 +2,7 @@
 
 import csv
 import datetime
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -95,15 +96,24 @@ def _parse_pct(listing: Listing, raw: str) -> None:
     listing.seller_financing_pct = value
 
 
+YEAR = re.compile(r"[0-9]{4}")  # a founding year is exactly four ASCII digits
+
+
+def read_year(text: str) -> int | None:
+    """The one reading of a founding year, shared with the quote check."""
+    text = text.strip()
+    return int(text) if YEAR.fullmatch(text) else None
+
+
 def _parse_year(listing: Listing, raw: str, sanity: "Sanity", this_year: int) -> None:
     # Optional founding year, a whole year between the config limit and this year.
     text = raw.strip()
     if not text:
         return
-    if not (text.isascii() and text.isdigit()):
-        listing.issues.append(Issue("established_year", raw, "not a whole year"))
+    year = read_year(text)
+    if year is None:
+        listing.issues.append(Issue("established_year", raw, "not a 4-digit year"))
         return
-    year = int(text)
     if year < sanity.min_established_year:
         listing.issues.append(
             Issue("established_year", raw, f"must be {sanity.min_established_year} or later"))
@@ -140,7 +150,14 @@ def parse_row(
             # a stated years_in_business always wins; otherwise the year gives it
             listing.years_in_business = float(this_year - listing.established_year)
             listing.years_derived = True
-            listing.issues = [i for i in listing.issues if i.field != "years_in_business"]
+            # a missing flag goes; a stated but unreadable value stays flagged (and not complete)
+            year = listing.established_year
+            listing.issues = [
+                Issue(i.field, i.raw, f"{i.message}; used established year {year}")
+                if i.field == "years_in_business" and i.message != "missing" else i
+                for i in listing.issues
+                if not (i.field == "years_in_business" and i.message == "missing")
+            ]
     # list issues in CSV column order
     listing.issues.sort(key=lambda i: FIELDS.index(i.field))
     return listing

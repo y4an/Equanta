@@ -253,7 +253,7 @@ def _quote_rows(r: ScoreResult) -> tuple[str, int]:
         num = ' class="num"' if field in ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct", "established_year") else ""
         issue = issues.get(field)
         if issue:
-            flagged += 1
+            flagged += field != "established_year"  # optional: not one of the 8 counted fields
             what = "Missing" if issue.message == "missing" else "Unreadable"
             shown = f' <span class="muted">"{e(issue.raw)}"</span>' if issue.raw.strip() else ""
             value = f'<span class="chip chip--flag">{what}</span>{shown}'

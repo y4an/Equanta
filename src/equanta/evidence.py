@@ -7,13 +7,16 @@ misread, rounded, converted or invented values.
 
 Known limit: a number can appear in the quote but mean something else
 (for example the other figure in "$1.1M or best offer over 1.2M"). The
-quote is shown in the memo so a person can check it.
+quote is shown in the memo so a person can check it. The same goes for a
+founding year in a clause about something else ("Revenue in 2012: $400k"):
+it is accepted, because refusing it would also refuse "Established 2012,
+revenue $400k".
 """
 
 import math
 import re
 
-from .ingest import _to_number
+from .ingest import YEAR, _to_number, read_year
 
 NUMBER_FIELDS = ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct",
                  "established_year")
@@ -26,7 +29,6 @@ AMOUNT = re.compile(
     r"(?P<pct>\s?(?:%|percent\b|pct\b))?(?P<close>\s?\))?",
     re.IGNORECASE | re.ASCII,
 )
-YEAR = re.compile(r"\d{4}", re.ASCII)  # a founding year is written as four plain digits
 LOSS_WORDS = re.compile(r"\b(loss|losses|negative|deficit)\b", re.IGNORECASE)
 
 
@@ -41,7 +43,8 @@ def _pct(text: str) -> float | None:
 
 def _read(field: str, text: str) -> float | None:
     if field == "established_year":
-        return float(text) if YEAR.fullmatch(text.strip()) else None  # ingest flags anything else
+        year = read_year(text)  # the same reading as ingest; ingest flags anything else
+        return None if year is None else float(year)
     return _pct(text) if field == "seller_financing_pct" else _to_number(text)
 
 
@@ -55,10 +58,13 @@ def _candidates(field: str, quote: str) -> list[float]:
     loss = bool(LOSS_WORDS.search(quote))
     for m in AMOUNT.finditer(quote):
         if field == "established_year":
-            # only a bare four-digit year counts: not money, a percent or a bigger number
+            # only a bare four-digit year counts: not money, a percent, a bigger number,
+            # or one glued to a letter or digit ("X2012")
+            num = m.group("num").strip()
             plain = not (m.group("minus") or m.group("pct") or m.group("open"))
-            if plain and YEAR.fullmatch(m.group("num").strip()):
-                out.append(float(m.group("num").strip()))
+            before = quote[m.end("num") - len(num) - 1] if m.end("num") - len(num) > 0 else ""
+            if plain and YEAR.fullmatch(num) and not before.isalnum():
+                out.append(float(num))
             continue
         if field == "seller_financing_pct":
             if not m.group("pct"):
