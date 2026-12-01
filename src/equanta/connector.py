@@ -252,8 +252,13 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
           dollars. currency is the ISO code ("EUR", "GBP", "AED"); year is the calendar year the figure
           refers to. Copy the amount exactly as the source states it ("33.5M", not a conversion): Equanta
           converts it at the published year-average rate and labels it derived. Never convert it yourself.
-          A marker in the quote (€, £, AED, Dhs) must match the code. Equanta refuses a currency or year
-          it has no rate for, and says which is missing. Leave both out for US dollars.
+          A marker in the quote (€, £, AED, Dhs) must match the code, and a $ amount is never a figure in
+          another currency. year must be as_of's own year, or the year before when as_of is a full date
+          (YYYY-MM-DD) early in the year (a fiscal year end). Quote just the amount, in plain digits with
+          k, M or B ("€33.5M", "1,500,000"): Equanta refuses decimal commas, dots that may be thousands
+          separators ("125.000"), scales such as Mio, Mrd, crore or lakh, and figures given in thousands
+          ("£'000"). Equanta refuses a currency or year it has no rate for, and says which is missing.
+          Leave both out for US dollars.
         - quote: the exact source text the value is in, one line.
         - source_url: an http(s) link. source_title: the source's name, e.g. "Companies House".
         - as_of: the year or date the figure refers to (YYYY or YYYY-MM-DD), not the date you found it.

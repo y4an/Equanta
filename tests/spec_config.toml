@@ -154,6 +154,8 @@ max_total_chars = 40000   # all the text and links in one dossier. ASSUMPTION: a
 url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filing or news link
 
 [fx]                      # test rates only: the worked examples never read the shipped values
+prior_year_until_month = 6   # a year-before figure needs an as_of date in January to June
+
 [fx.rates.EUR]
 quote = "usd_per_unit"
 source = "Test source"

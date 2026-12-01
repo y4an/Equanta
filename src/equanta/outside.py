@@ -67,6 +67,14 @@ SCALE_WORD = re.compile(
 GLUED_SCALE = re.compile(
     r"(?<![A-Za-z])[TMKBtmkb](?:EUR|GBP|CHF|CAD|AUD|NZD|AED|SAR|INR|JPY|CNY|RMB|HKD|SGD|SEK|NOK|DKK|PLN|CZK|HUF"
     r"|MXN|BRL|ZAR|KRW|TRY|RUB|ILS|THB|IDR|MYR|PHP|TWD|NGN|EGP|QAR|KWD|BHD|OMR|USD)\b")
+# a dot followed by exactly three digits is a thousands separator in much of Europe ("125.000 €")
+DOT_THOUSANDS = re.compile(r"(?<=\d)\.(?=\d{3}(?!\d))")
+# the accounts state their amounts in thousands: "£'000", "000s", "(000)", "in thousands", "in Tausend"
+THOUSANDS_HEADER = re.compile(
+    r"['’‘`]000|(?<![\d,.])000s?(?![\d,.])|\bin\s+(?:thousands|tausend|milliers|miles|duizend)\b", re.IGNORECASE)
+# the word (letters of any script) right after an amount
+AFTER_AMOUNT = re.compile(r"\s?([^\W\d_]+)")
+CURRENCY_WORDS = frozenset(("pound", "pounds", "sterling"))
 FORMAT_HELP = ("Write the amount in the source's own digits with k, M or B, e.g. 33.5M or 1,500,000, "
                "and quote the line that shows it. If the source writes it another way, leave the figure out. "
                "Equanta never guesses a conversion.")
@@ -180,15 +188,48 @@ def original_amount(code: str, value: str) -> str:
     return f"{SYMBOLS[code]}{value}" if code in SYMBOLS else f"{code} {value}"
 
 
-def _check_format(field: str, text: str) -> None:
+def _allowed_after(run: str, code: str, fx: FxSettings | None) -> bool:
+    """True if a word right after an amount is a currency word or code (the scales Equanta reads are
+    already part of the amount)."""
+    return (run.lower().replace(" ", "_") in MARKERS or run.lower() in CURRENCY_WORDS
+            or CURRENCY.fullmatch(run) is not None or run == code or bool(fx and run in fx.currencies))
+
+
+def _check_format(field: str, value: str, quote: str, note: str, code: str, fx: FxSettings | None) -> None:
     """Refuse the number formats of other countries that Equanta would misread."""
+    text = " ".join((value, quote, note))
     for m in re.finditer(r"\d[\d.,]*\d|\d", text):
+        shown = text[m.start():m.end() + 3].strip()
         if DECIMAL_COMMA.search(m.group(0)):
-            raise PortfolioError(f"{field}: \"{text[m.start():m.end() + 3].strip()}\" has a comma that is not a "
-                                 f"thousands separator, so Equanta cannot read it safely. {FORMAT_HELP}")
+            raise PortfolioError(f"{field}: \"{shown}\" has a comma that is not a thousands separator, so "
+                                 f"Equanta cannot read it safely. {FORMAT_HELP}")
+        if DOT_THOUSANDS.search(m.group(0)):
+            raise PortfolioError(f"{field}: \"{shown}\" has a dot that may be a thousands separator, not a decimal "
+                                 f"point, so Equanta cannot read it safely. {FORMAT_HELP}")
+    m = THOUSANDS_HEADER.search(text)
+    if m:
+        raise PortfolioError(f"{field}: the source states its amounts in thousands (\"{m.group(0).strip()}\"), so the "
+                             "number in the quote is not the full amount. Leave the figure out unless the source "
+                             "also gives the full amount in plain digits. Equanta never guesses a conversion.")
     m = SCALE_WORD.search(text) or GLUED_SCALE.search(text)
     if m:
         raise PortfolioError(f"{field}: Equanta cannot read the scale in \"{m.group(0).strip()}\". {FORMAT_HELP}")
+    # allow-list: after the amount itself only a scale Equanta reads (already part of the amount) or a
+    # currency word or code may follow; any other word or script could be a scale it cannot read
+    number = to_number(_strip_markers(value))
+    if number is None:
+        return
+    for where in (quote, note):
+        for a in AMOUNT.finditer(where):
+            n = to_number(a.group("num"))
+            if n is None or not _same(abs(n), abs(number)):
+                continue
+            after = AFTER_AMOUNT.match(where, a.end())
+            if after and not _allowed_after(after.group(1), code, fx):
+                raise PortfolioError(
+                    f"{field}: the amount \"{a.group('num').strip()}\" is followed by \"{after.group(1)}\", which Equanta "
+                    f"does not read as a scale or a currency. {FORMAT_HELP} Quote just the amount, "
+                    "e.g. \"Revenue €33.5M\".")
 
 
 def _currency_of(f: dict, field: str, value: str, quote: str, note: str, as_of: str,
@@ -222,17 +263,22 @@ def _currency_of(f: dict, field: str, value: str, quote: str, note: str, as_of: 
             raise PortfolioError(f"{field}: the quote shows \"{m.group(0)}\" but the currency is {code}. A dollar "
                                  f"amount is not a {code} amount. Quote the line that shows the {code} figure, or "
                                  "leave currency and year out if the figure is in US dollars.")
-    _check_format(field, " ".join((value, quote, note)))
+    _check_format(field, value, quote, note, code, cfg.outside.fx)
     if not year:
         raise PortfolioError(f"{field}: a {code} figure needs a year (the calendar year it refers to) so Equanta "
                              "can pick that year's average rate.")
     if not YEAR.fullmatch(year):
         raise PortfolioError(f"{field}: year must be four digits, e.g. 2024.")
     year_n, as_of_year = int(year), int(as_of[:4])
-    if year_n < cfg.sanity.min_established_year or year_n not in (as_of_year, as_of_year - 1):
-        raise PortfolioError(f"{field}: year {year} does not fit as_of {as_of}. The year must be the as_of year "
-                             f"({as_of_year}) or the year before it ({as_of_year - 1}, for a fiscal year that ended "
-                             f"early in {as_of_year}), and not before {cfg.sanity.min_established_year}.")
+    last = cfg.outside.fx.prior_year_until_month if cfg.outside.fx else 0
+    prior_ok = len(as_of) == 10 and int(as_of[5:7]) <= last  # a fiscal year that ended early in as_of's year
+    if year_n < cfg.sanity.min_established_year or year_n not in ((as_of_year, as_of_year - 1) if prior_ok
+                                                                 else (as_of_year,)):
+        which = (f"{as_of_year} or {as_of_year - 1} (a fiscal year that ended early in {as_of_year})" if prior_ok
+                 else f"{as_of_year}, the as_of year. The year before is accepted only when as_of is a full date "
+                      f"(YYYY-MM-DD) in month 1 to {last}")
+        raise PortfolioError(f"{field}: year {year} does not fit as_of {as_of}. The year must be {which}, and "
+                             f"not before {cfg.sanity.min_established_year}.")
     rate = Rate(code, year, cfg.outside.fx)
     if rate.problem:
         raise PortfolioError(f"{field}: {rate.problem}")

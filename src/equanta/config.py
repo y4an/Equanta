@@ -166,6 +166,7 @@ class FxSettings:
     """Exchange rates for figures stated in another currency, by currency code."""
 
     currencies: dict  # code -> FxCurrency
+    prior_year_until_month: int  # as_of may name the year before only from a full date up to this month
 
 
 @dataclass(frozen=True)
@@ -613,7 +614,10 @@ def _fx(data: dict) -> FxSettings:
         if peg is None and not years:
             raise ConfigError(f"fx.rates.{code} needs a peg or at least one year = rate line")
         out[code] = FxCurrency(quote, source.strip(), years, peg)
-    return FxSettings(out)
+    month = t.get("prior_year_until_month")
+    if not (isinstance(month, int) and not isinstance(month, bool) and 1 <= month <= 12):
+        raise ConfigError("fx.prior_year_until_month must be a month number from 1 to 12")
+    return FxSettings(out, month)
 
 
 def _dossier(data: dict) -> DossierLimits:
