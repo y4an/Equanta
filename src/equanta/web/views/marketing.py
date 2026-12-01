@@ -15,7 +15,7 @@ shows its finished state, and nothing waits for a script.
 """
 
 from ...report import DISCLAIMER
-from .common import chrome, e, mailto
+from .common import chrome, e, mailto, with_code
 from .layout import MARK, STATEMENT, account_menu, footer_links, sheet_sign_out, sheet_usage
 from .seo import ICON_LINKS
 
@@ -644,17 +644,18 @@ def notice_page(*, nonce: str, title: str, text: str, links: list[tuple[str, str
     buttons = "".join(
         f'<a class="btn{" btn--primary" if i == 0 else " btn--line"}" href="{href}">{e(label)}</a>'
         for i, (href, label) in enumerate(links))
+    plain = text.replace("`", "")  # the page description has no markup
     main = f"""<main id="top" class="doc">
   <section class="doc__page" aria-labelledby="notice-h">
     <div class="wrap doc__wrap">
       <h1 id="notice-h">{e(heading or title)}</h1>
-      <p class="t-lead">{e(text)}</p>
+      <p class="t-lead">{with_code(text)}</p>
       <p class="doc__actions">{buttons}</p>
     </div>
   </section>
 </main>"""
-    page = document(nonce=nonce, title=f"{title} · Equanta", description=text, og_title=f"{title} · Equanta",
-                    og_description=text, page="notice", main=main, foot=footer())
+    page = document(nonce=nonce, title=f"{title} · Equanta", description=plain, og_title=f"{title} · Equanta",
+                    og_description=plain, page="notice", main=main, foot=footer())
     # the icons, and no search listing for an error page (it has no canonical address of its own)
     page = page.replace('<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">\n', "", 1)  # ICON_LINKS has it
     return page.replace("</head>", f'<meta name="robots" content="noindex">\n{ICON_LINKS}\n</head>', 1)
