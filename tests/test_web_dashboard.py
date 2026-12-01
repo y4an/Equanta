@@ -161,6 +161,12 @@ def test_the_assumptions_caption_says_loan_cover_first():
     assert "seller note 7.00% over 7 yrs counted in loan cover (DSCR)" in caption
 
 
+def test_caption_rewrite_still_matches_the_memo_line():
+    # home._caption rewrites the end of report.assumptions_line; if that line changes, this fails here
+    from equanta.report import assumptions_line
+    assert assumptions_line(DEFAULT).endswith(f", DSCR threshold {DEFAULT.assumptions.dscr_threshold:g}")
+
+
 def test_no_separate_jargon_explainer_line():
     assert "todo__gloss" not in render(build(numbered(2))) and not hasattr(home, "GLOSS")
 
