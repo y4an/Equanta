@@ -125,7 +125,7 @@ def test_bunched_32_rows_carry_the_tables_numbers(b32):
     rows = rows_of(chart_html(b32))
     assert len(rows) == 32
     # the number on a row is the portfolio rank, the same as the table's #
-    assert [int(re.search(r'crow__rank">(\d+)<', r).group(1)) for r in rows] == list(range(1, 33))
+    assert [int(re.search(r'crow__rank"><span class="vh">Number </span>(\d+)<', r).group(1)) for r in rows] == list(range(1, 33))
     assert [int(re.search(r'data-rank="(\d+)"', r).group(1)) for r in rows] == list(range(1, 33))
 
 
@@ -154,8 +154,9 @@ def test_both_scores_are_in_the_page_and_the_toggle_names_the_one_showing(b32):
     assert 'data-mode="full" aria-pressed="true"' in html and 'data-mode="paper" aria-pressed="false"' in html
     assert 'class="seg" role="group" aria-label="Score shown in the chart"' in html
     assert 'data-info="full">' in html and 'data-info="paper" hidden>' in html
-    assert "Full picture score. Same order and numbers as the list below." in html
-    assert "On paper score. Same order and numbers as the list below." in html
+    assert "Full picture score. Same order as the list below." in html
+    assert "Ranked by On paper score. # is the business's number in the list below." in html
+    assert "filter" not in html.lower()  # the chart makes no claim about the list's filters or sort
     # the On paper axis is its own (it is zoomed to the On paper scores)
     lo, hi, _ = axis_of(html, "paper")
     assert lo >= 90 and hi <= 100
@@ -172,12 +173,12 @@ def test_chart_numbers_and_order_match_the_table_for_real_results():
     from test_web_views import fixture_entries
     res = build(fixture_entries(D={"gone": "2026-11-26", "status": "passed"}))
     out = portfolio_view.render(res, [], DEFAULT, TODAY, **KW)
-    chart = out[out.index("<ol class=\"scorechart__list\""): out.index("</ol>")]
+    chart = out[out.index("<ul class=\"scorechart__list\""): out.index("</ul>")]
     table = out[out.index('class="rows rows__list"'):]
     chart_ids = re.findall(r'<li class="crow[^"]*" data-id="(\d+)" data-rank="(\d+)"', chart)
     table_ids = re.findall(r'<a class="row[^"]*" href="/listing/(\d+)" data-id="\d+" data-rank="(\d+)"', table)
     assert chart_ids == table_ids and len(chart_ids) == len(res)
-    shown = re.findall(r'crow__rank">(\d+)<', chart)
+    shown = re.findall(r'crow__rank"><span class="vh">Number </span>(\d+)<', chart)
     assert shown == [rank for _, rank in table_ids]  # the printed number is the table's #
     assert any(r.has_data_issues for r in res)  # data-issue rows come after the clean ones, as below
 
@@ -240,7 +241,7 @@ def test_few_rows_have_no_show_all_button():
 def test_one_listing():
     html = chart_html(scored(numbered(1), [68.0], [90.0]))
     rows = rows_of(html)
-    assert len(rows) == 1 and 'crow__rank">1<' in rows[0]
+    assert len(rows) == 1 and 'crow__rank"><span class="vh">Number </span>1<' in rows[0]
     lo, hi, _ = axis_of(html, "full")
     assert hi - lo >= DEFAULT.chart.min_span and lo < 68 < hi
     assert "data-more" not in html
@@ -262,7 +263,7 @@ def test_without_full_picture_there_is_no_toggle_and_on_paper_shows():
     html = chart_html(res)
     assert 'data-two="no"' in html and 'data-show="paper"' in html
     assert "data-mode=" not in html and "s-full" not in html
-    assert "On paper score. Same order and numbers as the list below." in html and "Full picture score" not in html
+    assert "Ranked by On paper score." in html and "Full picture score" not in html
 
 
 def test_a_business_without_a_full_picture_score_reads_na_in_place():
@@ -317,11 +318,13 @@ def test_chart_has_no_inline_style_or_script(b32):
     assert not re.search(r"\sstyle=", html) and "<script" not in html and " onclick=" not in html
 
 
-def test_chart_is_a_real_ordered_list_of_links(b32):
+def test_chart_is_a_real_list_of_links_with_the_number_spoken(b32):
     html = chart_html(b32)
-    assert re.search(r'<ol class="scorechart__list" id="scorechart-list" aria-label="Businesses by score">', html)
-    ol = html[html.index('<ol class="scorechart__list"'): html.index("</ol>")]
-    assert ol.count("<li ") == 32 and ol.count('<a class="crow__name"') == 32
+    assert re.search(r'<ul class="scorechart__list" id="scorechart-list" aria-label="Businesses by score">', html)
+    ol = html[html.index('<ul class="scorechart__list"'): html.index("</ul>")]
+    assert ol.count('<li class="crow') == 32 and ol.count('<a class="crow__name"') == 32
+    # a plain list (not <ol>), so the spoken position can't differ from the printed number
+    assert "<ol" not in html and ol.count('<span class="vh">Number </span>') == 32
 
 
 def test_long_names_are_clipped_by_css_and_kept_whole_in_the_markup():
@@ -352,8 +355,8 @@ def test_chart_names_are_escaped():
 
 def test_css_lays_the_chart_out_for_phones_and_wide_screens():
     css = (STATIC / "style.css").read_text(encoding="utf-8")
-    assert re.search(r"@media \(min-width: 1100px\) \{\s*\.scorechart \{ --cols:", css)  # one row on wide screens
-    assert '"rank name name" ". track score" ". verdict score"' in css  # two lines on a phone
+    assert re.search(r"@media \(min-width: 900px\) \{\s*\.scorechart \{ --cols:", css)  # one row on wide screens
+    assert '"rank name name" ". track score" ". verdict ."' in css  # two lines on a phone
     assert ".scorechart__axis, .crow { display: grid" in css  # the axis shares the rows' columns
     assert ".no-js .crow__track" in css  # without script the list is plain numbers
 
@@ -388,3 +391,35 @@ def test_missing_chart_section_is_refused():
     del data["chart"]
     with pytest.raises(ConfigError, match="chart"):
         parse_config(data)
+
+
+# --- divider, ink dot, contrast ------------------------------------------------
+
+def test_a_divider_row_starts_the_data_issue_group():
+    res = scored(messy_entries(6, [4, 5]), bunched(6), bunched(6, 80, 90))
+    html = chart_html(res)
+    assert html.count('class="scorechart__divider"') == 1
+    ul = html[html.index('<ul class="scorechart__list"'): html.index("</ul>")]
+    first_dash = ul.index("is-dash")
+    assert ul.index("scorechart__divider") < first_dash
+    assert ul.index("Needs better data: the score may still move.") < first_dash
+    assert ul[:ul.index("scorechart__divider")].count('class="crow') == ul[:first_dash].count('class="crow') - 1
+
+
+def test_no_divider_when_every_row_is_clean():
+    assert "scorechart__divider" not in chart_html(scored(numbered(4), bunched(4), bunched(4, 80, 90)))
+
+
+def test_divider_hides_with_the_first_data_issue_row_past_the_cap():
+    cap = DEFAULT.chart.visible_rows
+    res = scored(messy_entries(cap + 3, [cap + 1]), bunched(cap + 3), bunched(cap + 3, 80, 90))
+    html = chart_html(res)
+    assert '<li class="scorechart__divider" data-extra>' in html
+
+
+def test_css_styles_the_divider_and_has_no_ink_dot_and_a_stronger_track():
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert ".scorechart__divider {" in css and ".crow:first-child .crow__dot" not in css
+    assert re.search(r"\.crow__track::before \{[^}]*rgba\(255, 255, 255, \.5\)", css)
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "scorechart__divider" in js and "insertBefore(div, sorted[firstDirty])" in js

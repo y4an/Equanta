@@ -157,6 +157,13 @@
         li.style.setProperty('--x', v === null ? 0 : (((v - lo) / span) * 100).toFixed(2));
         li.toggleAttribute('data-extra', i >= cap);
       });
+      // the divider goes before the first row that needs better data, and hides with that row
+      const div = $('.scorechart__divider', chart);
+      const firstDirty = sorted.findIndex((li) => dirty(li));
+      if (div && firstDirty >= 0) {
+        clist.insertBefore(div, sorted[firstDirty]);
+        div.toggleAttribute('data-extra', firstDirty >= cap);
+      }
       const first = Math.ceil(lo / step) * step;
       ticks.forEach((t) => {
         t.replaceChildren();

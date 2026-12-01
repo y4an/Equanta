@@ -85,7 +85,7 @@ def _crow(rank: int, r: ScoreResult, cfg: Config, two: bool, extra: bool) -> str
     note = '<span class="vh">Needs better data, so the score may still move.</span>' if dash else ""
     return (f'<li class="{cls}" data-id="{i}" data-rank="{rank}" data-full="{_attr(r.full_total)}" '
             f'data-paper="{_attr(r.total)}" data-dash="{'yes' if dash else 'no'}"{" data-extra" if extra else ""}>'
-            f'<span class="crow__rank">{rank}</span>'
+            f'<span class="crow__rank"><span class="vh">Number </span>{rank}</span>'
             f'<a class="crow__name" href="/listing/{i}" title="{name}">{name}</a>'
             f'<span class="crow__track" aria-hidden="true"><i class="crow__dot"></i></span>'
             f'{scores}<span class="crow__verdict">{e(verdict(r, cfg).label)}</span>{note}</li>')
@@ -97,23 +97,32 @@ def _chart(results: list[ScoreResult], two: bool, cfg: Config) -> str:
     modes = ("full", "paper") if two else ("paper",)
     shown = modes[0]
     pick = {"full": lambda r: r.full_total, "paper": lambda r: r.total}
-    # Same order and numbers as the list below. `results` is already in rank order, which is
+    # Same order as the list below by default. `results` is already in rank order, which is
     # what the Full picture view shows; the On paper view keeps clean rows first, then sorts
     # each group by On paper (app.js does the same when the buttons are used).
     ranked = list(enumerate(results, 1))
     if shown == "paper":
         ranked.sort(key=lambda t: (t[1].has_data_issues, -t[1].total, t[0]))
     more = len(results) > chart.visible_rows
-    rows = "".join(_crow(rank, r, cfg, two, more and place > chart.visible_rows)
-                   for place, (rank, r) in enumerate(ranked, 1))
+    parts, split = [], False
+    for place, (rank, r) in enumerate(ranked, 1):
+        hidden = more and place > chart.visible_rows
+        if r.has_data_issues and not split:  # a divider before the first dashed row, as in the list
+            split = True
+            parts.append(f'<li class="scorechart__divider"{" data-extra" if hidden else ""}>'
+                         "Needs better data: the score may still move.</li>")
+        parts.append(_crow(rank, r, cfg, two, hidden))
+    rows = "".join(parts)
     axes, info = {}, ""
+    mode_words = {"full": "Full picture score. Same order as the list below.",
+                  "paper": "Ranked by On paper score. # is the business's number in the list below."}
     for m in modes:
         values = [v for v in (pick[m](r) for r in results) if v is not None]
         lo, hi, step = axis(values, chart)
         axes[m] = f"{lo} {hi} {step}"
         label = "Full picture" if m == "full" else "On paper"
         info += (f'<div class="scorechart__info" data-info="{m}"{"" if m == shown else " hidden"}>'
-                 f'<p class="scorechart__mode">{label} score. Same order and numbers as the list below.</p>'
+                 f'<p class="scorechart__mode">{mode_words[m]}</p>'
                  f'<p class="scorechart__range">{_range_note(values, lo, hi)}</p></div>')
     seg = (
         '<div class="seg" role="group" aria-label="Score shown in the chart">'
@@ -139,7 +148,7 @@ def _chart(results: list[ScoreResult], two: bool, cfg: Config) -> str:
         <div class="scorechart__infos" aria-live="polite">{info}</div>
       </div>
       <div class="scorechart__axis" aria-hidden="true"><span class="scorechart__ticks" data-ticks></span></div>
-      <ol class="scorechart__list" id="scorechart-list" aria-label="Businesses by score">{rows}</ol>
+      <ul class="scorechart__list" id="scorechart-list" aria-label="Businesses by score">{rows}</ul>
       <div class="scorechart__axis" aria-hidden="true"><span class="scorechart__ticks" data-ticks></span></div>
       <div class="scorechart__foot">{button}{note}</div>
     </div>"""
