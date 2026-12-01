@@ -9,7 +9,7 @@ import datetime
 from ...changes import nice_date
 from ...config import Config
 from ...glance import glance
-from ...models import ScoreResult, friendly, pct_text
+from ...models import ScoreResult, friendly, gloss, pct_text
 from ...report import assumptions_line
 from ...verdict import CALL, MOVE, verdict
 from .common import (badge_chip, count_words, e, fill, flag_count, headline, is_active, listing_id,
@@ -140,11 +140,11 @@ def _todo_items(shortlist: list[ScoreResult], active: list[ScoreResult], cfg: Co
     return items
 
 
-def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config, gloss: str = "") -> str:
+def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config) -> str:
     if items:
         lis = "".join(
             '<li><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg></span><div>'
-            f'<p><b>{e(r.listing.label)}:</b> {e(text)}</p>'
+            f'<p><b>{e(r.listing.label)}:</b> {e(gloss(text))}</p>'
             f'<a class="link link--tap small" href="/listing/{listing_id(r)}">Open {e(_name(r, cfg))}</a>'
             "</div></li>"
             for r, text in items
@@ -157,7 +157,7 @@ def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config, gloss:
     return (
         '<aside class="todo" aria-labelledby="todo-h">'
         f'<div class="todo__head"><h3 id="todo-h">To do</h3><span class="tag">{tag}</span></div>'
-        f"{body}{gloss}{counts}</aside>"
+        f"{body}{counts}</aside>"
     )
 
 
@@ -181,25 +181,13 @@ def _assumptions(cfg: Config) -> str:
   <div class="wrap">
     <div class="section__head"><h2 id="as-h">Assumptions in use. <span class="muted">Every score uses these.</span></h2><a class="link link--tap" href="/settings#assumptions">Review all assumptions</a></div>
     <div class="big4">{big}</div>
-    <p class="small muted assume-line">{e(assumptions_line(cfg))}.</p>
+    <p class="small muted assume-line">{e(gloss(assumptions_line(cfg)))}.</p>
   </div>
 </section>"""
 
 
 
 # --- the page ---------------------------------------------------------------------------------
-
-JARGON = ("SDE", "DSCR")  # terms that need a plain gloss wherever they show
-GLOSS = ("SDE is the owner's yearly take-home from the business. DSCR is how many times that cash covers "
-         "the loan payments; under 1 means it does not.")
-
-
-def _gloss(texts: list[str]) -> str:
-    """One plain line explaining SDE and DSCR, only when the page shows either word."""
-    if not any(j in t for t in texts for j in JARGON):
-        return ""
-    return f'<p class="todo__gloss small muted">{e(GLOSS)}</p>'
-
 
 def _actions(count: int) -> str:
     """The four quick actions. An empty portfolio has nothing to open or download: its one step is the
@@ -256,7 +244,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
     <div class="section__head"><h2 id="short-h">Your shortlist. <span class="muted">Top {size} in ranked order.</span></h2><a class="link link--tap" href="/portfolio">See all {len(results)} ranked</a></div>
     <div class="short">
       <div>{cards}</div>
-      {_todo(items, counts, cfg, _gloss([t for _, t in items]))}
+      {_todo(items, counts, cfg)}
     </div>
   </div>
 </section>"""

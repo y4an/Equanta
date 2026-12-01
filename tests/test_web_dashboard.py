@@ -146,17 +146,21 @@ def test_dashboard_is_not_the_public_page():
 
 # --- plain words, the shell, the security rules -------------------------------
 
-def test_sde_and_dscr_come_with_a_gloss():
+def test_sde_and_dscr_are_plain_words_first():
     res = build([(dict(numbered(1)[0][0], sde=""), {})])  # a missing SDE puts the word in the to-do list
-    out = render(res)
-    assert "SDE" in text(section(out, 'id="todo-h"'))
-    assert home.GLOSS in text(out)
+    todo = text(section(render(res), 'id="todo-h"'))
+    assert "cash flow (SDE)" in todo
+    assert not re.search(r"(?<![\w(])SDE(?![\w)])", todo)  # never bare
 
 
-def test_no_gloss_when_neither_word_shows():
+def test_the_assumptions_caption_says_loan_cover_first():
     out = render(build(numbered(2)))
-    assert "SDE" not in text(section(out, 'id="todo-h"')) and "DSCR" not in text(section(out, 'id="todo-h"'))
-    assert home.GLOSS not in text(out)
+    caption = text(re.search(r'<p class="small muted assume-line">(.*?)</p>', out, re.S).group(1))
+    assert "loan cover (DSCR)" in caption and not re.search(r"(?<![\w(])DSCR(?![\w)])", caption)
+
+
+def test_no_separate_jargon_explainer_line():
+    assert "todo__gloss" not in render(build(numbered(2))) and not hasattr(home, "GLOSS")
 
 
 @pytest.mark.parametrize("n", [0, 3, 32])

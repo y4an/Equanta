@@ -18,7 +18,7 @@ from conftest import DEFAULT
 from equanta import portfolio
 from equanta.changes import badges
 from equanta.ingest import read_listings
-from equanta.models import FIELDS
+from equanta.models import FIELDS, gloss
 from equanta.portfolio import to_listings
 from equanta.report import DISCLAIMER, money
 from equanta.scoring import score_all
@@ -412,8 +412,8 @@ def test_friendly_names_metrics_in_plain_words():
 @pytest.mark.parametrize("change,plain", [
     (dict(revenue=""), "Biz 0: Price to revenue: missing revenue."),
     (dict(revenue="0"), "Biz 0: Price to revenue: revenue is 0 or negative."),
-    (dict(asking_price=""), "Biz 0: Multiple: missing asking price."),
-    (dict(sde=""), "Biz 0: Multiple: missing SDE."),
+    (dict(asking_price=""), "Biz 0: Price ÷ earnings (multiple): missing asking price."),
+    (dict(sde=""), "Biz 0: Price ÷ earnings (multiple): missing cash flow (SDE)."),
 ])
 def test_home_to_do_shows_no_raw_metric_names(change, plain):
     res = build([(dict(numbered(1)[0][0], **change), {})])
@@ -431,7 +431,7 @@ def test_to_do_lists_checks_and_nda_without_deep_dive(results):
     for r in shortlist:
         _, checking = glance(r, DEFAULT)
         if checking:
-            assert e(home.friendly(checking[0].text).rstrip(".")) in todo
+            assert e(gloss(home.friendly(checking[0].text).rstrip("."))) in todo
     nda = next(r for r in results if r.listing.status == "nda")
     assert e(nda.listing.label) in todo and "no deep dive" in todo.lower()
     # a deep dive removes the item
@@ -456,8 +456,9 @@ def test_assumptions_are_real_config_values(results):
     d = datetime.date.fromisoformat(str(lr.prime_checked))
     assert f"{d.day} {d.strftime('%b %Y')}" in t
     # manager salary and the seller note come from the same line the memo uses
+    from equanta.models import gloss
     from equanta.report import assumptions_line
-    assert e(assumptions_line(DEFAULT)) in box
+    assert e(gloss(assumptions_line(DEFAULT))) in box
     assert f"{lr.prime_rate:.2%}" in out  # also in the assumptions strip
 
 
