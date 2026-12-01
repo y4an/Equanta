@@ -43,8 +43,10 @@ def _statistics(nonce: str) -> str:
       """
 
 
-def render(*, nonce: str, contact: str, analytics: str = "") -> str:
+def render(*, nonce: str, contact: str, analytics: str = "", limits: str = "", csrf_lasts: str = "") -> str:
     removal = _removal(contact)
+    csrf_text = f", and it lasts {e(csrf_lasts)}" if csrf_lasts else ""  # from the site's settings, worded by the caller
+    limits_text = f" ({e(limits)})" if limits else ""  # the limits come from the site's settings, worded by the caller
     # with analytics on, the cookie sentences claim only what Equanta's own code does
     cookie_claim = ("The unsubscribe page sets no cookies. This page sets no cookies of its own. "
                     "We set no advertising cookies." if analytics
@@ -62,10 +64,10 @@ def render(*, nonce: str, contact: str, analytics: str = "") -> str:
       <p>Your email address and the time you asked. Nothing else from this form.</p>
       <p>To limit abuse, the server uses your connection's IP address for about an hour. It keeps only a hashed (scrambled) form, in memory, and never writes it to our database. Restarting the server clears it. Our hosting provider may keep its own request logs, which can include IP addresses.</p>
       <h2>Cookies</h2>
-      <p>Most pages on this site that have a form, and its short error pages, set one cookie, called __Host-eq_csrf. It checks that a form was sent from this site. It holds a random value and no personal data, and it lasts 30 days.</p>
+      <p>Most pages on this site that have a form, and its short error pages, set one cookie, called __Host-eq_csrf. It checks that a form was sent from this site. It holds a random value and no personal data{csrf_text}.</p>
       <p>{cookie_claim} On the live site every cookie name starts with __Host-. The private site sets a few more:</p>
       <ul>
-        <li>Signing in sets eq_at and eq_rt, which keep you signed in, and eq_ses, which remembers your "Keep me signed in" choice.</li>
+        <li>Signing in sets eq_at and eq_rt, which keep you signed in, and eq_ses. eq_ses holds your "Keep me signed in" choice and the times you signed in and last visited, signed so they can't be changed. The site uses it to end sign-ins after the limits{limits_text}.</li>
         <li>Google sign-in briefly adds eq_pkce and eq_pkeep while you are away at Google.</li>
         <li>If you open a private page while signed out, eq_next keeps that page's address for a few minutes so signing in can take you back to it, and is deleted once used.</li>
       </ul>

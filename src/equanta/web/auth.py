@@ -48,6 +48,26 @@ class Session:
     expires_at: int  # unix seconds
 
 
+_SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def session_id_of(access_token: object) -> str:
+    """The `session_id` claim of an access token (Supabase puts one in every token, and it stays the same
+    through refreshes of one login), or "" when there is none. Only read it from a token the service has just
+    accepted or issued: the signature is not checked here."""
+    if not isinstance(access_token, str):
+        return ""
+    parts = access_token.split(".")
+    if len(parts) != 3:
+        return ""
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except (ValueError, UnicodeDecodeError):
+        return ""
+    sid = claims.get("session_id") if isinstance(claims, dict) else None
+    return sid if isinstance(sid, str) and _SESSION_ID.fullmatch(sid) else ""
+
+
 class AuthError(PortfolioError):
     """Sign-in is unavailable. Holds the HTTP status (None if no reply) and the error code."""
 
@@ -128,9 +148,12 @@ class MemoryAuth:
         self._codes: dict[str, str] = {}  # google code -> verifier
         self._deleted = False  # set by delete_user
 
-    def _issue(self) -> Session:
+    def _issue(self, session_id: str | None = None) -> Session:
+        """A new token pair. A login gets a new session id; a refresh keeps its login's id, as Supabase does."""
         now = int(self._clock())
-        access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        sid = session_id or secrets.token_hex(8)
+        claims = base64.urlsafe_b64encode(json.dumps({"session_id": sid}).encode()).decode().rstrip("=")
+        access, refresh = f"mem.{claims}.{secrets.token_urlsafe(32)}", secrets.token_urlsafe(32)
         expires_at = now + self._ttl
         self._access[access] = (expires_at, refresh)
         self._refresh[refresh] = access
@@ -177,8 +200,9 @@ class MemoryAuth:
     def refresh(self, refresh_token: str) -> Session | None:
         if not isinstance(refresh_token, str) or refresh_token not in self._refresh:
             return None
+        sid = session_id_of(self._refresh[refresh_token])
         self._drop(refresh=refresh_token)  # rotation: the old pair stops working
-        return self._issue()
+        return self._issue(sid)
 
     def sign_out(self, access_token: str) -> None:
         if isinstance(access_token, str):

@@ -45,7 +45,7 @@ def home() -> str:
 
 @pytest.fixture(scope="module")
 def priv() -> str:
-    return privacy.render(nonce=NONCE, contact="hello@equanta.example")
+    return privacy.render(nonce=NONCE, contact="hello@equanta.example", csrf_lasts="30 days")
 
 
 # ---------------------------------------------------------------- both views render
