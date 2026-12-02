@@ -240,13 +240,25 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         """Save real figures found outside a saved listing; they fill its blanks and count in its score.
 
         Only for a blank or unreadable field: a field the listing states itself always wins.
-        figures is a list of {"field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note"}.
+        figures is a list of {"field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note",
+        "currency", "year"}.
         - field: revenue, sde, asking_price, years_in_business or established_year.
         - value: the number exactly as the source writes it ("$1.8M", "1,820,000", "2012"). It must appear in quote.
         - kind: "reported" (a filing or the company's own statement), "derived" (simple arithmetic on
           reported figures; note must show it), "estimate" (a third-party database or analyst) or
           "benchmark" (an industry average). asking_price accepts reported only; sde accepts reported or
           derived only. Equanta never estimates what a business is worth.
+        - currency, year: only for revenue, sde or asking_price stated in a currency other than US
+          dollars. currency is the ISO code ("EUR", "GBP", "AED"); year is the calendar year the figure
+          refers to. Copy the amount exactly as the source states it ("33.5M", not a conversion): Equanta
+          converts it at the published year-average rate and labels it derived. Never convert it yourself.
+          A marker in the quote (€, £, AED, Dhs) must match the code, and a $ amount is never a figure in
+          another currency. year must be as_of's own year, or the year before when as_of is a full date
+          (YYYY-MM-DD) early in the year (a fiscal year end). Quote just the amount, in plain digits with
+          k, M or B ("€33.5M", "1,500,000"): Equanta refuses decimal commas, dots that may be thousands
+          separators ("125.000"), scales such as Mio, Mrd, crore or lakh, and figures given in thousands
+          ("£'000"). Equanta refuses a currency or year it has no rate for, and says which is missing.
+          Leave both out for US dollars.
         - quote: the exact source text the value is in, one line.
         - source_url: an http(s) link. source_title: the source's name, e.g. "Companies House".
         - as_of: the year or date the figure refers to (YYYY or YYYY-MM-DD), not the date you found it.

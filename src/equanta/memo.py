@@ -339,8 +339,10 @@ def _outside_lines(result: ScoreResult, cfg: Config) -> list[str]:
         use = (f"filled the blank in {md(outside_label(f.target))}; {counted}, "
                f"weight {cfg.outside.weight(f.eff_kind):.0%}" if f.used
                else why_not_used(f))
-        lines.append(f"- **{md(outside_label(f.field))}: {md(f.value)}** · {md(f.chip)} · as of {md(f.as_of)} · {use}")
+        lines.append(f"- **{md(outside_label(f.field))}: {md(f.shown_value)}** · {md(f.chip)} · as of {md(f.as_of)} · {use}")
         lines.append(f'  - Quote: "{md(f.quote)}"')
+        if f.converted:
+            lines.append(f"  - Converted by Equanta, not by the source: {md(f.fx_note)}. {f.counted_sentence}")
         if f.note:
             lines.append(f"  - Arithmetic: {md(f.note)}")
         lines.append(f"  - Source: <{f.source_url}>" if safe_url(f.source_url)

@@ -287,9 +287,10 @@ def _outside(r: ScoreResult) -> str:
     if not figs:
         return ""
     items = "".join(
-        f"<div><dt>{e(outside_label(f.field))}: {e(f.value)}</dt>"
+        f"<div><dt>{e(outside_label(f.field))}: {e(f.shown_value)}</dt>"
         f"<dd><b>{e(OUTSIDE_MARK)} {e(f.chip)}</b>. As of {e(f.as_of)}. "
         f"{'Filled a blank.' if f.used else e(why_not_used(f))} “{e(f.quote)}”"
+        + (f" Converted by Equanta, not by the source: {e(f.fx_note)}. {e(f.counted_sentence)}" if f.converted else "")
         + (f" Arithmetic: {e(f.note)}." if f.note else "")
         + (f' <a href="{e(f.source_url)}" rel="noopener noreferrer" target="_blank">Source</a>' if safe_url(f.source_url) else "")
         + "</dd></div>"

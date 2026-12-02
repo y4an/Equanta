@@ -131,6 +131,48 @@ class DossierLimits:
     url_max_chars: int  # one source link
 
 
+class Written(float):
+    """A decimal that remembers how config.toml wrote it, so a rate shows as 1.0820, not 1.082."""
+
+    def __new__(cls, text: str):
+        obj = super().__new__(cls, text)
+        obj.text = text
+        return obj
+
+
+def rate_text(rate) -> str:
+    """A rate as config writes it; a number built some other way is shown as Python prints it."""
+    return getattr(rate, "text", None) or repr(rate)
+
+
+FX_QUOTES = ("usd_per_unit", "per_usd")  # which way the source prints a currency's rate
+
+
+@dataclass(frozen=True)
+class FxCurrency:
+    """One currency's published rates, kept exactly as the source prints them."""
+
+    quote: str  # "usd_per_unit" (EUR 1.0820) or "per_usd" (CAD 1.3699)
+    source: str  # e.g. "Fed G.5A", or the bank behind a peg (a peg may leave it blank)
+    years: dict  # calendar year -> year-average rate as quoted
+    peg: float | None = None  # a fixed official rate, valid for any year (not an average)
+
+    def rate(self, year: int) -> float | None:
+        """The rate as quoted for that year, or None if there is none."""
+        return self.peg if self.peg is not None else self.years.get(year)
+
+    def usd_per_unit(self, quoted: float) -> float:
+        return quoted if self.quote == "usd_per_unit" else 1 / quoted
+
+
+@dataclass(frozen=True)
+class FxSettings:
+    """Exchange rates for figures stated in another currency, by currency code."""
+
+    currencies: dict  # code -> FxCurrency
+    prior_year_until_month: int  # as_of may name the year before only from a full date up to this month
+
+
 @dataclass(frozen=True)
 class OutsideSettings:
     """Figures found outside the listing: how much each kind counts, and the limits on saving them."""
@@ -146,6 +188,7 @@ class OutsideSettings:
     chip_title_max_chars: int  # the source title shown in a portfolio row chip
     note_max_chars: int  # a derived figure's arithmetic
     url_max_chars: int  # a figure's source link
+    fx: FxSettings | None = None  # from [fx], not from the [outside] table
 
     def weight(self, kind: str) -> float:
         return getattr(self, f"weight_{kind}")
@@ -374,11 +417,13 @@ def _table(data: dict, name: str) -> dict:
     return table
 
 
-def _section(data: dict, name: str, cls, text: tuple = (), flags: tuple = ()):
-    # Build one dataclass from one TOML table; every field is required.
+def _section(data: dict, name: str, cls, text: tuple = (), flags: tuple = (), skip: tuple = ()):
+    # Build one dataclass from one TOML table; every field is required (except those in skip).
     table = _table(data, name)
     values = {}
     for field in cls.__dataclass_fields__:
+        if field in skip:
+            continue
         if field not in table:
             raise ConfigError(f"missing {name}.{field}")
         v = table[field]
@@ -523,7 +568,7 @@ def parse_config(data: dict) -> Config:
 
 
 def _outside(data: dict) -> OutsideSettings:
-    o = _section(data, "outside", OutsideSettings)
+    o = _section(data, "outside", OutsideSettings, skip=("fx",))
     weights = [o.weight_reported, o.weight_derived, o.weight_estimate, o.weight_benchmark]
     if any(not 0 <= w <= 1 for w in weights):
         raise ConfigError("outside weights must be between 0 and 1")
@@ -537,7 +582,53 @@ def _outside(data: dict) -> OutsideSettings:
         v = getattr(o, key)
         if not (isinstance(v, int) and v > 0):
             raise ConfigError(f"outside.{key} must be a whole number above 0")
-    return o
+    return replace(o, fx=_fx(data))
+
+
+CURRENCY_CODE = re.compile(r"[A-Z]{3}")
+HOME_CURRENCY = "USD"  # figures are scored in US dollars; it needs no rate
+YEAR_KEY = re.compile(r"[0-9]{4}")
+
+
+def _fx_rate(where: str, v) -> float:
+    if not _is_number(v) or not math.isfinite(v) or v <= 0:
+        raise ConfigError(f"{where} must be a number above 0")
+    return v if isinstance(v, Written) else float(v)
+
+
+def _fx(data: dict) -> FxSettings:
+    t = _table(data, "fx")
+    rates = t.get("rates")
+    if not isinstance(rates, dict) or not rates:
+        raise ConfigError("fx needs at least one [fx.rates.<CODE>] table")
+    out = {}
+    for code, tbl in rates.items():
+        if not CURRENCY_CODE.fullmatch(code) or code == HOME_CURRENCY:
+            raise ConfigError(f"fx.rates.{code}: use a three-letter currency code other than {HOME_CURRENCY}")
+        if not isinstance(tbl, dict):
+            raise ConfigError(f"fx.rates.{code} must be a table")
+        quote, source = tbl.get("quote"), tbl.get("source")
+        if quote not in FX_QUOTES:
+            raise ConfigError(f"fx.rates.{code}.quote must be one of: {', '.join(FX_QUOTES)}")
+        if not isinstance(source, str) or (not source.strip() and "peg" not in tbl):
+            raise ConfigError(f"fx.rates.{code}.source must name where the {code} rates come from")
+        years = {}
+        for k, v in tbl.items():
+            if k in ("quote", "source", "peg"):
+                continue
+            if not YEAR_KEY.fullmatch(k):
+                raise ConfigError(f"fx.rates.{code}: unknown key {k!r}; use quote, source, peg or a four-digit year")
+            years[int(k)] = _fx_rate(f"fx.rates.{code}.{k}", v)
+        peg = _fx_rate(f"fx.rates.{code}.peg", tbl["peg"]) if "peg" in tbl else None
+        if peg is not None and years:
+            raise ConfigError(f"fx.rates.{code}: give a peg or year rates, not both")
+        if peg is None and not years:
+            raise ConfigError(f"fx.rates.{code} needs a peg or at least one year = rate line")
+        out[code] = FxCurrency(quote, source.strip(), years, peg)
+    month = t.get("prior_year_until_month")
+    if not (isinstance(month, int) and not isinstance(month, bool) and 1 <= month <= 12):
+        raise ConfigError("fx.prior_year_until_month must be a month number from 1 to 12")
+    return FxSettings(out, month)
 
 
 def _dossier(data: dict) -> DossierLimits:
@@ -800,7 +891,7 @@ def load_config(path: str | Path) -> Config:
     path = Path(path)
     try:
         with path.open("rb") as f:
-            data = tomllib.load(f)
+            data = tomllib.load(f, parse_float=Written)
     except FileNotFoundError:
         raise ConfigError(f"config file not found: {path}") from None
     except tomllib.TOMLDecodeError as e:

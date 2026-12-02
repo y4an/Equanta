@@ -9,10 +9,11 @@ Text comes from web pages, so it is cleaned here and escaped wherever shown.
 
 import datetime
 import re
+import unicodedata
 from dataclasses import replace
 from urllib.parse import urlsplit
 
-from .config import Config, OutsideSettings, Sanity
+from .config import Config, FxSettings, OutsideSettings, Sanity, rate_text
 from .evidence import AMOUNT, MAX_QUOTE, _candidates, _same, check_quotes
 from .ingest import parse_row, to_number
 from .models import FIELD_NAMES, KINDS, OLD_FIGURE, OUTSIDE_FIELDS, Listing, OutsideFigure
@@ -30,14 +31,15 @@ ALLOWED_KINDS = {
 }
 # listing fields a figure can fill
 FILLABLE = ("asking_price", "revenue", "sde", "years_in_business")
-KEYS = ("field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note")
+KEYS = ("field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note", "currency", "year")
 STORED_KEYS = KEYS + ("added",)
 
 AS_OF = re.compile(r"[0-9]{4}(-[0-9]{2}-[0-9]{2})?")
 DAYS_IN_YEAR = 365.25  # calendar constant, for the age of a figure
 
 AMOUNT_FIELDS = ("asking_price", "revenue", "sde")
-# only US dollar figures are accepted for now: a marker for any other currency is refused, never converted
+# a figure in another currency is converted to US dollars from the rates in [fx]; a marker for any
+# currency must agree with the currency code the figure states
 CURRENCY = re.compile(
     r"[€£¥₹₩₽₺₪₫₱฿₦]"
     r"|(?<![A-Za-z])(?:C|A|NZ|HK|S|CA|AU|R)\$"
@@ -46,10 +48,135 @@ CURRENCY = re.compile(
     r"|\b(?i:euros?|pounds? sterling|yuan|rupees?|dirhams?|yen|riyals?|francs?)\b"
     # short local markers count only right before or after an amount, so "R&D" or a name is never caught
     r"|(?<![A-Za-z])(?:Rs\.?|kr\.?|zł|Rp|RM|Dhs?|SR|QR|KD|BD|Fr\.?|R)(?=\s?\d)"
-    r"|(?<=\d)(?:\s?(?:mm|thousand|million|billion|k|m|b))?\s?(?P<after>Rs|kr|zł|Rp|RM|Dhs?|SR|QR|KD|BD|Fr)\b")
+    r"|(?<=\d)(?:\s?(?i:mm|thousand|million|billion|k|m|b))?\s?(?P<after>Rs|kr|zł|Rp|RM|Dhs?|SR|QR|KD|BD|Fr)\b")
 # a derived note that names where a margin came from is not arithmetic on reported figures
 MARGIN_WORDS = re.compile(r"\b(?:benchmark\w*|industry|averag\w*|typical\w*|median|assum\w*|estimat\w*)\b",
                           re.IGNORECASE)
+
+HOME = "USD"  # figures are scored in US dollars
+# "$" and "US$" are markers too: a figure stated in euros must not sit beside a dollar amount
+# (a bare "$" can be US dollars or another dollar currency; "US$" and "USD" are US dollars only)
+DOLLAR = re.compile(r"(?<![A-Za-z])US\$|\bUSD\b|(?<![A-Za-z])\$")
+DOLLAR_CODES = frozenset("USD CAD AUD NZD SGD HKD".split())
+# Equanta reads plain digits with k, M or B only. For another currency these are refused, never guessed:
+# a comma that is not a thousands separator ("33,5M"), a scale word it does not read ("4 crore",
+# "2,5 Mrd", "5 Mio"), and a scale letter glued to a code ("MEUR", "TSEK")
+DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)(?!\d{3}(?!\d))")
+SCALE_WORD = re.compile(
+    r"(?<![A-Za-z])\d[\d.,]*\s?(?i:mio|mrd|mdr|mld|mia|mn|mln|bn|bln|tn|tsd|crores?|cr|lakhs?|lacs?|millionen|"
+    r"millones|milliarden|milliards?|miljoner|miljarder|miljard|tusen|trillions?)\.?(?![A-Za-z])")
+GLUED_SCALE = re.compile(
+    r"(?<![A-Za-z])[TMKBtmkb](?:EUR|GBP|CHF|CAD|AUD|NZD|AED|SAR|INR|JPY|CNY|RMB|HKD|SGD|SEK|NOK|DKK|PLN|CZK|HUF"
+    r"|MXN|BRL|ZAR|KRW|TRY|RUB|ILS|THB|IDR|MYR|PHP|TWD|NGN|EGP|QAR|KWD|BHD|OMR|USD)\b")
+# a dot followed by exactly three digits is a thousands separator in much of Europe ("125.000 €")
+DOT_THOUSANDS = re.compile(r"(?<=\d)\.(?=\d{3}(?!\d))")
+# the accounts state their amounts in thousands: "£'000", "000s", "(000)", "in thousands", "in Tausend"
+THOUSANDS_HEADER = re.compile(
+    r"['’‘`]000|(?<![\d,.])000s?(?![\d,.])|\bin\s+(?:thousands|tausend|milliers|miles|duizend)\b", re.IGNORECASE)
+# the word (letters of any script) glued right after an amount; a word after a space is left to the
+# strict check (STRAY), so "€12.5M revenue" is fine
+AFTER_AMOUNT = re.compile(r"([^\W\d_]+)")
+CURRENCY_WORDS = frozenset(("pound", "pounds", "sterling"))
+FORMAT_HELP = ("Write the amount in the source's own digits with k, M or B, e.g. 33.5M or 1,500,000, "
+               "and quote the line that shows it. If the source writes it another way, leave the figure out. "
+               "Equanta never guesses a conversion.")
+CODE = re.compile(r"[A-Z]{3}")
+YEAR = re.compile(r"[0-9]{4}")
+
+# Strict grammar for an amount in another currency. The deny-lists above are kept as extra defence;
+# this is the rule that decides. The amount is one token: digits, optional ",ddd" groups, optional
+# decimals (1 or 2, or more only before a scale), then optional k, M, MM, B, thousand, million or
+# billion, the scales Equanta reads. A currency marker or code may sit on either side.
+_LETTER = r"[^\W\d_]"  # a letter of any script
+_SCALE = r"(?i:thousand|million|billion|mm|k|m|b)(?!" + _LETTER + ")"
+TOKEN = re.compile(r"(?<!\d)(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+(?= ?" + _SCALE + r")|\.\d{1,2})? ?(?:" + _SCALE + ")?")
+SIGNED_TOKEN = re.compile(r"[-−]?" + TOKEN.pattern)
+# characters that split digit groups in other countries: spaces of every kind, apostrophes, comma, dot,
+# and any other punctuation or symbol (Unicode P*, S* and Z*), e.g. "33·500", "33٬500", "33′500"
+SEPARATORS = frozenset(" \t\u00a0\u2007\u2009\u202f\u200b\u2060'’‘`´,._")
+
+
+def _separator(ch: str) -> bool:
+    return bool(ch) and (ch in SEPARATORS or unicodedata.category(ch)[0] in "PSZ")
+_CODES = ("EUR|GBP|CHF|CAD|AUD|NZD|AED|SAR|INR|JPY|CNY|RMB|HKD|SGD|SEK|NOK|DKK|PLN|CZK|HUF|MXN|BRL|ZAR"
+          "|KRW|TRY|RUB|ILS|THB|IDR|MYR|PHP|TWD|NGN|EGP|QAR|KWD|BHD|OMR|USD")
+_SYMBOL = r"[€£¥₹₩₽₺₪₫₱฿₦$]"
+_CODE_ALONE = r"(?<![A-Za-z])(?:" + _CODES + r")"
+# scale and unit words Equanta does not read, in any case, glued to anything but another letter
+_WORDS = (r"(?i:thousands?|millions?|billions?|trillions?|mn|mm|bn|bln|mln|mio|mrd|mdr|mld|tn|tsd|tys|mnkr|mdkr|"
+          r"ths|thsd|cror\w*|tusind\w*|t\.?kr|hundreds?|"
+          r"tkr|mkr|mill(?=\.)|bio(?=\.)|mil|mila|mille|milliers|miles(?= de\b)|tausend|tusen|duizend|tuhat\w*|"
+          r"tysi\w*|tisíc\w*|milion\w*|miljo\w*|milh\w*|mill[oó]n\w*|million\w*|milliard\w*|miliard\w*|"
+          r"miljard\w*|milyon\w*|milyar\w*|miliar\w*|milli[oó]\w*|milliárd\w*|crores?|cr|lakhs?|lacs?|thou|ezer|"
+          r"juta|ribu|triệu|tỷ|nghìn|ngàn|млн|млрд|тыс\w*|тис\w*|милл?ион\w*|миллиард\w*|мільйон\w*|мільярд\w*|"
+          r"хиљ\w*|εκατ\w*|δισ\w*|χιλ\w*)")
+# scale words in scripts written without spaces, or whose letters Python's word rules split: anywhere
+_ANYWHERE = r"ล้าน|พัน|लाख|करोड़|करोड|हज़ार|हजार|مليون|مليار|ألف|آلاف|מיליון|מיליארד|אלף"
+# single scale letters, and short words that are also ordinary words ("MD says", "Mia"): they count only
+# next to a digit, currency, bracket or colon
+_L1 = "(?:(?i:mds?|mia|grand|bin|mii|mill|bill?|lk|kilo\\w*|mega\\w*|giga\\w*)|[mkbtMKBT])"
+_DASH = r"[\-‐‑‒–—]"
+STRAY = [re.compile(p) for p in (
+    r"(?<!" + _LETTER + r")(?P<s>" + _WORDS + r")\.?(?!" + _LETTER + ")",
+    r"(?<![A-Za-z])(?i:" + _CODES + r")(?P<s>" + _WORDS + r")(?!" + _LETTER + ")",  # "EURmn", "GBPbn"
+    r"(?<!" + _LETTER + r")(?P<s>" + _WORDS + r")\.?(?=(?i:" + _CODES + r")(?![A-Za-z]))",  # "MioEUR"
+    r"[億亿万萬千仟兆억]|" + _ANYWHERE,
+    r"\d ?(?P<s>[만천조])",
+    r"\d ?" + _DASH + r"? ?(?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "33.5t", "12-m", "12 – m"
+    r"(?<!" + _LETTER + r")(?P<s>" + _L1 + r")\.? ?" + _DASH + r"? ?(?=\d)",  # "m 33.5"
+    r"(?:" + _SYMBOL + "|" + _CODE_ALONE + r") ?(?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "€m", "EUR m"
+    r"(?<![A-Za-z])(?i:" + _CODES + r")(?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "EURm", "eurm"
+    r"(?<!" + _LETTER + r")(?P<s>" + _L1 + r")\.? ?(?=" + _SYMBOL + "|(?:" + _CODES + r")(?![A-Za-z]))",  # "k€", "M EUR"
+    r"(?<!" + _LETTER + r")(?P<s>" + _L1 + r")(?=(?i:" + _CODES + r")(?![A-Za-z]))",  # "MEUR", "teur"
+    r"[(\[] ?(?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "(m)"
+    r"(?<!" + _LETTER + r")(?P<s>" + _L1 + r") ?(?=[)\]:])",  # "m:", "(in m)"
+    r"(?i:\bin) (?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "in m"
+    r"\d (?P<s>th)\.?(?!" + _LETTER + r")|(?<!" + _LETTER + r")(?P<t>th)\.(?!" + _LETTER + ")",  # "12 th.", not "4th"
+)]
+# a letter, digit, letter word such as "B2B" is not an amount with a scale
+B2B = re.compile(r"(?<!" + _LETTER + r")[A-Za-z]\d[A-Za-z](?!" + _LETTER + ")")
+# a bare year is not an amount, so a scale letter after it ("2024 m: 33.5") is a header, not its own
+BARE_YEAR = re.compile(r"(?:1[89]|20)\d\d(?![\d.,])")
+REQUOTE = 'Quote just the amount with its currency, e.g. "Revenue €33.5M".'
+# a multiplier written next to the figures: "(×1000)", "(x1,000)", "(10^6 EUR)"
+MULTIPLIER = re.compile(r"(?:(?<!" + _LETTER + r")[xX×*]|(?i:\btimes)) ?1(?:[,. ’']?000)+|10 ?(?:\^|\*\*) ?[-+]?\d"
+                        r"|(?:(?<!" + _LETTER + r")[xX×]|(?i:\btimes)) ?10+(?![\d%.,])")  # "x10 6", "times 100"
+# the word after an amount, after a space or a quote mark, slash or tilde ("€12 'k'", "€12/k", "€12~M")
+NEXT_LATIN = re.compile(r"(?P<gap> ?)(?P<sym>['\"’‘`´/~\\|^*]*) ?(?P<word>[A-Za-z]+)\.?(?!" + _LETTER + ")")
+# short words that may follow an amount; any other word of 1-5 letters could be a scale ("mill", "ths")
+NEXT_OK = frozenset("in of for to from and vs the a at on up was per net total is or by with over as than but "
+                    "sales gross ebit pa year years yr fy ytd down rose grew fell while after last this so now "
+                    "today since until under via mid loss cash deal plus ex excl only each opex capex ltm ttm "
+                    "yoy".split())
+# a period or comparison right after the amount: "H1", "Q3", "y/y"
+NEXT_PERIOD = re.compile(r" ?(?:[HQhq][1-4]|[yY]/[yY])(?![\w/])")
+# what each marker can mean (a marker such as "kr" or "Rs" is shared by several currencies)
+_RUPEE, _DIRHAM, _RIYAL, _FRANC, _KRONA = ("INR PKR LKR NPR", "AED MAD", "SAR QAR OMR YER", "CHF XAF XOF",
+                                          "SEK NOK DKK ISK")
+MARKERS = {key: frozenset(codes.split()) for keys, codes in (
+    ("€ euro euros", "EUR"), ("£ pound sterling|pounds sterling", "GBP"), ("¥", "JPY CNY"), ("₹", "INR"),
+    ("₩", "KRW"), ("₽", "RUB"), ("₺", "TRY"), ("₪", "ILS"), ("₫", "VND"), ("₱", "PHP"), ("฿", "THB"),
+    ("₦", "NGN"), ("c$ ca$", "CAD"), ("a$ au$", "AUD"), ("nz$", "NZD"), ("hk$", "HKD"), ("s$", "SGD"),
+    ("r$", "BRL"), ("yuan rmb", "CNY"), ("yen", "JPY"), ("rupee rupees rs", _RUPEE),
+    ("dirham dirhams dh dhs", _DIRHAM), ("riyal riyals", _RIYAL), ("franc francs fr", _FRANC), ("kr", _KRONA),
+    ("zł", "PLN"), ("rp", "IDR"), ("rm", "MYR"), ("sr", "SAR"), ("qr", "QAR"), ("kd", "KWD"), ("bd", "BHD"),
+    ("r", "ZAR"))
+    for key in (keys.replace("pound sterling|pounds sterling", "pound_sterling pounds_sterling").split())}
+
+# currency names that are not markers in CURRENCY: a country adjective names one currency on its own
+# ("Danish", "Canadian dollars"); "dollars" and "kroner" are shared by several
+_ADJECTIVES = {"british": "GBP", "swiss": "CHF", "swedish": "SEK", "norwegian": "NOK", "danish": "DKK",
+               "canadian": "CAD", "australian": "AUD", "new zealand": "NZD", "singapore": "SGD",
+               "singaporean": "SGD", "hong kong": "HKD", "indian": "INR", "japanese": "JPY", "chinese": "CNY",
+               "south african": "ZAR", "emirati": "AED", "uae": "AED", "saudi": "SAR", "qatari": "QAR"}
+_MONEY = r"(?:dollars?|francs?|kron[aeo]r?|rupees?|pounds?|riyals?|dirhams?|yen|yuan|rand|renminbi)"
+ADJECTIVE = re.compile(r"(?i)(?<![^\W\d_])(" + "|".join(sorted(_ADJECTIVES, key=len, reverse=True)) + r")"
+                       r"(?P<money> " + _MONEY + r")?(?![^\W\d_])")
+NAME_WORDS = [(re.compile(r"(?i)(?<![^\W\d_])(?:" + words + r")(?![^\W\d_])"), frozenset(codes.split()))
+              for words, codes in (("pounds?|sterling", "GBP"), ("dollars?", " ".join(DOLLAR_CODES)),
+                                   ("kronor|krona", "SEK ISK"), ("kroner|krone", "NOK DKK"), ("rand", "ZAR"),
+                                   ("renminbi", "CNY"))]
+ANY_CODE = re.compile(r"(?<![A-Za-z])(?:" + _CODES + r")(?![A-Za-z])")
 
 # personal data is refused: an email address, a phone number, a LinkedIn personal profile
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+", re.ASCII)
@@ -92,6 +219,333 @@ def counted_kind(kind: str, stale: bool) -> str:
     if not stale:
         return kind
     return KINDS[min(KINDS.index(kind) + 1, len(KINDS) - 1)]
+
+
+def _marker_codes(m: re.Match) -> frozenset:
+    """The currency codes a marker found by CURRENCY can stand for."""
+    key = " ".join((m.group("after") or m.group(0)).split()).rstrip(".")
+    if CODE.fullmatch(key):
+        return frozenset((key,))
+    return MARKERS.get(key.lower().replace(" ", "_"), frozenset())
+
+
+def _markers(*texts: str) -> list[tuple[str, frozenset]]:
+    return [(m.group("after") or m.group(0), _marker_codes(m)) for m in CURRENCY.finditer(" ".join(texts))]
+
+
+def _strip_markers(value: str) -> str:
+    """The amount without its currency marker, e.g. "€33.5M" -> "33.5M"; "12m Fr" keeps its "m"."""
+    def keep(m: re.Match) -> str:
+        return m.group(0)[: m.start("after") - m.start(0)] if m.group("after") else ""
+    return " ".join(DOLLAR.sub("", CURRENCY.sub(keep, value)).split())
+
+
+class Rate:
+    """A conversion rate as the source quotes it, and how to show it."""
+
+    def __init__(self, code: str, year: str, fx: FxSettings | None):
+        self.problem = ""
+        self.usd_per_unit = 0.0
+        self.text = self.source = ""
+        cur = fx.currencies.get(code) if fx else None
+        if cur is None:
+            have = ", ".join(sorted(fx.currencies)) if fx else "none"
+            self.problem = f"Equanta has no {code} exchange rate in its settings (fx.rates). Supported: {have}."
+            return
+        quoted = cur.rate(int(year))
+        if quoted is None:
+            years = ", ".join(str(y) for y in sorted(cur.years))
+            self.problem = f"Equanta has no {code} exchange rate for {year} in its settings (fx.rates.{code}). Years it has: {years}."
+            return
+        self.usd_per_unit = cur.usd_per_unit(quoted)
+        written = rate_text(quoted)  # as config writes it, e.g. 1.0820
+        self.text = f"{written} USD/{code}" if cur.quote == "usd_per_unit" else f"{written} {code}/USD"
+        if cur.peg is None:
+            self.source = f"{cur.source} {year} average"
+        else:
+            self.source = f"{code} peg ({cur.source or 'assumption'})"
+
+
+SYMBOLS = {"EUR": "€", "GBP": "£"}  # other currencies are shown with their code, e.g. "AED 120M"
+
+
+def original_amount(code: str, value: str) -> str:
+    return f"{SYMBOLS[code]}{value}" if code in SYMBOLS else f"{code} {value}"
+
+
+def _allowed_after(run: str, code: str, fx: FxSettings | None) -> bool:
+    """True if a word right after an amount is a currency word or code (the scales Equanta reads are
+    already part of the amount)."""
+    return (run.lower().replace(" ", "_") in MARKERS or run.lower() in CURRENCY_WORDS
+            or CURRENCY.fullmatch(run) is not None or run == code or bool(fx and run in fx.currencies))
+
+
+def _check_format(field: str, value: str, quote: str, note: str, code: str, fx: FxSettings | None) -> None:
+    """Refuse the number formats of other countries that Equanta would misread."""
+    text = " ".join((value, quote, note))
+    for m in re.finditer(r"\d[\d.,]*\d|\d", text):
+        shown = text[m.start():m.end() + 3].strip()
+        if DECIMAL_COMMA.search(m.group(0)):
+            raise PortfolioError(f"{field}: \"{shown}\" has a comma that is not a thousands separator, so "
+                                 f"Equanta cannot read it safely. {FORMAT_HELP}")
+        if DOT_THOUSANDS.search(m.group(0)):
+            raise PortfolioError(f"{field}: \"{shown}\" has a dot that may be a thousands separator, not a decimal "
+                                 f"point, so Equanta cannot read it safely. {FORMAT_HELP}")
+    m = THOUSANDS_HEADER.search(text)
+    if m:
+        raise PortfolioError(f"{field}: the source states its amounts in thousands (\"{m.group(0).strip()}\"), so the "
+                             "number in the quote is not the full amount. Leave the figure out unless the source "
+                             "also gives the full amount in plain digits. Equanta never guesses a conversion.")
+    m = SCALE_WORD.search(text) or GLUED_SCALE.search(text)
+    if m:
+        raise PortfolioError(f"{field}: Equanta cannot read the scale in \"{m.group(0).strip()}\". {FORMAT_HELP}")
+    # allow-list: glued to the amount itself only a scale Equanta reads (already part of the amount) or a
+    # currency word or code may follow; any other word or script could be a scale it cannot read
+    number = to_number(_strip_markers(value))
+    for where in (quote, note) if number is not None else ():
+        for a in AMOUNT.finditer(where):
+            n = to_number(a.group("num"))
+            if n is None or not _same(abs(n), abs(number)):
+                continue
+            after = AFTER_AMOUNT.match(where, a.end())
+            if after and not _allowed_after(after.group(1), code, fx):
+                raise PortfolioError(
+                    f"{field}: the amount \"{a.group('num').strip()}\" is followed by \"{after.group(1)}\", which Equanta "
+                    f"does not read as a scale or a currency. {FORMAT_HELP} Quote just the amount, "
+                    "e.g. \"Revenue €33.5M\".")
+    _strict_amount(field, value, quote, note, code)
+
+
+def _marker_spans(text: str, code: str) -> list[tuple[int, int]]:
+    """Where currency markers sit in the text, including the stated code glued to a number ("EUR33.5M")."""
+    spans = [m.span("after") if m.group("after") else m.span() for m in CURRENCY.finditer(text)]
+    spans += [m.span() for m in DOLLAR.finditer(text)]
+    spans += [m.span() for m in re.finditer(r"(?<![A-Za-z])" + re.escape(code) + r"(?![A-Za-z])", text)]
+    return spans
+
+
+def _token_spans(text: str, code: str) -> list[tuple[int, int, int, int]]:
+    """Each amount token as (start, end) with its markers, and (start, end) of the number itself."""
+    markers = _marker_spans(text, code)
+    out = []
+    for m in TOKEN.finditer(text):
+        s, e = m.span()
+        e -= text[s:e].endswith(" ")  # the optional space before a scale that was not there
+        start, end = s, e
+        for ms, me in markers:  # one marker on each side, right next to it or one space away
+            if me == s or (me == s - 1 and text[s - 1] == " "):
+                start = min(start, ms)
+            if ms == e or (ms == e + 1 and text[e] == " "):
+                end = max(end, me)
+        out.append((start, end, s, e))
+    return out
+
+
+def _crowded(text: str, start: int, end: int) -> str:
+    """What sits next to a token that makes it unsafe: a digit, a separator then a digit, or a letter."""
+    left, right = text[max(0, start - 2):start], text[end:end + 2]
+    if left[-1:].isdigit() or (_separator(left[-1:]) and left[:-1][-1:].isdigit() and len(left) == 2):
+        return "digits"
+    if right[:1].isdigit() or (_separator(right[:1]) and right[1:2].isdigit()):
+        return "digits"
+    for ch in (left[-1:], right[:1]):
+        if ch and re.fullmatch(_LETTER, ch):
+            return ch
+    return ""
+
+
+def _strict_amount(field: str, value: str, quote: str, note: str, code: str) -> None:
+    """The strict grammar for a figure in another currency (see TOKEN). The value must be one plain
+    token in the quote (or, for a derived figure, the note), with nothing that splits digit groups
+    next to it, and no scale or unit Equanta does not read anywhere else in the quote or note.
+    The text is checked as written and again in its plain (NFKC) form; both must pass."""
+    texts = (value, quote, note)
+    for t in texts:
+        for ch in t:
+            if unicodedata.category(ch) == "Cf":  # zero-width joiner, word joiner, BOM, soft hyphen
+                raise PortfolioError(f"{field}: the text has an invisible formatting character (U+{ord(ch):04X}), so "
+                                     f"Equanta cannot read the amount safely. Quote it without hidden characters. "
+                                     f"{REQUOTE} Equanta never guesses a conversion.")
+            if unicodedata.decomposition(ch).startswith(("<super>", "<sub>")):
+                raise PortfolioError(f"{field}: the text has a raised or lowered character (\"{ch}\"), which may be "
+                                     f"a power of ten such as 10⁶. {REQUOTE} Equanta never guesses a conversion.")
+    _strict_core(field, value, quote, note, code)
+    plain = tuple(" ".join(unicodedata.normalize("NFKC", t).split()) for t in texts)
+    if plain != texts:  # look-alike letters and digits ("ｍ", "３") must pass in their plain form too
+        _strict_core(field, *plain, code)
+
+
+def _strict_core(field: str, value: str, quote: str, note: str, code: str) -> None:
+    for where in (quote, note):
+        m = MULTIPLIER.search(where)
+        if m:
+            raise PortfolioError(f"{field}: the text states a multiplier (\"{m.group(0)}\"), so the number in the "
+                                 f"quote is not the full amount. {REQUOTE} Equanta never guesses a conversion.")
+    plain = _strip_markers(value)
+    if not SIGNED_TOKEN.fullmatch(plain) or to_number(plain.lstrip("-−")) is None:
+        raise PortfolioError(f"{field}: \"{value[:40]}\" is not a plain amount. {FORMAT_HELP} {REQUOTE}")
+    number = to_number(plain.lstrip("-−"))
+    for where in (quote, note):
+        m = THOUSANDS_HEADER.search(where)
+        if m:
+            raise PortfolioError(f"{field}: the source states its amounts in thousands (\"{m.group(0).strip()}\"), "
+                                 f"so the number is not the full amount. {REQUOTE} Equanta never guesses a conversion.")
+    found = None  # (which text, span) of the amount
+    for i, where in enumerate((quote, note)):
+        tokens = _token_spans(where, code)
+        same = [t for t in tokens if _same(to_number(where[t[2]:t[3]]) or 0.0, number)]
+        if not same:
+            continue
+        found = (i, same[0][:2])
+        if len(same) > 1:
+            raise PortfolioError(f"{field}: the amount {plain} appears more than once in the quote, so Equanta "
+                                 f"cannot tell which one is meant. {REQUOTE} Equanta never guesses a conversion.")
+        start, end, _, _ = same[0]
+        why = _crowded(where, start, end)
+        if why == "digits":
+            near = where[max(0, start - 4):end + 4]
+            raise PortfolioError(f"{field}: the amount \"{where[start:end]}\" has digits right next to it (\"{near}\"), "
+                                 "so it may be part of a bigger number written with spaces, apostrophes or dots. "
+                                 f"{FORMAT_HELP} {REQUOTE}")
+        if why:
+            raise PortfolioError(f"{field}: the amount \"{where[start:end]}\" is glued to \"{why}\", which Equanta does "
+                                 f"not read as a currency or a scale. {FORMAT_HELP} {REQUOTE}")
+        nxt = re.match(r" (\S+)", where[end:])
+        next_word = (where[start:end], nxt.group(1).strip(".,;:!?()[]{}\"'") if nxt else "", where[end:])
+        break
+    if found is None:
+        # e.g. "33.5" in "33.5 m" (read as 33.5M), or "1,00,000"
+        raise PortfolioError(f"{field}: \"{plain}\" does not appear in the quote as one plain amount. Copy the "
+                             f"amount exactly as the source states it, with its scale. {FORMAT_HELP} {REQUOTE}")
+    for i, where in enumerate((quote, note)):
+        # a scale letter belongs to another amount only if that amount is clean and not a bare year
+        own = [(s, e) for s, e, ns, ne in _token_spans(where, code)
+               if (i, (s, e)) == found or (not _crowded(where, s, e) and not BARE_YEAR.match(where, ns, ne))]
+        own += [m.span() for m in B2B.finditer(where)]
+        for pattern in STRAY:
+            for m in pattern.finditer(where):
+                g = next((k for k in ("s", "t") if k in pattern.groupindex and m.group(k)), None)
+                s, e = m.span(g) if g else m.span()
+                if not any(a <= s and e <= b for a, b in own):
+                    raise PortfolioError(
+                        f"{field}: the text shows a scale or unit Equanta does not read (\"{where[s:e]}\") outside "
+                        "the amount, so the number may be in thousands or millions. Leave the figure out if the "
+                        f"source gives no plain amount. {REQUOTE} Equanta never guesses a conversion.")
+    # the word after the amount: plain English words are fine ("revenue", "vs"); a word with any other
+    # letters ("тыс.", "millió") may be a scale not listed above, so only this currency's own name passes
+    amount, word, rest = next_word
+
+    def own_currency(w: str) -> bool:
+        return any(code in codes for _, codes, _ in _currency_names(w))
+    if any(ch.isalpha() and not ch.isascii() for ch in word) and not own_currency(word):
+        raise PortfolioError(f"{field}: the amount \"{amount}\" is followed by \"{word}\", which Equanta does not "
+                             f"read as a currency or a scale, so it may be a scale. {FORMAT_HELP} {REQUOTE}")
+    # a short Latin word ("mill", "ths", "Lk"), or any word behind a quote mark, slash or tilde, must be
+    # an ordinary word on NEXT_OK or this currency's name
+    m = NEXT_LATIN.match(rest)
+    if m and (m.group("gap") or m.group("sym")) and not NEXT_PERIOD.match(rest):
+        w = m.group("word")
+        if (m.group("sym") or len(w) <= 5) and w.lower() not in NEXT_OK and not own_currency(w):
+            raise PortfolioError(f"{field}: the amount \"{amount}\" is followed by \"{m.group(0).strip()}\", which "
+                                 f"Equanta does not read as a currency or a scale, so it may be a scale. "
+                                 f"{FORMAT_HELP} {REQUOTE}")
+
+
+def _currency_of(f: dict, field: str, value: str, quote: str, note: str, as_of: str,
+                 cfg: Config) -> tuple[str, str, str]:
+    """(code, year, value without its marker) for a figure, or ("", "", value) for US dollars.
+    Refuses a marker that is not the stated currency, and a currency or year Equanta has no rate for."""
+    code = _text(f, "currency", "currency").upper()
+    raw_year = f.get("year")
+    if isinstance(raw_year, bool) or not isinstance(raw_year, (str, int, type(None))):
+        raise PortfolioError(f"{field}: year must be the four-digit year the figure refers to")
+    year = _one_line(str(raw_year)) if raw_year is not None else ""
+    found = _markers(value, quote, note) if field in AMOUNT_FIELDS else []
+    if code in ("", HOME):
+        if year:
+            raise PortfolioError(f"{field}: year is for a figure in another currency; this one is in US dollars.")
+        if found:
+            raise PortfolioError(f"{field}: this figure is in {found[0][0].strip()}, not US dollars. Give its "
+                                 'currency code and year, e.g. "currency": "EUR", "year": 2024, and Equanta '
+                                 "will convert it.")
+        return "", "", value
+    if not CODE.fullmatch(code):
+        raise PortfolioError(f"{field}: currency must be a three-letter code such as EUR, not \"{code[:20]}\".")
+    if field not in AMOUNT_FIELDS:
+        raise PortfolioError(f"{field}: currency applies only to {', '.join(AMOUNT_FIELDS)}.")
+    for marker, codes in found:
+        if code not in codes:
+            raise PortfolioError(f"{field}: the quote shows \"{marker.strip()}\" but the currency is {code}. "
+                                 "State the currency the source uses.")
+    for m in DOLLAR.finditer(" ".join((value, quote, note))):
+        if code not in (DOLLAR_CODES if m.group(0) == "$" else {HOME}):
+            raise PortfolioError(f"{field}: the quote shows \"{m.group(0)}\" but the currency is {code}. A dollar "
+                                 f"amount is not a {code} amount. Quote the line that shows the {code} figure, or "
+                                 "leave currency and year out if the figure is in US dollars.")
+    _check_format(field, value, quote, note, code, cfg.outside.fx)
+    if not year:
+        raise PortfolioError(f"{field}: a {code} figure needs a year (the calendar year it refers to) so Equanta "
+                             "can pick that year's average rate.")
+    if not YEAR.fullmatch(year):
+        raise PortfolioError(f"{field}: year must be four digits, e.g. 2024.")
+    year_n, as_of_year = int(year), int(as_of[:4])
+    last = cfg.outside.fx.prior_year_until_month if cfg.outside.fx else 0
+    prior_ok = len(as_of) == 10 and int(as_of[5:7]) <= last  # a fiscal year that ended early in as_of's year
+    if year_n < cfg.sanity.min_established_year or year_n not in ((as_of_year, as_of_year - 1) if prior_ok
+                                                                 else (as_of_year,)):
+        which = (f"{as_of_year} or {as_of_year - 1} (a fiscal year that ended early in {as_of_year})" if prior_ok
+                 else f"{as_of_year}, the as_of year. The year before is accepted only when as_of is a full date "
+                      f"(YYYY-MM-DD) in month 1 to {last}")
+        raise PortfolioError(f"{field}: year {year} does not fit as_of {as_of}. The year must be {which}, and "
+                             f"not before {cfg.sanity.min_established_year}.")
+    rate = Rate(code, year, cfg.outside.fx)
+    if rate.problem:
+        raise PortfolioError(f"{field}: {rate.problem}")
+    _check_named(field, code, value, quote, note, set(cfg.outside.fx.currencies))
+    return code, year, _strip_markers(value)
+
+
+def _currency_names(text: str) -> list[tuple[str, frozenset, bool]]:
+    """Every way the text names a currency: (as shown, the codes it can mean, whether it is a name
+    that must agree with the stated currency and is not already checked as a marker)."""
+    out = [(shown, codes, False) for shown, codes in _markers(text)]
+    out += [(m.group(0), frozenset((HOME,)) if m.group(0) != "$" else DOLLAR_CODES, False) for m in DOLLAR.finditer(text)]
+    out += [(m.group(0), frozenset((m.group(0),)), False) for m in ANY_CODE.finditer(text)]  # also "EUR33.5M"
+    for m in ADJECTIVE.finditer(text):
+        adj = " ".join(m.group(1).lower().split())
+        out.append((m.group(0), frozenset((_ADJECTIVES[adj],)), bool(m.group("money"))))
+    for pattern, codes in NAME_WORDS:
+        out += [(m.group(0), codes, m.group(0).lower().startswith("dollar")) for m in pattern.finditer(text)]
+    return out
+
+
+def _check_named(field: str, code: str, value: str, quote: str, note: str, supported: set) -> None:
+    """The quote must name the stated currency, and at least once in a way no other supported currency
+    (or the US dollar) shares: "kr" alone could be SEK, NOK or DKK; "$" alone could be US dollars.
+    Only the source's own words count: a currency in the note or on the value is Claude's, not the
+    source's (a "TEUR" table header left out of the quote would make the figure 1000x too small)."""
+    for shown, codes, must_agree in _currency_names(" ".join((value, quote, note))):
+        if must_agree and code not in codes:
+            raise PortfolioError(f"{field}: the quote shows \"{shown.strip()}\" but the currency is {code}. "
+                                 "State the currency the source uses.")
+    for shown, _, _ in _currency_names(value):
+        if shown.strip() not in quote:
+            raise PortfolioError(f"{field}: the value shows \"{shown.strip()}\" but the quote does not. Quote the "
+                                 "line where the source shows the amount with its currency, e.g. \"Revenue €33.5M\". "
+                                 "Equanta never guesses a currency.")
+    naming = [(shown, codes) for shown, codes, _ in _currency_names(quote) if code in codes]
+    if not naming:
+        raise PortfolioError(f"{field}: the quote does not show the currency. Quote the line where the amount "
+                             f"has its currency ({code}, its symbol or its name), e.g. \"Revenue €33.5M\". "
+                             "Equanta never guesses a currency.")
+    pool = supported | {HOME, code}
+    if not any(codes & pool == {code} for _, codes in naming):
+        shown, codes = naming[0]
+        others = ", ".join(sorted((codes & pool) - {code}))
+        raise PortfolioError(f"{field}: the quote shows only \"{shown.strip()}\" for the currency, which can also "
+                             f"mean {others}. Quote a line that names {code} clearly: the code {code}, a marker "
+                             "such as C$ or A$, or the full name (e.g. \"Danish kroner\", \"Canadian dollars\"). "
+                             "Equanta never guesses a currency.")
 
 
 def _personal(*texts: str) -> bool:
@@ -179,11 +633,7 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
                              f"YYYY-MM-DD, not in the future and not before {cfg.sanity.min_established_year}.")
     if _personal(value, quote, note, title, url):
         raise PortfolioError(f"{field}: " + PERSONAL)
-    if field in AMOUNT_FIELDS:
-        found = CURRENCY.search(" ".join((value, quote, note)))
-        if found:
-            raise PortfolioError(f"{field}: only US dollar figures for now; this one is in {found.group("after") or found.group(0)}. "
-                                 "Nothing is converted.")
+    code, year, value = _currency_of(f, field, value, quote, note, as_of, cfg)
     # the value must be in its quote, the same check listings use. A derived figure is worked out
     # from reported ones, so its result may sit in the note instead.
     problems = check_quotes({field: value}, {field: quote})
@@ -200,6 +650,8 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
            "source_title": title, "as_of": as_of, "added": today}
     if note:
         out["note"] = note
+    if code:
+        out["currency"], out["year"] = code, year
     return out
 
 
@@ -238,6 +690,15 @@ def clean_saved(figures: list, cfg: Config, today: str) -> None:
         _clean_one({k: v for k, v in f.items() if k != "added"}, cfg, today)
 
 
+def _saved_currency_ok(f: dict) -> bool:
+    # an old figure has neither part and is US dollars; a converted one has both, on an amount field
+    cur, year = f.get("currency"), f.get("year")
+    if cur is None and year is None:
+        return True
+    return (isinstance(cur, str) and isinstance(year, str) and CODE.fullmatch(cur) is not None and cur != HOME
+            and YEAR.fullmatch(year) is not None and f["field"] in AMOUNT_FIELDS)
+
+
 def check_outside(obj, where: str = "") -> None:
     """Check the shape of a listing's saved figures. Missing is fine. A saved file may be hand-edited."""
     bad = PortfolioError("portfolio file has unexpected outside figures")
@@ -255,6 +716,7 @@ def check_outside(obj, where: str = "") -> None:
             and isinstance(f.get("source_url"), str)
             and safe_url(f["source_url"])
             and AS_OF.fullmatch(f["as_of"])
+            and _saved_currency_ok(f)
         ):
             raise bad
         try:
@@ -267,9 +729,21 @@ def check_outside(obj, where: str = "") -> None:
 
 def _read(f: dict, today: str, o: OutsideSettings) -> OutsideFigure:
     stale = is_stale(f["as_of"], today, o)
+    kind, fx = f["kind"], {}
+    code, year = f.get("currency", ""), f.get("year", "")
+    if code:
+        # a converted figure is worked out by Equanta, so it is never better than derived
+        kind = KINDS[max(KINDS.index(kind), KINDS.index("derived"))]
+        rate = Rate(code, year, o.fx)
+        amount = to_number(f["value"])
+        fx = {"currency": code, "fx_year": year, "amount": original_amount(code, f["value"]),
+              "rate_text": rate.text, "rate_source": rate.source, "fx_problem": rate.problem}
+        if not rate.problem and amount is not None:
+            usd = amount * rate.usd_per_unit  # full precision; only the display is rounded
+            fx.update(usd=usd, usd_value=repr(usd))
     return OutsideFigure(
-        f["field"], f["value"], f["kind"], counted_kind(f["kind"], stale), stale, f["quote"],
-        f["source_url"], f["source_title"], f["as_of"], f.get("added", ""), f.get("note", ""))
+        f["field"], f["value"], kind, counted_kind(kind, stale), stale, f["quote"],
+        f["source_url"], f["source_title"], f["as_of"], f.get("added", ""), f.get("note", ""), **fx)
 
 
 def _order(fig: OutsideFigure) -> tuple:
@@ -284,7 +758,8 @@ def apply(fields: dict[str, str], figures: list[dict], listing: Listing, sanity:
     attached to the listing, with `used` set on the ones that filled a blank."""
     today = today or datetime.date.today().isoformat()
     figs = [_read(f, today, o) for f in figures]
-    figs = [replace(f, unreadable=_field_issue(f.field, f.value, sanity, today)) for f in figs]
+    figs = [replace(f, unreadable=bool(f.fx_problem) or _field_issue(f.field, f.parse_value, sanity, today))
+            for f in figs]
     newest_saved = sorted(figs, key=lambda f: f.added, reverse=True)  # the tie-break for _order
     row = dict(fields)
     chosen: dict[str, OutsideFigure] = {}
@@ -292,7 +767,7 @@ def apply(fields: dict[str, str], figures: list[dict], listing: Listing, sanity:
         if getattr(listing, target) is not None:
             continue  # the listing's own value always wins
         for fig in sorted((f for f in newest_saved if f.target == target and not f.unreadable), key=_order):
-            row[fig.field] = fig.value
+            row[fig.field] = fig.parse_value
             chosen[target] = fig
             break
     if chosen:
@@ -308,6 +783,8 @@ NOT_USED_WHY = "Not used: the listing has its own figure, or a better outside on
 
 def why_not_used(fig: OutsideFigure) -> str:
     """Why a figure did not fill a blank, in plain words."""
+    if fig.fx_problem:
+        return f"{CANT_READ}. {fig.fx_problem} It was not used."
     return f"{CANT_READ}. {CANT_READ_WHY}" if fig.unreadable else NOT_USED_WHY
 
 

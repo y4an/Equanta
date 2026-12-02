@@ -850,7 +850,8 @@ def test_an_uploaded_portfolio_with_a_bad_figure_or_unknown_key_is_refused():
 
 
 def test_shipped_config_gives_the_same_outside_numbers_as_the_spec_file():
-    assert DEFAULT.outside == SPEC.outside
+    # the exchange rates differ on purpose: the spec file holds its own test rates
+    assert replace(DEFAULT.outside, fx=None) == replace(SPEC.outside, fx=None)
 
 
 # --- review fixes ---
@@ -889,11 +890,11 @@ def test_a_derived_note_with_margin_words_is_refused(word):
     ("Revenue AED 120m", "120m"), ("Revenue ¥500M", "500M"), ("Revenue ₹40M", "40M"),
     ("Revenue CHF 12m", "12m"), ("Revenue C$4M", "4M"), ("Revenue 5M GBP", "5M"),
 ])
-def test_only_us_dollar_figures_are_accepted_for_now(quote, value):
+def test_a_foreign_marker_without_a_currency_code_is_refused(quote, value):
     a = actions()
     lid = add(a)
-    refused(a, lid, fig(value=value, quote=quote), "only US dollar figures for now; this one is in ")
-    refused(a, lid, fig("sde", value, quote=quote, as_of="2024"), "only US dollar figures for now")
+    refused(a, lid, fig(value=value, quote=quote), "this figure is in ")
+    refused(a, lid, fig("sde", value, quote=quote, as_of="2024"), "not US dollars")
     assert not a.store.read()["listings"][0].get("outside")
 
 
@@ -905,10 +906,10 @@ def test_only_us_dollar_figures_are_accepted_for_now(quote, value):
     ("Revenue Fr. 12m", "12m"), ("Revenue 12m Fr", "12m"), ("Revenue R2.1m", "2.1m"), ("Revenue R 2.1m", "2.1m"),
     ("Revenue 40m Rs", "40m"),
 ])
-def test_more_local_currency_markers_next_to_an_amount_are_refused(quote, value):
+def test_more_local_markers_next_to_an_amount_without_a_currency_code_are_refused(quote, value):
     a = actions()
     lid = add(a)
-    refused(a, lid, fig(value=value, quote=quote), "only US dollar figures for now; this one is in ")
+    refused(a, lid, fig(value=value, quote=quote), "this figure is in ")
 
 
 @pytest.mark.parametrize("quote,value", [
