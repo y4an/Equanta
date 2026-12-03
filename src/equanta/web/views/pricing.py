@@ -2,7 +2,7 @@
 the early-access boxes and eight questions.
 
 Public, no sign-in. Prices, allowances, the free week and the notice period come from the settings
-([plans] in config.toml) through views/disclosures.py, and the "Save 33%" is worked out there, so no
+([plans] in config.toml) through views/disclosures.py, and the yearly saving is worked out there, so no
 number is typed into this page. Display only: no checkout is built and nothing here charges anyone.
 """
 
@@ -19,7 +19,6 @@ OG_TITLE = "Pricing"
 DESCRIPTION = ("Two plans for people buying a small business. {trial} days free, then {gold} {gold_price} a month or {diamond} "
                "{diamond_price} a month (less paid yearly), renewing until you cancel. Card needed to start; cancel any "
                "time in Settings.")
-PILL = "Launch prices"
 H1 = "Pick how many listings you want to check."
 LEAD = ("Both plans include everything: scores, verdicts, memos, the loan check and the lower-earnings table. The "
         "difference is how much you can do each month.")
@@ -27,7 +26,6 @@ SUITS = {
     "gold": "Suits a buyer checking a few listings a week.",
     "diamond": "Suits a buyer checking listings most days, or comparing deep dives on several.",
 }
-BADGE = "More reports"
 RENEWS = "Renews until you cancel."  # right under each price, so the renewal term sits beside it
 
 
@@ -92,7 +90,7 @@ def _gold(cfg: Config) -> str:
 def _diamond(cfg: Config) -> str:
     d = cfg.plans.diamond
     return f"""<article class="plan plan--diamond on-ink" aria-labelledby="plan-diamond-h">
-    <h2 id="plan-diamond-h">{e(d.name)} <span class="plan__badge">{BADGE}</span></h2>
+    <h2 id="plan-diamond-h">{e(d.name)}</h2>
     <p class="plan__suits">{SUITS["diamond"]}</p>
     {_price(d)}
     <p class="plan__each">Each month:</p>
@@ -107,7 +105,7 @@ def _toggle(cfg: Config) -> str:
       <input class="bill__in" type="radio" name="bill" id="bill-m" value="monthly" checked>
       <label class="bill__opt" for="bill-m">Monthly</label>
       <input class="bill__in" type="radio" name="bill" id="bill-y" value="yearly">
-      <label class="bill__opt" for="bill-y">Yearly <span class="bill__chip">Save {save_percent(cfg)}%</span></label>
+      <label class="bill__opt" for="bill-y">Yearly, save {save_percent(cfg)}%</label>
     </fieldset>"""
 
 
@@ -118,10 +116,13 @@ def _plans(cfg: Config, contact: str) -> str:
     ask = f'\n    <p class="plans__ask">{ask}</p>' if ask else ""
     return f"""<section class="plans" id="plans" aria-labelledby="pricing-h">
   <div class="wrap">
-    <p class="pill">{PILL}</p>
-    <h1 id="pricing-h">{e(H1)}</h1>
-    <p class="t-lead plans__lead">{e(LEAD)}</p>
-    <p class="plans__value">{e(value_line(cfg, gold=False))} {e(cfg.plans.gold.name)} covers that many times over.</p>
+    <div class="plans__head">
+      <h1 id="pricing-h">{e(H1)}</h1>
+      <div class="plans__intro">
+        <p class="t-lead plans__lead">{e(LEAD)}</p>
+        <p class="plans__value">{e(value_line(cfg, gold=False))} {e(cfg.plans.gold.name)} covers that many times over.</p>
+      </div>
+    </div>
     {_toggle(cfg)}
     <div class="plans__grid">
       {_gold(cfg)}

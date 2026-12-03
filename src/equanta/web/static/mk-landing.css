@@ -354,23 +354,24 @@ main.lp > section.cost > .wrap > h2 { margin: 0; max-width: 9em; }
 
 /* ---------------------------------------------------------------- /pricing */
 main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
-.plans .pill { margin-bottom: var(--s-5); }
-.plans h1 { font-size: clamp(36px, 3vw + 22px, 64px); max-width: 14em; }
-.plans__lead { margin-top: var(--s-4); max-width: 56ch; }
-.plans__value { margin-top: var(--s-3); max-width: 62ch; font-size: 17px; }
+.plans__head { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); align-items: end; }
+.plans h1 { font-size: clamp(42px, 3.2vw + 24px, 76px); max-width: 9em; line-height: .98; margin: 0; }
+.plans__intro { display: grid; gap: var(--s-3); align-content: end; }
+.plans__lead { max-width: 46ch; }
+.plans__value { max-width: 46ch; font-size: 17px; }
+@media (min-width: 1024px) {
+  .plans__head { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); column-gap: var(--gutter); }
+}
 .plans__ask { margin-top: var(--s-5); font-size: 17px; }
 .bill { position: relative; display: inline-flex; margin: var(--s-6) 0 var(--s-5); padding: 0; border: 1px solid var(--ink); border-radius: var(--r-btn); min-inline-size: 0; }
 .bill__in { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .bill__opt { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 20px; font-weight: 500; font-size: 16px; cursor: pointer; border-radius: 3px; }
 .bill__in:checked + .bill__opt { background: var(--ink); color: #fff; }
 .bill__in:focus-visible + .bill__opt { outline: 3px solid var(--blue); outline-offset: 2px; }
-.bill__chip { font: 500 12px/1 var(--mono); padding: 5px 7px; border-radius: var(--r-sm); background: var(--blue-t); color: var(--blue-d); }
-.bill__in:checked + .bill__opt .bill__chip { background: #fff; }
 .plans__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); align-items: stretch; }
 @media (min-width: 1024px) { .plans__grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gutter); } }
 .plan { display: grid; align-content: start; gap: var(--s-3); padding: var(--s-6); border: 2px solid var(--ink); border-radius: var(--r-lg); background: #fff; }
 .plan h2 { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3); font-size: clamp(32px, 2vw + 18px, 48px); margin: 0; max-width: none; }
-.plan__badge { font: 500 12px/1 var(--mono); padding: 6px 8px; border-radius: var(--r-sm); background: #fff; color: var(--ink); letter-spacing: 0; }
 .plan__suits { font-size: 17px; }
 .price { margin: var(--s-2) 0; }
 .price p { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; row-gap: var(--s-1); }

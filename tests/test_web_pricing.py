@@ -97,7 +97,8 @@ def test_it_is_a_full_document_with_one_h1(doc):
     assert doc.count("<h1") == 1 and doc.count("<main") == 1
     assert "<title>Equanta · Pricing</title>" in doc
     t = text(doc)
-    assert "Launch prices" in t and "Pick how many listings you want to check." in t
+    assert 'class="pill"' not in doc and "Launch prices" not in text(section(doc, "plans"))  # no pill above the headline
+    assert "Pick how many listings you want to check." in t
     assert "Both plans include everything: scores, verdicts, memos, the loan check and the lower-earnings table." in t
 
 
@@ -113,7 +114,7 @@ def test_the_meta_description_names_the_trial_and_the_gold_price(doc):
 
 def test_the_toggle_works_without_script_and_the_saving_is_computed(doc):
     t = text(section(doc, "plans"))
-    assert "Save 33%" in t
+    assert "Yearly, save 33%" in t and "bill__chip" not in doc
     assert 'id="bill-m" value="monthly" checked' in doc and 'id="bill-y" value="yearly"' in doc
     # both prices are always in the markup, so a reader without CSS or script sees both
     assert "$49 a month, or $390 a year ($32.50 a month)" in t and "$390 a year ($32.50 a month), or $49 a month" in t
@@ -130,7 +131,7 @@ def test_the_saving_follows_the_settings():
     g = dataclasses.replace(DEFAULT.plans.gold, monthly=50, yearly=300)
     d = dataclasses.replace(DEFAULT.plans.diamond, monthly=100, yearly=700)
     t = text(pricing.render(csrf=CSRF, nonce=NONCE, cfg=with_plans(gold=g, diamond=d)))
-    assert "Save 41%" in t and "Save 33%" not in t and "$50 a month, or $300 a year ($25.00 a month)" in t
+    assert "Yearly, save 41%" in t and "save 33%" not in t and "$50 a month, or $300 a year ($25.00 a month)" in t
 
 
 def test_the_two_cards_come_from_the_plan_settings(doc):
@@ -139,7 +140,7 @@ def test_the_two_cards_come_from_the_plan_settings(doc):
     dia = text(re.search(r'<article class="plan plan--diamond.*?</article>', sec, flags=re.S).group(0))
     assert "150 listings checked." in gold and "2 deep-dive reports." in gold and "30 listings rated." in gold
     assert "500 listings checked" in dia and "8 deep-dive reports" in dia and "100 listings rated" in dia
-    assert "Suits a buyer checking a few listings a week." in gold and "More reports" in dia
+    assert "Suits a buyer checking a few listings a week." in gold and "More reports" not in dia and "plan__badge" not in sec
     assert "Re-checking a saved listing counts as one." in gold
     # each card: its button (it opens the form on that plan), one terms line with only its own price, the short
     # needs line and the screening statement
@@ -340,3 +341,15 @@ def test_every_price_has_its_renewal_term_right_under_it(doc):
             assert re.search(r'</div>\s*<p class="plan__renew">Renews until you cancel\.</p>', card)
             assert card.index('class="price"') < card.index("plan__renew") < card.index("plan__each")
         assert d.count("Renews until you cancel.") == 2
+
+
+def test_pricing_has_no_pill_chip_or_badge_and_nothing_centred(doc):
+    # v5.1 look: the headline sits left with its lead beside it; the saving is plain text, Diamond is marked by its ink card
+    sec = section(doc, "plans")
+    assert 'class="pill"' not in doc and "bill__chip" not in doc and "plan__badge" not in doc
+    assert "Launch prices" not in text(sec) and "More reports" not in doc
+    assert sec.count("Renews until you cancel.") == 2
+    assert sec.index('class="plans__head"') < sec.index("<h1") < sec.index("plans__intro") < sec.index("plans__grid")
+    css = (STATIC / "mk-landing.css").read_text()
+    assert ".plans .pill" not in css and ".bill__chip" not in css and ".plan__badge" not in css
+    assert ".plan--diamond { background: var(--ink); color: #fff; }" in css
