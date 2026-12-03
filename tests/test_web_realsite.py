@@ -130,7 +130,8 @@ def test_footer_signed_in_offers_settings_not_sign_in():
 def test_footer_has_no_terms_link_yet():
     b = real_env().browser()
     for p in ("/", "/privacy", "/nope"):
-        assert not [h for h in hrefs(footer_of(b.get(p).body)) if "terms" in h.lower()]
+        # the early-access forms' "Details" link goes to the pricing page's terms block; that is not a terms-of-service page
+        assert not [h for h in hrefs(footer_of(b.get(p).body)) if "terms" in h.lower() and h != "/pricing#terms"]
 
 
 def test_footer_leaves_out_contact_when_the_address_is_blank():
@@ -212,12 +213,12 @@ def test_privacy_shows_the_signed_in_nav_when_signed_in():
     assert 'id="usermenu"' in head
     for h in ("/portfolio", "/settings"):
         assert h in hrefs(head)
-    assert "Request early access" not in head and 'href="/signin"' not in head
+    assert "Get early access" not in head and 'href="/signin"' not in head
 
 
 def test_privacy_signed_out_keeps_the_public_nav():
     head = header_of(real_env().browser().get("/privacy").body)
-    assert "Request early access" in head and "/signin" in head and "usermenu" not in head
+    assert "Get early access" in head and "/signin" in head and "usermenu" not in head
 
 
 def test_privacy_with_a_dead_session_is_still_public():
@@ -225,13 +226,13 @@ def test_privacy_with_a_dead_session_is_still_public():
     b = e.signed_in()
     e.auth.sign_out(b.jar["eq_at"])
     r = b.get("/privacy")
-    assert r.status == 200 and "Request early access" in r.body
+    assert r.status == 200 and "Get early access" in r.body
 
 
 # ---------- 4. 404 and 500
 
 def test_404_has_nav_footer_and_two_ways_out_signed_out():
-    r = real_env().browser().get("/pricing")
+    r = real_env().browser().get("/nowhere")
     assert r.status == 404
     assert "/signin" in hrefs(header_of(r.body))
     assert STATEMENT in footer_of(r.body)
@@ -242,7 +243,7 @@ def test_404_has_nav_footer_and_two_ways_out_signed_out():
 
 
 def test_404_signed_in_has_the_app_nav():
-    r = real_env().signed_in().get("/pricing")
+    r = real_env().signed_in().get("/nowhere")
     assert r.status == 404
     head = header_of(r.body)
     assert "/portfolio" in hrefs(head) and 'id="usermenu"' in head
@@ -283,7 +284,7 @@ def test_open_menu_has_request_early_access_and_sign_in_on_a_phone():
     nav = sheet_of(real_env().browser().get("/").body)
     cta = [a for h, a in Links(nav).links if "nav__sheet-cta" in (a.get("class") or "")]
     assert cta and cta[0]["href"] == "#access-hero" and "data-access-link" in cta[0]
-    assert "Request early access" in nav
+    assert "Get early access" in nav
     assert "/signin" in hrefs(nav)
 
 
@@ -491,7 +492,7 @@ def test_privacy_is_never_refused_to_a_user_removed_from_the_allow_list():
     b = e.signed_in()
     e.app.allowed = {"someone-else@mail.test"}  # the account is no longer allowed in
     r = b.get("/privacy")
-    assert r.status == 200 and "Request early access" in header_of(r.body)
+    assert r.status == 200 and "Get early access" in header_of(r.body)
     assert "eq_at" not in b.jar and "eq_rt" not in b.jar  # the stale cookies are cleared
 
 

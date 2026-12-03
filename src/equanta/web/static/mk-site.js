@@ -1,4 +1,4 @@
-// Equanta, the signed-out page: the menu, the hero's entrance, the pause discs on the two loops,
+// Equanta, the signed-out pages: the menu, the hero's entrance, the number line landing in turn,
 // and the early-access form's checks. Everything here only adds to a page that already works
 // without it: the forms post normally and every section shows its finished state.
 
@@ -78,22 +78,18 @@ function enter() {
 }
 try { enter(); } catch (err) { document.querySelector('.hero[data-enter]')?.classList.add('is-entered'); }
 
-// ---- the two loops (the gauge, the diagram): a pause disc on each, from 640px with motion on
-function pausable(host) {
-  if (host.querySelector(':scope > .loop-pause')) return;
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'loop-pause';
-  b.setAttribute('aria-label', 'Pause the animation');
-  b.addEventListener('click', () => {
-    const paused = host.classList.toggle('is-paused');
-    b.setAttribute('aria-label', paused ? 'Play the animation' : 'Pause the animation');
-  });
-  host.append(b);
-}
-for (const loop of document.querySelectorAll('[data-m-loop]')) {
-  const host = loop.closest('.lit') || loop.parentElement;
-  if (host) pausable(host);
+// ---- the loan check's number line: its rows land in turn when it comes on screen. The hidden start (nl-ready)
+// is set only here, so without script, with reduced motion, or if this fails, every row simply shows.
+const numline = document.querySelector('[data-numline]');
+if (numline && 'IntersectionObserver' in window && !reduced()) {
+  const rows = [...numline.children];
+  html.classList.add('nl-ready');
+  const seen = new IntersectionObserver((hits) => {
+    if (!hits.some((h) => h.isIntersecting)) return;
+    for (const row of rows) row.classList.add('is-in');
+    seen.disconnect();
+  }, { threshold: 0.3 });
+  seen.observe(numline);
 }
 
 // ---- the early-access forms: checked on submit, the reason under the field

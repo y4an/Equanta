@@ -89,7 +89,8 @@ def test_it_is_listed_in_the_sitemap_and_not_blocked(site):
 
 def test_the_marketing_page_links_to_it(site):
     home = site.browser().get("/").body
-    assert '<a class="link" href="/sample">See the full sample memo</a>' in home
+    assert '<a class="btn btn--line btn--big" href="/sample">Read the full sample memo</a>' in home
+    assert '<a class="btn btn--line access__btn" href="/sample">See a finished memo</a>' in home  # the hero's second action
 
 
 def test_only_get_is_allowed(site):
@@ -152,8 +153,7 @@ def test_headline_scores_match_the_marketing_page_and_on_paper_is_first(built, s
         assert meaning in shown  # a plain line says what each score is
     label = verdict(built.result, DEFAULT).label  # the real verdict: 57 Full picture is Keep watching
     assert label == "Keep watching" and f"Verdict: {label}" in shown
-    for hero in ('class="ui-verdict">Keep watching<', 'class="popup__verdict">Keep watching<',
-                 "Sample Co B - Residential Plumbing, Keep watching, Full picture"):
+    for hero in ('class="ui-verdict">Keep watching<', "Sample Co B - Residential Plumbing, Keep watching, Full picture"):
         assert hero in home, hero  # the front page shows the same verdict
     assert "Your first read on whether it deserves a call." in shown
     assert "A screening label, not a recommendation." not in shown
@@ -319,15 +319,15 @@ def test_stacked_rows_and_the_anchor_offset_are_in_the_stylesheet():
     for rule in (".sx tr { display: flex;", ".sx thead { position: absolute;", ".sx td:empty { display: none; }",
                  ".sx--parts td[data-label]::before"):
         assert rule in phone, rule
-    assert "#access-hero { scroll-margin-top: calc(var(--nav)" in css
+    assert ".access, .access--done { scroll-margin-top: calc(var(--nav)" in (CSS.parent / "mk-landing.css").read_text()
 
 
 def test_one_join_button_follows_the_header_block(doc):
     head_end = doc.index("</div>", doc.index('class="sx-head"'))
-    cta = doc.index('<a class="btn btn--primary" href="/#access-hero">Request early access</a>')
+    cta = doc.index('<a class="btn btn--primary" href="/#access-hero">Get early access</a>')
     assert head_end < cta < doc.index("<h2>")
     assert doc.index('class="sx-intro"') < doc.index('class="sx-head"') < cta
-    assert doc.count('<a class="btn btn--primary" href="/#access-hero">Request early access</a>') == 2  # top and bottom
+    assert doc.count('<a class="btn btn--primary" href="/#access-hero">Get early access</a>') == 2  # top and bottom
     near = text(doc[cta:doc.index("<h2>")])
     assert "Screening only, not financial advice." in near and FORM_NOTE in near
     assert "price" not in FORM_NOTE.lower()
@@ -406,7 +406,7 @@ def test_the_front_page_honours_a_custom_config():
                     stress=replace(DEFAULT.stress, haircuts=(0.10, 0.25, 0.40), what_if_cut=0.40))
     body = Env(views=_RealViews(), cfg=other).browser().get("/").body
     t = text(body)
-    assert "80 or more, no missing or doubtful numbers" in t and "65 or more, no missing or doubtful numbers. Promising" in t
+    assert "80 or more, no missing, doubtful or capped numbers" in t and "65 or more, no missing, doubtful or capped numbers." in t
     assert "10, 25 or 40% lower" in t
     base = text(Env(views=_RealViews()).browser().get("/").body)
-    assert "75 or more, no missing or doubtful numbers" in base and "10, 20 or 30% lower" in base
+    assert "75 or more, no missing, doubtful or capped numbers" in base and "10, 20 or 30% lower" in base

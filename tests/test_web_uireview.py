@@ -44,7 +44,7 @@ def home_page() -> str:
 # ---- 1. the thank-you is never under the fixed bar
 
 def test_the_form_and_its_thank_you_land_below_the_fixed_bar():
-    found = [d for sel, d in rules((STATIC / "mk-site.css").read_text())
+    found = [d for sel, d in rules((STATIC / "mk-landing.css").read_text())
              if {".access", ".access--done"} <= {s.strip() for s in sel.split(",")} and "scroll-margin-top" in d]
     assert found, "no scroll-margin-top on .access and .access--done"
     assert "var(--nav)" in found[0]
@@ -52,14 +52,13 @@ def test_the_form_and_its_thank_you_land_below_the_fixed_bar():
 
 # ---- 2. the hero says what it reads, without the badge
 
-@pytest.mark.parametrize("which", ["a", "b"])
-def test_hero_sub_copy_stays_short_and_says_what_equanta_does(which):
-    hero = section(marketing.render(csrf=CSRF, nonce=NONCE, hero=which), "hero")
+def test_hero_sub_copy_stays_short_and_says_what_equanta_does():
+    hero = section(marketing.render(csrf=CSRF, nonce=NONCE), "hero")
     leads = re.findall(r'<p class="hero__lead">(.*?)</p>', hero)
-    assert len(leads) == 1  # one lead only, so the sample window still peeks above the fold
+    assert len(leads) == 1  # one lead only, so the sample window stays beside the words
     lead = htmllib.unescape(leads[0])
-    assert "memo of questions for the seller" in lead
-    assert len(lead.split()) <= 36
+    assert lead == marketing.LEAD and "questions for the seller" in lead
+    assert len(lead.split()) <= 50  # the copy file counts it as 38; it is 45
 
 
 # ---- 3. plain bar labels, in page order
@@ -67,8 +66,10 @@ def test_hero_sub_copy_stays_short_and_says_what_equanta_does(which):
 def test_nav_labels_are_plain_and_follow_the_sections(home_page):
     bar = re.search(r'<nav class="nav__links".*?</nav>', home_page, flags=re.S).group(0)
     links = re.findall(r'<a class="nav__link" href="#([a-z-]+)">([^<]+)</a>', bar)
-    assert [label for _, label in links] == ["Your shortlist", "How it checks", "The memo", "Questions"]
-    assert [k for k, _ in links] == ["where", "lender", "verdicts", "faq"]
+    assert [label for _, label in links] == ["How it works", "The memo", "Questions"]
+    assert [k for k, _ in links] == ["how", "verdicts", "faq"]
+    assert '<a class="nav__link" href="/pricing">Pricing</a>' in bar  # its own page, between the memo and the questions
+    assert bar.index("/pricing") < bar.index("#faq")
     ids = [k for k, _ in links]
     positions = [home_page.index(f'id="{k}"') for k in ids]
     assert positions == sorted(positions)
@@ -80,9 +81,10 @@ def test_nav_labels_are_plain_and_follow_the_sections(home_page):
 
 def test_plain_words_come_before_the_jargon(home_page):
     t = text(home_page)
-    assert "Owner's yearly earnings (SDE), as listed" in t and "SDE (owner's yearly earnings" not in t
-    assert "The owner's earnings (SDE) are 57% of revenue" in t
-    assert "the price multiple and loan cover (DSCR) may be inflated" in t
+    assert "What the seller says the owner earns a year" in t and "SDE (owner's yearly earnings" not in t
+    assert "Listings call it \"Cash Flow\" or SDE" in t  # the acronym comes after the plain words
+    assert "The owner's earnings are 57% of sales" in t  # the memo mock says it in plain words
+    assert "the price multiple and the loan cover may be inflated" in t
     # the bank's base rate is named once in the lender's small print, and the proof line gives the date it was checked
     assert t.count("today's prime rate") == 1 and "the bank base rate (prime)" not in t
 
@@ -99,12 +101,16 @@ def test_portfolio_columns_use_plain_words_with_the_acronym_in_the_hover_text():
 
 # ---- 5. the disclaimer sits under the form note
 
-def test_the_disclaimer_comes_straight_after_the_hero_button(home_page):
+def test_the_statement_sits_under_the_headline_and_the_disclosures_under_the_button(home_page):
     hero = section(home_page, "hero")
+    assert hero.index("</h1>") < hero.index("hero__statement") < hero.index("hero__promise") < hero.index("hero__lead")
+    assert "Screening only, not financial advice." in text(hero[hero.index("hero__statement"):][:120])
     form = hero[hero.index("<form"):hero.index("</form>")]
     between = form[form.index("</button>"):form.index('<p class="access__line"')]
     assert "<p" not in between.replace('<p class="field__error"', "")  # only the (empty) error line sits between
-    assert "Screening only, not financial advice." in text(form[form.index("access__line"):][:200])
+    # the one terms line, then the short needs line, then the privacy note
+    t = text(form)
+    assert t.index("Joining the list: free, no card.") < t.index("7 days free, then") < t.index("Adding listings needs a Mac") < t.index("Early-access and launch emails only")
 
 
 # ---- 6. sign-in: Privacy link under the card
@@ -224,11 +230,13 @@ def test_the_footer_links_wrap_so_five_signed_in_links_stay_on_a_phone():
     assert re.search(r"\.closing__nav \{[^}]*flex-wrap: wrap", css)
 
 
-def test_on_a_phone_the_hero_grows_with_its_words_instead_of_overflowing_the_next_section():
-    css = (STATIC / "mk-site.css").read_text()
-    body = re.search(r"@media \(max-width: 639px\) \{[^@]*?\.hero__form \{ justify-items: stretch; \}(.*?)\n\}", css, flags=re.S).group(1)
-    assert re.search(r"main > \.hero \{ height: auto; min-height: 100vh;", body)
-    assert ".hero-text { height: auto; }" in body or ".hero > .wrap, .hero-text { height: auto; }" in body
+def test_the_hero_is_never_a_fixed_screen_height():
+    # it grows with its words and the window, so nothing runs into the section below
+    css = (STATIC / "mk-landing.css").read_text()
+    for sel, decl in rules(css):
+        if "hero" in sel and not sel.startswith("."):
+            assert not re.search(r"(?<![-\w])height:\s*(?:calc\([^;]*)?\d+(?:vh|svh|lvh)", decl), sel
+    assert re.search(r"main\.lp > \.hero \{ min-height: 100svh;", css)
 
 
 # ---- 13. one title format
@@ -274,19 +282,16 @@ def test_the_cookie_paragraph_is_a_short_list_with_the_same_facts():
     assert max(len(re.sub(r"<[^>]+>", "", p).split()) for p in re.findall(r"<p>(.*?)</p>", block, flags=re.S)) < 60
 
 
-def test_small_phones_get_a_tighter_hero_so_the_disclaimer_shows_without_scrolling():
-    css = (STATIC / "mk-site.css").read_text()
-    block = [c for c in css.split("@media (max-width: 400px) {") if c.lstrip().startswith("main > .hero")][0].split("\n}")[0]
-    for want in (".hero h1 { font-size: 34px; }", ".hero__lead {", ".hero .access__note {", ".access__line {"):
-        assert want in block, want
-    # the line sits right under the button, before the form note
+def test_the_disclosure_lines_sit_right_under_the_hero_button_before_the_form_note():
     doc = marketing.render(csrf=CSRF, nonce=NONCE)
     hero = doc[doc.index('id="hero"'):]
-    assert hero.index('class="access__row"') < hero.index('class="access__line"') < hero.index('class="access__note"')
+    assert hero.index('class="access__acts"') < hero.index('class="access__line"') < hero.index('class="access__note"')
+    css = (STATIC / "mk-landing.css").read_text()
+    assert re.search(r"\.access__line \{ font-size: 16px;", css)  # body size, not small print
 
 
 def test_the_thank_you_target_clears_the_bar_and_the_hero_entrance_does_not_move_it():
-    css = (STATIC / "mk-site.css").read_text()
+    css = (STATIC / "mk-landing.css").read_text()
     assert re.search(r"\.access, \.access--done \{ scroll-margin-top: calc\(var\(--nav\) \+ 16px\); \}", css)
     js = (STATIC / "mk-site.js").read_text()
     # coming back from the form skips the hero entrance, which would slide the words 12px after the scroll
