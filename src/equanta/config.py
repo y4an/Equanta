@@ -293,6 +293,7 @@ class Config:
     chart: "ChartSettings"
     outside: OutsideSettings
     dossier: DossierLimits
+    plans: "PlansSettings"
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -377,6 +378,31 @@ class SiteSettings:
     sitemap_paths: tuple[str, ...]  # public pages listed in sitemap.xml
     hsts_max_age_seconds: int  # how long browsers insist on https
     permissions_denied: tuple[str, ...]  # browser features switched off by Permissions-Policy
+
+
+@dataclass(frozen=True)
+class Plan:
+    """One paid plan as the Pricing page words it. Display only: nothing here charges anyone."""
+
+    name: str
+    monthly: float  # dollars a month on the monthly plan
+    yearly: float  # dollars a year on the yearly plan
+    checks: int  # listings checked each month
+    deep_dives: int  # deep-dive reports each month
+    ratings: int  # listings rated each month
+
+
+@dataclass(frozen=True)
+class PlansSettings:
+    """The plans, the free week and the notice, as the front page and Pricing page word them. Display only."""
+
+    trial_days: int  # days free before the first charge
+    reminder_days: int  # we email at least this many days before the first charge
+    charge_report_days: int  # days after a charge in which a mistaken charge can be reported
+    example_listings: int  # the worked example's listings checked...
+    example_months: int  # ...over this many months
+    gold: Plan
+    diamond: Plan
 
 
 @dataclass(frozen=True)
@@ -565,7 +591,7 @@ def parse_config(data: dict) -> Config:
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
-        _sba(data), _export(data), _chart(data), _outside(data), _dossier(data),
+        _sba(data), _export(data), _chart(data), _outside(data), _dossier(data), _plans(data),
     )
 
 
@@ -700,6 +726,46 @@ def _usage(data: dict) -> UsageSettings:
         if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
             raise ConfigError(f"usage.{key} must be a whole number above 0")
     return u
+
+
+def _whole(name: str, v) -> int:
+    if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+        raise ConfigError(f"{name} must be a whole number above 0")
+    return v
+
+
+def _plan(data: dict, key: str) -> Plan:
+    t = data.get(key)
+    if not isinstance(t, dict):
+        raise ConfigError(f"missing [plans.{key}] section")
+    where = f"plans.{key}"
+    p = _section({where: t}, where, Plan, text=("name",))
+    if not p.name.strip():
+        raise ConfigError(f"{where}.name must be the plan's name")
+    for field in ("monthly", "yearly"):
+        v = getattr(p, field)
+        if not (math.isfinite(v) and v > 0):
+            raise ConfigError(f"{where}.{field} must be a price above 0")
+    if p.yearly >= 12 * p.monthly:  # a yearly plan must save money, or "Save x%" would be false
+        raise ConfigError(f"{where}.yearly must be below twelve months at the monthly price")
+    for field in ("checks", "deep_dives", "ratings"):
+        _whole(f"{where}.{field}", getattr(p, field))
+    return p
+
+
+def _plans(data: dict) -> PlansSettings:
+    t = _table(data, "plans")
+    vals = {k: _whole(f"plans.{k}", t.get(k)) for k in
+            ("trial_days", "reminder_days", "charge_report_days", "example_listings", "example_months")}
+    if vals["reminder_days"] > vals["trial_days"]:
+        raise ConfigError("plans.reminder_days cannot be more than plans.trial_days")
+    gold, diamond = _plan(t, "gold"), _plan(t, "diamond")
+    if not (diamond.monthly > gold.monthly and diamond.yearly > gold.yearly):
+        raise ConfigError("plans.diamond must cost more than plans.gold")
+    for field in ("checks", "deep_dives", "ratings"):
+        if getattr(diamond, field) <= getattr(gold, field):
+            raise ConfigError(f"plans.diamond.{field} must be above plans.gold.{field}")
+    return PlansSettings(gold=gold, diamond=diamond, **vals)
 
 
 def _online(data: dict) -> OnlineSettings:

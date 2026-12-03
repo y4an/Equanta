@@ -286,6 +286,32 @@ min_span = 10             # narrowest axis in points, so one business (or severa
 tick_target = 5           # most labelled ticks on the axis. ASSUMPTION: five stay
                           # readable on a phone
 
+[plans]                   # the two paid plans as the front page and Pricing page word them. Display only:
+                          # no checkout is built, so nothing here charges anyone. The prices, allowances
+                          # and trial length are the owner's choice (Chairman, 2026-12-03)
+trial_days = 7            # OWNER'S CHOICE (2026-12-03): days free before the first charge. Chairman, 2026-12-03
+reminder_days = 3         # OWNER'S CHOICE (2026-12-03): we email at least this many days before the first charge. Chairman, 2026-12-03
+                          # (the billing system must keep this promise before checkout goes live)
+charge_report_days = 7    # OWNER'S CHOICE (2026-12-03): days after a charge in which a charge made by mistake can be reported.
+                          # Chairman, 2026-12-03 (a lawyer reads this line before checkout goes live)
+example_listings = 40     # the page's worked example: a buyer who checks this many listings...
+                          # ASSUMPTION: a made-up buyer, not a statistic
+example_months = 3        # ...over this many months. ASSUMPTION: same
+[plans.gold]
+name = "Gold"
+monthly = 49              # OWNER'S CHOICE (2026-12-03): dollars a month. Chairman, 2026-12-03
+yearly = 390              # OWNER'S CHOICE (2026-12-03): dollars a year. Chairman, 2026-12-03
+checks = 150              # OWNER'S CHOICE (2026-12-03): listings checked each month. Chairman, 2026-12-03
+deep_dives = 2            # OWNER'S CHOICE (2026-12-03): deep-dive reports each month. Chairman, 2026-12-03
+ratings = 30              # OWNER'S CHOICE (2026-12-03): listings rated each month. Chairman, 2026-12-03
+[plans.diamond]
+name = "Diamond"
+monthly = 99              # OWNER'S CHOICE (2026-12-03): dollars a month. Chairman, 2026-12-03
+yearly = 790              # OWNER'S CHOICE (2026-12-03): dollars a year. Chairman, 2026-12-03
+checks = 500              # OWNER'S CHOICE (2026-12-03): listings checked each month. Chairman, 2026-12-03
+deep_dives = 8            # OWNER'S CHOICE (2026-12-03): deep-dive reports each month. Chairman, 2026-12-03
+ratings = 100             # OWNER'S CHOICE (2026-12-03): listings rated each month. Chairman, 2026-12-03
+
 [site]                    # the hosted pages (sign-in, cookies, Settings keys)
 base_url = "https://equanta.example"  # the site's public address: canonical links, share-card image and
                           # sitemap use it. No path or trailing slash. A test placeholder, not a real site
