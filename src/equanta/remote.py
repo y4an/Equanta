@@ -35,6 +35,8 @@ REDIRECTED = "Equanta online redirected the request, which is not followed. Chec
 UNREADABLE = "Equanta online sent a portfolio this version can't read."
 SERVER_PROBLEM = "Equanta online had a problem. It may not have been saved; check the portfolio before trying again."
 BAD_REQUEST = "Equanta online refused the request."
+FILED_OFFLINE_ONLY = ("Filed UK accounts can only be saved while this Mac is disconnected from Equanta online "
+                      "(run `equanta logout`, save the figure, then log in again). Nothing was saved.")
 ERROR_CAP = 2000  # safety cap on server text shown to the user, not a tunable
 
 _KEY_CHARS = re.compile(r"[A-Za-z0-9_-]+")  # what a personal key is made of
@@ -172,6 +174,11 @@ class RemoteActions:
 
     def save_outside_figures(self, listing_id: int, figures: list[dict]) -> str:
         return self._write(f"/api/listings/{int(listing_id)}/outside", {"figures": figures})
+
+    def save_filed_figures(self, listing_id: int, figures: list[dict]) -> str:
+        # the site cannot tell figures built by code from typed ones, and a flag from this Mac must never
+        # skip a check the site makes, so a filed figure is saved only in file mode
+        raise ActionError(FILED_OFFLINE_ONLY)
 
     def save_dossier(self, listing_id: int, dossier: dict) -> str:
         return self._write(f"/api/listings/{int(listing_id)}/dossier", {"dossier": dossier})

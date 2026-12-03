@@ -73,6 +73,31 @@ DOT_THOUSANDS = re.compile(r"(?<=\d)\.(?=\d{3}(?!\d))")
 # the accounts state their amounts in thousands: "£'000", "000s", "(000)", "in thousands", "in Tausend"
 THOUSANDS_HEADER = re.compile(
     r"['’‘`]000|(?<![\d,.])000s?(?![\d,.])|\bin\s+(?:thousands|tausend|milliers|miles|duizend)\b", re.IGNORECASE)
+# The scale a source states for a table or line, in the words it uses. One helper for everything that
+# reads a stated scale: the Companies House header check and the quote's own scale phrase. The power of
+# ten is the meaning of the word.
+SCALE_POWER = {"thousands": 3, "millions": 6, "billions": 9}
+SCALE_PHRASES = {
+    "thousands": re.compile(THOUSANDS_HEADER.pattern + r"|[$£€]\s?thousands?\b|\(\s*thousands?\s*\)", re.IGNORECASE),
+    "millions": re.compile(r"\bin\s+millions?\b|[$£€]\s?millions?\b|\(\s*millions?\s*\)", re.IGNORECASE),
+    "billions": re.compile(r"\bin\s+billions?\b|[$£€]\s?billions?\b|\(\s*billions?\s*\)", re.IGNORECASE),
+}
+
+
+def scale_phrases(text: str) -> list[tuple[int, int, frozenset]]:
+    """Each stated scale in the text as (start, end, the scales it names). Phrases that overlap are
+    one phrase; one that matches two scales names both, so the caller can refuse it as unclear."""
+    spans = sorted((m.start(), m.end(), name) for name, rx in SCALE_PHRASES.items() for m in rx.finditer(text))
+    out: list[list] = []
+    for start, end, name in spans:
+        if out and start < out[-1][1]:
+            out[-1][1] = max(out[-1][1], end)
+            out[-1][2].add(name)
+        else:
+            out.append([start, end, {name}])
+    return [(s, e, frozenset(n)) for s, e, n in out]
+
+
 # the word (letters of any script) glued right after an amount; a word after a space is left to the
 # strict check (STRAY), so "€12.5M revenue" is fine
 AFTER_AMOUNT = re.compile(r"([^\W\d_]+)")
@@ -585,7 +610,7 @@ def _text(f: dict, key: str, what: str) -> str:
     return _one_line(v)
 
 
-def _clean_one(f, cfg: Config, today: str) -> dict:
+def _clean_one(f, cfg: Config, today: str, filed: bool = False) -> dict:
     o = cfg.outside
     if not isinstance(f, dict):
         raise PortfolioError("each outside figure needs a field, value, kind, quote, source link and as_of")
@@ -635,11 +660,12 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
         raise PortfolioError(f"{field}: " + PERSONAL)
     ch = cfg.companies_house
     link = urlsplit(url)
-    if (field in AMOUNT_FIELDS and "$" not in value + quote + note
+    if (not filed and field in AMOUNT_FIELDS and "$" not in value + quote + note
             and (link.hostname or "").endswith(ch.source_host_suffix) and ch.source_path_marker in link.path):
         # Companies House accounts are in pounds, often scaled (thousands), and a tagged number carries no
         # pound sign in its text. A typed figure from there can't be checked, so it is refused whatever
-        # currency it states; the figures from a filed document are saved by code instead.
+        # currency it states; `filed` is set only by the code that reads the scale itself (save_filed_figures),
+        # and it skips this guard alone: every currency check below still runs.
         raise PortfolioError(f"{field}: Companies House accounts are in pounds and may be scaled; a figure "
                              "typed from there cannot be checked. Nothing is converted.")
     code, year, value = _currency_of(f, field, value, quote, note, as_of, cfg)
@@ -668,7 +694,7 @@ def _key(f: dict) -> tuple:
     return (f["field"], f["source_url"], f["as_of"])
 
 
-def set_outside(data: dict, listing_id: int, figures, today: str, cfg: Config) -> list[dict]:
+def set_outside(data: dict, listing_id: int, figures, today: str, cfg: Config, *, filed: bool = False) -> list[dict]:
     """Save outside figures on a listing. A figure with the same field, source and date replaces
     the earlier one; every other saved figure stays. Returns the figures saved."""
     entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
@@ -680,7 +706,7 @@ def set_outside(data: dict, listing_id: int, figures, today: str, cfg: Config) -
         raise PortfolioError(f"{len(figures)} figures; the limit is {cfg.outside.max_figures} (outside.max_figures)")
     clean = {}
     for f in figures:
-        c = _clean_one(f, cfg, today)
+        c = _clean_one(f, cfg, today, filed)
         clean[_key(c)] = c  # the same figure twice in one call: the later wins
     kept = [f for f in entry.get("outside", []) if _key(f) not in clean]
     merged = [*kept, *clean.values()]

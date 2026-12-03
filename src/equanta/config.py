@@ -217,6 +217,10 @@ class CompaniesHouseSettings:
     period_end_tags: tuple[str, ...]
     period_start_tags: tuple[str, ...]
     accounts_types: tuple[str, ...]  # filing-history type codes that are accounts
+    allowed_scales: tuple[int, ...]  # iXBRL scale powers of ten a saved turnover may carry
+    annual_days_min: int  # a saved turnover covers about a year: fewest days
+    annual_days_max: int  # and most days
+    source_title: str  # name saved with a filed figure, with {number}
 
 
 @dataclass(frozen=True)
@@ -691,11 +695,26 @@ def _companies_house(data: dict) -> CompaniesHouseSettings:
         if not (isinstance(v, list) and v and all(isinstance(x, str) and _TAG_NAME.fullmatch(x) for x in v)):
             raise ConfigError(f"companies_house.{key} must be a list of tag names, like [\"TurnoverRevenue\"]")
         tags[key] = tuple(v)
+    scales = t["allowed_scales"]
+    if not (isinstance(scales, list) and scales and all(isinstance(x, int) and not isinstance(x, bool)
+                                                         and x >= 0 for x in scales)):
+        raise ConfigError("companies_house.allowed_scales must be a list of powers of ten, like [0, 3, 6]")
+    for key in ("annual_days_min", "annual_days_max"):
+        v = t[key]
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"companies_house.{key} must be a whole number above 0")
+    if t["annual_days_min"] > t["annual_days_max"]:
+        raise ConfigError("companies_house.annual_days_min must not be above annual_days_max")
+    title = t["source_title"]
+    if not (isinstance(title, str) and set(re.findall(r"\{[^}]*\}", title)) == {"{number}"}):
+        raise ConfigError("companies_house.source_title must be text holding {number}")
     return CompaniesHouseSettings(
         t["api_host"], t["document_host"], tuple(hosts), suffix, marker, link, float(t["timeout_seconds"]),
         t["max_redirects"], t["rate_limit_requests"], float(t["rate_limit_window_seconds"]),
         t["max_requests_per_lookup"], t["max_json_bytes"], t["max_document_bytes"], t["max_facts"],
-        t["filing_items"], t["search_items"], t["text_max_chars"], **tags)
+        t["filing_items"], t["search_items"], t["text_max_chars"], **tags,
+        allowed_scales=tuple(scales), annual_days_min=t["annual_days_min"],
+        annual_days_max=t["annual_days_max"], source_title=title)
 
 
 def _dossier(data: dict) -> DossierLimits:

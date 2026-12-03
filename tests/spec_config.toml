@@ -429,7 +429,8 @@ redirect_hosts = ["document-api-images-live.ch.gov.uk"]  # where the Document AP
                           # never sent to these hosts
 source_host_suffix = ".company-information.service.gov.uk"  # a figure whose source link is on this
                           # host and holds the path marker below is a filed document in pounds,
-                          # which save_outside_figures does not take yet (unless it shows a $)
+                          # often scaled in thousands, so a typed figure from it is refused; the
+                          # save_uk_company_figures tool saves it by code instead
 source_path_marker = "/filing-history/"  # the part of a Companies House filed-document link's path
                           # that marks it (see document_link below)
 document_link = "https://find-and-update.company-information.service.gov.uk/company/{number}/filing-history/{transaction}/document?format=pdf&download=0"
@@ -464,3 +465,11 @@ assets_tags = ["NetAssetsLiabilities", "Equity"]  # net assets, the figure small
                           # when they leave out the profit and loss. FRC UK taxonomy (core:)
 period_end_tags = ["EndDateForPeriodCoveredByReport"]  # the report's period end. UK Business taxonomy (bus:)
 period_start_tags = ["StartDateForPeriodCoveredByReport"]  # UK Business taxonomy (bus:)
+allowed_scales = [0, 3, 6]  # iXBRL `scale` values (powers of ten) a filed turnover may carry when it
+                          # is saved: 0 as shown, 3 thousands, 6 millions. Any other is refused.
+                          # ASSUMPTION: small companies use 0 or 3; 6 covers the odd large one
+annual_days_min = 350     # a saved turnover must cover about a year: shortest period in days
+                          # (a 52-week year is 364 days). ASSUMPTION
+annual_days_max = 380     # longest period in days (a 53-week year is 371 days). ASSUMPTION
+source_title = "Companies House filed accounts, company {number}"  # name saved with a filed figure
+                          # ({number} is the company number; the registry's own text is not used)

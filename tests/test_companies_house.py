@@ -415,7 +415,7 @@ def test_cli_prints_figures(capsys):
     assert cli(["00000001"], opener=FakeOpener(routes())) == 0
     out = capsys.readouterr().out
     assert "FAKEVILLE WIDGETS LTD" in out and "turnover: 1,234,500 GBP" in out and "1,234.5" in out
-    assert "save_outside_figures takes US dollar" in out and KEY not in out
+    assert "save_uk_company_figures" in out and KEY not in out
 
 
 def test_cli_missing_key_exit_2(capsys):
