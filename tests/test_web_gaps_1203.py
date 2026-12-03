@@ -149,15 +149,17 @@ def test_app_nav_marks_the_current_page_and_both_stylesheets_style_it():
 
 # ---------- #22: the phone menu traps focus
 
+import os
 import shutil
 import subprocess
 
 
 @pytest.mark.skipif(shutil.which("node") is None,
                     reason="node is not installed here; the JS tests run in CI (and wherever node exists)")
-def test_phone_menu_focus_moves_in_is_trapped_and_returns():
+@pytest.mark.parametrize("script", ["mk-site.js", "app.js"])  # public pages, signed-in pages
+def test_phone_menu_focus_moves_in_is_trapped_and_returns(script):
     done = subprocess.run(["node", "--test", str(Path(__file__).parent / "mk_site_menu.test.mjs")],
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, timeout=120, env={**os.environ, "NAV_SCRIPT": script})
     assert done.returncode == 0, done.stdout + done.stderr
 
 
@@ -303,3 +305,11 @@ def test_last_resort_page_is_drawn_signed_out_even_when_the_visitor_shell_is_wha
     assert r.status == 500 and r.header("Content-Type").startswith("text/html")
     assert "<header" in r.body and "<footer" in r.body and "secret" not in r.body
     assert 'id="usermenu"' not in r.body and "/signin" in r.body  # signed-out bar, not the account menu
+
+
+@pytest.mark.skipif(shutil.which("node") is None,
+                    reason="node is not installed here; the JS tests run in CI (and wherever node exists)")
+def test_signin_script_double_submit_and_password_hiding():
+    done = subprocess.run(["node", "--test", str(Path(__file__).parent / "app_signin.test.mjs")],
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stdout + done.stderr

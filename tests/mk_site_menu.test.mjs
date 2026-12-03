@@ -1,10 +1,12 @@
-// Runs mk-site.js against a tiny fake page to check the phone menu: focus moves into the sheet on open,
-// Tab and Shift+Tab stay inside it, and Esc or the button give focus back. Run by tests/test_web_gaps_1203.py.
+// Runs a site script against a tiny fake page to check the phone menu: focus moves into the sheet on open,
+// Tab and Shift+Tab stay inside it, and Esc or the button give focus back. The script is mk-site.js (public
+// pages) or app.js (signed-in pages): NAV_SCRIPT names it. Run by tests/test_web_gaps_1203.py.
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const SRC = readFileSync(process.argv[2] ?? new URL('../src/equanta/web/static/mk-site.js', import.meta.url), 'utf8');
+const SCRIPT = process.env.NAV_SCRIPT ?? 'mk-site.js';
+const SRC = readFileSync(new URL(`../src/equanta/web/static/${SCRIPT}`, import.meta.url), 'utf8');
 
 class El {
   constructor(name) {
@@ -32,7 +34,7 @@ const cta = new El('cta');  // a visible bar control that sits in the page betwe
 const doc = {
   activeElement: null, on: {},
   documentElement: new El('html'),
-  querySelector: (s) => (s === '.nav__toggle' ? toggle : null),
+  querySelector: (s) => (s === '.nav__toggle' ? toggle : s === '.nav__links' ? menu : null),
   getElementById: (id) => (id === 'menu' ? menu : null),
   querySelectorAll: (s) => (s === 'main, footer' ? [main, footer] : []),
   addEventListener(type, fn) { (this.on[type] ||= []).push(fn); },
@@ -41,6 +43,8 @@ globalThis.document = doc;
 globalThis.location = { hash: '' };
 globalThis.innerHeight = 800;
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+globalThis.addEventListener = () => {};
+globalThis.requestAnimationFrame = () => {};
 await import('data:text/javascript,' + encodeURIComponent(SRC));
 
 const key = (k, extra = {}) => {

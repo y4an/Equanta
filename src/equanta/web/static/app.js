@@ -15,10 +15,36 @@
   /* ---- nav sheet (phone) ---- */
   const tog = $('.nav__toggle'), links = $('.nav__links');
   if (tog && links) {
-    const set = (open) => { tog.setAttribute('aria-expanded', String(open)); links.classList.toggle('is-open', open); };
-    tog.addEventListener('click', () => set(tog.getAttribute('aria-expanded') !== 'true'));
+    // while the sheet is open: focus goes into it, Tab stays among its links and the close button (the button is
+    // last) and every Tab is steered here, because other bar controls sit between them in the page. The page
+    // behind is inert. Closing with Esc or the button puts focus back on the button.
+    const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+    const behind = $$('main, footer');
+    const items = () => [...$$(FOCUSABLE, links), tog];
+    const isOpen = () => links.classList.contains('is-open');
+    const set = (open, giveBack = false) => {
+      tog.setAttribute('aria-expanded', String(open));
+      links.classList.toggle('is-open', open);
+      behind.forEach((el) => { el.inert = open; });
+      if (open) {
+        items()[0].focus();
+        // if the browser has not yet made the sheet visible, try once more on the next frame
+        if (document.activeElement !== items()[0]) requestAnimationFrame(() => items()[0].focus());
+      } else if (giveBack) tog.focus();
+    };
+    tog.addEventListener('click', () => set(tog.getAttribute('aria-expanded') !== 'true', true));
     links.addEventListener('click', (e) => { if (e.target.closest('a')) set(false); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') set(false); });
+    document.addEventListener('keydown', (e) => {
+      if (!isOpen()) return;
+      if (e.key === 'Escape') { set(false, true); return; }
+      if (e.key !== 'Tab') return;
+      const all = items(), at = all.indexOf(document.activeElement);
+      const next = at === -1 ? (e.shiftKey ? all.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + all.length) % all.length;
+      e.preventDefault();
+      all[next].focus();
+    });
+    // the sheet only exists below the nav's phone width (style.css, 759px); wider, it must not keep the page inert
+    matchMedia('(min-width: 760px)').addEventListener('change', () => set(false));
   }
 
   /* ---- hero entrance: words rise out of masks, then the rest fades up ---- */
@@ -297,17 +323,24 @@
           request must not lock the page; 5 seconds is a presentation choice, not a product setting) and when the page is
           shown again from the browser's back/forward cache. ---- */
   const RETRY_MS = 5000;
+  const showPassword = (b, on) => {
+    const field = document.getElementById(b.getAttribute('aria-controls'));
+    if (!field) return;
+    field.type = on ? 'text' : 'password';
+    b.setAttribute('aria-pressed', String(on));
+  };
   $$('.signin__card form:not([data-autosubmit])').forEach((f) => {
     const buttons = () => $$('button[type="submit"]', f);
     const busy = (on, who) => buttons().forEach((b) => {
       b.disabled = on;
       if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
       // only the pressed button changes its words; the others just switch off
-      if (on && b === who && b.dataset.busy) { b.dataset.was = b.textContent; b.textContent = b.dataset.busy; }
+      if (on && b === who && b.dataset.busy) { if (!b.dataset.was) b.dataset.was = b.textContent; b.textContent = b.dataset.busy; }
       else if (!on && b.dataset.was) { b.textContent = b.dataset.was; b.removeAttribute('data-was'); }
     });
     f.addEventListener('submit', (ev) => {
       const who = ev.submitter;
+      $$('.pw__toggle', f).forEach((t) => showPassword(t, false));  // the password is sent as a password, not as text
       setTimeout(() => busy(true, who), 0);
       setTimeout(() => busy(false), RETRY_MS);
     });
@@ -315,13 +348,11 @@
   });
 
   /* ---- show password: a real button beside the field. aria-pressed says whether the password is shown.
-          It goes back to hidden when the page is shown again from the browser's back/forward cache. ---- */
+          It goes back to hidden when the form is sent and when the page is shown again from the browser's
+          back/forward cache. ---- */
   $$('.pw__toggle').forEach((b) => {
-    const field = document.getElementById(b.getAttribute('aria-controls'));
-    if (!field) return;
-    const show = (on) => { field.type = on ? 'text' : 'password'; b.setAttribute('aria-pressed', String(on)); };
-    b.addEventListener('click', () => show(b.getAttribute('aria-pressed') !== 'true'));
-    addEventListener('pageshow', () => show(false));
+    b.addEventListener('click', () => showPassword(b, b.getAttribute('aria-pressed') !== 'true'));
+    addEventListener('pageshow', () => showPassword(b, false));
   });
 
   /* ---- connect handoff: the form with data-autosubmit posts itself once; its button is the fallback ---- */
