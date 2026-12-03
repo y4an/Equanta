@@ -9,13 +9,35 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const toggle = document.querySelector('.nav__toggle');
 const menu = document.getElementById('menu');
 if (toggle && menu) {
-  const set = (open) => {
+  // while the sheet is open: focus goes into it, Tab stays among its links and the close button (the button
+  // is last), and the page behind is inert. Closing with Esc or the button puts focus back on the button.
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+  const behind = [...document.querySelectorAll('main, footer')];
+  const items = () => [...menu.querySelectorAll(FOCUSABLE), toggle];
+  const isOpen = () => menu.classList.contains('is-open');
+  const set = (open, giveBack = false) => {
     toggle.setAttribute('aria-expanded', String(open));
     menu.classList.toggle('is-open', open);
+    for (const el of behind) el.inert = open;
+    if (open) {
+      items()[0].focus();
+      // if the browser has not yet made the sheet visible, try once more on the next frame
+      if (document.activeElement !== items()[0] && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => items()[0].focus());
+    }
+    else if (giveBack) toggle.focus();
   };
-  toggle.addEventListener('click', () => set(toggle.getAttribute('aria-expanded') !== 'true'));
+  toggle.addEventListener('click', () => set(toggle.getAttribute('aria-expanded') !== 'true', true));
   menu.addEventListener('click', (ev) => { if (ev.target.closest('a')) set(false); });
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && menu.classList.contains('is-open')) { set(false); toggle.focus(); } });
+  document.addEventListener('keydown', (ev) => {
+    if (!isOpen()) return;
+    if (ev.key === 'Escape') { set(false, true); return; }
+    if (ev.key !== 'Tab') return;
+    const all = items(), at = all.indexOf(document.activeElement);
+    if (ev.shiftKey ? at <= 0 : at === -1 || at === all.length - 1) {
+      ev.preventDefault();
+      all[ev.shiftKey ? all.length - 1 : 0].focus();
+    }
+  });
   matchMedia('(min-width: 1024px)').addEventListener('change', () => set(false));
 }
 

@@ -99,6 +99,9 @@ p { text-wrap: pretty; }
 .nav__link::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 9px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform var(--m-out) var(--ease); }
 [data-motion] .nav__link:hover, .nav__link:focus-visible { color: #fff; }
 [data-motion] .nav__link:hover::after, .nav__link:focus-visible::after { transform: scaleX(1); transition-duration: var(--m-in); }
+/* the page you are on: white words and a thick light-blue underline (the mark's dot colour) */
+.nav__link[aria-current="page"] { color: #fff; }
+.nav__link[aria-current="page"]::after { transform: scaleX(1); height: 2px; bottom: 7px; background: #8ea0ff; }
 .nav__actions { justify-self: end; display: flex; align-items: center; gap: 12px; }
 .nav__sheet-only { display: none; }
 .nav__toggle { display: none; width: 44px; height: 44px; border: 1px solid #4a4a4a; border-radius: var(--r-btn); background: transparent; cursor: pointer; place-items: center; align-content: center; gap: 6px; padding: 0; }
@@ -113,6 +116,7 @@ p { text-wrap: pretty; }
   .nav__links.is-open { visibility: visible; opacity: 1; transition-delay: 0s; }
   .nav__links .nav__link { min-height: 56px; padding: 0; font-size: 24px; letter-spacing: -.02em; border-bottom: 1px solid #262626; color: #fff; }
   .nav__links .nav__link::after { display: none; }
+  .nav__links .nav__link[aria-current="page"] { color: #8ea0ff; }
   .nav__sheet-only { display: inline-flex; }
   /* without script the words sit in a second row under the bar, so they still work */
   .no-js .nav { height: auto; }

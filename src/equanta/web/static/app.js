@@ -299,9 +299,29 @@
   const RETRY_MS = 5000;
   $$('.signin__card form:not([data-autosubmit])').forEach((f) => {
     const buttons = () => $$('button[type="submit"]', f);
-    const busy = (on) => buttons().forEach((b) => { b.disabled = on; if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); });
-    f.addEventListener('submit', () => { setTimeout(() => busy(true), 0); setTimeout(() => busy(false), RETRY_MS); });
+    const busy = (on, who) => buttons().forEach((b) => {
+      b.disabled = on;
+      if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
+      // only the pressed button changes its words; the others just switch off
+      if (on && b === who && b.dataset.busy) { b.dataset.was = b.textContent; b.textContent = b.dataset.busy; }
+      else if (!on && b.dataset.was) { b.textContent = b.dataset.was; b.removeAttribute('data-was'); }
+    });
+    f.addEventListener('submit', (ev) => {
+      const who = ev.submitter;
+      setTimeout(() => busy(true, who), 0);
+      setTimeout(() => busy(false), RETRY_MS);
+    });
     addEventListener('pageshow', () => busy(false));
+  });
+
+  /* ---- show password: a real button beside the field. aria-pressed says whether the password is shown.
+          It goes back to hidden when the page is shown again from the browser's back/forward cache. ---- */
+  $$('.pw__toggle').forEach((b) => {
+    const field = document.getElementById(b.getAttribute('aria-controls'));
+    if (!field) return;
+    const show = (on) => { field.type = on ? 'text' : 'password'; b.setAttribute('aria-pressed', String(on)); };
+    b.addEventListener('click', () => show(b.getAttribute('aria-pressed') !== 'true'));
+    addEventListener('pageshow', () => show(false));
   });
 
   /* ---- connect handoff: the form with data-autosubmit posts itself once; its button is the fallback ---- */

@@ -315,7 +315,9 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
 </section>"""
     else:
         heading = "Nothing saved yet."
-        scale = f'<p class="lead fade">{e(next_step(screening))}</p>'
+        # the lead sentence, then the one step (the same button as the empty dashboard)
+        scale = (f'<p class="lead fade">{e(next_step(screening))}</p>\n'
+                 '    <div class="btn-row fade phead__step"><a class="btn" href="/settings#connect">Connect your Mac</a></div>')
         listing = ""
     body = f"""<section class="ground-blue on-blue phead" data-enter aria-labelledby="p-h">
   <div class="wrap">

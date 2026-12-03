@@ -20,7 +20,7 @@ def render(*, error: str = "", google: bool = True, email: str = "", csrf: str, 
     # a ticked box sends 1 first and the server reads the first value; an unticked box sends only 0.
     google_button = (
         '<p class="signin__or" aria-hidden="true">or</p>'
-        '<button class="btn btn--line signin__google" type="submit" formaction="/signin/google" formnovalidate>'
+        '<button class="btn btn--line signin__google" type="submit" formaction="/signin/google" formnovalidate data-busy="Opening Google…">'
         'Continue with Google</button>'
         if google else ""
     )
@@ -35,10 +35,11 @@ def render(*, error: str = "", google: bool = True, email: str = "", csrf: str, 
         {token}
         {alert}
         <div class="field"><label for="si-email">Email</label><input class="txt" id="si-email" name="email" type="email" autocomplete="username"{value} required></div>
-        <div class="field"><label for="si-password">Password</label><input class="txt" id="si-password" name="password" type="password" autocomplete="current-password"{focus} required></div>
+        <div class="field"><label for="si-password">Password</label><input class="txt" id="si-password" name="password" type="password" autocomplete="current-password"{focus} required>
+          <button class="pw__toggle" type="button" aria-pressed="false" aria-controls="si-password">Show password</button></div>
         <div class="check"><input id="si-keep" name="keep" type="checkbox" value="1" checked><label for="si-keep">Keep me signed in on this computer</label></div>
         <input type="hidden" name="keep" value="0">
-        <button class="btn" type="submit">Sign in</button>
+        <button class="btn" type="submit" data-busy="Signing in…">Sign in</button>
         {google_button}
       </form>
     </div>
