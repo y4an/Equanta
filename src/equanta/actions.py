@@ -192,8 +192,11 @@ class Actions:
         return f"Saved {n} rating{'' if n == 1 else 's'} for ID {listing_id}. {score_summary(r)}. {_verdict_line(r, self.cfg)}"
 
     def save_outside_figures(self, listing_id: int, figures: list[dict]) -> str:
+        return self._save_outside(listing_id, figures, False)
+
+    def _save_outside(self, listing_id: int, figures: list[dict], filed: bool) -> str:
         with self._changing("Not saved: ") as data:
-            saved = set_outside(data, listing_id, figures, self.today(), self.cfg)
+            saved = set_outside(data, listing_id, figures, self.today(), self.cfg, filed=filed)
         _, r, _ = self._find(listing_id)
         keys = {(f["field"], f["source_url"], f["as_of"]) for f in saved}
         mine = [f for f in r.listing.outside if (f.field, f.source_url, f.as_of) in keys]
@@ -209,6 +212,10 @@ class Actions:
                          + ", ".join(outside_label(f.field) for f in idle) + ".")
         lines.append(f"{score_summary(r)}. {_verdict_line(r, self.cfg)}")
         return " ".join(lines)
+
+    def save_filed_figures(self, listing_id: int, figures: list[dict]) -> str:
+        """Save figures built by code from filed accounts (see companies_house.filed_figures)."""
+        return self._save_outside(listing_id, figures, True)
 
     def save_dossier(self, listing_id: int, dossier: dict) -> str:
         with self._changing("Not saved: ") as data:

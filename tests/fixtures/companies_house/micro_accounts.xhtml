@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+      xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+      xmlns:core="http://xbrl.frc.org.uk/fr/2023-01-01/core">
+<!-- FAKE micro-entity accounts for tests: Tinyton Crafts Ltd (company number 00000002). Balance sheet only. -->
+<body><ix:header><ix:resources>
+<xbrli:context id="bs"><xbrli:entity><xbrli:identifier scheme="x">00000002</xbrli:identifier></xbrli:entity>
+ <xbrli:period><xbrli:instant>2024-06-30</xbrli:instant></xbrli:period></xbrli:context>
+<xbrli:unit id="GBP"><xbrli:measure>iso4217:GBP</xbrli:measure></xbrli:unit>
+</ix:resources></ix:header>
+<p>Net assets <ix:nonFraction name="core:NetAssetsLiabilities" contextRef="bs" unitRef="GBP" decimals="0">8,421</ix:nonFraction></p>
+</body></html>

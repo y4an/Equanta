@@ -260,6 +260,7 @@ max_multiple = 10.0       # over 10x is far outside small-business norms
 max_price_to_revenue = 3.0
 max_years = 150
 min_established_year = 1800   # a founding year before this is not believed (a typo or a date format). ASSUMPTION
+max_scaled_amount = 10000000000   # an outside figure scaled by thousands, millions or billions may not be above this (10 billion, in the figure's own currency). ASSUMPTION: Equanta screens small and mid-size businesses, so a bigger scaled figure is more likely a wrong scale
 
 [fx]                      # exchange rates for outside figures stated in another currency.
                           # Chairman, 2026-12-01: convert at the published year-average
@@ -727,3 +728,62 @@ analytics_script_path = "/_vercel/insights/script.js"  # where Vercel serves its
 google_origin = "https://accounts.google.com"  # where Supabase sends the browser for
                           # Google sign-in. Chrome checks every redirect of a form post
                           # against the page's form-action, so it is allowed there
+
+[companies_house]         # the UK Companies House lookup (`equanta uk-accounts`, tool
+                          # uk_company_accounts). It runs on this Mac only; the website never
+                          # calls it. Chairman approved, 2026-12-01. Data is public under
+                          # the Open Government Licence v3.0. API docs:
+                          # https://developer.company-information.service.gov.uk
+api_host = "https://api.company-information.service.gov.uk"  # Companies House API (docs: Getting started)
+document_host = "https://document-api.company-information.service.gov.uk"  # Document API (docs: Document API reference)
+redirect_hosts = ["document-api-images-live.ch.gov.uk"]  # where the Document API's 302 may send us
+                          # (the file itself). ASSUMPTION: the docs say only that /content answers
+                          # 302 with a Location; this host name is from memory. If a real lookup
+                          # says a redirect was refused, add the host it names. The API key is
+                          # never sent to these hosts
+source_host_suffix = ".company-information.service.gov.uk"  # a figure whose source link is on this
+                          # host and holds the path marker below is a filed document in pounds,
+                          # often scaled in thousands, so a typed figure from it is refused; the
+                          # save_uk_company_figures tool saves it by code instead
+source_path_marker = "/filing-history/"  # the part of a Companies House filed-document link's path
+                          # that marks it (see document_link below)
+document_link = "https://find-and-update.company-information.service.gov.uk/company/{number}/filing-history/{transaction}/document?format=pdf&download=0"
+                          # the public page of a filed document, for a person to open. Needs no key
+timeout_seconds = 20      # wait for one request. ASSUMPTION: the API answers in about a second;
+                          # a document download takes a few
+max_redirects = 3         # redirects followed (each one checked against the hosts above). ASSUMPTION
+rate_limit_requests = 600 # most requests in one window. Companies House: "up to 600 requests
+                          # within a five-minute period" (Getting started > Rate limiting)
+rate_limit_window_seconds = 300  # the same Companies House five-minute window
+max_requests_per_lookup = 8  # one lookup stops after this many requests. ASSUMPTION: a lookup
+                          # needs about 5 (profile, filing list, metadata, document and its redirect)
+max_json_bytes = 1000000  # biggest JSON reply read. ASSUMPTION: a filing list is about 30 KB
+max_document_bytes = 8000000  # biggest accounts file read. ASSUMPTION: small companies' files are
+                          # under 1 MB; this stops a huge or hostile file
+max_facts = 20000         # most tagged numbers read from one file. ASSUMPTION: a small company's
+                          # accounts have a few hundred
+accounts_types = ["AA", "AAMD"]  # filing-history `type` codes that are accounts: AA annual accounts,
+                          # AAMD amended accounts. Companies House form type codes. ASSUMPTION:
+                          # these two cover every accounts filing; other AA* codes are not accounts
+filing_items = 25         # filing-history entries asked for (category accounts). Companies House
+                          # default page size is 25
+search_items = 5          # companies listed when you search by name. ASSUMPTION
+text_max_chars = 200      # longest piece of registry text kept (a name, a quote). ASSUMPTION
+turnover_tags = ["TurnoverRevenue", "Turnover", "Revenue", "TurnoverGrossOperatingRevenue"]
+                          # tag names (the part after the prefix) that mean sales. FRC UK
+                          # taxonomy / FRS 102: core:TurnoverRevenue; older filings and other
+                          # taxonomies use the others. ASSUMPTION: this list is the common ones
+profit_tags = ["ProfitLoss", "OperatingProfitLoss", "ProfitLossOnOrdinaryActivitiesBeforeTax", "GrossProfitLoss"]
+                          # tag names for profit. FRC UK taxonomy (core:). ASSUMPTION: the common ones
+assets_tags = ["NetAssetsLiabilities", "Equity"]  # net assets, the figure small companies file
+                          # when they leave out the profit and loss. FRC UK taxonomy (core:)
+period_end_tags = ["EndDateForPeriodCoveredByReport"]  # the report's period end. UK Business taxonomy (bus:)
+period_start_tags = ["StartDateForPeriodCoveredByReport"]  # UK Business taxonomy (bus:)
+allowed_scales = [0, 3, 6]  # iXBRL `scale` values (powers of ten) a filed turnover may carry when it
+                          # is saved: 0 as shown, 3 thousands, 6 millions. Any other is refused.
+                          # ASSUMPTION: small companies use 0 or 3; 6 covers the odd large one
+annual_days_min = 350     # a saved turnover must cover about a year: shortest period in days
+                          # (a 52-week year is 364 days). ASSUMPTION
+annual_days_max = 380     # longest period in days (a 53-week year is 371 days). ASSUMPTION
+source_title = "Companies House filed accounts, company {number}"  # name saved with a filed figure
+                          # ({number} is the company number; the registry's own text is not used)

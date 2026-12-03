@@ -3,6 +3,7 @@
 equanta <csv>          screen a CSV (as in v0.1)
 equanta add|import|list|remove|restore|status|gone|clear|report|export|open   work with your saved portfolio
 equanta login|logout|upload   use the online portfolio from this Mac
+equanta uk-accounts    look up a UK company's filed accounts at Companies House
 """
 
 import argparse
@@ -27,6 +28,7 @@ from .export import BOM, ranked_csv
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_MARKER, MEMO_NAME, memo_filename, render_memo
 from .models import FIELDS, ScoreResult
+from .outside import is_filed_figure
 from .portfolio import (
     FILE_NAME,
     DuplicateError,
@@ -56,7 +58,7 @@ from .verdict import verdict
 OK, EMPTY, BAD_INPUT = 0, 1, 2
 
 COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "clear", "report", "export", "open",
-            "login", "logout", "upload")
+            "login", "logout", "upload", "uk-accounts")
 
 ONLINE_NOT_HERE = ("This Mac uses your online portfolio. Add listings with the Chrome extension "
                    "or Claude on your Mac (the Equanta connector), and see the report on the website.")
@@ -489,13 +491,33 @@ def _logout(folder: Path, services: Services) -> int:
     return OK
 
 
+def _leave_out_filed(data: dict, cfg: Config) -> int:
+    """Take the UK filed-accounts figures out of the copy that goes online and return how many. The site
+    cannot tell them from typed figures, so it refuses them; leaving them out keeps the rest uploadable."""
+    left = 0
+    for entry in data["listings"] + data.get("archived", []):
+        figures = entry.get("outside")
+        if isinstance(figures, list):
+            kept = [f for f in figures if not is_filed_figure(f, cfg)]
+            left += len(figures) - len(kept)
+            if kept:
+                entry["outside"] = kept
+            else:
+                entry.pop("outside", None)
+    return left
+
+
 def _upload(client: ApiClient, path: Path, cfg: Config) -> int:
     data = load(path, cfg)
     if not data["listings"] and not data.get("archived"):
         return _fail(f"the local portfolio is empty ({path}). Nothing to upload.", EMPTY)
+    left = _leave_out_filed(data, cfg)  # the local file is untouched; only this copy changes
     reply = client.post("/api/import", {"portfolio": data})
     message = reply.get("message")
     print(_terminal(message) if isinstance(message, str) else "Uploaded.")
+    if left:
+        print(f"{left} UK filed-accounts figure{'s' if left != 1 else ''} stay{'' if left != 1 else 's'} on this "
+              "Mac; online copies don't take filed figures yet.")
     print(f"Your local file is unchanged ({path}); keep it as a backup.")
     return OK
 
@@ -636,8 +658,12 @@ def portfolio_main(argv: list[str], services: Services | None = None) -> int:
         return _fail(f"can't use the portfolio at {path}: {e}")
 
 
-def main(argv: list[str] | None = None, services: Services | None = None) -> int:
+def main(argv: list[str] | None = None, services: Services | None = None, house=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "uk-accounts":
+        from .companies_house import cli as uk_accounts  # only needed here
+
+        return uk_accounts(argv[1:], house)
     if argv and argv[0] in COMMANDS:
         return portfolio_main(argv, services)
     return csv_main(argv)

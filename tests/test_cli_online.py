@@ -767,6 +767,53 @@ def test_upload_reads_the_local_file_with_the_active_config(tmp_path, capsys):
     assert main(["upload", "--config", CONFIG, "--dir", str(mac)], services) == 2
 
 
+def test_upload_leaves_filed_uk_figures_out_and_says_so(tmp_path, capsys):
+    from equanta.actions import Actions
+    from equanta.config import load_config
+    from equanta.outside import clean_saved, is_filed_figure
+    from equanta.store import FileStore
+    from test_companies_house_save import accounts, figures
+    add_local(tmp_path, "Harbor")
+    folder = tmp_path / "mac"
+    cfg = load_config(CONFIG)
+    actions = Actions(FileStore(folder), cfg)
+    (filed,) = figures(accounts(start="2023-01-01", end="2023-12-31"), made_up="2023-12-31")
+    actions.save_filed_figures(1, [filed])
+    actions.save_outside_figures(1, [{"field": "sde", "value": "$210,000", "kind": "reported",
+                                      "quote": "SDE $210,000", "source_url": "https://example.com/annual",
+                                      "source_title": "Annual report", "as_of": "2025"}])
+    local = folder / "portfolio.json"
+    before = local.read_bytes()
+    saved_figures = load(local)["listings"][0]["outside"]
+    assert [is_filed_figure(f, cfg) for f in saved_figures] == [True, False]
+    with pytest.raises(Exception, match="in pounds"):  # the site's own check still refuses a filed figure
+        clean_saved([saved_figures[0]], cfg, "2026-12-03")
+    world, keychain, services, _ = connected(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "upload", services=services) == 0
+    out = capsys.readouterr().out
+    assert "Uploaded 1 listings (0 archived)." in out or "Uploaded 1 listing" in out
+    assert ("1 UK filed-accounts figure stays on this Mac; online copies don't take filed figures yet." in out)
+    online = world.store.doc["listings"][0]["outside"]
+    assert [f["field"] for f in online] == ["sde"]  # the typed figure went up; the filed one did not
+    assert local.read_bytes() == before  # the local file is unchanged
+
+
+def test_upload_with_only_filed_figures_still_uploads_the_listing(tmp_path, capsys):
+    from equanta.actions import Actions
+    from equanta.config import load_config
+    from equanta.store import FileStore
+    from test_companies_house_save import accounts, figures
+    add_local(tmp_path, "Harbor")
+    Actions(FileStore(tmp_path / "mac"), load_config(CONFIG)).save_filed_figures(
+        1, figures(accounts(start="2023-01-01", end="2023-12-31"), made_up="2023-12-31"))
+    world, keychain, services, _ = connected(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "upload", services=services) == 0
+    assert len(world.store.doc["listings"]) == 1 and "outside" not in world.store.doc["listings"][0]
+    assert "stays on this Mac" in capsys.readouterr().out
+
+
 def test_upload_refused_when_online_not_empty(tmp_path, capsys):
     add_local(tmp_path)
     local = tmp_path / "mac" / "portfolio.json"

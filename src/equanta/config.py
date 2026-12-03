@@ -89,6 +89,7 @@ class Sanity:
     max_price_to_revenue: float
     max_years: float
     min_established_year: int
+    max_scaled_amount: float  # an outside figure scaled by thousands, millions or billions may not exceed this
 
 
 MULTIPLE_BASES = ("median", "average")
@@ -202,6 +203,39 @@ class OutsideSettings:
 
 
 @dataclass(frozen=True)
+class CompaniesHouseSettings:
+    """The UK Companies House lookup: hosts, limits and the tag names that mean turnover and profit."""
+
+    api_host: str
+    document_host: str
+    redirect_hosts: tuple[str, ...]  # hosts the Document API may redirect to; the key is never sent there
+    source_host_suffix: str  # a filed-document link on this host and path is in pounds
+    source_path_marker: str
+    document_link: str  # public page of a filed document, with {number} and {transaction}
+    timeout_seconds: float
+    max_redirects: int
+    rate_limit_requests: int
+    rate_limit_window_seconds: float
+    max_requests_per_lookup: int
+    max_json_bytes: int
+    max_document_bytes: int
+    max_facts: int
+    filing_items: int
+    search_items: int
+    text_max_chars: int
+    turnover_tags: tuple[str, ...]
+    profit_tags: tuple[str, ...]
+    assets_tags: tuple[str, ...]
+    period_end_tags: tuple[str, ...]
+    period_start_tags: tuple[str, ...]
+    accounts_types: tuple[str, ...]  # filing-history type codes that are accounts
+    allowed_scales: tuple[int, ...]  # iXBRL scale powers of ten a saved turnover may carry
+    annual_days_min: int  # a saved turnover covers about a year: fewest days
+    annual_days_max: int  # and most days
+    source_title: str  # name saved with a filed figure, with {number}
+
+
+@dataclass(frozen=True)
 class Factors:
     """Full picture: On paper plus rated buyer factors."""
 
@@ -300,6 +334,7 @@ class Config:
     chart: "ChartSettings"
     outside: OutsideSettings
     dossier: DossierLimits
+    companies_house: CompaniesHouseSettings
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -533,6 +568,8 @@ def parse_config(data: dict) -> Config:
     if not math.isfinite(year) or year != int(year) or not 1 <= year <= datetime.MAXYEAR:
         raise ConfigError("sanity.min_established_year must be a whole year")
     sanity = replace(sanity, min_established_year=int(year))
+    if sanity.max_scaled_amount <= 0:
+        raise ConfigError("sanity.max_scaled_amount must be above 0")
 
     if not 0 <= a.down_payment <= 1:
         raise ConfigError("assumptions.down_payment must be between 0 and 1")
@@ -572,7 +609,7 @@ def parse_config(data: dict) -> Config:
         a, _loan_rate(data), note, salary, weights, s, sanity, _industries(data),
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
-        _sba(data), _export(data), _chart(data), _outside(data), _dossier(data),
+        _sba(data), _export(data), _chart(data), _outside(data), _dossier(data), _companies_house(data),
     )
 
 
@@ -644,6 +681,69 @@ DOSSIER_YEARS = (1000, 2999)  # the year range in [dossier] must be four digits 
 DOSSIER_MAX_LAW_DIGITS = 6  # law_number_max_digits may not go above this
 DOSSIER_WORD_LISTS = {  # key -> the shape each word must have
     "law_words": r"[A-Z][a-z]+", "year_lead_words": r"[a-z]+", "follow_words": r"[a-z]+"}
+
+
+_HOST_NAME = re.compile(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")
+_TAG_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+_DOC_LINK_FIELDS = {"{number}", "{transaction}"}
+
+
+def _companies_house(data: dict) -> CompaniesHouseSettings:
+    t = _table(data, "companies_house")
+    for key in CompaniesHouseSettings.__dataclass_fields__:
+        if key not in t:
+            raise ConfigError(f"missing companies_house.{key}")
+    for key in ("api_host", "document_host"):
+        if not is_https_origin(t[key]) or urllib.parse.urlsplit(t[key]).port is not None:
+            raise ConfigError(f"companies_house.{key} must be a plain https address, like https://api.example.gov.uk")
+    hosts = t["redirect_hosts"]
+    if not isinstance(hosts, list) or not all(isinstance(h, str) and _HOST_NAME.fullmatch(h) for h in hosts):
+        raise ConfigError("companies_house.redirect_hosts must be a list of host names, like \"files.example.gov.uk\"")
+    suffix = t["source_host_suffix"]
+    if not (isinstance(suffix, str) and suffix.startswith(".") and _HOST_NAME.fullmatch(suffix[1:])):
+        raise ConfigError("companies_house.source_host_suffix must start with a dot, like \".example.gov.uk\"")
+    marker = t["source_path_marker"]
+    if not (isinstance(marker, str) and marker.startswith("/") and marker.endswith("/") and len(marker) > 2):
+        raise ConfigError("companies_house.source_path_marker must be a path part like \"/filing-history/\"")
+    link = t["document_link"]
+    if not (isinstance(link, str) and link.startswith("https://")
+            and set(re.findall(r"\{[^}]*\}", link)) == _DOC_LINK_FIELDS):
+        raise ConfigError("companies_house.document_link must be an https link holding {number} and {transaction}")
+    for key in ("timeout_seconds", "rate_limit_window_seconds"):
+        if not _is_number(t[key]) or not math.isfinite(t[key]) or t[key] <= 0:
+            raise ConfigError(f"companies_house.{key} must be a number above 0")
+    for key in ("max_redirects", "rate_limit_requests", "max_requests_per_lookup", "max_json_bytes",
+                "max_document_bytes", "max_facts", "filing_items", "search_items", "text_max_chars"):
+        v = t[key]
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"companies_house.{key} must be a whole number above 0")
+    tags = {}
+    for key in ("turnover_tags", "profit_tags", "assets_tags", "period_end_tags", "period_start_tags",
+                "accounts_types"):
+        v = t[key]
+        if not (isinstance(v, list) and v and all(isinstance(x, str) and _TAG_NAME.fullmatch(x) for x in v)):
+            raise ConfigError(f"companies_house.{key} must be a list of tag names, like [\"TurnoverRevenue\"]")
+        tags[key] = tuple(v)
+    scales = t["allowed_scales"]
+    if not (isinstance(scales, list) and scales and all(isinstance(x, int) and not isinstance(x, bool)
+                                                         and x >= 0 for x in scales)):
+        raise ConfigError("companies_house.allowed_scales must be a list of powers of ten, like [0, 3, 6]")
+    for key in ("annual_days_min", "annual_days_max"):
+        v = t[key]
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"companies_house.{key} must be a whole number above 0")
+    if t["annual_days_min"] > t["annual_days_max"]:
+        raise ConfigError("companies_house.annual_days_min must not be above annual_days_max")
+    title = t["source_title"]
+    if not (isinstance(title, str) and set(re.findall(r"\{[^}]*\}", title)) == {"{number}"}):
+        raise ConfigError("companies_house.source_title must be text holding {number}")
+    return CompaniesHouseSettings(
+        t["api_host"], t["document_host"], tuple(hosts), suffix, marker, link, float(t["timeout_seconds"]),
+        t["max_redirects"], t["rate_limit_requests"], float(t["rate_limit_window_seconds"]),
+        t["max_requests_per_lookup"], t["max_json_bytes"], t["max_document_bytes"], t["max_facts"],
+        t["filing_items"], t["search_items"], t["text_max_chars"], **tags,
+        allowed_scales=tuple(scales), annual_days_min=t["annual_days_min"],
+        annual_days_max=t["annual_days_max"], source_title=title)
 
 
 def _dossier(data: dict) -> DossierLimits:

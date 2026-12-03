@@ -9,8 +9,10 @@ Text comes from web pages, so it is cleaned here and escaped wherever shown.
 
 import datetime
 import re
+from decimal import Decimal, InvalidOperation
 import unicodedata
 from dataclasses import replace
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from .config import Config, FxSettings, OutsideSettings, Sanity, rate_text
@@ -31,7 +33,7 @@ ALLOWED_KINDS = {
 }
 # listing fields a figure can fill
 FILLABLE = ("asking_price", "revenue", "sde", "years_in_business")
-KEYS = ("field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note", "currency", "year")
+KEYS = ("field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note", "currency", "year", "scale")
 STORED_KEYS = KEYS + ("added",)
 
 AS_OF = re.compile(r"[0-9]{4}(-[0-9]{2}-[0-9]{2})?")
@@ -177,6 +179,198 @@ NAME_WORDS = [(re.compile(r"(?i)(?<![^\W\d_])(?:" + words + r")(?![^\W\d_])"), f
                                    ("kronor|krona", "SEK ISK"), ("kroner|krone", "NOK DKK"), ("rand", "ZAR"),
                                    ("renminbi", "CNY"))]
 ANY_CODE = re.compile(r"(?<![A-Za-z])(?:" + _CODES + r")(?![A-Za-z])")
+
+# --- a source that states its figures in thousands, millions or billions (P74) ---
+# The scale a source states for a table or line is read only from these shapes (allow-list; anything
+# else is not a scale phrase). `w` marks the scale words: they are all that is taken out of the quote
+# before the currency checks run, so a currency sign or name inside the phrase ("£ thousands",
+# "thousands of pounds") stays and counts as the quote's currency. A bare "000" is never a phrase.
+# The power of ten is the meaning of the word.
+SCALE_POWER = {"thousands": 3, "millions": 6, "billions": 9}
+_SIGN = r"[$£€]"
+_CUR = r"(?P<c>us\s+dollars?|dollars?|pounds?(?:\s+sterling)?|euros?|(?-i:" + _CODES + r"))"
+
+
+def _words(scale: str) -> list[str]:
+    one = scale[:-1] + "s?"
+    return [rf"\b(?P<w>in\s+{one})\b", rf"\((?P<w>{one})\)", rf"\b(?P<w>{one}\s+of)\s+{_CUR}\b",
+            rf"{_SIGN}\s?(?P<w>{one})\b"]
+
+
+SCALE_PHRASES = {name: [re.compile(p, re.IGNORECASE) for p in _words(name)] for name in SCALE_POWER}
+SCALE_PHRASES["thousands"] += [re.compile(p, re.IGNORECASE) for p in (
+    rf"{_SIGN}(?P<w>['’‘`]000)(?![\d,.])", rf"{_SIGN}(?P<w>000s?)(?![\d,.A-Za-z])",
+    r"(?<!\d)(?<!\d[ ,.])(?P<w>['’‘`]000s)(?![\d,.A-Za-z])", r"\((?P<w>000s)\)")]
+
+
+class ScalePhrase(NamedTuple):
+    start: int
+    end: int
+    names: frozenset  # the scales it names (one, unless the text is unclear)
+    words: tuple  # (start, end) of the scale words inside it
+    currencies: tuple  # currency names inside it, e.g. ("pounds",)
+
+
+def scale_phrases(text: str) -> list[ScalePhrase]:
+    """Each stated scale in the text. Phrases that overlap are one phrase."""
+    found = []
+    for name, patterns in SCALE_PHRASES.items():
+        for rx in patterns:
+            for m in rx.finditer(text):
+                c = m.group("c") if "c" in rx.groupindex and m.group("c") else ""
+                found.append([m.start(), m.end(), {name}, [m.span("w")], [c] if c else []])
+    found.sort(key=lambda x: x[:2])
+    out: list[list] = []
+    for item in found:
+        if out and item[0] < out[-1][1]:
+            out[-1][1] = max(out[-1][1], item[1])
+            out[-1][2] |= item[2]
+            out[-1][3] += item[3]
+            out[-1][4] += item[4]
+        else:
+            out.append(item)
+    return [ScalePhrase(s, e, frozenset(n), tuple(w), tuple(c)) for s, e, n, w, c in out]
+
+
+SCALE_HELP = ('Quote the line that states the scale, with exactly one scale phrase (e.g. "($ in millions)"), '
+              'give the value exactly as the source writes it, and set "scale" to thousands, millions or billions.')
+PLAIN_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+OWN_SCALE = re.compile(r"\s?(?:thousand|million|billion|mm|bn|k|m|b)(?![A-Za-z])", re.IGNORECASE)
+_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?"
+          r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+YEAR_AFTER = re.compile(r"(?:\b" + _MONTH + r"\.?|\bin|\bfor|\bfy)\s*$", re.IGNORECASE)
+DAY_BEFORE = re.compile(r"(?:st|nd|rd|th)?\s+" + _MONTH + r"\b", re.IGNORECASE)
+NUMBER_TOKEN = re.compile(r"\d[\d,]*(?:\.\d+)?")
+SENTENCE_END = re.compile(r"[?!;]|\.(?!\d)")
+
+
+def _plain_decimal(d: Decimal) -> str:
+    text = f"{d:f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def scaled_amount(value: str, scale: str) -> Decimal | None:
+    """The full amount a raw value stands for when its source states figures in `scale`."""
+    plain = _strip_markers(value)
+    if not PLAIN_NUMBER.fullmatch(plain):
+        return None
+    return Decimal(plain.replace(",", "")) * Decimal(10) ** SCALE_POWER[scale]
+
+
+def scale_label(shown: str, scale: str) -> str:
+    """e.g. "205.82 million (source states figures in millions)"."""
+    return f"{shown} {scale[:-1]} (source states figures in {scale})"
+
+
+def _other_numbers(quote: str, own: list[tuple[int, int]]) -> list[str]:
+    """Number-like tokens in the quote that are not the value or part of the scale phrase. A year after
+    a month name, "in", "for" or "FY", a day before a month name, and "Q1" or "H2" are not amounts."""
+    out = []
+    for m in NUMBER_TOKEN.finditer(quote):
+        if any(a <= m.start() and m.end() <= b for a, b in own):
+            continue
+        t = m.group(0)
+        if re.fullmatch(r"(?:1[89]|20)\d\d", t) and YEAR_AFTER.search(quote[:m.start()]):
+            continue
+        if re.fullmatch(r"[0-9]{1,2}", t) and DAY_BEFORE.match(quote, m.end()):
+            continue
+        if re.fullmatch(r"[1-4]", t) and quote[max(m.start() - 1, 0):m.start()] in ("Q", "q", "H", "h"):
+            continue
+        out.append(t)
+    return out
+
+
+def _scale_of(f: dict, field: str, kind: str, value: str, quote: str, note: str,
+              sanity: Sanity) -> tuple[str, str, str]:
+    """(the scale name, the quote with its scale words taken out, a refusal to raise later) for a figure.
+    A figure that sets `scale` is accepted only when its quote is one clause with exactly one scale phrase,
+    the one named, and one number: the value, a plain number as the source writes it. Only the scale words
+    come out of the quote the currency checks read, so they run exactly as before on the rest. A figure
+    that does not set `scale` but whose quote states one gets a refusal with a hint, raised after the
+    currency checks so a figure in another currency keeps those messages first."""
+    raw = f.get("scale")
+    if raw is not None and not (isinstance(raw, str) and (raw == "" or raw in SCALE_POWER)):
+        raise PortfolioError(f"{field}: scale must be one of: {', '.join(SCALE_POWER)} (or left out).")
+    scale = raw or ""
+    stated = scale_phrases(quote)
+    unclear = None
+    if any(scale_phrases(t) for t in (value, note)):
+        unclear = f"{field}: the value or note states a scale. Put the scale phrase only in the quote. {SCALE_HELP}"
+    elif len(stated) > 1:
+        unclear = (f"{field}: the quote has more than one scale phrase, so Equanta cannot tell which applies. "
+                   f"{SCALE_HELP}")
+    if unclear:
+        if scale:
+            raise PortfolioError(unclear)
+        return "", quote, unclear
+    if not scale:
+        if not stated:
+            return "", quote, ""
+        p = stated[0]
+        hint = f'Set "scale": "{next(iter(p.names))}"' if len(p.names) == 1 else "Quote a clearer line"
+        return "", quote, (f"{field}: the quote states its figures in {'/'.join(sorted(p.names))} "
+                           f"(\"{quote[p.start:p.end]}\"), so the number is not the full amount. "
+                           f"{hint} and give the value exactly as the source writes it, or quote a line that "
+                           "shows the full amount.")
+    if field not in AMOUNT_FIELDS:
+        raise PortfolioError(f"{field}: scale applies only to {', '.join(AMOUNT_FIELDS)}.")
+    if kind == "derived":
+        raise PortfolioError(f"{field}: a derived figure cannot use scale. Save the reported figure with its "
+                             "scale instead.")
+    if not stated:
+        raise PortfolioError(f"{field}: scale is {scale} but the quote does not state a scale. {SCALE_HELP}")
+    p = stated[0]
+    if p.names != {scale}:
+        raise PortfolioError(f"{field}: the quote states its figures in {'/'.join(sorted(p.names))} but scale is "
+                             f"{scale}. {SCALE_HELP}")
+    stated_code = f.get("currency").upper() if isinstance(f.get("currency"), str) and f.get("currency") else HOME
+    for word in p.currencies:  # "thousands of pounds" names a currency: it must be the stated one
+        if not any(stated_code in codes for _, codes, _ in _currency_names(word)):
+            raise PortfolioError(f"{field}: the scale phrase names {word} but the currency is {stated_code}. "
+                                 "State the currency the source uses.")
+    plain = _strip_markers(value)
+    if not PLAIN_NUMBER.fullmatch(plain):
+        if re.search(r"[A-Za-z]", plain):
+            raise PortfolioError(f"{field}: the value \"{value[:40]}\" has a scale of its own, but the source "
+                                 f"already states figures in {scale}. Give the plain number as written, e.g. "
+                                 f"\"205.82\".")
+        raise PortfolioError(f"{field}: \"{value[:40]}\" is not a plain number. Give it as the source writes "
+                             "it, e.g. \"205.82\".")
+    if plain.count(",") >= 2:
+        raise PortfolioError(f"{field}: {plain} already looks like a full amount, but the source states figures "
+                             f"in {scale}. Give the number as the source writes it in that table.")
+    seen = list(re.finditer(r"(?<![\d.,])" + re.escape(plain) + r"(?!\d|[.,]\d)", quote))
+    if not seen:
+        raise PortfolioError(f"{field}: the value {plain} is not in the quote as written. Copy the number exactly "
+                             "as the quote shows it.")
+    if len(seen) > 1:
+        raise PortfolioError(f"{field}: the value {plain} appears more than once in the quote. {SCALE_HELP}")
+    m = seen[0]
+    why = _crowded(quote, m.start(), m.end())
+    if why == "digits":
+        raise PortfolioError(f"{field}: the value {plain} has digits right next to it (\"{quote[max(m.start() - 4, 0):m.end() + 4]}\""
+                             "), so it may be part of a bigger number written with spaces, apostrophes or dots. "
+                             f"{SCALE_HELP}")
+    if why or OWN_SCALE.match(quote, m.end()):
+        raise PortfolioError(f"{field}: the value {plain} is glued to another word or scale in the quote, which "
+                             f"states figures in {scale}. Quote the line as the source writes it. {SCALE_HELP}")
+    between = quote[p.end:m.start()] if p.end <= m.start() else quote[m.end():p.start]
+    if SENTENCE_END.search(between):
+        raise PortfolioError(f"{field}: a sentence ends between the scale phrase and the value, so the scale may "
+                             f"belong to something else. Quote one clause. {SCALE_HELP}")
+    extra = _other_numbers(quote, [(m.start(), m.end()), (p.start, p.end)])
+    if extra:
+        raise PortfolioError(f"{field}: the quote has another number besides the value (\"{extra[0]}\"). Quote "
+                             f"just the line with the value and its scale. {SCALE_HELP}")
+    full = Decimal(plain.replace(",", "")) * Decimal(10) ** SCALE_POWER[scale]
+    if full > Decimal(str(sanity.max_scaled_amount)):
+        raise PortfolioError(f"{field}: {plain} {scale[:-1]} is more than Equanta accepts for a scaled figure "
+                             f"({sanity.max_scaled_amount:,.0f}, sanity.max_scaled_amount); the scale may be wrong.")
+    seen_quote = quote
+    for s, e in sorted(p.words, reverse=True):
+        seen_quote = seen_quote[:s] + " " + seen_quote[e:]
+    return scale, " ".join(seen_quote.split()), ""
+
 
 # personal data is refused: an email address, a phone number, a LinkedIn personal profile
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+", re.ASCII)
@@ -354,6 +548,24 @@ def _crowded(text: str, start: int, end: int) -> str:
     return ""
 
 
+YEAR_BEFORE = re.compile(r"(?<![\d.,'’])(?:19\d\d|20\d\d|2100)\s+$")
+
+
+def _year_before_dollar(value: str, text: str, start: int, end: int) -> bool:
+    """US dollars only: a listing table writes "2023 $1,500,000". A four-digit year (1900 to 2100) and
+    whitespace right before a value that starts with a dollar sign is not part of the number."""
+    return (value.lstrip().startswith(("$", "US$")) and text[start:end].startswith(("$", "US$"))
+            and YEAR_BEFORE.search(text[:start]) is not None)
+
+
+def _crowded_right(text: str, end: int) -> str:
+    """What sits right after a token that makes it unsafe (the right-hand half of _crowded)."""
+    right = text[end:end + 2]
+    if right[:1].isdigit() or (_separator(right[:1]) and right[1:2].isdigit()):
+        return "digits"
+    return right[:1] if right[:1] and re.fullmatch(_LETTER, right[:1]) else ""
+
+
 def _strict_amount(field: str, value: str, quote: str, note: str, code: str) -> None:
     """The strict grammar for a figure in another currency (see TOKEN). The value must be one plain
     token in the quote (or, for a derived figure, the note), with nothing that splits digit groups
@@ -400,8 +612,10 @@ def _strict_core(field: str, value: str, quote: str, note: str, code: str) -> No
         if len(same) > 1:
             raise PortfolioError(f"{field}: the amount {plain} appears more than once in the quote, so Equanta "
                                  f"cannot tell which one is meant. {REQUOTE} Equanta never guesses a conversion.")
-        start, end, _, _ = same[0]
+        start, end, _, num_end = same[0]
         why = _crowded(where, start, end)
+        if why == "digits" and code == HOME and _year_before_dollar(value, where, start, end):
+            why = _crowded_right(where, num_end)
         if why == "digits":
             near = where[max(0, start - 4):end + 4]
             raise PortfolioError(f"{field}: the amount \"{where[start:end]}\" has digits right next to it (\"{near}\"), "
@@ -519,6 +733,14 @@ def _currency_names(text: str) -> list[tuple[str, frozenset, bool]]:
     return out
 
 
+# short markers that several currencies share or that look like ordinary words, and the bare words several
+# currencies share ("rupees", "dirhams", "riyals", "francs", "dollars"): they never name a currency on their
+# own, only the ISO code or the qualified name ("Indian rupees", "UAE dirhams") does
+ABBREVIATIONS = frozenset(("rs", "dh", "dhs", "sr", "rupee", "rupees", "dirham", "dirhams", "riyal", "riyals",
+                           "franc", "francs", "dollar", "dollars"))
+FULL_NAMES = {"INR": "Indian rupees", "AED": "UAE dirhams", "SAR": "Saudi riyals"}
+
+
 def _check_named(field: str, code: str, value: str, quote: str, note: str, supported: set) -> None:
     """The quote must name the stated currency, and at least once in a way no other supported currency
     (or the US dollar) shares: "kr" alone could be SEK, NOK or DKK; "$" alone could be US dollars.
@@ -534,6 +756,12 @@ def _check_named(field: str, code: str, value: str, quote: str, note: str, suppo
                                  "line where the source shows the amount with its currency, e.g. \"Revenue €33.5M\". "
                                  "Equanta never guesses a currency.")
     naming = [(shown, codes) for shown, codes, _ in _currency_names(quote) if code in codes]
+    if naming and all(shown.strip(" .").lower() in ABBREVIATIONS for shown, _ in naming):
+        shown = naming[0][0].strip()
+        full = FULL_NAMES.get(code)
+        raise PortfolioError(f"{field}: the quote names the currency only as \"{shown}\", which several currencies "
+                             f"share or is an abbreviation. Quote a line that names {code} by {code} or its full name"
+                             + (f" (e.g. \"{full}\")" if full else "") + ". Equanta never guesses a currency.")
     if not naming:
         raise PortfolioError(f"{field}: the quote does not show the currency. Quote the line where the amount "
                              f"has its currency ({code}, its symbol or its name), e.g. \"Revenue €33.5M\". "
@@ -585,7 +813,7 @@ def _text(f: dict, key: str, what: str) -> str:
     return _one_line(v)
 
 
-def _clean_one(f, cfg: Config, today: str) -> dict:
+def _clean_one(f, cfg: Config, today: str, filed: bool = False, strict_usd: bool = True) -> dict:
     o = cfg.outside
     if not isinstance(f, dict):
         raise PortfolioError("each outside figure needs a field, value, kind, quote, source link and as_of")
@@ -633,25 +861,46 @@ def _clean_one(f, cfg: Config, today: str) -> dict:
                              f"YYYY-MM-DD, not in the future and not before {cfg.sanity.min_established_year}.")
     if _personal(value, quote, note, title, url):
         raise PortfolioError(f"{field}: " + PERSONAL)
-    code, year, value = _currency_of(f, field, value, quote, note, as_of, cfg)
+    ch = cfg.companies_house
+    link = urlsplit(url)
+    if (not filed and field in AMOUNT_FIELDS and "$" not in value + quote + note
+            and (link.hostname or "").endswith(ch.source_host_suffix) and ch.source_path_marker in link.path):
+        # Companies House accounts are in pounds, often scaled (thousands), and a tagged number carries no
+        # pound sign in its text. A typed figure from there can't be checked, so it is refused whatever
+        # currency it states; `filed` is set only by the code that reads the scale itself (save_filed_figures),
+        # and it skips this guard alone: every currency check below still runs.
+        raise PortfolioError(f"{field}: Companies House accounts are in pounds and may be scaled; a figure "
+                             "typed from there cannot be checked. Nothing is converted.")
+    scale, seen, unset = _scale_of(f, field, kind, value, quote, note, cfg.sanity)  # `seen`: the quote without its phrase
+    code, year, value = _currency_of(f, field, value, seen, note, as_of, cfg)
     # the value must be in its quote, the same check listings use. A derived figure is worked out
     # from reported ones, so its result may sit in the note instead.
-    problems = check_quotes({field: value}, {field: quote})
+    problems = check_quotes({field: value}, {field: seen})
     if problems and kind == "derived" and note:
         problems = check_quotes({field: value}, {field: note})
     if problems:
         raise PortfolioError("Not saved. " + " ".join(problems))
+    if unset:
+        raise PortfolioError(unset)
     if kind == "derived":
         _check_note(field, value, quote, note)
-    if _field_issue(field, value, cfg.sanity, today):
+    full = scaled_amount(value, scale) if scale else None
+    if _field_issue(field, _plain_decimal(full) if full is not None else value, cfg.sanity, today):
         raise PortfolioError(f"{field}: \"{value[:80]}\" is not a value Equanta can read for this field. "
                              "Copy the number exactly as the source writes it.")
+    if strict_usd and not code and field in AMOUNT_FIELDS:
+        # a dollar amount is held to the same strict grammar as any other currency: another country's way
+        # of writing a number ("$125.000", "$33,5M", "$1 500 000") must not be read as dollars. After the
+        # older checks, so their messages come first. Not for figures saved before this check (see clean_saved).
+        _check_format(field, value, seen, note, HOME, cfg.outside.fx)
     out = {"field": field, "value": value, "kind": kind, "quote": quote, "source_url": url,
            "source_title": title, "as_of": as_of, "added": today}
     if note:
         out["note"] = note
     if code:
         out["currency"], out["year"] = code, year
+    if scale:
+        out["scale"] = scale
     return out
 
 
@@ -659,7 +908,7 @@ def _key(f: dict) -> tuple:
     return (f["field"], f["source_url"], f["as_of"])
 
 
-def set_outside(data: dict, listing_id: int, figures, today: str, cfg: Config) -> list[dict]:
+def set_outside(data: dict, listing_id: int, figures, today: str, cfg: Config, *, filed: bool = False) -> list[dict]:
     """Save outside figures on a listing. A figure with the same field, source and date replaces
     the earlier one; every other saved figure stays. Returns the figures saved."""
     entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
@@ -671,7 +920,7 @@ def set_outside(data: dict, listing_id: int, figures, today: str, cfg: Config) -
         raise PortfolioError(f"{len(figures)} figures; the limit is {cfg.outside.max_figures} (outside.max_figures)")
     clean = {}
     for f in figures:
-        c = _clean_one(f, cfg, today)
+        c = _clean_one(f, cfg, today, filed)
         clean[_key(c)] = c  # the same figure twice in one call: the later wins
     kept = [f for f in entry.get("outside", []) if _key(f) not in clean]
     merged = [*kept, *clean.values()]
@@ -682,12 +931,21 @@ def set_outside(data: dict, listing_id: int, figures, today: str, cfg: Config) -
     return list(clean.values())
 
 
+def is_filed_figure(f, cfg: Config) -> bool:
+    """True for an amount saved from a Companies House filed document (by save_filed_figures)."""
+    if not isinstance(f, dict) or f.get("field") not in AMOUNT_FIELDS or not isinstance(f.get("source_url"), str):
+        return False
+    ch, link = cfg.companies_house, urlsplit(f["source_url"])
+    return (link.hostname or "").endswith(ch.source_host_suffix) and ch.source_path_marker in link.path
+
+
 def clean_saved(figures: list, cfg: Config, today: str) -> None:
     """Hold already-saved figures to the limits new ones meet (used for an uploaded portfolio)."""
     if len(figures) > cfg.outside.max_figures:
         raise PortfolioError("too many outside figures")
     for f in figures:
-        _clean_one({k: v for k, v in f.items() if k != "added"}, cfg, today)
+        # figures saved before the strict dollar check stay uploadable: it is held for new saves only
+        _clean_one({k: v for k, v in f.items() if k != "added"}, cfg, today, strict_usd=False)
 
 
 def _saved_currency_ok(f: dict) -> bool:
@@ -697,6 +955,13 @@ def _saved_currency_ok(f: dict) -> bool:
         return True
     return (isinstance(cur, str) and isinstance(year, str) and CODE.fullmatch(cur) is not None and cur != HOME
             and YEAR.fullmatch(year) is not None and f["field"] in AMOUNT_FIELDS)
+
+
+def _saved_scale_ok(f: dict) -> bool:
+    # an old figure has no scale; a scaled one names it exactly, on an amount field
+    # (a lettered value like "$1.8M" cannot be scaled, so a hand-edited file with one is refused)
+    return "scale" not in f or (f["scale"] in SCALE_POWER and f["field"] in AMOUNT_FIELDS
+                                and PLAIN_NUMBER.fullmatch(_strip_markers(f["value"])) is not None)
 
 
 def check_outside(obj, where: str = "") -> None:
@@ -717,6 +982,7 @@ def check_outside(obj, where: str = "") -> None:
             and safe_url(f["source_url"])
             and AS_OF.fullmatch(f["as_of"])
             and _saved_currency_ok(f)
+            and _saved_scale_ok(f)
         ):
             raise bad
         try:
@@ -731,14 +997,24 @@ def _read(f: dict, today: str, o: OutsideSettings) -> OutsideFigure:
     stale = is_stale(f["as_of"], today, o)
     kind, fx = f["kind"], {}
     code, year = f.get("currency", ""), f.get("year", "")
+    scale = f.get("scale", "")
+    full = scaled_amount(f["value"], scale) if scale else None
+    if scale:
+        fx = {"scale": scale, "scaled_text": scale_label(f["value"], scale)}
+        if full is None:
+            fx["fx_problem"] = "Its scale could not be applied to its value."
+        elif not code:
+            fx["full_value"] = _plain_decimal(full)
     if code:
         # a converted figure is worked out by Equanta, so it is never better than derived
         kind = KINDS[max(KINDS.index(kind), KINDS.index("derived"))]
         rate = Rate(code, year, o.fx)
-        amount = to_number(f["value"])
-        fx = {"currency": code, "fx_year": year, "amount": original_amount(code, f["value"]),
-              "rate_text": rate.text, "rate_source": rate.source, "fx_problem": rate.problem}
-        if not rate.problem and amount is not None:
+        amount = (float(full) if full is not None else None) if scale else to_number(f["value"])
+        shown = original_amount(code, f["value"])
+        fx = {**fx, "currency": code, "fx_year": year, "amount": scale_label(shown, scale) if scale else shown,
+              "rate_text": rate.text, "rate_source": rate.source,
+              "fx_problem": rate.problem or fx.get("fx_problem", "")}
+        if not fx["fx_problem"] and amount is not None:
             usd = amount * rate.usd_per_unit  # full precision; only the display is rounded
             fx.update(usd=usd, usd_value=repr(usd))
     return OutsideFigure(
