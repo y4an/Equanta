@@ -406,7 +406,6 @@ def test_the_front_page_honours_a_custom_config():
                     stress=replace(DEFAULT.stress, haircuts=(0.10, 0.25, 0.40), what_if_cut=0.40))
     body = Env(views=_RealViews(), cfg=other).browser().get("/").body
     t = text(body)
-    assert "80 or more, no missing, doubtful or capped numbers" in t and "65 or more, no missing, doubtful or capped numbers." in t
-    assert "10, 25 or 40% lower" in t
+    assert "10, 25 or 40% lower" in t and "If earnings are 40% lower" in t  # the front page follows the site's cuts
     base = text(Env(views=_RealViews()).browser().get("/").body)
-    assert "75 or more, no missing, doubtful or capped numbers" in base and "10, 20 or 30% lower" in base
+    assert "10, 20 or 30% lower" in base and "If earnings are 20% lower" in base

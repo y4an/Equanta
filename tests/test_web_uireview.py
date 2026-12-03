@@ -54,11 +54,12 @@ def test_the_form_and_its_thank_you_land_below_the_fixed_bar():
 
 def test_hero_sub_copy_stays_short_and_says_what_equanta_does():
     hero = section(marketing.render(csrf=CSRF, nonce=NONCE), "hero")
-    leads = re.findall(r'<p class="hero__lead">(.*?)</p>', hero)
-    assert len(leads) == 1  # one lead only, so the sample window stays beside the words
-    lead = htmllib.unescape(leads[0])
-    assert lead == marketing.LEAD and "questions for the seller" in lead
-    assert len(lead.split()) <= 50  # the copy file counts it as 38; it is 45
+    subs = re.findall(r'<p class="hero__sub">(.*?)</p>', hero)
+    assert len(subs) == 1  # one block of words, so the sample window stays beside it
+    sub = htmllib.unescape(subs[0])
+    assert sub == marketing.SUBHEAD and "questions for the seller" in sub
+    assert "pill" not in hero  # no badge above the headline
+    assert len(sub.split()) <= 60  # the copy file's subhead is 53 words
 
 
 # ---- 3. plain bar labels, in page order
@@ -86,7 +87,7 @@ def test_plain_words_come_before_the_jargon(home_page):
     assert "The owner's earnings are 57% of sales" in t  # the memo mock says it in plain words
     assert "the price multiple and the loan cover may be inflated" in t
     # the bank's base rate is named once in the lender's small print, and the proof line gives the date it was checked
-    assert t.count("today's prime rate") == 1 and "the bank base rate (prime)" not in t
+    assert t.count("the prime rate (last checked") == 1 and "the bank base rate (prime)" not in t
 
 
 def test_portfolio_columns_use_plain_words_with_the_acronym_in_the_hover_text():
@@ -103,14 +104,15 @@ def test_portfolio_columns_use_plain_words_with_the_acronym_in_the_hover_text():
 
 def test_the_statement_sits_under_the_headline_and_the_disclosures_under_the_button(home_page):
     hero = section(home_page, "hero")
-    assert hero.index("</h1>") < hero.index("hero__statement") < hero.index("hero__promise") < hero.index("hero__lead")
+    assert hero.index("</h1>") < hero.index("hero__statement") < hero.index("hero__sub") < hero.index("<form")
     assert "Screening only, not financial advice." in text(hero[hero.index("hero__statement"):][:120])
     form = hero[hero.index("<form"):hero.index("</form>")]
-    between = form[form.index("</button>"):form.index('<p class="access__line"')]
+    between = form[form.index("</a>"):form.index('<p class="access__line"')]
     assert "<p" not in between.replace('<p class="field__error"', "")  # only the (empty) error line sits between
-    # the one terms line, then the short needs line, then the privacy note
+    # the one sentence under the row, then the privacy note, then the needs line with its reason
     t = text(form)
-    assert t.index("Joining the list: free, no card.") < t.index("7 days free, then") < t.index("Adding listings needs a Mac") < t.index("Early-access and launch emails only")
+    assert t.index("No card needed.") < t.index("Early-access and launch emails only") < t.index("Saving listings needs a Mac")
+    assert "7 days free" not in t  # no price or trial in the hero; they sit beside the price
 
 
 # ---- 6. sign-in: Privacy link under the card
