@@ -420,6 +420,37 @@ def test_the_number_check_is_one_function_used_by_save_and_by_the_saved_file_che
         check_dossier(file_with("Revenue 500 is firm."), d)
 
 
+def _edited_question(text):
+    a = actions()
+    lid = add(a)
+    saved(a, lid)
+    doc = copy.deepcopy(a.store.read())
+    q = next(s for s in doc["listings"][0]["dossier"]["sections"] if s["key"] == "questions")
+    q["points"] = [{"text": text, "label": "", "sources": []}]
+    return doc
+
+
+@pytest.mark.parametrize("text", ["Is the $2.5M price firm?", "Revenue 500 is firm.", "What are the 14 stores worth?"])
+def test_a_hand_edited_unlabelled_number_in_a_question_is_refused_on_load(text):
+    with pytest.raises(PortfolioError, match="dossier"):
+        portfolio.validate(_edited_question(text))
+
+
+@pytest.mark.parametrize("text", ["Is Prop 65 labelling in place?", "Trading in 2026 not seen.", "Is Form 990 filed?"])
+def test_a_year_or_law_number_a_save_accepts_loads_back(text):
+    portfolio.validate(_edited_question(text))
+
+
+def test_with_no_limits_at_all_a_loaded_file_gets_the_strictest_rule(monkeypatch):
+    from equanta import dossier as dm
+    monkeypatch.setattr(dm, "_shipped_limits", lambda: None)
+    portfolio.validate(_edited_question("Is the lease signed?"))
+    with pytest.raises(PortfolioError, match="dossier"):
+        portfolio.validate(_edited_question("Is Prop 65 labelling in place?"))
+    with pytest.raises(PortfolioError, match="dossier"):
+        portfolio.validate(_edited_question("Trading in 2026 not seen."))
+
+
 def test_the_year_range_law_words_and_quote_length_come_from_config():
     d = SPEC.dossier
     assert (d.year_first, d.year_last, d.law_number_max_digits, d.point_words) == (1800, 2100, 4, 6)

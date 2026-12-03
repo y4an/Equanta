@@ -16,8 +16,9 @@ Shape (what is saved):
 import datetime
 import functools
 import re
+from pathlib import Path
 
-from .config import Config, DossierLimits
+from .config import Config, ConfigError, DossierLimits, load_config
 from .outside import PERSONAL, _personal
 from .portfolio import PortfolioError, safe_url
 from .research import _one_line, check_researchers
@@ -352,13 +353,27 @@ def clean_saved(saved: dict, cfg: Config) -> None:
         raise PortfolioError("the dossier is not in the form Equanta saves it in")
 
 
+SHIPPED_CONFIG = Path(__file__).resolve().parents[2] / "config.toml"
+
+
+@functools.lru_cache(maxsize=None)
+def _shipped_limits() -> DossierLimits | None:
+    """The shipped config's dossier limits, read once; None when that file can't be read."""
+    try:
+        return load_config(SHIPPED_CONFIG).dossier
+    except (ConfigError, OSError):
+        return None
+
+
 def check_dossier(obj, limits: DossierLimits | None = None) -> None:
     """Check the shape of a listing's saved dossier. Missing is fine. A saved file may be hand-edited,
     so every part is type-checked before it is compared or measured: a wrong type is "unreadable",
-    never a crash. With the limits, an unlabelled question or gap must also hold no number that needs
-    a label; without them (loading a file) that is left to save and upload, which have the config."""
+    never a crash. An unlabelled question or gap may hold no number that needs a label, so a loaded
+    file is held to the save rule: the given limits, else the shipped config's, else the strictest
+    rule (no digit at all)."""
     if obj == {}:
         return
+    limits = limits or _shipped_limits()
     bad = PortfolioError("portfolio file has an unexpected dossier")
 
     def text(v) -> bool:
@@ -387,7 +402,10 @@ def check_dossier(obj, limits: DossierLimits | None = None) -> None:
         if not (isinstance(p, dict) and set(p) <= set(POINT_KEYS) and text(p.get("text"))):
             return False
         # a number needs a label, so only a plain point without one may be unlabelled
-        plain_ok = key in PLAIN_KEYS and (limits is None or number_needing_label(p["text"], limits) is None)
+        if limits is None:
+            plain_ok = key in PLAIN_KEYS and not re.search(r"\d", p["text"])
+        else:
+            plain_ok = key in PLAIN_KEYS and number_needing_label(p["text"], limits) is None
         return backing_ok(p, plain_ok)
 
     def section_ok(s) -> bool:
