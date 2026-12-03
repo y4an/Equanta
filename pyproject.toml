@@ -29,3 +29,8 @@ dev = [
     "mcp>=2.3.0",
     "anthropic>=2.14.0",
 ]
+
+[tool.pyright]
+pythonVersion = "3.12"
+include = ["src", "tests"]
+exclude = [".claude/worktrees", "**/__pycache__", ".venv", "output"]
