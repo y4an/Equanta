@@ -303,6 +303,7 @@ h3 { font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; line-height: 
 .phead { padding-block: var(--s8) var(--s7); }
 .phead .label { margin-bottom: 16px; display: block; }
 .phead h1 { max-width: 16em; }
+.phead__step { margin-top: var(--s5); }
 
 /* ---------- Portfolio: the score chart ----------
    A ranked dot list: one row per business, best first. The axis zooms to the scores

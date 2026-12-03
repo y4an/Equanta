@@ -164,3 +164,25 @@ def test_phone_menu_focus_moves_in_is_trapped_and_returns():
 def test_mk_site_menu_code_has_the_trap_pieces():
     js = (STATIC / "mk-site.js").read_text()
     assert "'Tab'" in js and "shiftKey" in js and "inert" in js
+
+
+# ---------- #23: the empty portfolio has a next-step button
+
+def _portfolio(results):
+    from equanta.web.views import portfolio
+    return portfolio.render(results, [], DEFAULT, "2026-11-27", nonce="n" * 8, csrf="c" * 8, account="x")
+
+
+def test_empty_portfolio_has_a_connect_button_like_the_dashboard():
+    out = _portfolio([])
+    assert "Nothing saved yet." in out
+    main = main_of(out)
+    assert re.search(r'<a class="btn" href="/settings#connect">Connect your Mac</a>', main)
+    assert main.index("Screen a listing") < main.index("Connect your Mac")  # the sentence, then the button
+    assert "Download CSV" not in out  # nothing to download yet
+
+
+def test_a_portfolio_with_listings_has_no_empty_state_button():
+    from test_web_views import build, fixture_entries
+    out = _portfolio(build(fixture_entries(), DEFAULT))
+    assert "Nothing saved yet." not in out and "Connect your Mac" not in main_of(out)
