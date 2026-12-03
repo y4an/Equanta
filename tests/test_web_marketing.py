@@ -549,7 +549,7 @@ def test_the_hero_says_the_outcome_first_and_carries_every_disclosure(home):
     # the primary and the ungated second action, equal, side by side in one row (no note under the second)
     acts = re.search(r'<div class="access__acts">(.*?)</div>', hero, flags=re.S).group(1)
     assert acts == ('<button class="btn btn--primary access__btn" type="submit">Get early access</button>'
-                    '<a class="btn btn--line access__btn" href="/sample">See a finished memo</a>')
+                    '<a class="btn btn--line access__btn" href="/sample">See a sample memo</a>')
     assert "Made-up business. No email needed." not in t
     # one sentence under the row, the privacy note, then the needs line with its reason; two access lines in all
     sentence = "No card needed. We send one email when Equanta opens. The finished memo is a made-up business and needs no email."
@@ -731,7 +731,8 @@ def test_the_page_follows_the_settings_it_is_given():
     assert "fall a quarter" in t and "fall a fifth" not in t  # the pain section's cut in words, from the same setting
     assert "20% down" not in t
     assert "at least 5 days before your first charge" in t
-    assert "7 days free" not in t and "14 days free, then $59 a month on Gold (or $480 a year)" in t
+    assert "7 days free" not in t and "Charging starts when Equanta opens: 14 days free." in t
+    assert "After the free week, Gold is $59 a month (or $480 a year), renewing until you cancel." in t
     assert "uses about 20 checks a month. Gold allows 200." in t and "Sixty listings is a working week" in t
     assert other_og(other) == other_og(DEFAULT)  # the share text carries no price, so no setting moves it
 
@@ -744,17 +745,19 @@ def test_the_verdicts_section_is_big_type_and_one_memo(home):
     sec = section(home, "verdicts")
     t = text(sec)
     assert "Every saved listing gets one plain verdict." in t and "Some deals don't add up" not in t
-    assert ("Four verdicts, from strongest to weakest. Each listing also gets a score out of 100. On paper uses only the listing's "
+    assert ("Four verdicts, from strongest to weakest. Each listing gets two scores out of 100. On paper uses only the listing's "
             "own numbers. Full picture adds Claude's cited ratings of the business, such as how hands-off it is, and your own "
-            "view of the industry.") in t
+            "view of the industry. The verdict follows the Full picture score.") in t
     assert ("This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, we flag anything "
             "over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 and shows the 90 it would have had. "
             "First thing to ask the seller for: the tax returns.") in t
-    for line in ("Strong on paper: strong on every count we check, with Claude's cited ratings counted in.",
-                 "Worth a call: promising, with a few things to check first.",
-                 "Keep watching: mixed, so wait for more facts or a lower price.",
-                 "Likely a pass: weak numbers or serious red flags."):
-        assert line in t, line
+    for line in ("Strong on paper Strong on every count we check, with enough of Claude's cited ratings in.",
+                 "Worth a call Promising, with a few things to check first.",
+                 "Keep watching Mixed, so wait for more facts or a lower price.",
+                 "Likely a pass Weak numbers or serious red flags."):
+        assert line in t, line  # the big word, then its capitalised description, no colon between
+    assert ":" not in "".join(re.findall(r'<span class="vlabel__w">(.*?)</span>', sec))
+    assert 'class="ui-badge"' not in sec  # the made-up tag is once per band: the words above the card say it
     assert "no missing" not in t and "75 or more" not in t  # the exact rules are the product's, not the front page's
     assert "/sample" not in sec and "Read the full sample memo" not in t  # the link has its own section now
     assert "Labels sort listings" not in t and DISCLAIMER not in t  # the legal line is in the footer
@@ -937,9 +940,11 @@ def test_strong_on_paper_wording_matches_the_verdict_rule():
     from dataclasses import replace
     from equanta.verdict import MOVE, verdict
     t = text(page(screening=False))
-    assert "Strong on paper: strong on every count we check, with Claude's cited ratings counted in." in t
-    assert "Strong on paper: 75 or more, no red flags" not in t and "no red flags" not in t.split("Strong on paper:")[1][:120]
-    assert DEFAULT.verdict.min_rated_to_rush >= 1  # ratings really are part of the rule the page words
+    assert "Strong on paper Strong on every count we check, with enough of Claude's cited ratings in." in t
+    assert "no red flags" not in t.split("Strong on paper")[-1][:160]
+    # verdict.py: the verdict reads Full picture once a listing has rated factors (else On paper), and Strong needs
+    # at least min_rated_to_rush of them rated, which is why the page names the ratings and the Full picture score
+    assert DEFAULT.verdict.min_rated_to_rush >= 1 and "The verdict follows the Full picture score." in t
     r = {x.listing.name: x for x in score_all(read_listings(FIXTURE), DEFAULT)}["Sample Co B - Residential Plumbing"]
     cfg = replace(DEFAULT, verdict=replace(DEFAULT.verdict, min_rated_to_rush=0))
     from equanta.models import ScorePart
@@ -1019,9 +1024,16 @@ def test_the_price_teaser_keeps_every_renewal_term_beside_the_prices(home):
     sec = section(home, "price")
     t = text(sec)
     assert "What it costs when we open." in t
-    assert ("Joining the list is free and takes no card. Charging starts when Equanta opens: 7 days free, then $49 a month on Gold "
-            "(or $390 a year), renewing until you cancel. Diamond is $99 a month (or $790 a year). A card is needed to start the "
-            "free week. Cancel any time in Settings; we email you at least 3 days before your first charge.") in t
+    # three short lines: the free list, the free week and what starts the charge, then one line per plan
+    lines = re.findall(r'<p class="cost__lead">(.*?)</p>\s*<p>(.*?)</p>\s*<p class="cost__plans">(.*?)</p>', sec, flags=re.S)
+    assert len(lines) == 1
+    free, trial, plans = lines[0]
+    assert free == "Joining the list is free and takes no card."
+    assert trial == ("Charging starts when Equanta opens: 7 days free. A card is needed to start the free week. "
+                     "Cancel any time in Settings; we email you at least 3 days before your first charge.")
+    assert re.findall(r"<span>(.*?)</span>", plans) == [
+        "After the free week, Gold is $49 a month (or $390 a year), renewing until you cancel.",
+        "Diamond is $99 a month (or $790 a year), renewing until you cancel."]  # a renewal term beside each price
     assert "For example, a buyer who checks 40 listings over three months uses about 13 checks a month. Gold allows 150." in t
     assert "Launch prices may change." in t and '<a class="link" href="/pricing">See pricing</a>' in sec
     assert "<a class=\"btn" not in sec  # a link, no button
@@ -1070,3 +1082,17 @@ def test_the_landing_page_works_with_script_off_and_asks_for_no_new_outside_file
     for url in re.findall(r'(?:href|src)="([^"]+)"', home):
         assert not url.startswith(("http", "//")), url
     assert not re.search(r"@import|url\(", (STATIC / "mk-landing.css").read_text())  # no outside fonts or images
+
+
+def test_small_links_get_a_44px_hit_area_on_a_phone_and_the_hero_buttons_stack_when_narrow():
+    landing, site = (STATIC / "mk-landing.css").read_text(), (STATIC / "mk-site.css").read_text()
+    # the hero's privacy note, the price teaser's link, the questions' links: padding taken back by the margin
+    rule = re.search(r"@media \(max-width: 1023px\) \{\s*(\.hero \.access__note \.link[^{]*)\{([^}]*)\}", landing)
+    assert rule and ".cost__text .link" in rule.group(1)
+    assert "padding: 12px 0" in rule.group(2) and "margin: -12px 0" in rule.group(2) and "inline-block" in rule.group(2)
+    foot = re.search(r"@media \(max-width: 1023px\) \{\s*(\.closing__ask \.link[^{]*)\{([^}]*)\}", site)
+    assert foot and ".closing .access__note .link" in foot.group(1) and "padding: 12px 0" in foot.group(2)
+    # 12 + 12 on a 20px line is 44px or more, and the margin keeps the lines where they were
+    assert re.search(r"@media \(max-width: 399px\) \{ \.hero \.access__acts \{ grid-template-columns: minmax\(0, 1fr\); \}", landing)
+    assert ".hero .access__acts .btn { padding: 0 12px;" in landing and "padding-inline: 12px" in landing
+    assert marketing.SECONDARY == "See a sample memo"

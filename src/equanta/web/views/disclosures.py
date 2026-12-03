@@ -60,15 +60,16 @@ def d_plan(cfg: Config, plan: Plan | None = None, *, landing: bool = False) -> s
             f"least {p.reminder_days} days before your first charge.")
 
 
-def landing_price(cfg: Config) -> str:
-    """The front page's price teaser: the list is free, then the launch offer with both plans' prices and every
-    renewal term in the same paragraph. Nothing is typed: the figures come from [plans]."""
+def landing_price(cfg: Config) -> tuple[str, str, tuple[str, str]]:
+    """The front page's price teaser in short lines: the list is free; the free week and what starts the charge; then
+    one line per plan, each with its renewal term beside its price. Nothing is typed: the figures come from [plans]."""
     p = cfg.plans
     g, d = p.gold, p.diamond
-    return (f"Joining the list is free and takes no card. Charging starts when Equanta opens: {p.trial_days} days free, "
-            f"then {dollars(g.monthly)} a month on {g.name} (or {dollars(g.yearly)} a year), renewing until you cancel. "
-            f"{d.name} is {dollars(d.monthly)} a month (or {dollars(d.yearly)} a year). A card is needed to start the "
-            f"free week. Cancel any time in Settings; we email you at least {p.reminder_days} days before your first charge.")
+    return ("Joining the list is free and takes no card.",
+            f"Charging starts when Equanta opens: {p.trial_days} days free. A card is needed to start the free week. "
+            f"Cancel any time in Settings; we email you at least {p.reminder_days} days before your first charge.",
+            (f"After the free week, {g.name} is {dollars(g.monthly)} a month (or {dollars(g.yearly)} a year), renewing until you cancel.",
+             f"{d.name} is {dollars(d.monthly)} a month (or {dollars(d.yearly)} a year), renewing until you cancel."))
 
 
 def terms_line(cfg: Config, plan: Plan | None = None) -> str:

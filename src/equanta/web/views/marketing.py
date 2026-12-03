@@ -40,7 +40,7 @@ H1 = "Spot a bad deal before you call the broker."
 SUBHEAD = ("Save any business for sale you're looking at. Equanta takes the seller's yearly profit, subtracts a manager's pay "
            "and the loan payments, and shows what happens if profit falls. The maths is done the moment you save it, with a "
            "verdict and questions for the seller.")
-SECONDARY = "See a finished memo"
+SECONDARY = "See a sample memo"
 FORM_LINE = "No card needed. We send one email when Equanta opens. The finished memo is a made-up business and needs no email."
 # the reason for the Mac and Claude account, once on the page (below the privacy note, softer)
 NEEDS_LANDING = ("Saving listings needs a Mac and your own Claude account (Anthropic's AI assistant, sold separately), because "
@@ -302,11 +302,13 @@ def landing_done_html(cfg: Config) -> str:
 
 # ---------------------------------------------------------------- product views drawn as HTML
 
-def _bar(extra: str = "") -> str:
-    """An app bar like the signed-in pages': the mark, the words, the made-up badge."""
+def _bar(extra: str = "", *, badge: bool = True) -> str:
+    """An app bar like the signed-in pages': the mark, the words, the made-up badge (once per band: a card that
+    sits under words already saying it is made up goes without)."""
+    tag = f'<span class="ui-badge">{BAR_BADGE}</span>' if badge else ""
     return (f'<div class="ui-bar"><span class="ui-bar__brand">{MARK}Equanta</span>'
             f'<span class="ui-bar__nav"><span>{DASHBOARD if chrome().account else "Home"}</span><span class="is-on">Portfolio</span><span>Settings</span></span>'
-            f'{extra}<span class="ui-badge">{BAR_BADGE}</span></div>')
+            f'{extra}{tag}</div>')
 
 
 def _ranked(f: Figures) -> tuple[tuple[str, str, str, str, str, bool], ...]:
@@ -478,23 +480,23 @@ def _lender(f: Figures) -> str:
 
 def _verdicts(f: Figures) -> str:
     labels = (
-        ("Strong on paper:", "strong on every count we check, with Claude's cited ratings counted in.", ""),
-        ("Worth a call:", "promising, with a few things to check first.", " vlabel--call"),
-        ("Keep watching:", "mixed, so wait for more facts or a lower price.", ""),
-        ("Likely a pass:", "weak numbers or serious red flags.", ""),
+        ("Strong on paper", "Strong on every count we check, with enough of Claude's cited ratings in.", ""),
+        ("Worth a call", "Promising, with a few things to check first.", " vlabel--call"),
+        ("Keep watching", "Mixed, so wait for more facts or a lower price.", ""),
+        ("Likely a pass", "Weak numbers or serious red flags.", ""),
     )
     rows = "".join(f'<li class="vlabel{cls}"><span class="vlabel__w">{w}</span> <span class="vlabel__d">{d}</span></li>'
                    for w, d, cls in labels)
     return f"""<section class="section" id="verdicts" aria-labelledby="verdicts-h">
   <div class="wrap">
     <h2 id="verdicts-h">Every saved listing gets one plain verdict.</h2>
-    <p class="verdicts__body t-lead">Four verdicts, from strongest to weakest. Each listing also gets a score out of 100. On paper uses only the listing's own numbers. Full picture adds Claude's cited ratings of the business, such as how hands-off it is, and your own view of the industry.</p>
+    <p class="verdicts__body t-lead">Four verdicts, from strongest to weakest. Each listing gets two scores out of 100. On paper uses only the listing's own numbers. Full picture adds Claude's cited ratings of the business, such as how hands-off it is, and your own view of the industry. The verdict follows the Full picture score.</p>
     <ul class="vlabels mo-lt__type" data-moment="liquid-type" data-moment-opts='{{"strength": 0.8}}'>{rows}</ul>
     <div class="grid vfoot">
       <p class="vfoot__text">This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, we flag anything over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 and shows the 90 it would have had. First thing to ask the seller for: the tax returns.</p>
       <div class="lit memo-frame">
         <div class="app-frame app-frame--memo" data-ui role="img" aria-label="Memo card: Sample Co G - Gift Shop with two red flags">
-          {_bar()}
+          {_bar(badge=False)}
           <div class="memo">
             <div class="memo__card">
               <p class="memo__name">Sample Co G - Gift Shop</p>
@@ -530,11 +532,14 @@ def _sample() -> str:
 
 
 def _price(cfg: Config) -> str:
+    free, trial, plans = landing_price(cfg)
     return f"""<section class="section ground-surface cost" id="price" aria-labelledby="price-h">
   <div class="wrap cost__grid">
     <h2 id="price-h">What it costs when we open.</h2>
     <div class="cost__text">
-      <p class="cost__lead">{e(landing_price(cfg))}</p>
+      <p class="cost__lead">{e(free)}</p>
+      <p>{e(trial)}</p>
+      <p class="cost__plans">{"".join(f'<span>{e(line)}</span>' for line in plans)}</p>
       <p>{e(value_line(cfg))}</p>
       <p>Launch prices may change.</p>
       <p><a class="link" href="{PRICING_PATH}">{SEE_PRICING}</a></p>

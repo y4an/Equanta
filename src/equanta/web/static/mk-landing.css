@@ -83,7 +83,7 @@ main.lp > .hero { padding: calc(var(--nav) + var(--s-7)) 0 var(--s-8); }
   .hero__form { margin-top: var(--s-4); } .hero__statement { margin-top: 12px; }
   .hero .access { gap: 6px; }
   .hero .access__acts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hero .access__acts .btn { padding: 0 8px; font-size: 15px; }
+  .hero .access__acts .btn { padding: 0 12px; font-size: 15px; }
   .hero .access__line { font-size: 14px; line-height: 1.4; }
   .hero .access__note { font-size: 13px; }
 }
@@ -132,7 +132,7 @@ main.lp > .hero { padding: calc(var(--nav) + var(--s-7)) 0 var(--s-8); }
 .field__input[aria-invalid="true"] { border-color: var(--red); }
 .access__btn { min-height: 48px; }
 .access__acts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: start; margin-top: 4px; }
-.access__acts .btn { width: 100%; }
+.access__acts .btn { width: 100%; padding-inline: 12px; }
 .access, .access--done { scroll-margin-top: calc(var(--nav) + 16px); }
 .field__error { font-size: 14px; font-weight: 500; color: var(--red); }
 .field__error:empty { display: none; }
@@ -191,7 +191,7 @@ main.lp > section.pain > .wrap > h2 { margin: 0; max-width: 9em; font-size: clam
 .how__label { font: 500 13px/1 var(--mono); color: var(--g700); }
 .how__frame { margin: 0; display: grid; gap: var(--s-4); }
 .how__frame figcaption { max-width: 48ch; font-size: 15px; line-height: 1.5; color: var(--g700); }
-.app-frame--rows .ui-list { border-bottom: 0; padding-top: 0; }
+.app-frame--rows .ui-list { border-bottom: 0; padding-top: 8px; }
 .app-frame--rows .ui-list__row { padding: 14px 16px; }
 .how__paper { padding: 10px 16px; border-top: 1px solid var(--g200); font: 500 12px/1.4 var(--mono); color: var(--g700); }
 .mail { display: grid; gap: var(--s-3); padding: 20px 24px; font-size: 15px; line-height: 1.5; }
@@ -287,7 +287,9 @@ main.lp > section.sample > .wrap > h2 { margin: 0; max-width: 11em; }
 /* ---------------------------------------------------------------- the price: big words left, the terms right */
 main.lp > section.cost > .wrap > h2 { margin: 0; max-width: 9em; }
 .cost__text { display: grid; gap: var(--s-4); max-width: 46em; font-size: 17px; line-height: 1.55; }
-.cost__text .cost__lead { font-size: clamp(20px, .8vw + 14px, 26px); line-height: 1.4; letter-spacing: -.015em; }
+.cost__text .cost__lead { font-size: clamp(22px, .8vw + 16px, 28px); line-height: 1.25; letter-spacing: -.02em; font-weight: 500; }
+.cost__plans { display: grid; gap: var(--s-2); font-size: clamp(18px, .5vw + 14px, 22px); line-height: 1.35; letter-spacing: -.01em; }
+.cost__plans span { display: block; padding-top: var(--s-2); border-top: 1px solid var(--g300); }
 @media (min-width: 1024px) {
   main.lp > section.cost > .wrap > h2 { grid-column: 1 / span 5; }
   .cost__text { grid-column: 7 / -1; }
@@ -331,6 +333,14 @@ main.lp > section.cost > .wrap > h2 { margin: 0; max-width: 9em; }
 }
 @media (max-width: 1023px) { .faq .faq__list, .faq .faq__col { max-width: 880px; } }
 .faq__col .panel { margin-top: var(--s-7); }
+/* a phone: the small links in running text get a 44px hit area (the padding is taken back by the margin, so the lines
+   and the underline stay where they were) */
+@media (max-width: 1023px) {
+  .hero .access__note .link, .cost__text .link, .faq__col .faq__item .link, .faq__col .access--done .link {
+    display: inline-block; padding: 12px 0; margin: -12px 0; background-position: 0 calc(100% - 10px), 0 calc(100% - 10px); }
+}
+/* narrow phones: the two hero buttons stack, each full width */
+@media (max-width: 399px) { .hero .access__acts { grid-template-columns: minmax(0, 1fr); } }
 .faq__item { border-bottom: 1px solid var(--g200); }
 .faq__item summary { position: relative; list-style: none; cursor: pointer; padding: var(--s-4) 48px var(--s-4) 0; min-height: 56px; font-size: 20px; font-weight: 500; letter-spacing: -.02em; line-height: 1.3; }
 .faq__item summary::-webkit-details-marker { display: none; }
@@ -378,6 +388,7 @@ main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
 .plan__btn { margin: var(--s-3) 0 var(--s-1); }
 .plan__line { font-size: 16px; line-height: 1.5; }
 .plan__line--legal { font-weight: 500; }
+.plan__renew { margin-top: calc(var(--s-2) * -1); font-size: 16px; font-weight: 500; }
 .plan__btn + .plan__line { margin-top: 0; }
 .plan--diamond { background: var(--ink); color: #fff; }
 .plan--diamond .plan__each { color: #bdbdbd; }

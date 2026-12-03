@@ -329,3 +329,14 @@ def test_the_footer_has_no_diagonal_glow_and_its_links_wrap_tightly():
     assert re.search(r"\.closing__nav \{[^}]*grid-column: 1 / span 6; display: flex; flex-wrap: wrap; gap: 8px 24px", css)
     # no special bigger wordmark on the pages without a close form: it is the home page's size everywhere
     assert "closing--plain .closing__word" not in css
+
+
+def test_every_price_has_its_renewal_term_right_under_it(doc):
+    # each card says "Renews until you cancel." straight after its price block, signed in or out
+    for d in (doc, signed_in()):
+        cards = re.findall(r'<article class="plan plan--(gold|diamond)[^"]*".*?</article>', d, flags=re.S)
+        assert cards == ["gold", "diamond"]
+        for card in re.findall(r"<article.*?</article>", d, flags=re.S):
+            assert re.search(r'</div>\s*<p class="plan__renew">Renews until you cancel\.</p>', card)
+            assert card.index('class="price"') < card.index("plan__renew") < card.index("plan__each")
+        assert d.count("Renews until you cancel.") == 2
