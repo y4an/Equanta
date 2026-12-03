@@ -66,6 +66,9 @@ _LOOPBACK = "http://127.0.0.1"  # where the Mac's login listener runs
 _FORM_TYPE = "application/x-www-form-urlencoded"
 _LOG = logging.getLogger(__name__)
 _HTML = "text/html; charset=utf-8"
+SECURITY_PATH = "/.well-known/security.txt"  # RFC 9116 section 3
+SECURITY_TXT_YEARS = 1  # how far ahead Expires is set: the owner's ask (2026-12-03); RFC 9116 wants under a year, or
+                        # at least a date that is kept fresh, and the date is worked out on every request
 _RETRY_STATUSES = (http.HTTPStatus.BAD_GATEWAY, http.HTTPStatus.SERVICE_UNAVAILABLE)  # replies that say "try again"
 
 _STATIC = {  # the app's own files in web/static/
@@ -524,6 +527,7 @@ class _Site:
             (re.compile(r"/static/([^/]+)"), {"GET": self.static}, False),
             (re.compile(r"/robots\.txt"), {"GET": self.robots}, False),
             (re.compile(r"/sitemap\.xml"), {"GET": self.sitemap}, False),
+            (re.compile(re.escape(SECURITY_PATH)), {"GET": self.security_txt}, False),
             (re.compile(re.escape(seo.MANIFEST_PATH)), {"GET": self.manifest}, False),
             (re.compile("|".join(re.escape(p) for p in seo.ICON_FILES)), {"GET": self.icon}, False),
         ]
@@ -1703,6 +1707,18 @@ class _Site:
 
     def robots(self, req: _Req) -> _Out:
         return self._discovery(seo.robots(self.cfg.site.base_url), seo.ROBOTS_TYPE)
+
+    def security_txt(self, req: _Req) -> _Out:
+        """RFC 9116: where to report a security problem. Expires is worked out now, so the file never goes stale."""
+        today = datetime.date.fromisoformat(self.today())
+        try:
+            expires = today.replace(year=today.year + SECURITY_TXT_YEARS)
+        except ValueError:  # a leap day has no twin the next year
+            expires = today.replace(year=today.year + SECURITY_TXT_YEARS, day=today.day - 1)
+        body = (f"Contact: mailto:{urllib.parse.quote(self.cfg.site.contact_email.strip(), safe='@.+-_')}\n"
+                f"Expires: {expires.isoformat()}T00:00:00Z\n"
+                "Preferred-Languages: en\n")
+        return self._discovery(body, seo.ROBOTS_TYPE)
 
     def sitemap(self, req: _Req) -> _Out:
         return self._discovery(seo.sitemap(self.cfg.site.base_url, self.cfg.site.sitemap_paths), seo.SITEMAP_TYPE)

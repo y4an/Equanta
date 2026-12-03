@@ -186,3 +186,39 @@ def test_a_portfolio_with_listings_has_no_empty_state_button():
     from test_web_views import build, fixture_entries
     out = _portfolio(build(fixture_entries(), DEFAULT))
     assert "Nothing saved yet." not in out and "Connect your Mac" not in main_of(out)
+
+
+# ---------- #27: /.well-known/security.txt (RFC 9116)
+
+SECURITY_PATH = "/.well-known/security.txt"
+
+
+def _fields(body):
+    return [ln.split(": ", 1) for ln in body.splitlines() if ln and not ln.startswith("#")]
+
+
+def test_security_txt_has_contact_expires_and_language():
+    r = real_env().browser().get(SECURITY_PATH)
+    assert r.status == 200 and r.header("Content-Type") == "text/plain; charset=utf-8"
+    fields = dict(_fields(r.body))
+    assert fields["Contact"] == f"mailto:{DEFAULT.site.contact_email}"
+    assert fields["Preferred-Languages"] == "en"
+    assert fields["Expires"] == "2027-11-27T00:00:00Z"  # the test site's today is 2026-11-27: one year ahead
+    assert [k for k, _ in _fields(r.body)] == ["Contact", "Expires", "Preferred-Languages"]
+
+
+def test_security_txt_expiry_is_computed_at_request_time():
+    e = real_env()
+    b = e.browser()
+    e.app.today = lambda: "2030-06-15"
+    assert dict(_fields(b.get(SECURITY_PATH).body))["Expires"] == "2031-06-15T00:00:00Z"
+    e.app.today = lambda: "2028-02-29"  # a leap day has no twin next year
+    assert dict(_fields(b.get(SECURITY_PATH).body))["Expires"] == "2029-02-28T00:00:00Z"
+
+
+def test_security_txt_is_public_and_uses_the_configured_contact():
+    import dataclasses
+    cfg = dataclasses.replace(DEFAULT, site=dataclasses.replace(DEFAULT.site, contact_email="sec@example.org"))
+    r = real_env(cfg=cfg).browser().get(SECURITY_PATH)  # no sign-in needed
+    assert r.status == 200 and "Contact: mailto:sec@example.org" in r.body
+    assert real_env().browser().post(SECURITY_PATH, {}).status in (404, 405)
