@@ -9,7 +9,7 @@ number is typed into this page. Display only: no checkout is built and nothing h
 from urllib.parse import urlparse
 
 from ...config import Config, Plan
-from .common import chrome, e, mailto
+from .common import chrome, contact_line, e, mailto
 from .disclosures import D_NEEDS, NEEDS_SHORT, dollars, per_month, save_percent, terms_line, value_line
 from .layout import DASHBOARD_PATH, LENDER_LINE, STATEMENT
 from .marketing import ACTION, BACK_TO_DASHBOARD, PRICING_PATH, _form, default_config, details_link, document, done_html, faq_items, footer
@@ -109,9 +109,11 @@ def _toggle(cfg: Config) -> str:
     </fieldset>"""
 
 
-def _plans(cfg: Config) -> str:
+def _plans(cfg: Config, contact: str) -> str:
     haircuts = "/".join(f"{c * 100:g}" for c in cfg.stress.haircuts) + "%"
     included = "".join(f"<li>{e(x)}</li>" for x in both(cfg, haircuts))
+    ask = contact_line(contact)
+    ask = f'\n    <p class="plans__ask">{ask}</p>' if ask else ""
     return f"""<section class="plans" id="plans" aria-labelledby="pricing-h">
   <div class="wrap">
     <p class="pill">{PILL}</p>
@@ -126,7 +128,7 @@ def _plans(cfg: Config) -> str:
     <div class="both">
       <h2>In both plans</h2>
       <ul>{included}</ul>
-    </div>
+    </div>{ask}
   </div>
 </section>"""
 
@@ -229,7 +231,7 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", where: st
     where = FORM_KEY if where == FORM_KEY else ""
     choice = choice if choice in PLANS else PLANS[0]
     main = f"""<main id="top" class="lp lp--pricing">
-{_plans(cfg)}
+{_plans(cfg, chrome().contact if contact is None else contact)}
 {_terms(cfg)}
 {_early(cfg, csrf=csrf, state=state, error="" if state else error, where=where, choice=choice)}
 {_faq(cfg)}

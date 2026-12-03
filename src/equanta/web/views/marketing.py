@@ -27,7 +27,7 @@ from ...report import DISCLAIMER, money, ratio
 from ...scoring import industry_for, industry_name
 from ...stress import stress_sentence
 from ...verdict import verdict
-from .common import chrome, e, verdict_key, with_code
+from .common import chrome, contact_line, e, verdict_key, with_code
 from .disclosures import D_NEEDS, DETAILS, NEEDS_SHORT, d_plan, dollars, short_terms, terms_line, thanks_line
 from .layout import (COPYRIGHT, DASHBOARD_PATH, LENDER_LINE, MARK, NOT_AFFILIATED, STATEMENT, account_menu,
                      footer_links, sheet_sign_out, sheet_usage)
@@ -672,6 +672,7 @@ def _faq(f: Figures, cfg: Config, screening: bool = True) -> str:
     g, d = cfg.plans.gold, cfg.plans.diamond
     # true only without the extension; with it, the tab is what Equanta reads
     sees = "Equanta reads the tab you're on when you click," if screening else "Equanta can't see the page itself,"
+    who = contact_line(chrome().contact, "Questions about Equanta, or who is behind it? Email")
     qs = (
         ("I've never bought a business. Is this for me?",
          "<p>Yes. It's built for first-time buyers. Numbers come with plain words for what they mean and what to ask next.</p>", True),
@@ -698,7 +699,7 @@ def _faq(f: Figures, cfg: Config, screening: bool = True) -> str:
         ("Is this financial advice? Will a bank accept it?",
          f"<p>No. It is not financial advice, and a bank won't treat it as underwriting. It helps you pick which listings deserve your "
          f"time. Your lender, accountant and lawyer decide the rest. {LENDER_LINE}</p>", False),
-    )
+    ) + ((("Who runs Equanta?", f"<p>{who}</p>", True),) if who else ())
     return f"""<section class="section faq" id="faq" aria-labelledby="faq-h">
   <div class="wrap">
     <h2 id="faq-h">Questions</h2>
@@ -716,6 +717,8 @@ def footer(*, close: str = "", contact: str | None = None) -> str:
     links = "".join(f'<a class="foot-link" href="{href}">{label}</a>'
                     for href, label in footer_links(bool(who.account), address))
     cls = "closing footer--dark on-blue" + ("" if close else " closing--plain")
+    ask = contact_line(address)
+    ask = f'\n          <p class="closing__ask">{ask}</p>' if ask else ""
     return f"""<footer class="{cls}" id="contact">
   <div class="wrap">
     <div class="closing__cta">
@@ -729,7 +732,7 @@ def footer(*, close: str = "", contact: str | None = None) -> str:
           <p class="closing__big">{STATEMENT}</p>
           <p>{e(DISCLAIMER)}</p>
           <p>{LENDER_LINE}</p>
-          <p>{NOT_AFFILIATED}</p>
+          <p>{NOT_AFFILIATED}</p>{ask}
           <p>{COPYRIGHT}</p>
         </div>
       </div>

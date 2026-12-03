@@ -375,6 +375,7 @@ main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
 .plans h1 { font-size: clamp(36px, 3vw + 22px, 64px); max-width: 14em; }
 .plans__lead { margin-top: var(--s-4); max-width: 56ch; }
 .plans__value { margin-top: var(--s-3); max-width: 62ch; font-size: 17px; }
+.plans__ask { margin-top: var(--s-5); font-size: 17px; }
 .bill { position: relative; display: inline-flex; margin: var(--s-6) 0 var(--s-5); padding: 0; border: 1px solid var(--ink); border-radius: var(--r-btn); min-inline-size: 0; }
 .bill__in { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .bill__opt { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 20px; font-weight: 500; font-size: 16px; cursor: pointer; border-radius: 3px; }

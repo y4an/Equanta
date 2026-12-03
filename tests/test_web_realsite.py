@@ -514,3 +514,63 @@ def test_privacy_names_every_cookie_it_sets():
     for name in ("eq_at", "eq_rt", "eq_ses", "eq_pkce", "eq_pkeep", "eq_next", "eq_csrf"):
         assert name in body, name
     assert "two more cookies" not in body
+
+
+# ---------- 8. the public contact address is a support address, shown where buyers look
+
+OWNER = "aya" + "an"  # the owner's first name; built in two parts so this file does not contain it
+
+
+def test_contact_address_is_the_support_address_and_names_no_person():
+    assert CONTACT == "support@equanta.co"
+    assert OWNER not in CONTACT.lower()
+
+
+@pytest.mark.parametrize("who", ["out", "in"])
+def test_footer_shows_the_config_address_as_text_and_a_mailto_link(who):
+    e = real_env()
+    b = e.browser() if who == "out" else e.signed_in()
+    paths = ["/privacy", "/pricing", "/about", "/nope"] + (["/"] if who == "out" else ["/dashboard", "/portfolio", "/settings"])
+    for p in paths:
+        foot = footer_of(b.get(p).body)
+        assert f">{CONTACT}</a>" in foot, p  # the address itself is visible, not only a "Contact" link
+        assert f'href="mailto:{CONTACT}"' in foot, p
+
+
+def test_footer_address_follows_the_setting():
+    e = real_env(cfg=with_contact("help+x@example.test"))
+    foot = footer_of(e.browser().get("/privacy").body)
+    assert ">help+x@example.test</a>" in foot and CONTACT not in foot
+
+
+def test_footer_has_no_contact_line_without_an_address():
+    e = real_env(cfg=with_contact(""))
+    foot = footer_of(e.browser().get("/privacy").body)
+    assert "Questions? Email" not in foot and "mailto:" not in foot
+
+
+def test_pricing_has_one_plain_contact_line():
+    body = main_of(real_env().browser().get("/pricing").body)
+    assert f'Questions? Email <a class="link" href="mailto:{CONTACT}">{CONTACT}</a>.' in body
+
+
+@pytest.mark.parametrize("who", ["out", "in"])
+def test_about_says_who_to_ask_without_a_name(who):
+    e = real_env()
+    b = e.browser() if who == "out" else e.signed_in()
+    body = main_of(b.get("/about").body)
+    assert "Who runs Equanta?" in body
+    assert f'<a class="link" href="mailto:{CONTACT}">{CONTACT}</a>' in body
+
+
+def test_no_page_or_public_file_names_the_owner():
+    e = real_env()
+    b = e.browser()
+    pages = [b.get(p).body for p in ("/", "/about", "/pricing", "/privacy", "/sample", "/signin", "/nope")]
+    b = e.signed_in()
+    pages += [b.get(p).body for p in ("/dashboard", "/portfolio", "/settings", "/listing/1")]
+    assert not [p for p in pages if OWNER in p.lower()]
+    root = Path(__file__).resolve().parent.parent
+    files = [root / "config.toml", root / "README.md", root / "tests" / "spec_config.toml", root / "pyproject.toml"]
+    files += [f for d in ("src", "fixtures") for f in (root / d).rglob("*") if f.is_file() and f.suffix not in (".png", ".pyc", ".ico")]
+    assert not [f.name for f in files if OWNER in f.read_text(errors="ignore").lower()]

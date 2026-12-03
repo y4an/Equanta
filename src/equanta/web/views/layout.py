@@ -6,7 +6,7 @@ Content-Security-Policy with a per-request nonce, so the one inline script
 """
 
 from ...report import DISCLAIMER
-from .common import chrome, e, mailto, with_code
+from .common import chrome, contact_line, e, mailto, with_code
 from .seo import ICON_LINKS
 
 DASHBOARD_PATH = "/dashboard"  # a signed-in visitor's home; "/" is the front page for everyone else
@@ -151,6 +151,8 @@ def footer_links(signed_in: bool, contact: str) -> list[tuple[str, str]]:
 
 def _footer(big: bool) -> str:
     links = "".join(f'<a href="{href}">{label}</a>' for href, label in footer_links(True, chrome().contact))
+    ask = contact_line(chrome().contact)
+    ask = f'\n      <p class="small foot__ask">{ask}</p>' if ask else ""
     return f"""<footer class="foot{' foot--big' if big else ''} on-blue">
   <div class="wrap">
     <div class="foot__top">
@@ -160,7 +162,7 @@ def _footer(big: bool) -> str:
     <div class="foot__legal">
       <p class="big">{STATEMENT}</p>
       <p class="small">{e(DISCLAIMER)}</p>
-      <p class="small">{NOT_AFFILIATED}</p>
+      <p class="small">{NOT_AFFILIATED}</p>{ask}
       <p class="small">{COPYRIGHT}</p>
     </div>
   </div>

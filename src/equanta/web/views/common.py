@@ -70,6 +70,12 @@ def mailto(address: str) -> str:
     return escape("mailto:" + quote(address, safe="@.+-_"), quote=True) if address else ""
 
 
+def contact_line(address: str, lead: str = "Questions? Email") -> str:
+    """One plain sentence with the contact address as a mailto link, or "" when there is no address."""
+    mail = mailto(address)
+    return f'{escape(lead)} <a class="link" href="{mail}">{escape(address.strip())}</a>.' if mail else ""
+
+
 def next_step(screening: bool = True) -> str:
     return NEXT_STEP if screening else NEXT_STEP_MAC
 
