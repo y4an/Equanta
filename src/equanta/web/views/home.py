@@ -128,7 +128,7 @@ def _rank_card(n: int, r: ScoreResult, cfg: Config, today: str) -> str:
     label = "Full picture" if two else "On paper"
     industry = f"{e(r.listing.industry)} · " if r.listing.industry else ""
     news = "".join(badge_chip(b, cfg) for b in recent_badges(r, today, cfg))
-    paper = f'<span class="small muted num">On paper {score_text(r.total, r.capped)}</span>' if two else "<span></span>"
+    paper = f'<span class="small muted num rank__paper">On paper {score_text(r.total, r.capped)}</span>' if two else "<span></span>"
     return (
         f'<a class="rank" href="/listing/{listing_id(r)}">'
         f'<span class="rank__n" aria-hidden="true">{n}</span>'

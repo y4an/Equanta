@@ -223,6 +223,8 @@ h3 { font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; line-height: 
 .dash__h { font-size: clamp(2.25rem, 5.2vw, 4.25rem); line-height: 1; letter-spacing: -.045em; max-width: 18em; margin-bottom: var(--s4); }
 .dash__lead { margin-bottom: var(--s5); }
 .dash__actions { margin-top: var(--s5); }
+/* a tablet is too narrow for four buttons in a row (the fourth wrapped alone): two by two */
+@media (min-width: 640px) and (max-width: 1023px) { .dash__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .dash__actions > .btn { justify-content: center; text-align: center; } }
 .dash__note { margin-top: var(--s4); }
 .win__more { padding: 4px 16px 8px; border-top: 1px solid var(--g200); }
 .dash + .section { padding-top: var(--s7); }
@@ -252,6 +254,8 @@ h3 { font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; line-height: 
 .rank__score span { font-size: .8125rem; color: var(--g600); }
 .rank__bars { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; }
 .rank__bars .meter { height: 8px; }
+/* room is kept for the capped score's * so every row's bar is the same length */
+.rank__paper { min-width: 15ch; text-align: right; font-feature-settings: "tnum"; }
 @media (max-width: 639px) {
   .rank { grid-template-columns: auto 1fr; padding: 16px; }
   .rank__score { grid-column: 1 / -1; text-align: left; display: flex; align-items: baseline; gap: 12px; }

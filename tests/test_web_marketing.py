@@ -965,3 +965,46 @@ def test_what_if_cut_is_read_from_the_settings():
     other = replace(DEFAULT, stress=replace(DEFAULT.stress, haircuts=(0.10, 0.25, 0.40), what_if_cut=0.40))
     assert marketing.figures(other).cut == "40%"
     assert "If earnings are 40% lower" in text(page(cfg=other))
+
+
+# --- layout fixes from the screenshot review (the rules, since a test cannot look at pixels) ---
+
+def _mk_css() -> str:
+    return (STATIC / "mk-site.css").read_text(encoding="utf-8")
+
+
+def test_the_hero_window_ends_on_a_clean_edge_at_every_width_from_a_tablet_up():
+    css = _mk_css()
+    block = re.search(r"@media \(min-width: 640px\) \{\s*main > \.hero \{([^}]*)\}(.*?)\n\}", css, flags=re.S)
+    assert block, "the hero's natural-height rule must apply from 640px up, not only on short screens"
+    assert "height: auto" in block.group(1) and "padding-bottom: 0" in block.group(1)
+    assert "mask-image: none" in block.group(2) and "overflow: visible" in block.group(2)
+    # no rule is left that fades the window out at a fixed hero height
+    assert "mask-image: linear-gradient" not in css
+
+
+def test_the_sample_data_badge_keeps_its_room_until_the_picture_is_wide_enough():
+    css = _mk_css()
+    assert "@media (max-width: 1279px) { #where .ui-bar__nav { display: none; }" in css
+
+
+def test_the_data_picture_sits_at_the_top_of_a_ground_that_wraps_it_on_a_phone():
+    css = _mk_css()
+    assert ".hm2 .split:has(> .mlit) { flex: 0 0 auto;" in css
+    assert "align-self: start; align-items: flex-start; justify-content: center; padding: 20px 16px;" in css
+    assert "#data.hm2 { --hm: 1; }" in css
+
+
+def test_the_hero_tag_keeps_its_square_beside_the_first_line_and_clear_of_the_headline():
+    css = _mk_css()
+    phone = css[css.index("the tag can wrap to two lines here"):]
+    rule = phone.split("\n")[1]
+    assert "align-items: flex-start" in rule and "text-align: left" in rule and "margin-bottom: 20px" in rule
+    assert ".pill::before { flex: none; margin-top: 4px; }" in phone
+
+
+def test_the_diagram_chips_stay_inside_the_picture_on_a_phone():
+    css = _mk_css()
+    assert ".dgm__out { left: auto; right: 0; transform: translateY(-50%); }" in css
+    assert ".dgm__in { left: 0; transform: translateY(-50%); }" in css
+    assert "--gut: 28px" in css  # a little more room at the sides on a phone

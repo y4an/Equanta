@@ -21,7 +21,7 @@ from ...report import DISCLAIMER, money, ratio
 from ...scoring import CASH, DEBT, PRICE, factor_parts, score_listing
 from ...stress import stress_cell, stress_sentence
 from ...verdict import verdict
-from .common import e
+from .common import chrome, e
 from .layout import STATEMENT, home_path
 from .marketing import ACTION, FORM_NOTE, document, footer
 
@@ -371,10 +371,16 @@ def _top(s: Sample, cfg: Config) -> str:
         <p class="sx-note">Your first read on whether it deserves a call. {e(v.reason)}</p>
         <div class="sx-scores">{score("On paper", r.total)}{score("Full picture", s.full_total)}</div>
       </div>
-      <p class="doc__actions sx-cta"><a class="btn btn--primary" href="/#access-hero">{ACTION}</a></p>
+      {_cta('<p class="doc__actions sx-cta"><a class="btn btn--primary" href="/#access-hero">' + ACTION + '</a></p>')}
       <p class="sx-note sx-ask">{STATEMENT} {e(FORM_NOTE)} <a class="link" href="/privacy">Privacy</a></p>
       <blockquote class="sx-disc">{e(DISCLAIMER)}</blockquote>
     </div>"""
+
+
+def _cta(button: str) -> str:
+    """The early-access button, for visitors who are not signed in (signed in, its address would only
+    redirect to the dashboard, where the sign-up form is not drawn)."""
+    return "" if chrome().account else button
 
 
 def section(title: str, body: str) -> str:
@@ -408,7 +414,7 @@ def render(*, nonce: str, cfg: Config, contact: str, analytics: str = "") -> str
       <p>Questions built from this listing's own results. Bring them to your first call.</p>
       {_questions(s, cfg)}
       <blockquote class="sx-disc">{e(DISCLAIMER)}</blockquote>
-      <p class="doc__actions"><a class="btn btn--primary" href="/#access-hero">{ACTION}</a><a class="btn btn--line" href="{home_path()}">Back to Equanta</a></p>
+      <p class="doc__actions">{_cta('<a class="btn btn--primary" href="/#access-hero">' + ACTION + '</a>')}<a class="btn btn--line" href="{home_path()}">Back to Equanta</a></p>
     </div>
   </article>
 </main>"""

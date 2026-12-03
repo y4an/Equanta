@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from conftest import DEFAULT
+from conftest import DEFAULT, ROOT
 from equanta.report import DISCLAIMER
 from equanta.verdict import verdict
 from equanta.web.views import home
@@ -16,6 +16,8 @@ from test_web_site import Env, fake_views
 from test_web_views import KW, TODAY, build, fixture_entries, numbered, section, text
 
 DOWN = {"history": [{"date": "2026-11-24", "changes": {"asking_price": ["400000", "360000"]}}], "price": "360000"}
+
+STATIC = ROOT / "src" / "equanta" / "web" / "static"
 
 
 def render(res, **kw):
@@ -336,3 +338,18 @@ def test_the_assumptions_caption_dates_the_prime_rate_like_the_tile():
     box = text(section(out, 'id="as-h"'))
     assert "last checked 26 Nov 2026" in box  # the tile
     assert "(checked 26 Nov 2026)" in box and "2026-11-26" not in box
+
+
+def test_every_ranked_row_keeps_room_for_the_capped_stars_so_the_bars_match():
+    # "On paper 50.0*" is wider than "On paper 71.2": the label holds one width, so each row's bar is as long
+    out = render(build(numbered(2)))
+    assert out.count('class="small muted num rank__paper"') >= 1
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    rule = re.search(r"\.rank__paper \{([^}]*)\}", css).group(1)
+    assert "min-width: 15ch" in rule and "text-align: right" in rule
+
+
+def test_the_four_buttons_sit_two_by_two_on_a_tablet():
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    media = re.search(r"@media \(min-width: 640px\) and \(max-width: 1023px\) \{ \.dash__actions \{([^}]*)\}", css)
+    assert media and "grid-template-columns: repeat(2, minmax(0, 1fr))" in media.group(1)

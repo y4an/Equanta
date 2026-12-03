@@ -56,11 +56,18 @@ def test_root_is_never_cached_and_varies_by_cookie(env, signed_in):
     assert "Cookie" in r.header("Vary")
 
 
-def test_a_signed_out_visitor_with_a_stale_cookie_still_gets_the_front_page_uncached(env):
+def test_a_visitor_with_no_cookies_gets_the_front_page_uncached(env):
+    r = env.browser().get("/")
+    assert r.status == 200 and "<h1>marketing</h1>" in r.body
+    assert r.header("Cache-Control") == "private, no-store" and "Cookie" in r.header("Vary")
+
+
+def test_a_stale_cookie_is_told_its_sign_in_ended_and_the_reply_is_still_uncached(env):
+    # a sign-in that ended says so on the sign-in page (not on the front page), as it did before /dashboard
     b = env.browser()
     b.jar["eq_at"] = "stale"
     r = b.get("/")
-    assert r.status in (200, 303)
+    assert (r.status, r.location) == (303, "/signin?expired=1")
     assert r.header("Cache-Control") == "private, no-store" and "Cookie" in r.header("Vary")
 
 
@@ -157,8 +164,8 @@ def test_the_404_page_sends_a_signed_out_visitor_to_the_front_page(real):
 def test_the_connect_page_cancel_goes_to_the_dashboard(real):
     b = real.signed_in()
     r = b.get("/connect/mac", query="port=51234&state=" + "a" * 32)
-    if r.status == 200:
-        assert "/dashboard" in hrefs(r.body) and "/" not in hrefs(r.body)
+    assert r.status == 200
+    assert "/dashboard" in hrefs(r.body) and "/" not in hrefs(r.body)
 
 
 @pytest.mark.parametrize("path", ["/about", "/privacy", "/sample", "/no-such-page"])
@@ -170,3 +177,41 @@ def test_signed_out_pages_still_link_home_to_the_front_page(real, path):
 def test_the_front_page_has_no_dashboard_link_when_signed_out(real):
     body = real.browser().get("/").body
     assert "/dashboard" not in hrefs(body)
+
+
+# --- /about for a signed-in visitor ---
+
+def test_about_signed_in_has_a_back_to_dashboard_link_and_no_sign_up_form(real):
+    body = real.signed_in().get("/about").body
+    assert re.search(r'<a class="btn btn--primary" href="/dashboard">Back to dashboard</a>', body)
+    assert "<form" not in body.split('id="access-hero"')[1].split("</div>")[0]
+    out = real.browser().get("/about").body
+    assert "Back to dashboard" not in out and 'action="/early-access"' in out
+
+
+def test_the_sample_memos_sign_up_button_is_for_signed_out_visitors_only(real):
+    out = real.browser().get("/sample").body
+    assert out.count('href="/#access-hero"') >= 2  # the bar, and the buttons in the memo
+    assert out.count('<a class="btn btn--primary" href="/#access-hero">') == 2  # both memo buttons
+    me = real.signed_in().get("/sample").body
+    assert "access-hero" not in me and "Request early access" not in me
+    assert 'href="/dashboard">Back to Equanta</a>' in me  # the way back stays
+
+
+# --- the grey "Local preview" badge is the local preview's alone ---
+
+def test_the_local_preview_badge_never_shows_on_a_normal_site(real):
+    b = real.signed_in()
+    for path in ("/dashboard", "/portfolio", "/settings", "/listing/1", "/about", "/privacy", "/nope"):
+        body = b.get(path).body
+        assert "Local preview" not in body and "tagpill" not in body, path
+
+
+def test_only_the_local_preview_sets_the_site_tag():
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[1] / "src" / "equanta" / "web"
+    setters = [p.name for p in src.glob("*.py") if re.search(r"\btag\s*=\s*TAG\b", p.read_text(encoding="utf-8"))]
+    assert setters == ["preview.py"]  # the live server (server.py, live.py) never passes a tag
+    import equanta.web.preview as preview
+    assert preview.TAG == "Local preview"
+    assert "Local preview" in Env(views=_RealViews(), tag=preview.TAG).signed_in().get("/dashboard").body

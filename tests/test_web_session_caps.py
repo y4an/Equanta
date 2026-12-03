@@ -412,7 +412,7 @@ def test_the_front_page_sends_an_ended_signin_to_the_signin_page_with_the_reason
     env.clock.now += CAP
     r = b.get("/")
     assert (r.status, r.location) == (303, "/signin?expired=cap")
-    assert r.header("Vary") == "Cookie"
+    assert r.header("Vary") == "Cookie" and r.header("Cache-Control") == "private, no-store"
     assert "You were signed out after 30 days" in b.follow(r).body
     assert "eq_at" not in b.jar
 
@@ -491,3 +491,11 @@ def test_the_privacy_page_csrf_lifetime_comes_from_the_config():
     doc = privacy.render(nonce="n" * 16, contact="", csrf_lasts="3 days")
     assert "no personal data, and it lasts 3 days." in " ".join(doc.split())
     assert "lasts 30 days" not in " ".join(doc.split())  # no number is written into the page itself
+
+
+def test_a_signed_in_head_request_to_the_front_page_is_the_same_redirect_without_a_body():
+    env, _ = make()
+    b = sign_in(env, "1")
+    r = b.request("HEAD", "/")
+    assert (r.status, r.location) == (303, "/dashboard")
+    assert r.body == "" and r.header("Cache-Control") == "private, no-store" and r.header("Vary") == "Cookie"

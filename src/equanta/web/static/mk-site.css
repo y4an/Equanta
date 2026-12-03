@@ -42,7 +42,7 @@
 }
 @media (max-width: 1023px) { :root { --gut: 48px; --t-lead: 18px; --t-h3: 24px; } }
 @media (max-width: 639px) {
-  :root { --nav: 56px; --padt: 96px; --padb: 48px; --hgap: 40px; --hpadb: 24px; --gut: 24px; --gutter: 12px; --head-gap: 32px; }
+  :root { --nav: 56px; --padt: 96px; --padb: 48px; --hgap: 40px; --hpadb: 24px; --gut: 28px; --gutter: 12px; --head-gap: 32px; }
 }
 
 /* ---------------------------------------------------------------- base */
@@ -167,16 +167,16 @@ main > section > .wrap > h2, .group > h2 { margin-bottom: var(--head-gap); max-w
   .mlit > .app-frame { width: min(100%, 560px); }
 }
 @media (max-width: 639px) {
-  /* a two-screen phone section: the card sits on the lit ground, which fills the rest of the section */
-  .hm2 .split:has(> .mlit) { flex: 1 0 auto; grid-template-rows: auto minmax(0, 1fr); }
-  .mlit { display: flex; align-self: stretch; align-items: center; justify-content: center; padding: 20px 16px; }
+  /* a two-screen phone section: the card sits at the top of its lit ground, which wraps the card (no empty blue above or below it) */
+  .hm2 .split:has(> .mlit) { flex: 0 0 auto; grid-template-rows: auto auto; }
+  .mlit { display: flex; align-self: start; align-items: flex-start; justify-content: center; padding: 20px 16px; }
   .mlit > .app-frame { width: 100%; }
   /* the score's two tables end at the bottom of their two screens, so the gap to the next section stays even */
   main > section#math.g2 > .wrap > :last-child { margin-block: auto 0; }
 }
 /* the tablet: the static chapters run past one screen, so their section takes two there */
 @media (min-width: 640px) and (max-width: 1023px) { #where { --h: 2; } }
-@media (max-width: 639px) { .hm2 { --hm: 2; } }
+@media (max-width: 639px) { .hm2 { --hm: 2; } #data.hm2 { --hm: 1; } }   /* "Your data" fits in one screen and a half: no forced second screen of empty ground */
 
 /* splits: text on columns 1-5, the visual from the split line (column 7) to the right line */
 .split { align-items: start; }
@@ -244,7 +244,7 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
 /* a longer headline (hero B) is set a size smaller, so it holds three lines or fewer */
 .hero--long h1 { font-size: clamp(32px, 2.4vw + 21px, 56px); max-width: 22em; }
 /* the sample link always sits under the form, so the form stays centred on wide screens */
-.hero__window { min-height: 0; padding: 24px 32px 0; display: flex; justify-content: center; -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.hero__window { min-height: 0; padding: 24px 32px 0; display: flex; justify-content: center; border-radius: var(--r-lg); }
 .app-frame--hero { width: min(1120px, 100%); height: max-content; box-shadow: 10px 10px 0 var(--ink); }
 
 /* the window: the portfolio list beside the open listing */
@@ -287,7 +287,9 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
 @media (max-width: 1023px) { .ui-split { grid-template-columns: minmax(0, 1fr); } .ui-list { display: none; } }
 @media (max-width: 639px) {
   .hero-text { row-gap: 20px; }
-  .pill { height: auto; min-height: 28px; padding: 6px 12px; line-height: 1.35; text-align: center; white-space: normal; margin-bottom: 12px; }
+  /* the tag can wrap to two lines here: the square stays beside the first line, the words line up, and the headline keeps clear */
+  .pill { height: auto; min-height: 28px; padding: 6px 12px; line-height: 1.35; align-items: flex-start; text-align: left; white-space: normal; margin-bottom: 20px; }
+  .pill::before { flex: none; margin-top: 4px; }
   .hero__lead { font-size: 16px; }
   .hero__window { padding: 16px 16px 0; }
   .ui-bar__nav { display: none; }
@@ -346,20 +348,22 @@ main > .hero { height: 100vh; height: 100svh; padding: calc(var(--nav) + var(--h
 }
 
 
-/* a short or tablet-width screen (1280x720, 1512x771, 1024x768, 768x1024): under the words only a strip of the window would show, so the
-   hero grows (one screen at least) and the app window shows whole just below the words, not as an empty blue bar */
-@media (min-width: 640px) and (max-height: 899px), (min-width: 640px) and (max-width: 1023px) {
-  main > .hero { height: auto; min-height: 100vh; min-height: 100svh; }
+/* every screen from tablet up: the hero grows (one screen at least) and the app window shows whole just below the words,
+   on a clean edge (it used to fade out at a fixed height, which cut the verdict's letters and the list rows) */
+@media (min-width: 640px) {
+  main > .hero { height: auto; min-height: 100vh; min-height: 100svh; padding-bottom: 0; }
+  /* the window now ends the hero, so the next section starts closer than the usual section gap */
+  main > .hero + .where:not(.is-live) { padding-top: var(--hgap); }
   .hero > .wrap, .hero-text { height: auto; }
   .hero-text { grid-template-rows: auto auto; }
-  .hero__window { overflow: visible; -webkit-mask-image: none; mask-image: none; padding-bottom: 40px; border-radius: var(--r-lg); }
+  .hero__window { overflow: visible; -webkit-mask-image: none; mask-image: none; padding-bottom: 32px; border-radius: var(--r-lg); }
 }
 
 /* small phones (320 to 400px wide, 640 to 670px tall): a tighter hero, so the form, its note and the
    "Screening only, not financial advice." line all show without scrolling */
 @media (max-width: 400px) {
   main > .hero { padding-top: calc(var(--nav) + 12px); }
-  .pill { margin-bottom: 12px; }
+  .pill { margin-bottom: 16px; }
   .hero h1 { font-size: 34px; }
   .hero__lead { margin-top: 12px; font-size: 16px; line-height: 1.4; }
   .hero__form { margin-top: 12px; gap: 6px; }
@@ -489,7 +493,8 @@ main .where.is-live[data-moment] > .mo-pc__grid { align-content: start; align-it
 /* at rest the kit's 4:3 would size the frame from its min-height and push it past the column */
 #where:not(.is-live) .mo-pc__visual.mo-pc__visual--lit { aspect-ratio: auto; min-height: 280px; }
 /* the step's card is narrow under 1024: its bar keeps the brand and the badge */
-@media (max-width: 1023px) { #where .ui-bar__nav { display: none; } #where .ui-bar .ui-badge { margin-left: auto; } }
+/* up to 1279px the picture is narrower than its 440px frame, so the nav words go and the Sample data badge keeps its room */
+@media (max-width: 1279px) { #where .ui-bar__nav { display: none; } #where .ui-bar .ui-badge { margin-left: auto; } }
 .where.is-live .mo-pc__visual--lit { aspect-ratio: 4 / 3; min-height: 0; }
 .where .mo-pc__visual { min-width: 0; }
 .where .mo-pc__visual--lit > * { max-width: 100%; }
@@ -533,6 +538,8 @@ main > section#where[data-moment]:not(.is-live) { min-height: calc(var(--h, 1) *
   .js .is-paused .dgm__pulse { animation-play-state: paused; }
 }
 @keyframes mk-pulse { 0% { stroke-dashoffset: 18; opacity: 0; } 4% { opacity: 1; } 40% { stroke-dashoffset: -110; opacity: 1; } 46%, 100% { stroke-dashoffset: -130; opacity: 0; } }
+/* on a phone the picture is narrow: the first and last chips sit against its edges (not centred on them, where they ran past the frame) */
+@media (max-width: 639px) { .dgm__in { left: 0; transform: translateY(-50%); } .dgm__out { left: auto; right: 0; transform: translateY(-50%); } }
 @media (max-width: 639px) { .dgm__node { font-size: 13px; padding: 6px 8px; min-height: 34px; } .where .mo-pc__visual--lit { padding: 20px 16px; min-height: 0; } }
 
 /* the pause disc for the two loops (the gauge, the diagram) */

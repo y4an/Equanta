@@ -62,6 +62,7 @@ REQUIRES_OFF = f"{STATEMENT} Today it needs a Mac and your own Claude account."
 REQUIRES_ON = f"{STATEMENT} Works in Chrome or through Claude on your Mac."
 # a signed-in visitor already has an account, so the sign-up form gives way to this
 SIGNED_IN_LINE = "You're signed in, so there is nothing to sign up for here. Your dashboard is your home page."
+BACK_TO_DASHBOARD = "Back to dashboard"
 
 # The taste-skill deal for this page, kept in a comment at the top of <body>.
 DEAL = ("software page (site-kind software). Deal: hero centred; house colours through start.mjs brand "
@@ -228,7 +229,8 @@ def _form(*, key: str, csrf: str, state: str, error: str, line: str = "") -> str
     `line` is the small line right under the button, before the privacy note. Signed in,
     there is no form (the sign-up would land on the dashboard with no thanks): one plain line instead."""
     if chrome().account:
-        return f'<div class="access access--done" id="access-{key}"><p>{SIGNED_IN_LINE}</p></div>'
+        return (f'<div class="access access--done" id="access-{key}"><p>{SIGNED_IN_LINE}</p>'
+                f'<p><a class="btn btn--primary" href="{DASHBOARD_PATH}">{BACK_TO_DASHBOARD}</a></p></div>')
     if state == "done":
         return (f'<div class="access access--done" id="access-{key}" role="status">'
                 f'<p class="access__done-h">{DONE_HEAD}</p><p>{DONE_LINE}</p></div>')
