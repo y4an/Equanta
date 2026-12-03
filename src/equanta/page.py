@@ -292,6 +292,7 @@ def _outside(r: ScoreResult) -> str:
         f"{'Filled a blank.' if f.used else e(why_not_used(f))} “{e(f.quote)}”"
         + (f" Converted by Equanta, not by the source: {e(f.fx_note)}. {e(f.counted_sentence)}" if f.converted else "")
         + (f" Arithmetic: {e(f.note)}." if f.note else "")
+        + (f' <b>{e(f.wording_warning)}</b>' if f.wording_warning else "")
         + (f' <a href="{e(f.source_url)}" rel="noopener noreferrer" target="_blank">Source</a>' if safe_url(f.source_url) else "")
         + "</dd></div>"
         for f in figs

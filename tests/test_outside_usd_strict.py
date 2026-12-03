@@ -9,6 +9,7 @@ import pytest
 from conftest import SPEC
 from equanta.actions import ActionError
 from equanta.outside import check_outside, clean_saved
+from equanta.web.views.common import e
 from test_fx import wide
 from test_outside import TODAY, actions, add, fig, one
 
@@ -83,6 +84,61 @@ def test_the_strict_dollar_check_is_for_new_saves_only_old_saved_data_loads_and_
         clean_saved([{k: v for k, v in old.items() if k != "added"}], SPEC, TODAY)
         data["listings"][0]["outside"] = [old]
     assert one(a).listing.outside  # it still reads back (as it always did)
+
+
+# --- P76: a saved figure that fails the strict wording check still loads, uploads and scores, with a warning ---
+
+WARNING = "This figure's wording isn't a clear dollar amount; check the source."
+
+
+def _saved(value, quote, **extra):
+    a = actions()
+    add(a)
+    try_save(a)
+    with a.store.change() as data:
+        data["listings"][0]["outside"][0].update(value=value, quote=quote, **extra)
+    return a
+
+
+def _memo_and_page(a):
+    from equanta.memo import render_memo
+    from equanta.web.views import listing as listing_view
+    (r,) = a.results()
+    kw = dict(nonce="n0nce", csrf="csrf", account="me@x.test")
+    return render_memo(1, 1, r, SPEC, TODAY), listing_view.render(1, 1, r, SPEC, TODAY, **kw)
+
+
+def test_a_saved_figure_failing_the_strict_check_warns_in_memo_and_page_and_scores_the_same():
+    a = _saved("$125.000", "Revenue $125.000")
+    (r,) = a.results()
+    assert r.listing.outside_used["revenue"].wording_warning == WARNING  # loads and still fills the blank
+    memo, page = _memo_and_page(a)
+    assert WARNING in memo and e(WARNING) in page
+    clear = _saved("$125", "Revenue $125")  # the same number, clearly written: no warning, same score
+    (c,) = clear.results()
+    assert c.listing.outside_used["revenue"].wording_warning == ""
+    assert r.total == c.total and r.raw_total == c.raw_total
+    memo, page = _memo_and_page(clear)
+    assert WARNING not in memo and e(WARNING) not in page
+
+
+def test_the_warning_still_loads_and_uploads_the_figure():
+    a = _saved("$125.000", "Revenue $125.000")
+    with a.store.change() as data:
+        old = data["listings"][0]["outside"][0]
+        check_outside([old])
+        clean_saved([{k: v for k, v in old.items() if k != "added"}], SPEC, TODAY)  # lenient on upload
+
+
+def test_a_clean_figure_and_a_converted_one_get_no_warning():
+    a = actions()
+    add(a)
+    try_save(a)
+    (r,) = a.results()
+    assert r.listing.outside[0].wording_warning == ""
+    b = wide_actions()
+    b.save_outside_figures(1, [fig(value="€33.5M", quote="Revenue €33.5M", currency="EUR", year=2024, as_of="2024")])
+    assert all(f.wording_warning == "" for f in b.results()[0].listing.outside)
 
 
 def test_no_fixture_portfolio_holds_a_figure_that_fails_to_load():

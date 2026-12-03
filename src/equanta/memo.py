@@ -345,6 +345,8 @@ def _outside_lines(result: ScoreResult, cfg: Config) -> list[str]:
             lines.append(f"  - Converted by Equanta, not by the source: {md(f.fx_note)}. {f.counted_sentence}")
         if f.note:
             lines.append(f"  - Arithmetic: {md(f.note)}")
+        if f.wording_warning:
+            lines.append(f"  - Check: {md(f.wording_warning)}")
         lines.append(f"  - Source: <{f.source_url}>" if safe_url(f.source_url)
                      else f"  - Source: {md(f.source_url)} (not a valid link)")
     if result.listing.weak_outside:

@@ -318,6 +318,8 @@ def _outside(r: ScoreResult, cfg: Config) -> str:
         note = f'<p class="small muted">Arithmetic: {e(f.note)}</p>' if f.note else ""
         if f.converted:
             note = f'<p class="small muted">Converted by Equanta, not by the source: {e(f.fx_note)}. {e(f.counted_sentence)}</p>' + note
+        if f.wording_warning:
+            note += f'<p class="small"><b>{e(f.wording_warning)}</b></p>'
         items.append(f'<div class="find"><div class="find__head"><span class="chip chip--src">{e(outside_label(f.field))}: {e(f.shown_value)}</span>'
                      f'<span class="chip chip--data">{e(OUTSIDE_MARK)} {e(f.chip)}</span></div>'
                      f'<p><q>{e(f.quote)}</q></p>{note}<p class="small muted">As of {e(f.as_of)}. {e(use)}</p>'

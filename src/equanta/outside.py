@@ -1026,6 +1026,27 @@ def check_outside(obj, where: str = "") -> None:
 
 # --- reading them back, and filling blanks ---
 
+WORDING_WARNING = "This figure's wording isn't a clear dollar amount; check the source."
+
+
+def wording_warning(f: dict, o: OutsideSettings) -> str:
+    """The warning for a saved dollar figure whose wording fails today's strict check, else "". Old figures
+    still load, upload and score as before (clean_saved stays lenient); this only tells the reader."""
+    if f.get("currency") or f.get("field") not in AMOUNT_FIELDS:
+        return ""
+    quote, scale = f.get("quote", ""), f.get("scale", "")
+    if scale:  # the scale words are not part of the amount, as when a new figure is checked
+        phrases = scale_phrases(quote)
+        for s, e in sorted((w for p in phrases[:1] for w in p.words), reverse=True):
+            quote = quote[:s] + " " + quote[e:]
+        quote = " ".join(quote.split())
+    try:
+        _check_format(f["field"], f["value"], quote, f.get("note", ""), HOME, o.fx)
+    except (PortfolioError, TypeError):
+        return WORDING_WARNING
+    return ""
+
+
 def _read(f: dict, today: str, o: OutsideSettings) -> OutsideFigure:
     stale = is_stale(f["as_of"], today, o)
     kind, fx = f["kind"], {}
@@ -1052,7 +1073,8 @@ def _read(f: dict, today: str, o: OutsideSettings) -> OutsideFigure:
             fx.update(usd=usd, usd_value=repr(usd))
     return OutsideFigure(
         f["field"], f["value"], kind, counted_kind(kind, stale), stale, f["quote"],
-        f["source_url"], f["source_title"], f["as_of"], f.get("added", ""), f.get("note", ""), **fx)
+        f["source_url"], f["source_title"], f["as_of"], f.get("added", ""), f.get("note", ""),
+        wording_warning=wording_warning(f, o), **fx)
 
 
 def _order(fig: OutsideFigure) -> tuple:

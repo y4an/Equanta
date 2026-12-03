@@ -131,6 +131,8 @@ class OutsideFigure:
     scale: str = ""  # thousands, millions or billions; blank when the value is the full amount
     scaled_text: str = ""  # e.g. "205.82 million (source states figures in millions)"
     full_value: str = ""  # the full amount as text the listing parser reads (US dollar figures)
+    # a saved dollar figure that fails today's strict wording check (see outside.wording_warning); display only
+    wording_warning: str = ""
 
     @property
     def converted(self) -> bool:
