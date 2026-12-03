@@ -25,7 +25,7 @@ from .glance import glance
 from .verdict import MOVE, CALL, WATCH, verdict, verdict_sources
 from .ratings import RATED_FACTORS, footnote, rated_count
 from .stress import stress_cell, stress_sentence
-from .outside import label as outside_label, why_not_used
+from .outside import display_warning, label as outside_label, why_not_used
 from .report import DISCLAIMER, OUTSIDE_MARK, assumptions_line, dscr_text, money, ratio
 
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
@@ -281,7 +281,7 @@ def _quotes(r: ScoreResult) -> str:
     return f'<h4>What the listing says</h4><dl class="quotes">{items}</dl>'
 
 
-def _outside(r: ScoreResult) -> str:
+def _outside(r: ScoreResult, cfg: Config) -> str:
     # figures found outside the listing, each with its kind, source and source text
     figs = r.listing.outside
     if not figs:
@@ -292,7 +292,7 @@ def _outside(r: ScoreResult) -> str:
         f"{'Filled a blank.' if f.used else e(why_not_used(f))} “{e(f.quote)}”"
         + (f" Converted by Equanta, not by the source: {e(f.fx_note)}. {e(f.counted_sentence)}" if f.converted else "")
         + (f" Arithmetic: {e(f.note)}." if f.note else "")
-        + (f' <b>{e(f.wording_warning)}</b>' if f.wording_warning else "")
+        + (f' <b>{e(display_warning(f, cfg))}</b>' if display_warning(f, cfg) else "")
         + (f' <a href="{e(f.source_url)}" rel="noopener noreferrer" target="_blank">Source</a>' if safe_url(f.source_url) else "")
         + "</dd></div>"
         for f in figs
@@ -483,7 +483,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     <div class="body">
       {glance_html}
       <section><h4>Why this score</h4>{'<h4 class="sub">On paper</h4>' if r.factors else ''}{_parts(r)}{factors_html}{research_html}</section>
-      <section>{_note(l)}{_stress(r, cfg)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}{_outside(r)}
+      <section>{_note(l)}{_stress(r, cfg)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}{_outside(r, cfg)}
         <p class="links">{''.join(links)}</p></section>
     </div>
   </details>

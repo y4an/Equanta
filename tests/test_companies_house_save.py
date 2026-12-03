@@ -394,3 +394,87 @@ def test_texts_no_longer_say_dollars_only():
     assert "US dollar" not in ch.CAUTION and "save_uk_company_figures" in ch.CAUTION
     from conftest import ROOT
     assert "does not take yet" not in (ROOT / "config.toml").read_text(encoding="utf-8")
+
+
+# P79 follow-ups
+def typed_old() -> dict:
+    # a figure saved before P79: typed "$" with a Companies House filed-document link, no mark
+    return {"field": "revenue", "value": "$12,500", "kind": "reported", "quote": "Turnover $12,500",
+            "source_url": CH_LINK, "source_title": "Companies House", "as_of": "2024-12-31", "added": TODAY}
+
+
+UNFETCHED = "This figure links to a UK filing but wasn't fetched from it; check the source."
+
+
+def _with_old_figures(*figs):
+    a = actions()
+    with a.store.change() as data:
+        data["listings"][0]["outside"] = list(figs)
+    return a
+
+
+def test_an_old_typed_figure_with_a_filing_link_loads_scores_the_same_and_warns():
+    from equanta.memo import render_memo
+    from equanta.page import render_page
+    from equanta.web.views import listing as listing_view
+    from equanta.web.views.common import e
+    a = _with_old_figures(typed_old())
+    (r,) = a.results()
+    assert r.listing.outside_used["revenue"].value == "$12,500"  # loads and still fills the blank
+    control = _with_old_figures({**typed_old(), "source_url": URL})  # same figure, ordinary link
+    (c,) = control.results()
+    assert r.total == c.total and r.raw_total == c.raw_total
+    kw = dict(nonce="n0nce", csrf="csrf", account="me@x.test")
+    assert UNFETCHED in render_memo(1, 1, r, SPEC, TODAY)
+    assert e(UNFETCHED) in listing_view.render(1, 1, r, SPEC, TODAY, **kw)
+    assert e(UNFETCHED) in render_page([r], SPEC, today=TODAY)
+    assert UNFETCHED not in render_memo(1, 1, c, SPEC, TODAY)
+
+
+def test_a_code_built_filed_figure_has_no_warning_marked_or_old():
+    from equanta.memo import render_memo
+    a = actions()
+    (f,) = figures(accounts())
+    a.save_filed_figures(1, [f])
+    assert UNFETCHED not in render_memo(1, 1, a.results()[0], SPEC, TODAY)
+    with a.store.change() as data:
+        fig = data["listings"][0]["outside"][0]
+        data["listings"][0]["outside"] = [{k: v for k, v in fig.items() if k != "filed_by"}]
+    assert UNFETCHED not in render_memo(1, 1, a.results()[0], SPEC, TODAY)
+
+
+def test_upload_of_an_old_typed_figure_with_a_filing_link_names_that_reason():
+    from equanta.importcheck import check_import
+    from test_importcheck import doc
+    d = doc()
+    d["listings"][0]["outside"] = [{k: v for k, v in typed_old().items()}]
+    with pytest.raises(PortfolioError, match="Companies House filing") as e:
+        check_import(d, SPEC)
+    assert "currency" not in str(e.value) and "Listing #1" in str(e.value)
+
+
+def test_an_uploaded_filed_by_key_is_refused_by_the_import_check():
+    from equanta.importcheck import check_import
+    from test_importcheck import doc
+    d = doc()
+    d["listings"][0]["outside"] = [filed_entry()]
+    with pytest.raises(PortfolioError, match="Companies House filing"):
+        check_import(d, SPEC)
+
+
+def test_the_quote_may_say_decimals_inf_in_any_case():
+    (f,) = figures(accounts(text="1,234,500", scale='scale="0"', decimals='decimals="INF"'))
+    saved = set_outside({"listings": [{"id": 1}]}, 1, [f], TODAY, SPEC, filed=True)[0]
+    old = {k: v for k, v in saved.items() if k != "filed_by"}
+    assert is_filed_figure(old, SPEC)
+    assert is_filed_figure({**old, "quote": old["quote"].replace("decimals INF", "decimals inf")}, SPEC)
+
+
+def test_a_hand_added_mark_on_another_figure_is_not_filed():
+    saved = filed_entry()
+    assert is_filed_figure(saved, SPEC)
+    usd = {**typed_old(), "filed_by": FILED_BY}
+    assert not is_filed_figure(usd, SPEC)  # dollars, not code-built
+    assert not is_filed_figure({**usd, "source_url": URL, "currency": "GBP", "year": "2024"}, SPEC)  # no filing link
+    assert not is_filed_figure({**saved, "scale": "thousands"}, SPEC)
+    assert not is_filed_figure({**saved, "source_url": URL}, SPEC)

@@ -15,7 +15,7 @@ from .links import norm_url
 from .models import FIELDS, OUTSIDE_FIELDS
 from .portfolio import PortfolioError, safe_url
 from . import dossier as dossier_mod
-from .outside import STORED_KEYS as OUTSIDE_KEYS, clean_saved, label as outside_label
+from .outside import STORED_KEYS as OUTSIDE_KEYS, clean_saved, filed_link, label as outside_label
 from .ratings import RATED_FACTORS, _clean as _clean_rating, _evidence_pool
 from .research import DEPTHS, _clean as _clean_findings, check_researchers
 
@@ -178,11 +178,16 @@ def _check_saved_limits(doc: dict, cfg: Config) -> None:
             _clean_rating(name, rating, pool, cfg)
 
 
-def _bad_figure(entry: dict, n: int, figure) -> str:
+def _bad_figure(entry: dict, n: int, figure, cfg: Config) -> str:
     # names the listing and figure so the user can fix it; only the ID and a known field name are
     # shown, never text from the document
     field = figure.get("field") if isinstance(figure, dict) else None
     what = f"its {outside_label(field)} figure" if field in OUTSIDE_FIELDS else "one of its figures"
+    if isinstance(figure, dict) and filed_link(figure.get("source_url"), cfg):
+        # a Companies House filed-document link: only Equanta's own code may save a figure from there
+        return (f"Listing #{entry['id']}: outside figure {n} ({what}) links to a Companies House filing, and "
+                "figures from there are saved only by Equanta's own code, so an uploaded one is not allowed. "
+                "Remove it, then upload (UK filed figures stay on the Mac).")
     return (f"Listing #{entry['id']}: outside figure {n} ({what}) is not allowed with the current settings. "
             "If it is in another currency, its quote must show the amount with a currency no other supported "
             "currency shares (e.g. \"Revenue €33.5M\"). Save it again with a fresh quote, or remove it, then upload.")
@@ -200,7 +205,7 @@ def _check_outside(doc: dict, cfg: Config) -> None:
             try:
                 clean_saved([f], cfg, today)
             except PortfolioError:
-                raise PortfolioError(_bad_figure(e, n, f)) from None
+                raise PortfolioError(_bad_figure(e, n, f, cfg)) from None
 
 
 def _check_dossiers(doc: dict, cfg: Config) -> None:

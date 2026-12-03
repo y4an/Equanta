@@ -6,7 +6,7 @@ import re
 from .changes import badge_text, history_lines, nice_date
 from .config import Config
 from .models import OLD_FIGURE, ScoreResult, pct_text
-from .outside import label as outside_label, why_not_used
+from .outside import display_warning, label as outside_label, why_not_used
 from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .dossier import (ANSWERS, DESK_VIEW, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, NOT_ADVICE,
@@ -345,8 +345,9 @@ def _outside_lines(result: ScoreResult, cfg: Config) -> list[str]:
             lines.append(f"  - Converted by Equanta, not by the source: {md(f.fx_note)}. {f.counted_sentence}")
         if f.note:
             lines.append(f"  - Arithmetic: {md(f.note)}")
-        if f.wording_warning:
-            lines.append(f"  - Check: {md(f.wording_warning)}")
+        warning = display_warning(f, cfg)
+        if warning:
+            lines.append(f"  - Check: {md(warning)}")
         lines.append(f"  - Source: <{f.source_url}>" if safe_url(f.source_url)
                      else f"  - Source: {md(f.source_url)} (not a valid link)")
     if result.listing.weak_outside:

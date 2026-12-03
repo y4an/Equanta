@@ -945,29 +945,54 @@ def set_outside(data: dict, listing_id: int, figures, today: str, cfg: Config, *
 # an old filed figure, saved before the mark existed, is told by the exact shape the code built
 _FILED_VALUE = re.compile(r"[0-9,]+(\.[0-9]{2})?")  # the stored value has its pound sign stripped
 _FILED_QUOTE = re.compile(r"Turnover (£[0-9,]+(?:\.[0-9]{2})?) \((?:filed in full|filed as [^()]+) with scale -?[0-9]+ "
-                          r"and decimals (?:INF|-?[0-9]+), period [0-9]{4}-[0-9]{2}-[0-9]{2} to [0-9]{4}-[0-9]{2}-[0-9]{2}\)")
+                          r"and decimals (?:[Ii][Nn][Ff]|-?[0-9]+), period [0-9]{4}-[0-9]{2}-[0-9]{2} to [0-9]{4}-[0-9]{2}-[0-9]{2}\)")
+
+
+def filed_link(url, cfg: Config) -> bool:
+    """True for a link to a Companies House filed document, where accounts are in pounds."""
+    ch = cfg.companies_house
+    link = urlsplit(url) if isinstance(url, str) else None
+    return link is not None and (link.hostname or "").endswith(ch.source_host_suffix) and ch.source_path_marker in link.path
 
 
 def _old_filed_shape(f: dict, cfg: Config) -> bool:
-    ch, link = cfg.companies_house, urlsplit(f["source_url"])
     quote = f.get("quote")
     m = _FILED_QUOTE.fullmatch(quote) if isinstance(quote, str) else None
     return (f["field"] == "revenue" and f.get("kind") == "reported" and f.get("currency") == "GBP"
             and "scale" not in f and f.get("note") == FILED_NOTE
             and isinstance(f.get("value"), str) and _FILED_VALUE.fullmatch(f["value"]) is not None
-            and m is not None and m.group(1) == "£" + f["value"]
-            and (link.hostname or "").endswith(ch.source_host_suffix) and ch.source_path_marker in link.path)
+            and m is not None and m.group(1) == "£" + f["value"] and filed_link(f["source_url"], cfg))
 
 
 def is_filed_figure(f, cfg: Config) -> bool:
     """True for an amount saved from a Companies House filed document by save_filed_figures: it carries the
-    filed_by mark, or (saved before the mark) it has exactly the shape that code builds. A typed figure
-    with a Companies House link is not filed."""
+    filed_by mark (and, as the code builds it, is in pounds, unscaled, with a filed-document link), or (saved
+    before the mark) it has exactly the shape that code builds. A typed figure with a Companies House link
+    is not filed, and a hand-added mark on any other figure does not make it filed."""
     if not isinstance(f, dict) or f.get("field") not in AMOUNT_FIELDS or not isinstance(f.get("source_url"), str):
         return False
     if "filed_by" in f:
-        return f["filed_by"] == FILED_BY
+        return (f["filed_by"] == FILED_BY and f.get("currency") == "GBP" and "scale" not in f
+                and filed_link(f["source_url"], cfg))
     return _old_filed_shape(f, cfg)
+
+
+UNFETCHED_WARNING = "This figure links to a UK filing but wasn't fetched from it; check the source."
+
+
+def display_warning(fig: OutsideFigure, cfg: Config) -> str:
+    """The plain warning to show beside a saved figure, or "". Display only: scores never change.
+    Either its dollar wording fails today's strict check, or it links to a Companies House filing yet
+    was typed, not built by code from that filing (saved before typed ones were refused)."""
+    if fig.wording_warning:
+        return fig.wording_warning
+    stored = {"field": fig.field, "kind": fig.saved_kind, "value": fig.value, "quote": fig.quote,
+              "source_url": fig.source_url, "note": fig.note,
+              **({"currency": fig.currency} if fig.currency else {}), **({"scale": fig.scale} if fig.scale else {}),
+              **({"filed_by": fig.filed_by} if fig.filed_by else {})}
+    if filed_link(fig.source_url, cfg) and fig.field in AMOUNT_FIELDS and not is_filed_figure(stored, cfg):
+        return UNFETCHED_WARNING
+    return ""
 
 
 def clean_saved(figures: list, cfg: Config, today: str) -> None:
@@ -1074,7 +1099,7 @@ def _read(f: dict, today: str, o: OutsideSettings) -> OutsideFigure:
     return OutsideFigure(
         f["field"], f["value"], kind, counted_kind(kind, stale), stale, f["quote"],
         f["source_url"], f["source_title"], f["as_of"], f.get("added", ""), f.get("note", ""),
-        wording_warning=wording_warning(f, o), **fx)
+        wording_warning=wording_warning(f, o), saved_kind=f["kind"], filed_by=f.get("filed_by", ""), **fx)
 
 
 def _order(fig: OutsideFigure) -> tuple:

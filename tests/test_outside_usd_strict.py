@@ -295,3 +295,20 @@ def test_foreign_currencies_are_exactly_as_before():
     with pytest.raises(ActionError, match="digits right next to it"):
         a.save_outside_figures(1, [fig(value="£1,500,000", quote="Revenue 2023 £1,500,000", currency="GBP",
                                        year=2024, as_of="2024")])
+
+
+def test_a_valid_scaled_dollar_figure_has_no_warning():
+    a = actions()
+    add(a)
+    a.save_outside_figures(1, [fig(value="205.82", quote="Revenue ($ in millions): $205.82", scale="millions")])
+    (f,) = a.results()[0].listing.outside
+    assert f.scale == "millions" and f.wording_warning == ""
+    memo, page = _memo_and_page(a)
+    assert WARNING not in memo and e(WARNING) not in page
+
+
+def test_the_local_page_shows_the_wording_warning():
+    from equanta.page import render_page
+    a = _saved("$125.000", "Revenue $125.000")
+    assert e(WARNING) in render_page(a.results(), SPEC, today=TODAY)
+    assert e(WARNING) not in render_page(_saved("$125", "Revenue $125").results(), SPEC, today=TODAY)
