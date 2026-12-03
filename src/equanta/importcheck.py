@@ -12,10 +12,10 @@ import math
 
 from .config import Config
 from .links import norm_url
-from .models import FIELDS
+from .models import FIELDS, OUTSIDE_FIELDS
 from .portfolio import PortfolioError, safe_url
 from . import dossier as dossier_mod
-from .outside import STORED_KEYS as OUTSIDE_KEYS, clean_saved
+from .outside import STORED_KEYS as OUTSIDE_KEYS, clean_saved, label as outside_label
 from .ratings import RATED_FACTORS, _clean as _clean_rating, _evidence_pool
 from .research import DEPTHS, _clean as _clean_findings, check_researchers
 
@@ -178,13 +178,29 @@ def _check_saved_limits(doc: dict, cfg: Config) -> None:
             _clean_rating(name, rating, pool, cfg)
 
 
+def _bad_figure(entry: dict, n: int, figure) -> str:
+    # names the listing and figure so the user can fix it; only the ID and a known field name are
+    # shown, never text from the document
+    field = figure.get("field") if isinstance(figure, dict) else None
+    what = f"its {outside_label(field)} figure" if field in OUTSIDE_FIELDS else "one of its figures"
+    return (f"Listing #{entry['id']}: outside figure {n} ({what}) is not allowed with the current settings. "
+            "If it is in another currency, its quote must show the amount with a currency no other supported "
+            "currency shares (e.g. \"Revenue €33.5M\"). Save it again with a fresh quote, or remove it, then upload.")
+
+
 def _check_outside(doc: dict, cfg: Config) -> None:
+    # Refuse the whole upload and name the figure, rather than skip it: a skipped figure would quietly
+    # be missing from the online copy. Nothing is changed in the local portfolio.
     today = datetime.date.today().isoformat()
     for e in doc["listings"] + doc.get("archived", []):
-        try:
-            clean_saved(e.get("outside", []), cfg, today)
-        except PortfolioError:
-            raise PortfolioError(TOO_LONG_OR_BAD_FIGURE) from None  # fixed text: never repeat the document
+        figures = e.get("outside", [])
+        if not isinstance(figures, list) or len(figures) > cfg.outside.max_figures:
+            raise PortfolioError(TOO_LONG_OR_BAD_FIGURE)
+        for n, f in enumerate(figures, 1):
+            try:
+                clean_saved([f], cfg, today)
+            except PortfolioError:
+                raise PortfolioError(_bad_figure(e, n, f)) from None
 
 
 def _check_dossiers(doc: dict, cfg: Config) -> None:

@@ -208,7 +208,7 @@ def _hero_window() -> str:
 
 AVAILABLE_ON = "Runs in Chrome, or through the Claude AI assistant on your Mac."
 AVAILABLE_OFF = ("Runs through the Claude AI assistant on your Mac, with your own Claude account. Every number is "
-                 "checked against the listing's own words.")
+                 "checked against the listing's own words, or a labelled outside source.")
 
 
 def _hero(*, csrf: str, state: str, error: str, screening: bool = True) -> str:

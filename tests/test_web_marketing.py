@@ -426,7 +426,7 @@ def test_final_hero_text(home):
         "cover the loan payments, and what doesn't add up. Then it tells you what to ask the seller.",
         "Built for the buyer: Equanta works for you, never the seller.",
         "Runs through the Claude AI assistant on your Mac, with your own Claude account. Every number is checked "
-        "against the listing's own words.",
+        "against the listing's own words, or a labelled outside source.",
         "Join the early-access list",
         "We'll email only about early access and launch, with an unsubscribe link in every email.",
         "Screening only, not financial advice. See how the score works",

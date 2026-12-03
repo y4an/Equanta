@@ -198,6 +198,7 @@ finding_max_chars = 400   # one finding is one line, at most this long
 max_findings = 12         # findings per run (quick read or deep dive)
 max_sources_per_finding = 4
 source_title_max_chars = 120
+url_max_chars = 500       # one source link. ASSUMPTION: same as dossier; long enough for a filing or news link
 max_researchers = 7       # researchers in one deep dive or dossier (Chairman, 2026-12-01: up to 7)
 
 [dossier]                 # the buyer's dossier Claude saves next to a listing (save_dossier):
@@ -232,6 +233,7 @@ max_figures = 20          # saved figures per listing. ASSUMPTION: room for a fe
 title_max_chars = 120     # a figure's source name. ASSUMPTION: same as research
 chip_title_max_chars = 40 # source name shown in a portfolio row chip (full name on hover). ASSUMPTION: keeps the chip to about one line on a phone
 note_max_chars = 200      # the arithmetic behind a derived figure. ASSUMPTION
+url_max_chars = 500       # a figure's source link. ASSUMPTION: same as dossier; long enough for a filing or news link
 
 [sanity]                  # red flags for numbers that look wrong. ASSUMPTION
 min_multiple = 0.5        # price under 0.5x SDE is suspicious
@@ -239,6 +241,182 @@ max_multiple = 10.0       # over 10x is far outside small-business norms
 max_price_to_revenue = 3.0
 max_years = 150
 min_established_year = 1800   # a founding year before this is not believed (a typo or a date format). ASSUMPTION
+
+[fx]                      # exchange rates for outside figures stated in another currency.
+                          # Chairman, B62, 2026-12-01: convert at the published year-average
+                          # rate for the figure's year, shown on the chip, labelled derived.
+                          # Each rate is kept exactly as the source prints it; `quote` says which
+                          # way: "usd_per_unit" (USD for 1 unit, e.g. EUR 1.0820) or "per_usd"
+                          # (units for 1 USD, e.g. CAD 1.3699, inverted in code).
+                          # Year averages: Federal Reserve G.5A annual releases, calendar-year
+                          # averages: 2022-2025 from the release of 2026-01-05
+                          # https://www.federalreserve.gov/releases/g5a/20260105/default.htm
+                          # and 2019-2021 from the release of 2023-01-09
+                          # https://www.federalreserve.gov/releases/g5a/20230109/default.htm
+                          # (researched 2026-12-01; each year is from one release, 2022 matches
+                          # in both). A currency or year not listed here is refused, never guessed.
+
+prior_year_until_month = 6   # ASSUMPTION: a figure's year may be the year before its as_of only when as_of is a full date in this month or earlier (a fiscal year that ended early in as_of's year); otherwise it must be as_of's own year
+
+[fx.rates.EUR]
+quote = "usd_per_unit"
+source = "Fed G.5A"
+2019 = 1.1194   # Fed G.5A, release 2023-01-09
+2020 = 1.1410   # Fed G.5A, release 2023-01-09
+2021 = 1.1830   # Fed G.5A, release 2023-01-09
+2022 = 1.0534   # Fed G.5A, release 2026-01-05
+2023 = 1.0817   # Fed G.5A, release 2026-01-05
+2024 = 1.0820   # Fed G.5A, release 2026-01-05
+2025 = 1.1306   # Fed G.5A, release 2026-01-05
+
+[fx.rates.GBP]
+quote = "usd_per_unit"
+source = "Fed G.5A"
+2019 = 1.2768   # Fed G.5A, release 2023-01-09
+2020 = 1.2829   # Fed G.5A, release 2023-01-09
+2021 = 1.3764   # Fed G.5A, release 2023-01-09
+2022 = 1.2371   # Fed G.5A, release 2026-01-05
+2023 = 1.2440   # Fed G.5A, release 2026-01-05
+2024 = 1.2781   # Fed G.5A, release 2026-01-05
+2025 = 1.3192   # Fed G.5A, release 2026-01-05
+
+[fx.rates.AUD]
+quote = "usd_per_unit"
+source = "Fed G.5A"
+2019 = 0.6952   # Fed G.5A, release 2023-01-09
+2020 = 0.6899   # Fed G.5A, release 2023-01-09
+2021 = 0.7515   # Fed G.5A, release 2023-01-09
+2022 = 0.6951   # Fed G.5A, release 2026-01-05
+2023 = 0.6644   # Fed G.5A, release 2026-01-05
+2024 = 0.6597   # Fed G.5A, release 2026-01-05
+2025 = 0.6450   # Fed G.5A, release 2026-01-05
+
+[fx.rates.NZD]
+quote = "usd_per_unit"
+source = "Fed G.5A"
+2019 = 0.6591   # Fed G.5A, release 2023-01-09
+2020 = 0.6498   # Fed G.5A, release 2023-01-09
+2021 = 0.7074   # Fed G.5A, release 2023-01-09
+2022 = 0.6361   # Fed G.5A, release 2026-01-05
+2023 = 0.6143   # Fed G.5A, release 2026-01-05
+2024 = 0.6050   # Fed G.5A, release 2026-01-05
+2025 = 0.5822   # Fed G.5A, release 2026-01-05
+
+[fx.rates.CAD]
+quote = "per_usd"
+source = "Fed G.5A"
+2019 = 1.3269   # Fed G.5A, release 2023-01-09
+2020 = 1.3422   # Fed G.5A, release 2023-01-09
+2021 = 1.2533   # Fed G.5A, release 2023-01-09
+2022 = 1.3014   # Fed G.5A, release 2026-01-05
+2023 = 1.3494   # Fed G.5A, release 2026-01-05
+2024 = 1.3699   # Fed G.5A, release 2026-01-05
+2025 = 1.3973   # Fed G.5A, release 2026-01-05
+
+[fx.rates.CHF]
+quote = "per_usd"
+source = "Fed G.5A"
+2019 = 0.9937   # Fed G.5A, release 2023-01-09
+2020 = 0.9389   # Fed G.5A, release 2023-01-09
+2021 = 0.9144   # Fed G.5A, release 2023-01-09
+2022 = 0.9550   # Fed G.5A, release 2026-01-05
+2023 = 0.8984   # Fed G.5A, release 2026-01-05
+2024 = 0.8808   # Fed G.5A, release 2026-01-05
+2025 = 0.8305   # Fed G.5A, release 2026-01-05
+
+[fx.rates.SEK]
+quote = "per_usd"
+source = "Fed G.5A"
+2019 = 9.4604   # Fed G.5A, release 2023-01-09
+2020 = 9.2167   # Fed G.5A, release 2023-01-09
+2021 = 8.5812   # Fed G.5A, release 2023-01-09
+2022 = 10.1177   # Fed G.5A, release 2026-01-05
+2023 = 10.6089   # Fed G.5A, release 2026-01-05
+2024 = 10.5744   # Fed G.5A, release 2026-01-05
+2025 = 9.8060   # Fed G.5A, release 2026-01-05
+
+[fx.rates.NOK]
+quote = "per_usd"
+source = "Fed G.5A"
+2019 = 8.8001   # Fed G.5A, release 2023-01-09
+2020 = 9.4283   # Fed G.5A, release 2023-01-09
+2021 = 8.5955   # Fed G.5A, release 2023-01-09
+2022 = 9.6138   # Fed G.5A, release 2026-01-05
+2023 = 10.5659   # Fed G.5A, release 2026-01-05
+2024 = 10.7574   # Fed G.5A, release 2026-01-05
+2025 = 10.3852   # Fed G.5A, release 2026-01-05
+
+[fx.rates.DKK]
+quote = "per_usd"
+source = "Fed G.5A"
+2019 = 6.6703   # Fed G.5A, release 2023-01-09
+2020 = 6.5430   # Fed G.5A, release 2023-01-09
+2021 = 6.2897   # Fed G.5A, release 2023-01-09
+2022 = 7.0786   # Fed G.5A, release 2026-01-05
+2023 = 6.8900   # Fed G.5A, release 2026-01-05
+2024 = 6.8955   # Fed G.5A, release 2026-01-05
+2025 = 6.6137   # Fed G.5A, release 2026-01-05
+
+[fx.rates.INR]
+quote = "per_usd"
+source = "Fed G.5A"
+2019 = 70.3777   # Fed G.5A, release 2023-01-09
+2020 = 74.1429   # Fed G.5A, release 2023-01-09
+2021 = 73.9351   # Fed G.5A, release 2023-01-09
+2022 = 78.5792   # Fed G.5A, release 2026-01-05
+2023 = 82.5708   # Fed G.5A, release 2026-01-05
+2024 = 83.6566   # Fed G.5A, release 2026-01-05
+2025 = 87.1468   # Fed G.5A, release 2026-01-05
+
+[fx.rates.SGD]
+quote = "per_usd"
+source = "Fed G.5A"
+2019 = 1.3641   # Fed G.5A, release 2023-01-09
+2020 = 1.3800   # Fed G.5A, release 2023-01-09
+2021 = 1.3438   # Fed G.5A, release 2023-01-09
+2022 = 1.3787   # Fed G.5A, release 2026-01-05
+2023 = 1.3428   # Fed G.5A, release 2026-01-05
+2024 = 1.3363   # Fed G.5A, release 2026-01-05
+2025 = 1.3065   # Fed G.5A, release 2026-01-05
+
+[fx.rates.JPY]
+quote = "per_usd"
+source = "Fed G.5A"
+2019 = 109.0188   # Fed G.5A, release 2023-01-09
+2020 = 106.7754   # Fed G.5A, release 2023-01-09
+2021 = 109.8429   # Fed G.5A, release 2023-01-09
+2022 = 131.4589   # Fed G.5A, release 2026-01-05
+2023 = 140.5001   # Fed G.5A, release 2026-01-05
+2024 = 151.4551   # Fed G.5A, release 2026-01-05
+2025 = 149.5686   # Fed G.5A, release 2026-01-05
+
+[fx.rates.ZAR]
+quote = "per_usd"
+source = "Fed G.5A"
+2019 = 14.4475   # Fed G.5A, release 2023-01-09
+2020 = 16.4932   # Fed G.5A, release 2023-01-09
+2021 = 14.7751   # Fed G.5A, release 2023-01-09
+2022 = 16.3598   # Fed G.5A, release 2026-01-05
+2023 = 18.4535   # Fed G.5A, release 2026-01-05
+2024 = 18.3346   # Fed G.5A, release 2026-01-05
+2025 = 17.8782   # Fed G.5A, release 2026-01-05
+
+# Pegs: an official fixed rate, valid for any year. A peg is not an average. The chip reads
+# "<CODE> peg (<source>)"; a peg with no source shows just "<CODE> peg".
+[fx.rates.AED]
+quote = "per_usd"
+source = "IMF/CBUAE"
+peg = 3.6725              # per USD. IMF Country Report 25/327 (UAE 2025 Article IV) p.58, and the CBUAE FX table of June 2026
+
+[fx.rates.SAR]
+quote = "per_usd"
+source = "SAMA"
+peg = 3.75                # per USD. Saudi Central Bank (SAMA) news-557 of 2020-04-05 and its statement of 2016-12-08
+
+[fx.rates.QAR]
+quote = "per_usd"
+source = ""
+peg = 3.64                # per USD. ASSUMPTION: secondary source (QNA, 2022-11-18); QCB page unreachable
 
 # Industries. Keys are matched lower-case against the CSV "industry".
 #   fit                YOUR VIEW (0-100) of how much you like the industry

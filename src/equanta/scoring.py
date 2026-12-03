@@ -25,6 +25,15 @@ def linear_high_is_good(x: float, best: float, worst: float) -> float:
     return _clamp(100 * (x - worst) / (best - worst))
 
 
+# industry names shown in capitals
+ACRONYMS = frozenset({"hvac", "it"})
+
+
+def industry_name(name: str) -> str:
+    """An industry as written, with an acronym in capitals: "Hvac" and "hvac" show as "HVAC"."""
+    return " ".join(w.upper() if w.lower() in ACRONYMS else w for w in name.split())
+
+
 def industry_for(listing: Listing, cfg: Config) -> Industry | None:
     if listing.industry is None:
         return None

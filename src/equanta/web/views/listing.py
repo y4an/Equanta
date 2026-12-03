@@ -11,8 +11,9 @@ from urllib.parse import urlsplit
 
 from ...changes import nice_date, pieces
 from ...config import Config
-from ...dossier import (ANSWERS, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, one_line_summary,
-                        ordered_sections, source_title, tables_for)
+from ...dossier import (ANSWERS, DESK_VIEW, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, NOT_ADVICE,
+                        OPEN_KEY, SEE_DOSSIER, one_line_summary, ordered_sections, source_title, tables_for,
+                        toggle_text, verdict_link)
 from ...glance import glance
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
@@ -25,8 +26,8 @@ from ...report import dscr_text, money
 from ...scoring import DEBT
 from ...sba import sba_footer, sba_notes
 from ...research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
-from ...seller_email import HEADING as ASK_HEADING, email_body
-from ...stress import stress_cell, stress_sentence
+from ...seller_email import EXPLAIN as ASK_EXPLAIN, HEADING as ASK_HEADING, email_body
+from ...stress import cushion_pct, stress_cell, stress_sentence
 from ...verdict import verdict, verdict_sources
 from .common import (badge_chip, e, exact, icon, notice as notice_html, plural, recent_badges, score_text,
                      sentence_case,
@@ -210,7 +211,7 @@ def _haircut(r: ScoreResult, cfg: Config) -> str:
 def _questions(r: ScoreResult) -> str:
     # a plain email from the red flags; the copy button in app.js reads the element it names
     return (f'<section class="card mt-24" aria-labelledby="sq"><h2 id="sq">{e(ASK_HEADING)}</h2>'
-            '<p class="measure">A plain email you can edit and send. It uses only the red flags above.</p>'
+            f'<p class="measure">{e(ASK_EXPLAIN)}</p>'
             f'<pre id="seller-email" class="emailbox">{e(gloss(email_body(r)))}</pre>'
             '<div class="btn-row mt-12"><button class="btn btn--secondary" type="button" data-copy="seller-email">'
             f'{icon("copy")}Copy as email</button></div></section>')
@@ -315,7 +316,9 @@ def _outside(r: ScoreResult, cfg: Config) -> str:
                if f.used else why_not_used(f))
         link = _link(f.source_url, f.source_title) if safe_url(f.source_url) else ""
         note = f'<p class="small muted">Arithmetic: {e(f.note)}</p>' if f.note else ""
-        items.append(f'<div class="find"><div class="find__head"><span class="chip chip--src">{e(outside_label(f.field))}: {e(f.value)}</span>'
+        if f.converted:
+            note = f'<p class="small muted">Converted by Equanta, not by the source: {e(f.fx_note)}. {e(f.counted_sentence)}</p>' + note
+        items.append(f'<div class="find"><div class="find__head"><span class="chip chip--src">{e(outside_label(f.field))}: {e(f.shown_value)}</span>'
                      f'<span class="chip chip--data">{e(OUTSIDE_MARK)} {e(f.chip)}</span></div>'
                      f'<p><q>{e(f.quote)}</q></p>{note}<p class="small muted">As of {e(f.as_of)}. {e(use)}</p>'
                      f'<div class="find__links">{link}</div></div>')
@@ -416,6 +419,8 @@ def _why(r: ScoreResult, cfg: Config, numbers: dict[str, int]) -> str:
 def _research(r: ScoreResult, numbers: dict[str, int]) -> str:
     shown = shown_run(r.listing.research or {})
     if not shown:
+        if r.listing.dossier:  # the dossier is the research, so never say there is none
+            return _acc("Research", "in the dossier", f'<p class="muted">{e(SEE_DOSSIER)}</p>')
         return _acc("Research", "none yet", f'<p class="muted">{NO_RESEARCH}</p>')
     depth, run = shown
     finds = []
@@ -493,16 +498,16 @@ def _dossier_point(p: dict) -> str:
 def _dossier_section(s: dict, tables: list[dict]) -> str:
     meaning = "".join(f"<li>{e(m)}</li>" for m in s["buyer_meaning"])
     points = "".join(_dossier_point(p) for p in s["points"])
-    n = len(s["points"])
+    opened = " open" if s["key"] == OPEN_KEY else ""
     return (f'<div class="dsec"><h3>{e(s["title"])}</h3>'
             f'<div class="dmean"><p class="label">{e(MEANING_HEADING)}</p><ul>{meaning}</ul></div>'
-            f'<details class="dtog"><summary>The evidence<span class="tag">{plural(n, "point")}</span>'
+            f'<details class="dtog"{opened}><summary>{e(toggle_text(s["key"], len(s["points"])))}'
             f'<span class="chev">{icon("chev")}</span></summary>'
             f'<div class="dtog__body"><ul class="dpoints">{points}</ul>'
             f'{"".join(_dossier_table(tb) for tb in tables)}</div></details></div>')
 
 
-def _dossier(r: ScoreResult) -> str:
+def _dossier(r: ScoreResult, cfg: Config) -> str:
     # saved by Claude from public sources; display only, never scored. Verdict first, sections folded.
     d = r.listing.dossier
     if not d:
@@ -513,11 +518,13 @@ def _dossier(r: ScoreResult) -> str:
         meta.append(f"Brand researched: {e(d['brand'])}")
     deciders = "".join(f"<li>{e(x)}</li>" for x in v["deciders"])
     card = (f'<div class="dverdict {ANSWER_CLASS[v["answer"]]}">'
-            f'<p class="label">Would we buy it?</p>'
+            f'<p class="label">{e(DESK_VIEW)}</p>'
             f'<p class="dverdict__ans">{e(ANSWERS[v["answer"]])}</p>'
+            f'<p class="small muted">{e(verdict_link(verdict(r, cfg).label))}</p>'
             f'<p class="dverdict__sum">{e(v["summary"])}</p>'
             f'<p class="dverdict__price"><b>Price.</b> {e(v["price_note"])}</p>'
-            f'<p class="label mt-12">The things that decide it</p><ol class="dverdict__list">{deciders}</ol></div>')
+            f'<p class="label mt-12">The things that decide it</p><ol class="dverdict__list">{deciders}</ol></div>'
+            f'<p class="small muted mt-8">{e(NOT_ADVICE)}</p>')
     sections = "".join(_dossier_section(s, tables_for(d, s["key"])) for s in ordered_sections(d))
     loose = "".join(_dossier_table(tb) for tb in tables_for(d, None))
     return (f'<section class="card mt-24 dossier" aria-labelledby="bd"><h2 id="bd">Buyer\'s dossier</h2>'
@@ -625,7 +632,7 @@ def _gauge(r: ScoreResult) -> str:
     top = max(sde, m.breakeven_sde)
     short = m.sde_cushion < 0
     return (f'<div class="gauge{" gauge--short" if short else ""}" role="img" aria-label="Cash flow is {money(sde)}. '
-            f'Break-even is {money(m.breakeven_sde)}, a cushion of {m.sde_cushion:.0%}.">'
+            f'Break-even is {money(m.breakeven_sde)}, a cushion of {'-' if short else ''}{cushion_pct(m.sde_cushion)}.">'
             f'<span class="mk{_flip(m.breakeven_sde / top * 100)} {exact(m.breakeven_sde / top * 100)}">Break-even {money(m.breakeven_sde)}</span>'
             f'<div class="rail"></div>'
             f'<i class="cush__listed {exact(sde / top * 100)}"></i><i class="cush__break {exact(m.breakeven_sde / top * 100)}"></i>'
@@ -699,7 +706,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
   <div class="wrap cols">
     <div>
       {glance_html}
-      {_dossier(r)}
+      {_dossier(r, cfg)}
       {_flags(r)}
       {_haircut(r, cfg)}
       {_questions(r)}
@@ -709,12 +716,14 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
       {_research(r, numbers)}
       {_outside(r, cfg)}
       {_changes(r)}
-      {_remove(r, cfg, csrf)}
     </div>
     <aside class="side" aria-label="Earnings cushion and evidence">
       {_cushion(r, cfg)}
       {_evidence(r, cfg)}
     </aside>
+  </div>
+  <div class="wrap">
+    {_remove(r, cfg, csrf)}
   </div>
 </section>"""
     return page(l.label, "", body, nonce=nonce, csrf=csrf, account=account, tag=tag)

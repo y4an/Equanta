@@ -997,3 +997,10 @@ def test_listing_page_has_sba_notes():
     assert gloss(sba_footer(DEFAULT)) in sec
     for n in sba_notes(r, DEFAULT):
         assert gloss(n.text) in sec
+
+
+def test_remove_comes_after_the_side_cards_so_phones_see_them_first(results):
+    out, _, _ = page(results, "B")
+    assert out.index('id="sx"') < out.index('data-confirm="rm"')  # Earnings cushion
+    assert out.index('id="sz"') < out.index('data-confirm="rm"')  # Evidence for the ratings
+    assert out.count('data-confirm="rm"') == 1 and out.count('id="rm"') == 1

@@ -289,7 +289,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
             if r.has_data_issues and not warned:
                 warned = True
                 rows.append('<div class="rows__divider">Needs better data: the listing is missing or has unreadable '
-                            "fields, so its score may still move.</div>")
+                            "fields, or rests on an estimate, so its score may still move.</div>")
             rows.append(_row(rank, r, cfg, today))
         legend = ""
         if any((r.capped or r.full_capped) and r.cap_kind != "outside" for r in results):

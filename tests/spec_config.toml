@@ -133,6 +133,7 @@ finding_max_chars = 400   # one finding is one line, at most this long
 max_findings = 12         # findings per run (quick read or deep dive)
 max_sources_per_finding = 4
 source_title_max_chars = 120
+url_max_chars = 500       # one source link. ASSUMPTION: same as dossier; long enough for a filing or news link
 max_researchers = 4       # researchers in one deep dive (charter cap)
 
 [dossier]                 # the buyer's dossier Claude saves next to a listing (save_dossier):
@@ -152,6 +153,36 @@ max_meaning_lines = 5     # "what it means for you" lines per section (the spec'
 max_total_chars = 40000   # all the text and links in one dossier. ASSUMPTION: about 2.5x the example
 url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filing or news link
 
+[fx]                      # test rates only: the worked examples never read the shipped values
+prior_year_until_month = 6   # a year-before figure needs an as_of date in January to June
+
+[fx.rates.EUR]
+quote = "usd_per_unit"
+source = "Test source"
+2022 = 1.05
+2023 = 1.10
+2024 = 1.0824
+
+[fx.rates.GBP]
+quote = "usd_per_unit"
+source = "Test source"
+2024 = 1.25
+
+[fx.rates.CAD]
+quote = "per_usd"
+source = "Test source"
+2024 = 1.25
+
+[fx.rates.AED]
+quote = "per_usd"
+source = "Test peg bank"
+peg = 3.6725
+
+[fx.rates.QAR]
+quote = "per_usd"
+source = ""               # a peg with no source named
+peg = 3.64
+
 [outside]                 # real figures found outside the listing (filings, registries,
                           # press, databases) that fill its blanks and count in its score,
                           # each capped by how far it can be trusted. Chairman, 2026-12-01
@@ -167,6 +198,7 @@ max_figures = 20          # saved figures per listing. ASSUMPTION: room for a fe
 title_max_chars = 120     # a figure's source name. ASSUMPTION: same as research
 chip_title_max_chars = 40 # source name shown in a portfolio row chip (full name on hover). ASSUMPTION: keeps the chip to about one line on a phone
 note_max_chars = 200      # the arithmetic behind a derived figure. ASSUMPTION
+url_max_chars = 500       # a figure's source link. ASSUMPTION: same as dossier; long enough for a filing or news link
 
 [sanity]
 min_multiple = 0.5

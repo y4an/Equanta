@@ -47,6 +47,15 @@ LABEL_WORDS = {"reported": "Reported", "derived": "Our maths", "estimate": "Esti
 # a point with one of these labels is our own working: it shows its working instead of a source
 NEEDS_NOTE = ("derived", "assumption")
 
+# what the verdict card is called, so it never reads as Equanta's own advice
+DESK_VIEW = "Desk research view"
+NOT_ADVICE = "Screening only, not financial advice."
+SEE_DOSSIER = "See the buyer's dossier above."
+# what a section's points are called, for its toggle ("Show 7 questions"); the rest are findings
+POINT_NOUNS = {"questions": ("question", "questions"), "gaps": ("gap", "gaps"), "risks": ("risk", "risks")}
+# the section that opens by default: the seller questions are what to do next
+OPEN_KEY = "questions"
+
 HEADER = "Desk research from public sources. Not verified with the seller."
 MEANING_HEADING = "What it means for you"
 
@@ -379,6 +388,17 @@ def check_dossier(obj) -> None:
 def source_title(source: dict) -> str:
     """What to show for a source: its title, or its link when it was saved without one."""
     return source["title"] or source["url"]
+
+
+def verdict_link(label: str) -> str:
+    """The line that ties the dossier's view to Equanta's own verdict on the page."""
+    return f"Equanta's screening verdict above is {label}."
+
+
+def toggle_text(key: str, n: int) -> str:
+    """e.g. "Show 7 questions" or "Show 12 findings"."""
+    one, many = POINT_NOUNS.get(key, ("finding", "findings"))
+    return f"Show {n} {one if n == 1 else many}"
 
 
 def ordered_sections(dossier: dict) -> list[dict]:

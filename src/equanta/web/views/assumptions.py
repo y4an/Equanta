@@ -13,7 +13,8 @@ SOURCED, CHOICE, ASSUMPTION, SPEC = "Sourced", "Your choice", "Assumption", "Fro
 # Words that mark a comment as naming a source. Only a comment that has none
 # of the markers below and one of these is "Sourced"; a plain description has no tag.
 SOURCE_HINTS = re.compile(
-    r"\b(SBA|Companies House|WSJ|BLS|RFC|NerdWallet|Lendio|BizBuySell|hyperresearch|calk-usa|bigideasdb|lenders typically)\b",
+    r"\b(SBA|Companies House|WSJ|BLS|RFC|NerdWallet|Lendio|BizBuySell|hyperresearch|calk-usa|bigideasdb|lenders typically"
+    r"|Fed G\.5A|IMF|SAMA|CBUAE)\b",
     re.IGNORECASE,
 )
 # the marker for a value taken from the original v0.1 screening spec
