@@ -164,6 +164,7 @@ class _Out:
         self.headers = headers or []
         self.cache = cache  # a Cache-Control value; None means no-store
         self.form_to = form_to  # one extra place a form on this page may post to (the Mac handoff only)
+        self.retry = True  # a 502 or 503 says when to try again; False where trying again cannot help
 
 
 class _Stop(Exception):
@@ -997,7 +998,7 @@ class _Site:
             out.body = seo.theme(out.body.decode("utf-8"), self.cfg.site.theme_color).encode("utf-8")
         if out.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             self.counters.add("error_5xx")
-        if out.status in _RETRY_STATUSES and not any(k == "Retry-After" for k, _ in out.headers):
+        if out.retry and out.status in _RETRY_STATUSES and not any(k == "Retry-After" for k, _ in out.headers):
             out.headers.append(("Retry-After", str(self.cfg.site.retry_after_seconds)))  # a short outage: try again
         if req.path in _QUERY_SECRET_PATHS and req.environ.get("QUERY_STRING") and not out.referrer:
             # A later page must not learn ?port=..&state=.. or ?code=.. from the referrer (document.referrer).
@@ -1421,7 +1422,9 @@ class _Site:
         except EarlyAccessFull:  # at the size cap: nothing is stored
             _LOG.warning("early access list is full")
             self.early_limiter.refund(keys, stamp)
-            return self._access_page(req, error=EARLY_DOWN, status=503, where=where, choice=choice)
+            out = self._access_page(req, error=EARLY_DOWN, status=503, where=where, choice=choice)
+            out.retry = False  # the list stays full: no wait would help
+            return out
         except Exception as exc:  # shown to nobody; the log line has the type, status and code only
             _LOG.warning("early access store failed: %s", _failure(exc))
             self.early_limiter.refund(keys, stamp)

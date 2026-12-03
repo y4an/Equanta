@@ -58,13 +58,19 @@ def test_502_carries_retry_after_from_config():
     assert r.status == 502 and r.header("Retry-After") == str(DEFAULT.site.retry_after_seconds)
 
 
-def test_503_carries_retry_after_from_config():
-    store = MemoryEarlyAccess(1)  # a full early-access list answers 503
+def test_503_carries_retry_after_from_config(monkeypatch):
+    monkeypatch.setattr(site_mod._Site, "not_found", lambda self, req: self.message(req, 503, "Down", "Try later."))
+    r = real_env().browser().get("/nowhere")
+    assert r.status == 503 and r.header("Retry-After") == str(DEFAULT.site.retry_after_seconds)
+
+
+def test_a_full_early_access_list_sends_no_retry_after():
+    store = MemoryEarlyAccess(1)  # at the size cap a retry cannot help, so no wait is promised
     env, _ = make(early_access=store)
     b = env.browser()
     assert send(b, {"email": "p0@example.com"}).status == 303
     r = send(b, {"email": "extra@example.com"})
-    assert r.status == 503 and r.header("Retry-After") == str(DEFAULT.site.retry_after_seconds)
+    assert r.status == 503 and r.header("Retry-After") is None
 
 
 # ---------- #14: sign-in show-password button and busy label
