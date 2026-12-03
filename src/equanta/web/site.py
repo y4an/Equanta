@@ -39,7 +39,7 @@ from ..store import ConflictError, Store
 from .allowed import AllowedUsers
 from .auth import _TOKEN, Auth, AuthError, Session, session_id_of
 from .nextpath import decode_cookie, encode_cookie
-from .views.common import DELETE_ACCOUNT_PHRASE, mailto, plural, reset_chrome, use_chrome
+from .views.common import DELETE_ACCOUNT_PHRASE, Chrome, mailto, plural, reset_chrome, use_chrome
 from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
                            MemoryEarlyAccess, tag_ok, unsubscribe_key)
 from .keys import KeyStore, TooManyKeysError, hash_key, is_key_id, key_id, new_key
@@ -969,6 +969,7 @@ class _Site:
     def _last_resort(self, req: _Req) -> _Out:
         """The error page could not be drawn with the visitor's own state. Try the plain signed-out page, with
         the bar and footer and no session; only when that fails too is it text. Nothing inside is shown."""
+        token = use_chrome(Chrome(contact=self.cfg.site.contact_email))  # signed out: the failing request state is not read
         try:
             links = [("/", "Back to Equanta")]
             if mailto(self.cfg.site.contact_email):
@@ -977,6 +978,8 @@ class _Site:
             return _Out(500, page.encode("utf-8"), _HTML)
         except Exception:  # drawing itself is broken
             return _Out(500, SERVER_ERROR.encode(), "text/plain; charset=utf-8")
+        finally:
+            reset_chrome(token)
 
     def __call__(self, environ, start_response):
         req = _Req(self, environ)

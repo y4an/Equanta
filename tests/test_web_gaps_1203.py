@@ -288,3 +288,18 @@ def test_print_does_not_cut_tables_and_does_not_scroll_them():
     assert "overflow: visible" in _rule(css, ".tblwrap")
     assert "display: table-header-group" in _rule(css, "thead")
     assert "display: block" in _rule(css, ".cols")  # the two columns stack
+
+
+# ---------- review fixes
+
+def test_last_resort_page_is_drawn_signed_out_even_when_the_visitor_shell_is_what_fails(monkeypatch):
+    def broken(self):
+        raise RuntimeError("secret internal detail")
+    e = Env(views=fake_views(home=_boom))
+    b = e.signed_in()
+    monkeypatch.setattr(site_mod, "shell_page", _boom)  # the signed-in error page cannot draw...
+    monkeypatch.setattr(site_mod._Shell, "account", property(broken))  # ...and nor can a page that reads the visitor's shell
+    r = b.get("/dashboard")
+    assert r.status == 500 and r.header("Content-Type").startswith("text/html")
+    assert "<header" in r.body and "<footer" in r.body and "secret" not in r.body
+    assert 'id="usermenu"' not in r.body and "/signin" in r.body  # signed-out bar, not the account menu
