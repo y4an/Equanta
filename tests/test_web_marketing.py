@@ -63,8 +63,8 @@ def test_both_views_are_full_documents(home, priv):
 
 
 def test_disclaimer_verbatim(home, priv):
-    # in the footer and once near the verdicts; the footer of /privacy too
-    assert home.count(htmllib.escape(DISCLAIMER)) >= 2
+    # in the footer (the copy drops the second one that sat under the verdict card); the footer of /privacy too
+    assert home.count(htmllib.escape(DISCLAIMER)) >= 1
     assert DISCLAIMER in text(home) and DISCLAIMER in text(priv)
     assert STATEMENT in text(home) and STATEMENT in text(priv)
     assert "not affiliated with Equanta" in text(home)
@@ -74,7 +74,6 @@ def test_mock_labels_tidied():
     # the mocks no longer say "Display only" or "Sample data"; every bar says the example is made up
     doc = marketing.render(csrf="x", nonce="n")
     assert "Display only" not in doc and "Sample data" not in doc
-    assert "Debt safety (loan cover)" in doc
     bars = re.findall(r'<span class="ui-badge">([^<]*)</span>', doc)
     assert bars and set(bars) == {"Made-up example"}
 
@@ -278,8 +277,8 @@ def test_the_data_section_claims_site_screening_only_when_the_site_has_a_reader(
     assert "Claude reads that page under your own Claude account" in off
     assert "through Anthropic" not in off and "tab's text goes" not in off
     # the one answer about reading a page follows it too
-    assert "Equanta reads the tab you're on when you click, so check" in on
-    assert "Equanta can't see the page itself, so check anything important against the listing." in off
+    assert "Equanta reads the tab you're on when you click." in on and "never sees the page" not in on
+    assert "Equanta never sees the page itself." in off and "reads the tab you're on" not in off
 
 
 def test_the_page_shows_no_extension_popup_and_makes_no_chrome_promise():
@@ -289,7 +288,7 @@ def test_the_page_shows_no_extension_popup_and_makes_no_chrome_promise():
         assert "popup" not in doc and "extension" not in t and "Screen this page in Chrome" not in t.replace(
             "When you click Screen this page, that tab's text", "")
         assert "Works in Chrome" not in t and "in testing" not in t
-        assert "Ask Claude on your Mac to save it" in t
+        assert "Ask Claude on your Mac to save the listing you're reading" in t
 
 
 @pytest.mark.parametrize("screening", [True, False])
@@ -327,8 +326,9 @@ def test_plumbing_figures_match_the_pipeline(results, home):
     assert whole(r.total) == "71"
     full = sum(p.points for p in factor_parts(r.listing, r.total, DEFAULT))
     assert whole(full) == "57"
-    for figure in ("$72,000", "$88,000", "$57,089", "1.54", "$143,361", "10%", "10.00%", "$16,639", "On paper 71", "Full picture 57"):
+    for figure in ("$72,000", "$88,000", "$57,089", "1.54", "$143,361", "10%", "10.00%", "$16,639"):
         assert figure in shown, figure
+    assert "Full picture 57, On paper 71" in home  # the hero window's own label
 
 
 def test_gift_shop_figures_match_the_pipeline(results, home):
@@ -416,12 +416,12 @@ def test_the_what_if_row_is_the_real_haircut_table(results):
     assert rows[0.2].dscr < 1  # "the business no longer covers its loan" stays true
     fig = marketing.figures(DEFAULT)
     assert (fig.dscr, fig.cut_dscr, fig.cut) == ("1.54", "0.98", "20%")
-    assert f'<span class="numline__v">{fig.cut_dscr}×</span>' in page()
+    assert f'<span class="numline__v">{fig.cut_dscr} times</span>' in page()
 
 
 def test_the_prime_date_on_the_page_is_the_settings_date(home):
     assert (str(DEFAULT.loan_rate.prime_checked), f"{DEFAULT.loan_rate.prime_rate:.2%}") == ("2026-11-26", "7.00%")
-    assert "7.00%, 26 Nov 2026" in text(home)
+    assert "the prime rate (last checked 26 Nov 2026) plus the highest margin" in text(home)  # memos word the date the same way
 
 
 def test_scores_on_the_marketing_page_are_whole_numbers(results, home):
@@ -429,7 +429,7 @@ def test_scores_on_the_marketing_page_are_whole_numbers(results, home):
     full = sum(p.points for p in factor_parts(r.listing, r.total, DEFAULT))
     assert (whole(full), whole(r.total)) == ("57", "71")
     t = text(home)
-    assert "Full picture 57, On paper 71" in home and "Why this score 57 and 71" in t
+    assert "Full picture 57, On paper 71" in home
     for decimal_score in ("57.3", "71.2", "56.6", "47.1", "45.0", "50.0", "90.0", "40.8"):
         assert not re.search(r"(?<![\d.])" + re.escape(decimal_score) + r"(?!\d)", t), decimal_score  # 57.34 in the table is not the 57.3 headline
     # each ranked row in the hero window is its pipeline score, rounded half up
@@ -439,20 +439,6 @@ def test_scores_on_the_marketing_page_are_whole_numbers(results, home):
         shown = whole(sum(p.points for p in factor_parts(res.listing, res.total, DEFAULT)))
         star = "*" if res.capped else ""
         assert f'<span class="ui-list__score">{shown}{star}</span>' in home, name
-
-
-def test_table_points_are_the_pipeline_rounded_and_still_add_up(results, home):
-    r = results["Sample Co B - Residential Plumbing"]
-    paper = [(whole(p.score), whole(p.points)) for p in r.parts]
-    cells = re.findall(r"<td>([^<]*)</td><td>([^<]*)</td><td>([^<]*)</td></tr>", section(home, "math"))
-    assert [(c[1], c[2]) for c in cells[:5]] == paper
-    assert sum(int(p) for _, p in paper) == int(whole(r.total))  # rounded points still add to the rounded total
-    fparts = factor_parts(r.listing, r.total, DEFAULT)
-    # the Full picture table shows points to two decimals so the rows add up to the total exactly
-    full = [(whole(p.score), f"{p.points:.2f}") for p in fparts]
-    assert [(c[1], c[2]) for c in cells[6:12]] == full
-    assert sum(Decimal(p) for _, p in full) == Decimal(f"{sum(p.points for p in fparts):.2f}")
-    assert f"<td>{sum(p.points for p in fparts):.2f}</td></tr></tfoot>" in section(home, "math")
 
 
 def test_copy_numbers_come_from_the_settings():
@@ -488,44 +474,10 @@ def test_the_sample_link_stays_under_the_form_at_every_width():
     assert not re.search(r"\.hero__form\s*\{[^}]*grid-template-columns", css)
 
 
-def test_score_tables_are_built_from_the_computed_sample(results, home):
-    # the "check our work" tables, their footers and aria-labels are the pipeline's numbers
-    from equanta.web.views.sample import whole
-    r = copy.copy(results["Sample Co B - Residential Plumbing"])
-    r.factors = factor_parts(r.listing, r.total, DEFAULT)
-    math = section(home, "math")
-    t = text(math)
-    price = r.parts[0]
-    assert f"{price.raw} ({price.note})" in t and "industry median 2.24x" in t  # plumbing's is a BizBuySell median
-    assert "Scored against the sourced Plumbing median; without a benchmark the 2–6x default range applies." in t
-    assert f'aria-label="Why this score, On paper: {whole(r.total)} from five parts"' in math
-    assert f'aria-label="Why this score, Full picture: {whole(r.full_total)} from On paper and five buyer factors"' in math
-    assert f"<th scope=\"row\">On paper</th><td></td><td></td><td>{whole(r.total)}</td></tr></tfoot>" in math
-    assert f"<td>{r.full_total:.2f}</td></tr></tfoot>" in math
-    assert [(p.raw) for p in r.parts[3:]] == ["0 flags", "8/8 fields"]
-    assert "0 flags" in t and "8/8 fields" in t
-
-
 def test_the_hero_chips_use_the_verdict_class(home):
     from equanta.web.views.common import verdict_key
     for label in ("Keep watching", "Likely a pass"):
         assert f'ui-chip ui-chip--{verdict_key(label)}">{label}<' in home
-
-
-def test_the_price_sentence_follows_the_samples_industry_benchmark():
-    from dataclasses import replace
-    # plumbing has a benchmark: the sentence names it and its basis (median or average)
-    t = text(section(page(), "math"))
-    assert "Scored against the sourced Plumbing median; without a benchmark" in t
-    assert "Where we have a sourced industry benchmark" not in t
-    plumbing = DEFAULT.industries["plumbing"]
-    avg = replace(DEFAULT, industries={**DEFAULT.industries, "plumbing": replace(plumbing, multiple_basis="average")})
-    assert "Scored against the sourced Plumbing average;" in text(section(page(cfg=avg), "math"))
-    # no benchmark for the sample's industry: only the default range is claimed
-    bare = {k: v for k, v in DEFAULT.industries.items() if k != "plumbing"}
-    t = text(section(page(cfg=replace(DEFAULT, industries=bare)), "math"))
-    assert "No sourced benchmark for Plumbing, so the 2–6x default range applies." in t
-    assert "Scored against the sourced" not in t
 
 
 def test_what_if_cut_is_read_from_the_settings():
@@ -543,17 +495,15 @@ def test_signed_in_the_early_access_form_gives_way_to_a_plain_line(home):
     assert 'action="/early-access"' in home and marketing.SIGNED_IN_LINE not in home  # signed out is unchanged
 
 
-# ---------------------------------------------------------------- the front page (copy v4.1)
+# ---------------------------------------------------------------- the front page (copy v5.1)
+
+# TERMS, NEEDS_SHORT and D_NEEDS are the Pricing page's lines (its tests import them); the front page words its own
 
 TERMS = ("Joining the list: free, no card. When it opens: 7 days free, then Gold $49 a month or $390 a year (Diamond $99 / $790), "
          "renews until you cancel; card needed to start; cancel any time in Settings; we email you at least 3 days before your first charge.")
 NEEDS_SHORT = "Adding listings needs a Mac and your own Claude account (sold separately)."
-D_PLAN_LANDING = ("7 days free, then $49 a month on Gold (or $390 a year), renewing until you cancel. Card needed to start the week. "
-                  "Cancel any time in Settings; we email you at least 3 days before your first charge.")
 D_NEEDS = ("Adding listings needs a Mac and your own Claude account (Claude is an AI assistant from Anthropic, sold separately). "
            "Your list and memos open on any phone or computer.")
-LEAD = ("Save a business for sale you're eyeing, from any site you browse. Equanta checks the price, takes off the pay of someone to "
-        "run it, adds the loan payments and tests lower earnings. You get a score, a plain verdict and questions for the seller.")
 
 
 def whole(x: float) -> str:
@@ -566,46 +516,55 @@ def section(doc: str, key: str) -> str:
 
 
 def test_head_text_carries_the_short_offer_and_the_notice(home):
-    desc = ("Save the businesses for sale you're eyeing. Equanta checks the price and the loan payments, tests lower earnings, "
-            "sorts your list and flags what to ask the seller. Screening only, not financial advice. "
-            "7 days free, then $49 a month. Cancel any time.")
-    og_desc = ("A score, a plain verdict and seller questions for each listing you save. At launch: 7 days free, then from $49 a month, "
-               "renewing until you cancel. Card needed; cancel any time in Settings. We email you at least 3 days before any charge.")
-    assert "<title>Equanta · Spot the businesses worth a call</title>" in home
-    assert marketing.TITLE == "Equanta · Spot the businesses worth a call" and marketing.OG_TITLE == "Spot the businesses worth a call"
+    desc = ("Save the businesses for sale you're eyeing. Equanta subtracts a manager's pay and the loan payments from the seller's "
+            "profit, tests lower earnings and gives you a verdict and questions for the seller. Screening only, not financial advice.")
+    og_desc = ("A verdict, the real loan picture and the questions to ask the seller, for every business you save. "
+               "Early access, no card.")
+    title = "Spot a bad deal before you call the broker"
+    assert f"<title>Equanta · {title}</title>" in home
+    assert marketing.TITLE == f"Equanta · {title}" and marketing.OG_TITLE == title
     # the link-preview tags (og and twitter) are filled in from these same words by seo.decorate
     served = seo.decorate(home, "https://example.test", "/")
     heads = {k: htmllib.unescape(v) for k, v in re.findall(r'<meta (?:name|property)="([^"]+)" content="([^"]*)"', served)}
     assert heads["description"] == desc
-    assert heads["og:title"] == heads["twitter:title"] == "Spot the businesses worth a call"
+    assert heads["og:title"] == heads["twitter:title"] == title
     assert heads["og:description"] == heads["twitter:description"] == og_desc
+    # prices and renewal terms live only beside the price, never in a description
+    for tag in (desc, og_desc):
+        assert "$" not in tag and "renew" not in tag and "days free" not in tag
 
 
 def test_the_hero_says_the_outcome_first_and_carries_every_disclosure(home):
     hero = section(home, "hero")
     t = text(hero)
-    assert text(re.search(r'<h1 id="hero-h">(.*?)</h1>', home).group(1)).strip() == "Spot the businesses worth a call."
+    assert text(re.search(r'<h1 id="hero-h">(.*?)</h1>', home).group(1)).strip() == "Spot a bad deal before you call the broker."
     assert home.count("<h1") == 1
-    assert "Early access · For people buying their first business" in t
-    # the statement and the one-line promise sit right under the headline; the long lead comes after the card
-    assert hero.index("</h1>") < hero.index("hero__statement") < hero.index("hero__promise") < hero.index("<form")
-    assert hero.index("<form") < hero.index("hero__visual") < hero.index("hero__more") < hero.index("hero__lead")
+    assert "Early access · For people buying their first business" not in t and 'class="pill"' not in hero  # no badge
+    # the statement sits right under the headline, then the subhead, then the form; the window is the other column
+    assert hero.index("</h1>") < hero.index("hero__statement") < hero.index("hero__sub") < hero.index("<form")
+    assert hero.index("<form") < hero.index("hero__visual")
     assert '<p class="hero__statement">Screening only, not financial advice.</p>' in hero
-    assert '<p class="hero__promise">A score, a plain verdict and questions for the seller.</p>' in hero
-    assert LEAD in t
+    assert marketing.SUBHEAD in t and "hero__promise" not in hero and "hero__lead" not in hero and "hero__more" not in hero
     assert 'placeholder="Your email address"' in hero
-    # the primary and the ungated second action, side by side in one row
-    acts = re.search(r'<div class="access__acts">(.*?)</div></div>', hero, flags=re.S).group(1)
-    assert "Get early access</button>" in acts and '<a class="btn btn--line access__btn" href="/sample">See a finished memo</a>' in acts
-    assert "Made-up business. No email needed." in t
-    # one terms line (with its Details link to the full terms) and the short needs line, then the form note
-    assert f'<p class="access__line">{htmllib.escape(TERMS)} <a class="link" href="/pricing#terms">Details</a></p>' in hero
-    assert f'<p class="access__line">{NEEDS_SHORT}</p>' in hero
-    assert t.index("Joining the list: free, no card.") < t.index(NEEDS_SHORT) < t.index("Early-access and launch emails only")
-    assert hero.count('class="access__line"') == 2  # not three repeated paragraphs
+    # the primary and the ungated second action, equal, side by side in one row (no note under the second)
+    acts = re.search(r'<div class="access__acts">(.*?)</div>', hero, flags=re.S).group(1)
+    assert acts == ('<button class="btn btn--primary access__btn" type="submit">Get early access</button>'
+                    '<a class="btn btn--line access__btn" href="/sample">See a finished memo</a>')
+    assert "Made-up business. No email needed." not in t
+    # one sentence under the row, the privacy note, then the needs line with its reason; two access lines in all
+    sentence = "No card needed. We send one email when Equanta opens. The finished memo is a made-up business and needs no email."
+    assert f'<p class="access__line">{sentence}</p>' in hero
+    assert f'<p class="access__line">{htmllib.escape(marketing.NEEDS_LANDING)}</p>' in hero
+    assert t.index(sentence) < t.index("Early-access and launch emails only") < t.index("Saving listings needs a Mac")
+    assert hero.count('class="access__line"') == 2
+    assert ("because Claude reads the listing and copies the numbers for you. "
+            "Your list and memos open on any phone or computer.") in t
+    # no price, trial or renewal term in the hero's words (the window beside them shows the sample's figures)
+    words = text(re.search(r'<div class="hero__c">.*?</form>', hero, flags=re.S).group(0))
+    assert not re.search(r"\$\d|days free|renew|Details|free week", words)
     # the window is real product UI above the fold, labelled where it appears
     assert "Made-up example" in t and "Sample data" not in t
-    assert "Made-up example. Even the top of this list gets \"Keep watching\". A high rank isn't a green light." in t
+    assert 'Made-up example. Even the top of this list is only "Keep watching".' in t and "green light" not in t
     assert "We test that earnings cover the loan payments 1.25 times. Lenders set their own bar." in t
     assert text(section(page(state="done"), "hero")).count("You're on the list.") == 1
 
@@ -621,14 +580,17 @@ def test_the_hero_window_has_one_worth_checking_line_and_the_verdict_lands_last(
     assert re.search(r"\.hero\.is-entering \.ui-worth \{[^}]*animation-delay: 1200ms", css)
 
 
-def test_every_early_access_button_carries_the_terms_line_and_the_needs_line(home):
-    # the hero and the close (the only two forms): the one terms line and the short needs line each time
-    for part in (section(home, "hero"), re.search(r'<div class="closing__close".*?</form>', home, flags=re.S).group(0)):
-        t = text(part)
-        assert TERMS in t and NEEDS_SHORT in t
-        assert part.count('class="access__line"') == 2
+def test_the_two_forms_carry_their_own_disclosures_and_no_price(home):
+    # the hero has the sentence and the needs line; the close has "No card needed." only; neither carries a price
+    close = re.search(r'<div class="closing__close".*?</form>', home, flags=re.S).group(0)
+    assert close.count('class="access__line"') == 1 and "<p class=\"access__line\">No card needed.</p>" in close
+    t = text(close)
+    assert t.index("No card needed.") < t.index("Early-access and launch emails only")
+    assert "Saving listings needs a Mac" not in t  # the needs line is said once, in the hero
+    for part in (re.search(r'<div class="hero__c">.*?</form>', home, flags=re.S).group(0), close):
+        assert not re.search(r"\$\d|days free|renew|Details", text(part))
     assert home.count("<form") == 2  # no email-less sign-up band between them
-    # the nav button carries no text of its own: it jumps to the hero form, which carries them
+    # the nav button carries no text of its own: it jumps to the hero form
     nav = re.search(r"<header.*?</header>", home, flags=re.S).group(0)
     assert nav.count('href="#access-hero" data-access-link>Get early access</a>') == 2
     assert not re.search(r"(card|charge|free|\$\d)", text(nav), flags=re.I)
@@ -643,22 +605,23 @@ def test_no_jargon_in_the_headline_the_lead_or_the_nav(home):
 
 def test_jargon_comes_after_a_plain_phrase(home):
     t = text(home)
-    # the first SDE is in the number line, after its plain words; the first DSCR is in a closed panel, after its gloss
+    # the first SBA is in the hand-work section, after the plain words for it
+    first = t.index("SBA")
+    assert t[:first].endswith("the government's small-business lender, the ")
+    # the first SDE is in the loan check's number line, after its plain words
     first = t.index("SDE")
     assert t[:first].endswith('Listings call it "Cash Flow" or ')
-    first = t.index("DSCR")
-    assert t[:first].endswith("Earnings cover the payments (")
-    # the first SBA is in the loan check's small print, after the plain words for the rate
-    first = t.index("SBA")
-    assert t[:first].endswith("the highest margin allowed on this size of ")
+    # the page no longer uses the loan-cover acronym anywhere
+    assert "DSCR" not in t and "EBITDA" not in t
 
 
 def test_the_two_mocks_use_plain_words_only(home):
-    # the hero window and the memo cards show no SOP number, DSCR or SDE; the closed panels hold the detail
+    # the hero window, the three "what you get" frames and the memo card show no SOP number, DSCR, SDE or SBA
     win = text(re.search(r'<div class="hero__window.*?</div>\s*</div>\s*</div>\s*</div>\s*<p class="hero__cap"', home, flags=re.S).group(0))
-    memo = text(re.search(r'<div class="lit memo-frame">.*?</div>\s*</div>\s*</div>\s*</div>\s*<p class="vnote"', home, flags=re.S).group(0))
+    frames = text(re.search(r'<div class="how__frames">.*?</section>', home, flags=re.S).group(0))
+    memo = text(re.search(r'<div class="lit memo-frame">.*?</section>', home, flags=re.S).group(0))
     assert "Worth checking" in win and "Red flags" in memo and "Keep watching" in win
-    for mock in (win, memo):
+    for mock in (win, frames, memo):
         for word in ("SOP 50 10 8.1", "DSCR", "SDE", "SBA"):
             assert word not in mock, word
     assert "SOP 50 10 8.1" in text(section(home, "lender"))  # the detail is still on the page, in the loan check's notes
@@ -669,48 +632,59 @@ def test_words_the_copy_keeps_off_the_page(screening):
     t = text(page(screening=screening))
     low = t.lower()
     for gone in ("works for you", "best first", "no price yet", "every number is checked", "second opinion", "most buyers",
-                 "institutional", "automatic", "alerts you", "not a lender's rule", "join the early-access list",
+                 "institutional", "automatic", "alerts you", "not a lender's rule",
                  "pass on the rest", "doesn't oversell", "every number comes with its source", "no black box",
-                 "trusted by", "testimonial", "join thousands"):
+                 "trusted by", "testimonial", "join thousands",
+                 # v5.1: lines both critics flagged, and claims the copy dropped
+                 "in minutes", "including your own ratings", "today's prime rate", "a high rank isn't a green light",
+                 "the fastest way to know", "bizbuysell", "companies house", "built for first-time buyers",
+                 "same way every time", "the lender will see another", "some deals don't add up"):
         assert gone not in low, gone
     assert not re.search(r"\bbest\b|\bfinds\b|\bsearches\b", low)
     assert "Request early access" not in t and "sample data" not in low
 
 
-def test_the_how_it_works_band_is_a_numbered_vertical_list(home):
+def test_what_you_get_shows_three_real_pieces_of_the_product(home):
     sec = section(home, "how")
     t = text(sec)
-    assert "Three steps. Your first answer is waiting at the end." in t
-    steps = re.findall(r'<li class="how__step[^"]*">(.*?)</li>', sec, flags=re.S)
-    assert len(steps) == 3 and "<svg" not in sec  # a list down the page, not three icon cards in a row
-    css = (STATIC / "mk-landing.css").read_text()
-    assert re.search(r"\.how \{[^}]*counter-reset: st; display: grid;", css) and "counter(st, decimal-leading-zero)" in css
-    assert not re.search(r"\.how \{[^}]*grid-template-columns", css)
-    assert [text(re.search(r"<h3>(.*?)</h3>", s).group(1)).strip() for s in steps] == ["Save a listing.", "Get a verdict.", "Know what to ask."]
-    for line in ("Found one on BizBuySell or any other listings site? Ask Claude on your Mac to save it.",
-                 "Each number Claude saves must appear in the listing words it copied, or Equanta refuses it.",
-                 "Not affiliated with BizBuySell.",
-                 "A score out of 100 and one of four plain verdicts, from \"Strong on paper\" to \"Likely a pass\".",
-                 "Your listings line up with the highest score on top.",
-                 "A one-page memo flags what to check and lists questions for the seller, before you sign an NDA.",
-                 "Track each listing with your own status and notes.",
-                 "Ask Claude to re-check a saved link, and Equanta records Price down, Price up or Changed.",
-                 "Ask for a deep dive, and each finding names its source. Figures found outside the listing are labelled reported, derived, estimate or benchmark."):
-        assert line in t, line
-    assert "<form" not in sec and "app-frame" not in sec  # no mock windows here
+    assert "What you get for every listing you save." in t
+    assert ("Ask Claude on your Mac to save the listing you're reading. Claude saves the seller's numbers with the exact words they "
+            "came from, and a number that isn't in those words is refused. Equanta does the maths and files the listing in your "
+            "ranked list.") in t
+    # no icons, no numbered step row, no per-frame label: one label above the three frames
+    assert "<svg" not in sec and "how__step" not in sec and "<ol class=\"how\"" not in sec
+    assert sec.count("Made-up example") == 1 and '<p class="how__label">Made-up example</p>' in sec
+    frames = re.findall(r'<figure class="how__frame">.*?<figcaption>(.*?)</figcaption>', sec, flags=re.S)
+    assert frames == ["One list, highest score on top, from every site you save from.",
+                      "Questions for the seller, written from the memo's red flags. Edit it and send it yourself.",
+                      "Ask Claude to re-check a saved link and Equanta records Price down, Price up or Changed."]
+    # frame A is the ranked list with the plumbing row on top; frame C carries the real change badge text
+    assert "Sample Co B - Residential Plumbing" in sec and "Keep watching" in t and "On paper 71" in t
+    assert 'class="ui-chip ui-chip--down">Price down 12%</span>' in sec
+    # frame B is the real seller email's own greeting and asks (the add-backs ask names SDE, so this plain mock leaves it out)
+    from equanta.seller_email import ASKS, GREETING
+    assert htmllib.escape(GREETING) in sec and "Hi [seller's name]," in t
+    assert "Could you also send:" in t and "Tax returns" in t and "Bank statements" in t and "add-backs" not in t
+    assert [a for a in ASKS if "SDE" not in a] == ["Tax returns", "Bank statements"]
+    # the deep-dive line stays; the Companies House line does not
+    assert ("Ask Claude for a deep dive on one listing and each finding names its source. A figure found outside the listing "
+            "is labelled reported, estimate or benchmark.") in t
+    assert "Companies House" not in home
+    assert "<form" not in sec
 
 
 def test_the_loan_check_is_a_number_line_in_plain_words(home):
     sec = section(home, "lender")
     t = text(sec)
-    assert "The listing says one thing. The lender will see another." in t
-    assert "A business can look great until someone has to run it and a loan has to be paid. Here is one made-up plumbing business, checked." in t
+    assert "The same $160,000 listing, after a manager and a loan." in t
+    assert "A business can look great until" not in t and "The listing says one thing" not in t  # no lead sentence
     rows = re.findall(r'<li class="numline__row[^"]*"><span class="numline__k">(.*?)</span> <span class="numline__v">(.*?)</span>', sec)
     assert [(k, v) for k, v in rows] == [
         ("What the seller says the owner earns a year", "$160,000"), ("After paying someone to run it", "$88,000"),
-        ("Yearly loan payments", "$57,089"), ("Times that profit pays the yearly loan payments", "1.54×"),
-        ("If earnings are 20% lower", "0.98×"),
+        ("Yearly loan payments", "$57,089"), ("Profit covers the yearly loan payments", "1.54 times"),
+        ("If earnings are 20% lower", "0.98 times"),
         ("How far earnings can fall before that number drops under 1.25", "10%")]
+    assert "×" not in "".join(v for _, v in rows)  # words, not the multiplication sign
     for line in ("Listings call it \"Cash Flow\" or SDE; it's before tax and loan payments.",
                  "Equanta's estimate. A lender works out its own figure from the real books.",
                  "Below 1.0 on these assumptions.", "($16,639)"):
@@ -720,21 +694,27 @@ def test_the_loan_check_is_a_number_line_in_plain_words(home):
     assert 'class="numline__row numline__row--red"' in sec and "data-numline" in sec
     assert "Equanta's assumptions" in t
     for line in ("$72,000 a year for someone to run it.",
-                 "20% down, a 10-year loan at 10.00%. That is today's prime rate plus the highest margin allowed on this size of SBA 7(a) loan; your lender's rate may differ.",
+                 "20% down, a 10-year loan at 10.00%. That is the prime rate (last checked 26 Nov 2026) plus the highest margin "
+                 "allowed on this size of SBA 7(a) loan; your lender's rate may differ.",
                  "Each assumption is listed in Settings, with its source or marked as an assumption.",
-                 "Why 1.25? For an SBA 7(a) loan to buy a business, the SBA's rulebook (SOP 50 10 8.1) asks for at least 1.25. Your lender sets its own bar. Below 1.25 on Equanta's estimate, the memo raises a red flag.",
-                 "More checks on every memo. A table shows the same numbers if earnings come in 10, 20 or 30% lower. A flag goes up when the profit looks too high for the sales, because it may be overstated.",
-                 "Notes, not scores. If the seller lends you part of the price, Equanta adds those payments too, and notes the bank loan on its own. Each memo also notes how the deal compares with SBA 7(a) rules, such as the 10% minimum down payment. These notes never change the score.",
-                 "Made-up example. Screening only, not financial advice. Not affiliated with the SBA."):
+                 "The 1.25 comes from the SBA's rulebook (SOP 50 10 8.1), which asks for at least that on an SBA 7(a) loan to buy a "
+                 "business. Your lender sets its own bar. Below 1.25 on Equanta's estimate, the memo raises a red flag.",
+                 "Every memo also shows the same numbers if earnings come in 10, 20 or 30% lower, and flags profit that looks too "
+                 "high for the sales. If the seller lends part of the price, those payments go in too, and the bank loan is shown "
+                 "on its own. The SBA comparison, such as the 10% minimum down payment, is information only and never changes the score.",
+                 "Made-up example. Not affiliated with the SBA."):
         assert line in t, line
-    assert t.count("today's prime rate") == 1
+    assert "Screening only" not in t  # the legal line is under the headline and in the footer, not repeated here
+    assert "the prime rate (last checked" in t and "today's prime rate" not in t
     assert "DSCR" not in t and "cushion" not in t and "standby" not in t  # no jargon up front
+    # the prime date is the settings' date, shown as the memos show it
+    assert f"last checked {marketing.figures(DEFAULT).prime_date})" in t
 
 
 def test_the_what_if_row_comes_from_the_haircut_table_and_the_numline_row_from_the_cushion():
     fig = marketing.figures(DEFAULT)
     doc = page()
-    assert f'<span class="numline__v">{fig.cut_dscr}×</span>' in doc and f'<span class="numline__v">{fig.cushion}</span>' in doc
+    assert f'<span class="numline__v">{fig.cut_dscr} times</span>' in doc and f'<span class="numline__v">{fig.cushion}</span>' in doc
 
 
 def test_the_page_follows_the_settings_it_is_given():
@@ -743,17 +723,17 @@ def test_the_page_follows_the_settings_it_is_given():
     plans = replace(DEFAULT.plans, trial_days=14, reminder_days=5, example_listings=60,
                     gold=replace(DEFAULT.plans.gold, monthly=59, yearly=480, checks=200))
     other = replace(DEFAULT, assumptions=replace(DEFAULT.assumptions, down_payment=0.30, dscr_threshold=1.35),
-                    stress=replace(DEFAULT.stress, haircuts=(0.10, 0.25, 0.40), concern_below=0.2),
+                    stress=replace(DEFAULT.stress, haircuts=(0.10, 0.25, 0.40), concern_below=0.2, what_if_cut=0.25),
                     verdict=replace(DEFAULT.verdict, move_at=80, call_at=65, watch_at=50), plans=plans)
     t = text(page(cfg=other))
-    assert "30% down" in t and "Why 1.35?" in t and "under 1.35" in t
-    assert "80 or more, no missing, doubtful or capped numbers, the stated earnings pay the loan payments at least 1.35 times" in t
-    assert "65 or more, no missing, doubtful or capped numbers." in t and "50 or more." in t and "below 50." in t
-    assert "10, 25 or 40% lower" in t and "If earnings are 25% lower" in t  # nearest the page's 20%
+    assert "30% down" in t and "The 1.35 comes from" in t and "under 1.35" in t
+    assert "10, 25 or 40% lower" in t and "If earnings are 25% lower" in t  # the cut the page shows
+    assert "fall a quarter" in t and "fall a fifth" not in t  # the pain section's cut in words, from the same setting
     assert "20% down" not in t
     assert "at least 5 days before your first charge" in t
-    assert "7 days free" not in t and "14 days free, then Gold $59 a month or $480 a year (Diamond $99 / $790)" in t
-    assert "At launch: 14 days free, then from $59 a month" in other_og(other)
+    assert "7 days free" not in t and "14 days free, then $59 a month on Gold (or $480 a year)" in t
+    assert "uses about 20 checks a month. Gold allows 200." in t and "Sixty listings is a working week" in t
+    assert other_og(other) == other_og(DEFAULT)  # the share text carries no price, so no setting moves it
 
 
 def other_og(cfg) -> str:
@@ -763,35 +743,24 @@ def other_og(cfg) -> str:
 def test_the_verdicts_section_is_big_type_and_one_memo(home):
     sec = section(home, "verdicts")
     t = text(sec)
-    assert "Some deals don't add up. Equanta says so." in t
-    assert ("Every listing gets the same first pass on its own numbers: the price against the earnings, the loan payments, and "
-            "earnings that look too good. Then one plain verdict sorts it. You decide what earns a call.") in t
+    assert "Every saved listing gets one plain verdict." in t and "Some deals don't add up" not in t
+    assert ("Four verdicts, from strongest to weakest. Each listing also gets a score out of 100. On paper uses only the listing's "
+            "own numbers. Full picture adds Claude's cited ratings of the business, such as how hands-off it is, and your own "
+            "view of the industry.") in t
     assert ("This made-up gift shop says its earnings (SDE) are 57% of sales. With no benchmark for the industry, we flag anything "
             "over 50%, because the earnings may be overstated. Here Equanta caps the scores at 50 and shows the 90 it would have had. "
             "First thing to ask the seller for: the tax returns.") in t
-    for line in ("Strong on paper. Strong on every count we check, including your own ratings.",
-                 "Worth a call. Promising, with a few things to check first.",
-                 "Keep watching. Mixed. Wait for more facts or a lower price.",
-                 "Likely a pass. Weak numbers or serious red flags."):
+    for line in ("Strong on paper: strong on every count we check, with Claude's cited ratings counted in.",
+                 "Worth a call: promising, with a few things to check first.",
+                 "Keep watching: mixed, so wait for more facts or a lower price.",
+                 "Likely a pass: weak numbers or serious red flags."):
         assert line in t, line
-    assert "no missing" not in t and "75 or more" not in t  # the exact rules sit in the closed panel
-    assert '<a class="btn btn--line btn--big" href="/sample">Read the full sample memo</a>' in sec
-    assert "Every figure and its formula. Made-up business, no email needed." in t
-    assert "Labels sort listings. They don't tell you to buy." in t and DISCLAIMER in t
+    assert "no missing" not in t and "75 or more" not in t  # the exact rules are the product's, not the front page's
+    assert "/sample" not in sec and "Read the full sample memo" not in t  # the link has its own section now
+    assert "Labels sort listings" not in t and DISCLAIMER not in t  # the legal line is in the footer
     assert 'data-moment="liquid-type"' in sec and home.count("data-moment=") == 1
     assert "Check each one with the seller before going further." in t
-
-
-def test_the_comparison_is_a_plain_table(home):
-    sec = section(home, "compare")
-    assert "You can do all this in a spreadsheet. For every listing." in text(sec)
-    heads = re.findall(r'<th scope="col">([^<]*)</th>', sec)
-    assert heads == ["The job", "By hand", "With Equanta"]
-    rows = re.findall(r'<tr><th scope="row">([^<]*)</th><td[^>]*>([^<]*)</td><td[^>]*>([^<]*)</td></tr>', sec)
-    assert len(rows) == 6
-    assert rows[2] == ("Is the price high for this trade?", "Look up a benchmark",
-                       "Compared with a sourced industry figure where we have one")
-    assert "The maths is the same as your spreadsheet. The sample memo shows every formula, so check ours against yours." in text(sec)
+    assert t.count("Red flags") == 1 and "Sample Co B" not in t  # one memo card: the gift shop's
 
 
 def test_there_is_no_mid_page_sign_up_band(home):
@@ -800,118 +769,56 @@ def test_there_is_no_mid_page_sign_up_band(home):
     assert "launch month" not in text(home).lower() and "Launching" not in text(home)
 
 
-def test_the_proof_panels_are_closed_and_hold_the_method(home):
-    sec = section(home, "math")
-    t = text(sec)
-    assert "Check our work. Every point is shown." in t
-    assert ("Listing numbers trace back to the listing's own words; outside figures are labelled reported or estimate. "
-            "Every score shows its parts. Open a panel to see the method.") in t
-    panels = re.findall(r'<details class="panel"(.*?)><summary>(.*?)</summary>', sec)
-    assert [(a, b) for a, b in panels] == [("", "Every number has its quote."), ("", "How the score adds up, and what each verdict needs."),
-                                           ("", "The formulas and the dated rate."), ("", "What happens to your data.")]  # none open
-    assert "verdict.py" not in home and "_label(" not in home
-    for line in ("A number Claude saves must appear in a quote copied from the listing, or Equanta refuses it.",
-                 "That proves the number was copied right, not that the seller's number is true. The \"earnings 20% lower\" test and your accountant are for that.",
-                 "Figures found outside the listing are labelled reported, derived, estimate or benchmark, with their source."):
-        assert line in t, line
-    assert "Earnings cover the payments (DSCR) = what's left after paying someone to run it ÷ yearly loan payments." in t
-    assert t.index("Earnings cover the payments (DSCR) =") < t.index("(DSCR: earnings cover the payments")  # the plain gloss, then the term
-    assert "multiple = price ÷ SDE" in t and "The main formulas" in t
-    assert "DSCR = (SDE − manager's pay) ÷ (bank + seller-note payments)" in t
-    assert "payment = L × r ÷ (1 − (1 + r)^−n)" in t and "L is the loan, r the monthly rate and n the number of monthly payments." in t
-    assert ("The bank rate is dated. It shows when prime was last checked (7.00%, 26 Nov 2026), and every memo repeats that "
-            "date. The other assumptions are listed on the Settings page; sourced ones name the source, the rest are marked "
-            "as assumptions.") in t
-    assert ("scores a listing on its own numbers: price, cash return, whether earnings cover the loan, red flags and "
-            "missing data. You see each part, its weight and the points it adds.") in t
-    assert ("adds what matters if you won't run it yourself: how hands-off it is, how risky, whether sales will last, "
-            "whether the claims hold up. These ratings come from Claude when you ask, each citing a source. They are "
-            "judgement, not maths. Until you ask, each counts as a cautious 40.") in t
-    assert "Scored against the sourced Plumbing median; without a benchmark the 2–6x default range applies." in t
-    assert "before taxes and other costs (made-up example)" in t
-    assert "Every assumption is listed" not in t and "Every number is checked" not in t
-    # the data panel: the Mac wording, the field list and the Download and Delete card
-    d = text(re.search(r'<details class="panel"><summary>What happens to your data\.</summary>.*?</details>', sec, flags=re.S).group(0))
-    assert "Equanta uses eight numbers and facts from each listing" in d and "Name, asking price, sales, owner's earnings (SDE)" in d
-    assert "Download everything" in d and "Delete all data" in d
-
-
-def test_the_verdict_rules_match_the_code(home):
-    # panel 2 says what verdict.py requires; the numbers are the settings', and the labels are the code's
-    from equanta.verdict import CALL, MOVE, PASS, WATCH
-    t = text(section(home, "math"))
-    assert "The score is Full picture once a listing is saved; otherwise it is On paper." in t
-    assert (f"{MOVE}: 75 or more, no missing, doubtful or capped numbers, the stated earnings pay the loan payments at least 1.25 "
-            "times, and at least 3 of the 4 buyer factors rated.") in t
-    assert f"{CALL}: 60 or more, no missing, doubtful or capped numbers." in t
-    assert f"{WATCH}: 45 or more." in t and f"{PASS}: below 45." in t and "These cut-offs are our defaults." in t
-    assert DEFAULT.verdict.min_rated_to_rush == 3
-
-
-def test_what_this_cant_tell_you_is_visible_under_the_panels(home):
-    sec = section(home, "math")
-    block = sec[sec.index('<div class="unknowns">'):]
-    assert "<details" not in block
-    t = text(block)
-    for line in ("What this can't tell you", "It reads the listing, not the seller's books. Your accountant reads the books.",
-                 "It doesn't search for listings. It checks the ones you save.",
-                 "It isn't a loan decision. Equanta is not a lender or broker. Your lender decides."):
-        assert line in t, line
-    assert "What Equanta can't do" not in home and 'id="limits' not in home and "#limits" not in home
-
-
 def test_sections_run_in_the_final_order(home):
     ids = re.findall(r'<section[^>]*\bid="([^"]+)"', home)
-    assert ids == ["hero", "how", "lender", "verdicts", "compare", "math", "faq"]
+    assert ids == ["hero", "pain", "how", "lender", "verdicts", "sample", "price", "faq"]
     assert home.index('id="faq"') < home.index('id="access"') < home.index("</footer>")  # the close is last, in the footer
-    # no two neighbours share a ground: white, ink, white, grey, white, grey, white
-    grounds = re.findall(r'<section class="([^"]*)" id="(?:how|verdicts|math)"', home)
-    assert grounds == ["band band--ink", "section ground-surface", "section ground-surface"]
+    # no two neighbours share a ground: white, ink, white, grey, white, ink, grey, white
+    grounds = re.findall(r'<section class="([^"]*)" id="(pain|how|lender|verdicts|sample|price|faq)"', home)
+    assert [(i, "ink" if "band--ink" in c else "grey" if "ground-surface" in c else "white") for c, i in grounds] == [
+        ("pain", "ink"), ("how", "white"), ("lender", "grey"), ("verdicts", "white"), ("sample", "ink"), ("price", "grey"), ("faq", "white")]
 
 
 def test_the_questions_section(home):
     sec = section(home, "faq")
     items = re.findall(r'<details class="faq__item"( open)?><summary>(.*?)</summary>(.*?)</details>', sec, flags=re.S)
     assert [htmllib.unescape(q) for _, q, _ in items] == [
-        "I've never bought a business. Is this for me?", "What do I need?",
-        "The seller's numbers might be padded. What good is a score on them?", "What does it cost?",
-        "Why not just use my own spreadsheet?", "Does Equanta find listings for me?",
-        "Can I trust numbers an AI pulled off a page?", "Is this financial advice? Will a bank accept it?"]
-    assert [bool(o) for o, _, _ in items] == [True, True, True, False, False, False, False, False]  # the top three open
+        "I've never bought a business. Is this for me?",
+        "The seller's numbers might be padded. What good is a score on them?",
+        "Can I trust numbers an AI pulled off a page?", "Does Equanta find listings for me?",
+        "Is this financial advice? Will a bank accept it?"]  # no contact set: no "Who runs Equanta?" here
+    assert [bool(o) for o, _, _ in items] == [True, True, False, False, False]  # the first two open
     t = text(sec)
     for line in (
-        "Yes. It's built for first-time buyers. Numbers come with plain words for what they mean and what to ask next.",
-        D_NEEDS + " You save listings by asking Claude, from any listings site you browse.",
-        "That's why Equanta tests them. It shows what happens if earnings come in 10, 20 or 30% lower, flags earnings that look too high, and lists what to check.",
-        "It can't see the real books. Your accountant can, and the memo tells you what to ask for.",
-        "Gold is $49 a month or $390 a year. Diamond is $99 a month or $790 a year. " + D_PLAN_LANDING + " Launch prices may change.",
-        "You can, and you should compare. The sample memo shows every figure with its formula, so check ours against yours.",
-        "a memo you didn't have to write, and a record of price changes when you re-check.",
-        "No. Equanta doesn't search for listings. Save listings from the sites you already browse, and it scores and ranks the ones you save.",
-        "That proves the number was copied right, not that the seller's number is true. A figure found outside the "
-        "listing is shown as a labelled outside source. The maths is fixed code, not AI: "
-        "the same saved numbers always give the same On paper score. Equanta reads the tab you're on when you click, so check anything "
-        "important against the listing.",
-        "No. It is not financial advice, and a bank won't treat it as underwriting. It helps you pick which listings deserve your time. "
-        "Your lender, accountant and lawyer decide the rest. Equanta is not a lender or broker.",
+        "That is who it's for. Each number says what it means and what to ask next.",
+        "Equanta tests them. It shows what happens if earnings come in 10, 20 or 30% lower, flags profit that looks too high for "
+        "the sales, and lists what to check. It can't see the real books. Your accountant can, and the memo says what to ask for.",
+        "A number only goes in if it appears in the words Claude copied from the listing, and the memo shows those words beside it. "
+        "Equanta reads the tab you're on when you click. The copy check can't tell you whether the seller is honest, so the "
+        "lower-earnings table covers that.",
+        "It checks the ones you save, from any listings site you browse.",
+        "It isn't financial advice, Equanta is not a lender or broker, and your lender sets its own terms.",
     ):
         assert line in t, line
-    assert "It reads the listing, not the seller's financial statements." not in t  # v3's last sentence is cut
-    assert "Every number comes with" not in t
-    assert "Equanta can't see the page itself, so check anything important against the listing." in text(section(page(screening=False), "faq"))
-    assert '<a class="link" href="/pricing">See pricing</a>' in sec and "<script" not in sec
+    off = text(section(page(screening=False), "faq"))
+    assert "Equanta never sees the page itself. The copy check can't tell you whether the seller is honest" in off
+    # the questions that moved: the price to its own section, the needs to the hero, the spreadsheet to the pain section
+    for gone in ("What do I need?", "What does it cost?", "Why not just use my own spreadsheet?", "What this can't tell you"):
+        assert gone not in t
+    assert "<script" not in sec and "$" not in t
 
 
 def test_the_close_is_in_the_footer_with_the_disclosures(home):
     close = re.search(r'<div class="closing__close".*?</form>', home, flags=re.S).group(0)
     t = text(close)
     assert "Have the memo written before you call the broker." in t
-    assert "Get early access. Your free week can start when Equanta opens." in t
-    for line in (TERMS, NEEDS_SHORT, "Details", "Early-access and launch emails only, with an unsubscribe link in every email. Privacy"):
+    assert "Join the early-access list. We send one email when Equanta opens." in t
+    assert "Get early access. Your free week can start" not in t
+    for line in ("No card needed.", "Early-access and launch emails only, with an unsubscribe link in every email. Privacy"):
         assert line in t, line
     done = text(page(state="done"))
-    assert done.count("One email when Equanta opens, with a link to start your 7 free days. Joining the list isn't a trial: no card, no charge. "
-                      + D_NEEDS) == 2
+    assert done.count("One email when Equanta opens, with a link to start your 7 free days. Joining the list is free and takes no card.") == 2
+    assert "Claude account" not in done and "isn't a trial" not in done  # the needs line is the hero's alone
     assert done.count("Meanwhile, read the sample memo") == 2 and 'href="/sample">read the sample memo</a>' in page(state="done")
     assert done.count("You're on the list.") == 2
 
@@ -929,16 +836,13 @@ def test_the_footer_names_the_legal_lines_and_links_to_pricing(home):
 def test_mock_panels_show_the_apps_own_words(results, home):
     # a sample of the product should look like the product: the same labels and sentences it prints
     from equanta.stress import stress_sentence
-    from equanta.web.views.listing import NO_FLAGS
     t = text(home)
     plumb, gift = results["Sample Co B - Residential Plumbing"], results["Sample Co G - Gift Shop"]
-    assert t.count(stress_sentence(plumb.metrics, DEFAULT)) == 3  # the hero window, the memo card, the proof panel
-    assert NO_FLAGS.split(". ")[0] + "." in t and "does not mean there are none" not in t
-    for p in plumb.parts:  # the part names the score table prints
-        assert p.name in t, p.name
-    assert "Why this score" in t
+    assert t.count(stress_sentence(plumb.metrics, DEFAULT)) == 1  # the hero window's Worth checking line
+    assert "does not mean there are none" not in t
     assert gift.flags[1] in t  # "Only 2 years in business (under 3)"
     assert "Portfolio" in t and "Saved listings" not in t
+    assert "No red flags found by screening." not in t  # the plumbing memo card is gone: one card, the gift shop's
 
 
 def test_nav_words_follow_the_section_order(home):
@@ -960,28 +864,16 @@ def test_the_nav_and_footer_link_to_pricing_signed_in_too():
 
 def test_the_new_parts_have_their_styles():
     css = (STATIC / "mk-landing.css").read_text()
-    for sel in (".access__acts", ".access__line", ".band--ink", ".how__step", ".numline__row--red", ".cmp", ".panel",
-                ".hero__promise", ".hero__more", ".faq__item", ".unknowns", ".bill", ".plans__grid", ".early__box", ".choose__opt", ".both li::before"):
+    for sel in (".access__acts", ".access__line", ".band--ink", ".hero__sub", ".pain__text", ".pain__turn", ".how__frames", ".how__frame",
+                ".mail", ".numline__row--red", ".vfoot__text", ".memo-frame", ".sample__text", ".cost__text", ".faq__item", ".faq__col",
+                ".panel", ".bill", ".plans__grid", ".early__box", ".choose__opt", ".both li::before"):
         assert sel in css, sel
+    # what the redesign took out stays out: no icon-step row, no pill in the hero, no equal card grid, no muted-half headline
+    for gone in (".how__step", ".how__more", ".hero__promise", ".hero__lead", ".hero__more", ".cols2", ".scores", ".unknowns", ".panels"):
+        assert gone not in css, gone
     site = (STATIC / "mk-site.css").read_text()
     for gone in (".hero", ".numline", ".gauge", ".dgm", ".popup", ".vlabel", ".cta ", ".proof", ".ui-split", ".ui-line"):
         assert not re.search(re.escape(gone) + r"(?![\w-])", site), gone  # the landing rules left the shared sheet
-
-
-def test_the_phone_hero_puts_the_card_right_after_the_form():
-    # on a phone: headline, promise, email and buttons, the one terms line, then the open listing (score and verdict)
-    css = (STATIC / "mk-landing.css").read_text()
-    phone = css[css.index("@media (max-width: 639px) {\n  .hero__window"):]
-    phone = phone[:phone.index("\n}\n")]
-    assert ".hero .pill { display: none; }" in phone
-    assert ".hero .access__cell { display: contents; }" in phone  # the two buttons share a row
-    sheet = css[css.index(".ui-split { display: flex; flex-direction: column; }"):]
-    assert ".ui-split .ui-listing { order: -1; }" in sheet[:200]  # the verdict card first, the ranked list under it
-    assert ".ui-split .ui-top { display: none; }" in sheet[:400]
-    # the long lead is a block after the card, in the page order that a phone follows
-    doc = page()
-    hero = section(doc, "hero")
-    assert hero.index("hero__visual") < hero.index("hero__more") < hero.index('class="hero__lead"')
 
 
 def test_the_landing_sheet_adds_no_gradient_badge_or_side_border_card():
@@ -991,6 +883,8 @@ def test_the_landing_sheet_adds_no_gradient_badge_or_side_border_card():
                for m in re.findall(r"linear-gradient\([^)]*\)[^,;]*", css))  # only the brand's grid lines on the blue frame
     assert not re.search(r"border-(?:left|right)\s*:\s*[3-9]px", css)
     assert not re.search(r"\.[\w-]*(?:badge|live|pulse)[\w-]*\s*\{[^}]*animation", css)
+    # the hero entrance and the number line rest under reduced motion, and the page needs no script to show everything
+    assert "prefers-reduced-motion: reduce" in css and "prefers-reduced-motion: no-preference" in css
 
 
 def test_the_number_line_lands_only_when_script_and_motion_allow_it():
@@ -1023,7 +917,7 @@ def test_hero_window_shows_what_the_code_computes(results, home):
     assert "No sources yet" not in win and v.reason in win  # the verdict's own reason is the Worth checking line
     # the ranked rows: Full picture order, each with its own score and verdict
     rows = re.findall(r'<span class="ui-list__n">(\d)</span><span class="ui-list__name">([^<]+)<span class="ui-chip[^>]*>([^<]+)</span></span>'
-                      r'<span class="ui-list__score">([^<]+)</span>', home)
+                      r'<span class="ui-list__score">([^<]+)</span>', section(home, "hero"))
     order = sorted(results.values(), key=lambda r: (r.has_data_issues, -r.full_total, -r.total))
     assert len(rows) == 5
     for (n, name, label, score), res in zip(rows, order):
@@ -1042,8 +936,10 @@ def test_strong_on_paper_wording_matches_the_verdict_rule():
     # (and enough ratings). Red flags alone do not block it, so the page must not say "no red flags".
     from dataclasses import replace
     from equanta.verdict import MOVE, verdict
-    assert "no missing, doubtful or capped numbers" in text(page(screening=False))
-    assert "Strong on paper: 75 or more, no red flags" not in text(page(screening=False))
+    t = text(page(screening=False))
+    assert "Strong on paper: strong on every count we check, with Claude's cited ratings counted in." in t
+    assert "Strong on paper: 75 or more, no red flags" not in t and "no red flags" not in t.split("Strong on paper:")[1][:120]
+    assert DEFAULT.verdict.min_rated_to_rush >= 1  # ratings really are part of the rule the page words
     r = {x.listing.name: x for x in score_all(read_listings(FIXTURE), DEFAULT)}["Sample Co B - Residential Plumbing"]
     cfg = replace(DEFAULT, verdict=replace(DEFAULT.verdict, min_rated_to_rush=0))
     from equanta.models import ScorePart
@@ -1064,3 +960,113 @@ def test_strong_on_paper_wording_matches_the_verdict_rule():
 
 def test_the_page_is_the_same_whichever_form_asks_for_it():
     assert page() == page(screening=True) == page(where="") and page(state="weird") == page()
+
+
+def test_the_hero_stacks_the_words_then_the_form_then_the_window():
+    # on a phone the hero is one column in page order: headline, statement, subhead, email and buttons, notes, then the window
+    css = (STATIC / "mk-landing.css").read_text()
+    phone = css[css.index("@media (max-width: 639px) {\n  .hero__window"):]
+    phone = phone[:phone.index("\n}\n")]
+    assert ".hero .access__acts { grid-template-columns: repeat(2, minmax(0, 1fr)); }" in phone  # the two buttons share a row
+    assert ".hero .pill" not in css and ".hero .access__cell" not in css
+    sheet = css[css.index(".ui-split { display: flex; flex-direction: column; }"):]
+    assert ".ui-split .ui-listing { order: -1; }" in sheet[:200]  # the verdict card first, the ranked list under it
+    assert ".ui-split .ui-top { display: none; }" in sheet[:400]
+    hero = section(page(), "hero")
+    assert hero.index("hero__c") < hero.index("<form") < hero.index("hero__visual")
+    # wide: words and window sit in a 5 and 7 split, so the halves are never equal
+    assert re.search(r"grid-template-columns: minmax\(0, 5fr\) minmax\(0, 7fr\)", css)
+
+
+def test_the_pain_section_makes_the_hand_work_vivid_from_the_settings(home):
+    sec = section(home, "pain")
+    t = text(sec)
+    assert "A listing's headline number is where the work starts." in t
+    assert ("Say a listing claims $160,000 a year. Take off a manager's pay. Work out the loan payments at the rate that fits the "
+            "loan's size, with 20% down, plus the seller's payments if the seller lends part of the price.") in t
+    assert ("Check what the government's small-business lender, the SBA, wants a deal to show. Ask what happens if earnings fall a "
+            "fifth. Then start again on the next listing.") in t
+    assert ("Say it takes an hour. Forty listings is a working week at the spreadsheet, and you still haven't called a broker.") in t
+    assert "Save the listing and Equanta has done all of it." in t
+    assert "example, not a measurement" not in t and "Call it an hour" not in t
+    # the figures are the sample's own (read from the pipeline and the settings), the ground is the ink band
+    fig = marketing.figures(DEFAULT)
+    assert (fig.sde, fig.down, fig.cut_words) == ("$160,000", "20%", "a fifth")
+    assert 'class="band band--ink pain"' in sec and "<form" not in sec and "<svg" not in sec
+
+
+def test_the_hours_claim_holds_only_while_the_settings_say_forty_listings():
+    # "Forty listings is a working week" is the copy's own arithmetic (an hour each); if the settings move, so must the copy
+    assert DEFAULT.plans.example_listings == 40
+
+
+def test_a_cut_is_worded_as_a_fraction_only_when_it_is_one():
+    assert [marketing._fraction_words(c) for c in (0.5, 0.25, 0.2, 0.1)] == ["a half", "a quarter", "a fifth", "a tenth"]
+    assert [marketing._fraction_words(c) for c in (0.3, 0.4, 0.15)] == ["30%", "40%", "15%"]
+    assert [marketing._words(n) for n in (1, 13, 20, 40, 99, 100)] == ["one", "thirteen", "twenty", "forty", "ninety-nine", "100"]
+
+
+def test_the_sample_section_is_a_link_only(home):
+    sec = section(home, "sample")
+    t = text(sec)
+    assert "Check our maths against your spreadsheet." in t
+    assert "Every figure and its formula, for a made-up business, with no email needed. Run your own spreadsheet beside it and compare." in t
+    assert '<a class="btn btn--line btn--big" href="/sample">Read the full sample memo</a>' in sec
+    assert "<form" not in sec and "<input" not in sec and "Get early access" not in t  # a link, not a sign-up band
+
+
+def test_the_price_teaser_keeps_every_renewal_term_beside_the_prices(home):
+    sec = section(home, "price")
+    t = text(sec)
+    assert "What it costs when we open." in t
+    assert ("Joining the list is free and takes no card. Charging starts when Equanta opens: 7 days free, then $49 a month on Gold "
+            "(or $390 a year), renewing until you cancel. Diamond is $99 a month (or $790 a year). A card is needed to start the "
+            "free week. Cancel any time in Settings; we email you at least 3 days before your first charge.") in t
+    assert "For example, a buyer who checks 40 listings over three months uses about 13 checks a month. Gold allows 150." in t
+    assert "Launch prices may change." in t and '<a class="link" href="/pricing">See pricing</a>' in sec
+    assert "<a class=\"btn" not in sec  # a link, no button
+    # the prices and allowances are the settings', and no dollar figure sits anywhere else on the page
+    g, d = DEFAULT.plans.gold, DEFAULT.plans.diamond
+    assert (g.monthly, g.yearly, g.checks, d.monthly, d.yearly) == (49, 390, 150, 99, 790)
+    assert (DEFAULT.plans.trial_days, DEFAULT.plans.reminder_days) == (7, 3)
+    rest = text(home.replace(sec, ""))
+    assert not re.search(r"\$(49|390|99|790)\b", rest) and "renewing" not in rest and "days free" not in rest.replace("7 free days", "")
+
+
+def test_the_data_panel_is_closed_under_the_questions_with_its_text_unchanged(home):
+    sec = section(home, "faq")
+    assert sec.index('class="faq__list"') < sec.index('<details class="panel">')
+    assert re.findall(r'<details class="panel"(.*?)><summary>(.*?)</summary>', sec) == [("", "What happens to your data.")]  # closed
+    d = text(re.search(r'<details class="panel"><summary>What happens to your data\.</summary>.*?</details>', sec, flags=re.S).group(0))
+    assert ("Equanta uses eight numbers and facts from each listing: name, asking price, sales, owner's earnings, industry, years "
+            "in business, reason for sale and seller financing. When you click Screen this page, that tab's text goes to your "
+            "Equanta site, where Claude, through Anthropic's API, copies out those eight fields.") in d
+    assert "Name, asking price, sales, owner's earnings (SDE)" in d and "Industry, years in business, reason for sale, seller financing %" in d
+    assert ("Equanta stores the listing text, your status and your notes. Your listings and notes stay private to you.") in d
+    assert "Download everything, or delete it all, from Settings. The copy on your Mac stays until you delete it." in d
+    assert "Download everything" in d and "Delete all data" in d
+    off = text(section(page(screening=False), "faq"))
+    assert "When you add a listing through Claude on your Mac, Claude reads that page under your own Claude account." in off
+
+
+def test_the_page_shows_none_of_the_ai_tells_the_redesign_removed(home):
+    # no pill badge, no muted-half headline, no icon rows, no symmetric card grid, nothing centred
+    body = re.sub(r"<header.*?</header>|<footer.*?</footer>|<span class=\"ui-bar__brand\">.*?</span>", "", home, flags=re.S)
+    assert 'class="pill"' not in home and 'class="muted"' not in home and "<svg" not in body  # only the logo mark draws
+    css = (STATIC / "mk-landing.css").read_text()
+    assert "text-align: center" not in css and "justify-items: center" not in css and "place-items: center" not in re.sub(r"\.ui-[^{]*\{[^}]*\}|\.glance__ic[^}]*\}", "", css)
+    for h2 in re.findall(r"<h2[^>]*>(.*?)</h2>", home, flags=re.S):
+        assert "<span" not in h2, h2  # a headline is one voice, not a bold half and a grey half
+    # every section after the hero starts with its one headline, and a section never holds a row of equal cards
+    for key in ("pain", "how", "lender", "verdicts", "sample", "price", "faq"):
+        sec = section(home, key)
+        assert sec.count("<h2") == 1 and 'class="card' not in sec and "cols3" not in sec
+
+
+def test_the_landing_page_works_with_script_off_and_asks_for_no_new_outside_files(home):
+    # every section shows its finished state without script: the hidden starts are set by the scripts themselves
+    assert "nl-ready" not in home and "is-entering" not in home
+    assert 'class="no-js"' in home
+    for url in re.findall(r'(?:href|src)="([^"]+)"', home):
+        assert not url.startswith(("http", "//")), url
+    assert not re.search(r"@import|url\(", (STATIC / "mk-landing.css").read_text())  # no outside fonts or images

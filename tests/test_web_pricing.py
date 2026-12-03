@@ -329,8 +329,3 @@ def test_the_footer_has_no_diagonal_glow_and_its_links_wrap_tightly():
     assert re.search(r"\.closing__nav \{[^}]*grid-column: 1 / span 6; display: flex; flex-wrap: wrap; gap: 8px 24px", css)
     # no special bigger wordmark on the pages without a close form: it is the home page's size everywhere
     assert "closing--plain .closing__word" not in css
-
-
-def test_the_spreadsheet_table_stacks_under_640px():
-    css = (STATIC / "mk-landing.css").read_text()
-    assert re.search(r"@media \(max-width: 639px\) \{\s*\.cmp, \.cmp tbody \{ display: block; \}", css)

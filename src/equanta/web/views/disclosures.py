@@ -60,6 +60,17 @@ def d_plan(cfg: Config, plan: Plan | None = None, *, landing: bool = False) -> s
             f"least {p.reminder_days} days before your first charge.")
 
 
+def landing_price(cfg: Config) -> str:
+    """The front page's price teaser: the list is free, then the launch offer with both plans' prices and every
+    renewal term in the same paragraph. Nothing is typed: the figures come from [plans]."""
+    p = cfg.plans
+    g, d = p.gold, p.diamond
+    return (f"Joining the list is free and takes no card. Charging starts when Equanta opens: {p.trial_days} days free, "
+            f"then {dollars(g.monthly)} a month on {g.name} (or {dollars(g.yearly)} a year), renewing until you cancel. "
+            f"{d.name} is {dollars(d.monthly)} a month (or {dollars(d.yearly)} a year). A card is needed to start the "
+            f"free week. Cancel any time in Settings; we email you at least {p.reminder_days} days before your first charge.")
+
+
 def terms_line(cfg: Config, plan: Plan | None = None) -> str:
     """The one line under an early-access button: the list is free with no card, then what the launch offer is,
     in one breath. With no plan it names both plans' prices; with a plan, only that plan's."""
@@ -78,6 +89,12 @@ def terms_line(cfg: Config, plan: Plan | None = None) -> str:
 def short_terms(cfg: Config) -> str:
     """The short form of the offer for a page description."""
     return f"{cfg.plans.trial_days} days free, then {dollars(cfg.plans.gold.monthly)} a month. Cancel any time."
+
+
+def landing_thanks(cfg: Config) -> str:
+    """The thank-you on the front page's forms: one email at launch, the free week, and that joining is free."""
+    return (f"One email when Equanta opens, with a link to start your {cfg.plans.trial_days} free days. "
+            "Joining the list is free and takes no card.")
 
 
 def thanks_line(cfg: Config) -> str:
