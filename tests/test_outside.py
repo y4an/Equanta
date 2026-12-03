@@ -105,7 +105,7 @@ def test_every_outside_number_has_a_source_or_assumption_marker():
     for line in keys:
         if not line.startswith("weight_reported"):  # a filing counts in full: the section note says so
             assert "ASSUMPTION" in line, line
-    assert "B57" in block
+    assert "Chairman, 2026-12-01" in block  # who set the spec (the internal board id is not in this public file)
 
 
 # --- the store: separate from listing text, re-parsed on every read ---

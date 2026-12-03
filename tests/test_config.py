@@ -1,5 +1,6 @@
 import copy
 import math
+import re
 import tomllib
 from pathlib import Path
 
@@ -415,7 +416,9 @@ def test_shipped_multiples_say_median_or_average():
     assert withs and all(i.multiple_basis in ("median", "average") for i in withs.values())
     # the figures found only as averages are labelled so; the BizBuySell ones are medians
     averages = {k for k, i in withs.items() if i.multiple_basis == "average"}
-    assert averages == {"hvac", "pest control", "laundromat", "manufacturing", "services", "restaurant"}
+    # retail's 2.26 came from an unverified search excerpt that matches calk-usa's average, so it says average
+    assert averages == {"hvac", "pest control", "laundromat", "manufacturing", "services", "restaurant", "retail"}
+    assert cfg.industries["retail"].multiple_median == 2.26
     assert cfg.industries["restaurant"].multiple_median == 2.26  # BizBuySell average, replacing calk-usa's 1.85
 
 
@@ -425,3 +428,9 @@ def test_shipped_benchmark_comments_are_honest():
     for line in text.splitlines():
         if line.startswith("multiple_median") and "search excerpt" in line:
             assert "ASSUMPTION (" in line, line
+
+
+def test_shipped_config_names_no_internal_board_ids():
+    # config.toml is a public file: sources stay, internal board numbers go
+    text = (Path(__file__).resolve().parents[1] / "config.toml").read_text(encoding="utf-8")
+    assert not re.findall(r"\bB\d{2}\b", text)

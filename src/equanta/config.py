@@ -228,12 +228,14 @@ class StressSettings:
     concern_below: float  # a cushion under this fraction is worth checking
     good_at: float  # at or above this fraction is in the listing's favour
     haircuts: tuple[float, ...]  # "If earnings are lower": SDE cut by each of these fractions
+    what_if_cut: float  # the one cut the front page quotes (it uses the haircut nearest this)
 
 
 @dataclass(frozen=True)
 class _StressCutoffs:
     concern_below: float
     good_at: float
+    what_if_cut: float
 
 
 @dataclass(frozen=True)
@@ -847,7 +849,9 @@ def _stress(data: dict) -> StressSettings:
     s = _section(rest, "stress", _StressCutoffs)
     if not 0 <= s.concern_below < s.good_at <= 1:
         raise ConfigError("stress needs 0 <= concern_below < good_at <= 1")
-    return StressSettings(s.concern_below, s.good_at, tuple(h))
+    if not 0 < s.what_if_cut < 1:
+        raise ConfigError("stress.what_if_cut must be a fraction above 0 and below 1, such as 0.20")
+    return StressSettings(s.concern_below, s.good_at, tuple(h), float(s.what_if_cut))
 
 
 def _verdict(data: dict) -> VerdictSettings:

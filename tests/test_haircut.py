@@ -181,6 +181,22 @@ def test_bad_haircuts_are_refused(bad):
         parse_config(data)
 
 
+@pytest.mark.parametrize("bad", [0, 0.0, 1, 1.0, -0.2, "x", True, None])
+def test_bad_what_if_cut_is_refused(bad):
+    data = cfg_data()
+    data["stress"]["what_if_cut"] = bad
+    with pytest.raises(ConfigError, match="what_if_cut"):
+        parse_config(data)
+
+
+def test_what_if_cut_is_set_and_missing_is_refused():
+    assert DEFAULT.stress.what_if_cut == 0.20 and SPEC.stress.what_if_cut == 0.20
+    data = cfg_data()
+    del data["stress"]["what_if_cut"]
+    with pytest.raises(ConfigError, match="what_if_cut"):
+        parse_config(data)
+
+
 def test_missing_haircuts_are_refused():
     data = cfg_data()
     del data["stress"]["haircuts"]

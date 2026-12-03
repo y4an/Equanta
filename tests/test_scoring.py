@@ -268,3 +268,13 @@ def test_note_says_average_when_the_figure_is_an_average():
     r = score_listing(listing(industry="Pest Control"), with_industry(fit=70, multiple_median=2.4, multiple_basis="average"))
     note = part(r, "Price vs market").note
     assert "industry average 2.4x" in note and "median" not in note
+
+
+def test_median_and_average_score_the_same():
+    # the basis only changes the word beside the figure, never the score or the points
+    med = score_listing(listing(industry="Pest Control"), with_industry(fit=70, multiple_median=2.4, multiple_basis="median"))
+    avg = score_listing(listing(industry="Pest Control"), with_industry(fit=70, multiple_median=2.4, multiple_basis="average"))
+    assert med.total == avg.total
+    for a, b in zip(med.parts, avg.parts):
+        assert (a.name, a.score, a.points) == (b.name, b.score, b.points)
+    assert "median" in part(med, "Price vs market").note and "average" in part(avg, "Price vs market").note

@@ -161,6 +161,9 @@ good_at = 0.30            # a cushion of 30% or more is a plus
 haircuts = [0.10, 0.20, 0.30]   # "If earnings are lower" table: SDE cut by each step.
                           # ASSUMPTION: sellers often add back costs a new owner
                           # still pays, so test 10, 20 and 30 percent less. Shown only
+what_if_cut = 0.20        # the one cut the front page and its sample quote ("20% lower"); the
+                          # page uses the haircut nearest this. ASSUMPTION (a copy choice: 20% is
+                          # the middle step). Shown only
 
 [sba]                     # SBA 7(a) rules behind the "SBA 7(a) notes" in each memo and listing page.
                           # Shown only; they never change a score or add a red flag. Source: SBA SOP
@@ -221,7 +224,7 @@ url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filin
 [outside]                 # real figures found outside the listing (filings, registries,
                           # press, databases) that fill its blanks and count in its score,
                           # each capped by how far it can be trusted. Chairman, 2026-12-01
-                          # (B57). The numbers below are ASSUMPTIONs from that spec.
+                          # The numbers below are ASSUMPTIONs from that spec.
 weight_reported = 1.0     # a filing or the company's own statement counts in full
 weight_derived = 0.75     # simple arithmetic on reported figures. ASSUMPTION
 weight_estimate = 0.5     # a third-party database or analyst. ASSUMPTION
@@ -243,7 +246,7 @@ max_years = 150
 min_established_year = 1800   # a founding year before this is not believed (a typo or a date format). ASSUMPTION
 
 [fx]                      # exchange rates for outside figures stated in another currency.
-                          # Chairman, B62, 2026-12-01: convert at the published year-average
+                          # Chairman, 2026-12-01: convert at the published year-average
                           # rate for the figure's year, shown on the chip, labelled derived.
                           # Each rate is kept exactly as the source prints it; `quote` says which
                           # way: "usd_per_unit" (USD for 1 unit, e.g. EUR 1.0820) or "per_usd"
@@ -425,7 +428,7 @@ peg = 3.64                # per USD. ASSUMPTION: secondary source (QNA, 2022-11-
 #   multiple_basis     "median" or "average". Required with multiple_median. Shown beside the
 #                      figure in memos and Settings; an average is not a median
 #   sde_margin_typical typical SDE / revenue (optional)
-# Primary source (B60, read via search-engine excerpts on 2026-12-01 because
+# Primary source (read via search-engine excerpts on 2026-12-01 because
 # bizbuysell.com answers automated reads with 403; verify each on the page):
 #   BizBuySell valuation benchmarks, sold businesses 2021-2025, median SDE multiple:
 #   bizbuysell.com/learning-center/valuation-benchmarks/<industry>/
@@ -497,8 +500,8 @@ fit = 45
 
 [industries.retail]
 fit = 40
-multiple_median = 2.26    # BizBuySell retail benchmark, sold 2021-2025, via search excerpt 2026-12-01, ASSUMPTION (unverified search excerpt), verify on page: bizbuysell.com/learning-center/valuation-benchmarks/retail-business/ (same value calk-usa gave)
-multiple_basis = "median"
+multiple_median = 2.26    # Labelled an AVERAGE because the basis is UNVERIFIED: it came from an unverified search excerpt of the BizBuySell retail page (sold 2021-2025, read 2026-12-01) and matches calk-usa's average. ASSUMPTION (unverified basis), verify on the page: bizbuysell.com/learning-center/valuation-benchmarks/retail-business/ (relabel "median" only if the page says median)
+multiple_basis = "average"
 
 [industries.restaurant]
 fit = 30
@@ -541,7 +544,7 @@ auth_timeout_seconds = 10  # wait for one sign-in call. ASSUMPTION: Supabase Aut
 auth_max_response_bytes = 100000  # biggest sign-in reply read. ASSUMPTION: a
                           # session reply is about 2 KB, so 100 KB is far more than enough
 shortlist_size = 5        # businesses on the dashboard's shortlist. ASSUMPTION: the
-                          # top five (the Chairman's pick, B53) are enough to act on this week
+                          # top five (the Chairman's pick) are enough to act on this week
 lead_names_max = 3        # most names in a line on Home ("New: A, B, C and 4 more").
                           # ASSUMPTION: three fit on a line; more is a wall of text
 name_max_chars = 40       # longest listing name shown on the dashboard's lead and links; longer ones are cut
