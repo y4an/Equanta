@@ -10,11 +10,13 @@ import math
 from ...config import Config, Plan
 from .common import count_words
 
-# D-LIST goes under every early-access button, D-NEEDS under the hero form and beside every paid button.
+# Under every early-access button sits one terms line (terms_line) and one short needs line (NEEDS_SHORT).
+# NO_TRIAL and D_NEEDS are the longer wordings, used in the thank-you, the terms block and the questions.
 NO_TRIAL = "Joining the list isn't a trial: no card, no charge."
-D_LIST = f"{NO_TRIAL} One email when Equanta opens."
 D_NEEDS = ("Adding listings needs a Mac and your own Claude account (Claude is an AI assistant from Anthropic, "
            "sold separately). Your list and memos open on any phone or computer.")
+NEEDS_SHORT = "Adding listings needs a Mac and your own Claude account (sold separately)."
+DETAILS = "Details"
 
 
 def dollars(x: float) -> str:
@@ -58,10 +60,19 @@ def d_plan(cfg: Config, plan: Plan | None = None, *, landing: bool = False) -> s
             f"least {p.reminder_days} days before your first charge.")
 
 
-def price_line(cfg: Config) -> str:
-    g, d = cfg.plans.gold, cfg.plans.diamond
-    return (f"Launch prices: {g.name} {dollars(g.monthly)} a month or {dollars(g.yearly)} a year, {d.name} "
-            f"{dollars(d.monthly)} a month or {dollars(d.yearly)} a year. Launch prices may change.")
+def terms_line(cfg: Config, plan: Plan | None = None) -> str:
+    """The one line under an early-access button: the list is free with no card, then what the launch offer is,
+    in one breath. With no plan it names both plans' prices; with a plan, only that plan's."""
+    p = cfg.plans
+    if plan is None:
+        g, d = p.gold, p.diamond
+        price = (f"{g.name} {dollars(g.monthly)} a month or {dollars(g.yearly)} a year "
+                 f"({d.name} {dollars(d.monthly)} / {dollars(d.yearly)})")
+    else:
+        price = f"{dollars(plan.monthly)} a month or {dollars(plan.yearly)} a year"
+    return (f"Joining the list: free, no card. When it opens: {p.trial_days} days free, then {price}, renews until you "
+            f"cancel; card needed to start; cancel any time in Settings; we email you at least {p.reminder_days} days "
+            f"before your first charge.")
 
 
 def short_terms(cfg: Config) -> str:

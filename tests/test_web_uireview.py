@@ -83,8 +83,8 @@ def test_plain_words_come_before_the_jargon(home_page):
     t = text(home_page)
     assert "What the seller says the owner earns a year" in t and "SDE (owner's yearly earnings" not in t
     assert "Listings call it \"Cash Flow\" or SDE" in t  # the acronym comes after the plain words
-    assert "The owner's earnings (SDE) are 57% of revenue" in t
-    assert "the price multiple and loan cover (DSCR) may be inflated" in t
+    assert "The owner's earnings are 57% of sales" in t  # the memo mock says it in plain words
+    assert "the price multiple and the loan cover may be inflated" in t
     # the bank's base rate is named once in the lender's small print, and the proof line gives the date it was checked
     assert t.count("today's prime rate") == 1 and "the bank base rate (prime)" not in t
 
@@ -103,14 +103,14 @@ def test_portfolio_columns_use_plain_words_with_the_acronym_in_the_hover_text():
 
 def test_the_statement_sits_under_the_headline_and_the_disclosures_under_the_button(home_page):
     hero = section(home_page, "hero")
-    assert hero.index("</h1>") < hero.index("hero__statement") < hero.index("hero__lead")
+    assert hero.index("</h1>") < hero.index("hero__statement") < hero.index("hero__promise") < hero.index("hero__lead")
     assert "Screening only, not financial advice." in text(hero[hero.index("hero__statement"):][:120])
     form = hero[hero.index("<form"):hero.index("</form>")]
     between = form[form.index("</button>"):form.index('<p class="access__line"')]
     assert "<p" not in between.replace('<p class="field__error"', "")  # only the (empty) error line sits between
-    # D-LIST first, then D-PLAN, then D-NEEDS, then the privacy note
+    # the one terms line, then the short needs line, then the privacy note
     t = text(form)
-    assert t.index("Joining the list isn't a trial") < t.index("7 days free, then") < t.index("Adding listings needs a Mac") < t.index("Early-access and launch emails only")
+    assert t.index("Joining the list: free, no card.") < t.index("7 days free, then") < t.index("Adding listings needs a Mac") < t.index("Early-access and launch emails only")
 
 
 # ---- 6. sign-in: Privacy link under the card

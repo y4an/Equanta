@@ -130,7 +130,8 @@ def test_footer_signed_in_offers_settings_not_sign_in():
 def test_footer_has_no_terms_link_yet():
     b = real_env().browser()
     for p in ("/", "/privacy", "/nope"):
-        assert not [h for h in hrefs(footer_of(b.get(p).body)) if "terms" in h.lower()]
+        # the early-access forms' "Details" link goes to the pricing page's terms block; that is not a terms-of-service page
+        assert not [h for h in hrefs(footer_of(b.get(p).body)) if "terms" in h.lower() and h != "/pricing#terms"]
 
 
 def test_footer_leaves_out_contact_when_the_address_is_blank():

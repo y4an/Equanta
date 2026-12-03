@@ -11,7 +11,8 @@ import pytest
 from conftest import DEFAULT
 from equanta.web.views import disclosures as dis
 from equanta.web.views import pricing, seo
-from test_web_marketing import STATIC, forms, text
+from equanta.web.views.common import Chrome, reset_chrome, use_chrome
+from test_web_marketing import NEEDS_SHORT, STATIC, TERMS, forms, text
 from test_web_realsite import real_env
 
 NONCE = "n0nce-abc123"
@@ -20,6 +21,14 @@ CSRF = "csrf-token-xyz"
 
 def page(**kw) -> str:
     return pricing.render(csrf=CSRF, nonce=NONCE, **kw)
+
+
+def signed_in(**kw) -> str:
+    token = use_chrome(Chrome(account="o@x.test", csrf=CSRF))
+    try:
+        return page(**kw)
+    finally:
+        reset_chrome(token)
 
 
 @pytest.fixture(scope="module")
@@ -58,19 +67,26 @@ def test_the_worked_example_is_the_settings_listings_over_their_months():
     assert dis.value_line(DEFAULT, gold=False).endswith("13 checks a month.")
 
 
-def test_the_three_disclosures_read_as_the_copy_says():
-    assert dis.D_LIST == "Joining the list isn't a trial: no card, no charge. One email when Equanta opens."
-    assert dis.d_plan(DEFAULT) == ("7 days free, then $49 a month (or $390 a year), renewing until you cancel. Card needed to "
-                                   "start the week. Cancel any time in Settings; we email you at least 3 days before your first charge.")
-    assert dis.d_plan(DEFAULT, DEFAULT.plans.diamond).startswith("7 days free, then $99 a month (or $790 a year)")
+def test_the_terms_line_holds_every_element_in_one_line():
+    both = dis.terms_line(DEFAULT)
+    assert both == ("Joining the list: free, no card. When it opens: 7 days free, then Gold $49 a month or $390 a year "
+                    "(Diamond $99 / $790), renews until you cancel; card needed to start; cancel any time in Settings; "
+                    "we email you at least 3 days before your first charge.")
+    gold = dis.terms_line(DEFAULT, DEFAULT.plans.gold)
+    assert "then $49 a month or $390 a year, renews" in gold and "Diamond" not in gold and "$99" not in gold
+    dia = dis.terms_line(DEFAULT, DEFAULT.plans.diamond)
+    assert "then $99 a month or $790 a year, renews" in dia and "$49" not in dia
+    # list vs launch are split, so "no card" and "card needed" never meet in one claim
+    assert gold.index("Joining the list: free, no card.") < gold.index("When it opens:") < gold.index("card needed to start")
+    assert dis.NEEDS_SHORT == "Adding listings needs a Mac and your own Claude account (sold separately)."
     assert dis.d_plan(DEFAULT, landing=True).startswith("7 days free, then $49 a month on Gold (or $390 a year)")
-    assert dis.D_NEEDS.startswith("Adding listings needs a Mac and your own Claude account")
     assert dis.thanks_line(DEFAULT).startswith("One email when Equanta opens, with a link to start your 7 free days. ")
 
 
 def test_the_disclosures_follow_the_settings():
     cfg = with_plans(trial_days=14, reminder_days=5)
     assert dis.d_plan(cfg).startswith("14 days free,") and "at least 5 days before" in dis.d_plan(cfg)
+    assert "14 days free, then Gold" in dis.terms_line(cfg) and "at least 5 days before" in dis.terms_line(cfg)
     assert dis.short_terms(cfg) == "14 days free, then $49 a month. Cancel any time."
 
 
@@ -125,14 +141,21 @@ def test_the_two_cards_come_from_the_plan_settings(doc):
     assert "500 listings checked" in dia and "8 deep-dive reports" in dia and "100 listings rated" in dia
     assert "Suits a buyer checking a few listings a week." in gold and "More reports" in dia
     assert "Re-checking a saved listing counts as one." in gold
-    # each plan's button carries D-LIST, its own D-PLAN and D-NEEDS
-    for card, plan in ((gold, DEFAULT.plans.gold), (dia, DEFAULT.plans.diamond)):
+    # each card: its button (it opens the form on that plan), one terms line with only its own price, the short
+    # needs line and the screening statement
+    for card, plan, other in ((gold, DEFAULT.plans.gold, "$99"), (dia, DEFAULT.plans.diamond, "$49 a month or")):
         assert "Get early access" in card
-        for line in (dis.D_LIST, dis.d_plan(DEFAULT, plan), dis.D_NEEDS):
-            assert line in card, line
+        assert dis.terms_line(DEFAULT, plan) in card and NEEDS_SHORT in card and "Screening only, not financial advice." in card
+        assert other not in card.split("Joining the list")[1]
+        assert card.count("Joining the list") == 1
+    arts = re.findall(r'<article class="plan plan--(\w+).*?</article>', sec, flags=re.S)
+    assert arts == ["gold", "diamond"]
+    assert 'href="/pricing?plan=gold#early"' in sec and 'href="/pricing?plan=diamond#early"' in sec
+    assert '<a class="link" href="#terms">Details</a>' in sec
     t = text(sec)
     assert "In both plans" in t and "the loan check and the 10/20/30%-lower table;" in t
     assert "your ranked list on equanta.co;" in t
+    assert t.count("A score, a verdict and a memo for each.") == 1
 
 
 def test_the_worked_example_sits_above_the_cards(doc):
@@ -154,34 +177,45 @@ def test_the_renewal_block_says_what_happens_after_the_free_week(doc):
     assert "Screening only, not financial advice." in t and "Equanta is not a lender or broker." in t
 
 
-def test_the_early_access_boxes_are_two_forms_with_the_disclosures(doc):
+def test_there_is_one_early_access_form_with_a_plan_choice(doc):
     sec = section(doc, "early")
     fs = forms(sec)
-    assert len(fs) == 2
-    assert [re.search(r'name="where" value="([^"]+)"', f).group(1) for f in fs] == ["gold", "diamond"]
-    for f, plan in zip(fs, (DEFAULT.plans.gold, DEFAULT.plans.diamond)):
-        t = text(f)
-        assert 'action="/early-access"' in f and 'name="csrf"' in f and 'type="email"' in f
-        assert dis.D_LIST in t and dis.D_NEEDS in t
-        assert f"When Equanta opens, you can start 7 free days on this plan. After that, ${plan.monthly} a month (or ${plan.yearly} a year)" in t
-        assert "Early-access and launch emails only" in t
-    assert "Get early access to Gold" in text(sec) and "Get early access to Diamond" in text(sec)
-    assert 'href="#access-gold"' in doc and 'href="#access-diamond"' in doc
-    assert 'id="access-gold"' in doc and 'id="access-diamond"' in doc
+    assert len(fs) == 1 and doc.count("<form") == 1
+    f = fs[0]
+    assert 'action="/early-access"' in f and 'name="csrf"' in f and 'type="email"' in f
+    assert 'name="where" value="pricing"' in f and 'id="access-pricing"' in doc
+    # Gold or Diamond as radios (Gold is the default), so it works without a script
+    radios = re.findall(r'<input class="choose__in" type="radio" name="plan" id="plan-(\w+)" value="(\w+)"( checked)?>', f)
+    assert radios == [("gold", "gold", " checked"), ("diamond", "diamond", "")]
+    assert "<script" not in f
+    t = text(f)
+    assert "Plan you're interested in" in t and "Gold $49 a month" in t and "Diamond $99 a month" in t
+    assert TERMS in t and NEEDS_SHORT in t and "Early-access and launch emails only" in t
+    assert f.count('class="access__line"') == 2
+    assert '<a class="link" href="#terms">Details</a>' in f
+    assert "Get early access" in text(sec)
+    assert 'id="access-gold"' not in doc and 'id="access-diamond"' not in doc
 
 
-def test_the_thank_you_shows_in_the_box_that_was_used():
-    sec = section(page(state="done", where="diamond"), "early")
+def test_a_card_button_opens_the_form_on_its_plan():
+    checked = lambda d: re.search(r'name="plan" id="plan-(\w+)" value="\w+" checked', d).group(1)
+    assert checked(page()) == "gold" and checked(page(choice="gold")) == "gold"
+    assert checked(page(choice="diamond")) == "diamond"
+    assert checked(page(choice="<b>evil</b>")) == "gold"  # only the two fixed words count
+
+
+def test_the_thank_you_takes_the_forms_place():
+    d = page(state="done", where="pricing")
+    sec = section(d, "early")
     t = text(sec)
-    assert t.count("You're on the list for Diamond.") == 1 and "You're on the list for Gold." not in t
-    assert len(forms(sec)) == 1  # the other box is still a form
+    assert t.count("You're on the list.") == 1 and not forms(sec) and 'role="status"' in sec
+    assert "Meanwhile, read the sample memo" in t and "Joining the list isn't a trial: no card, no charge." in t
 
 
-def test_a_refused_email_shows_under_its_own_box_only():
-    sec = section(page(error="Please enter a valid email address.", where="gold"), "early")
+def test_a_refused_email_shows_under_the_form():
+    sec = section(page(error="Please enter a valid email address.", where="pricing"), "early")
     assert text(sec).count("Please enter a valid email address.") == 1
-    gold_form = forms(sec)[0]
-    assert "Please enter a valid email address." in text(gold_form)
+    assert 'aria-invalid="true"' in sec
 
 
 def test_the_pricing_faq_has_eight_questions_and_the_first_two_open(doc):
@@ -230,30 +264,73 @@ def test_pricing_is_in_the_sitemap():
     assert f"{DEFAULT.site.base_url}/pricing</loc>" in body
 
 
-@pytest.mark.parametrize("where", ["gold", "diamond"])
-def test_signing_up_in_a_plan_box_lands_on_that_boxs_thank_you(where):
+def test_signing_up_lands_on_the_forms_thank_you():
     b = real_env().browser()
     first = b.get("/pricing")
-    r = b.post("/early-access", {"email": "visitor@mail.test", "where": where}, csrf=first.csrf())
-    assert r.status == 303 and r.location == f"/pricing?requested={where}#access-{where}"
-    after = b.get("/pricing", query=f"requested={where}")
-    plan = getattr(DEFAULT.plans, where).name
-    assert f"on the list for {plan}." in htmllib.unescape(after.body)
+    r = b.post("/early-access", {"email": "visitor@mail.test", "where": "pricing", "plan": "diamond"}, csrf=first.csrf())
+    assert r.status == 303 and r.location == "/pricing?requested=1#access-pricing"
+    after = b.get("/pricing", query="requested=1")
+    assert "You're on the list." in htmllib.unescape(after.body) and 'id="access-pricing"' in after.body
 
 
 def test_an_unknown_requested_value_shows_no_thank_you():
     body = real_env().browser().get("/pricing", query="requested=%3Cb%3Eevil").body
-    assert "on the list for" not in body and "<b>evil" not in body
+    assert "You&#x27;re on the list" not in body and "<b>evil" not in body and "<form" in body
 
 
-def test_a_bad_email_from_a_plan_box_comes_back_on_pricing():
+def test_a_bad_email_comes_back_on_pricing_with_the_plan_kept():
     b = real_env().browser()
     first = b.get("/pricing")
-    r = b.post("/early-access", {"email": "not an email", "where": "diamond"}, csrf=first.csrf())
-    assert "Get early access to Diamond" in r.body and "Pick how many listings you want to check." in r.body
+    r = b.post("/early-access", {"email": "not an email", "where": "pricing", "plan": "diamond"}, csrf=first.csrf())
+    assert "Pick how many listings you want to check." in r.body and 'aria-invalid="true"' in r.body
+    assert re.search(r'name="plan" id="plan-diamond" value="diamond" checked', r.body)
+    # an unknown plan word is ignored, not echoed
+    r = b.post("/early-access", {"email": "not an email", "where": "pricing", "plan": "<b>x</b>"}, csrf=first.csrf())
+    assert "<b>x</b>" not in r.body and re.search(r'name="plan" id="plan-gold" value="gold" checked', r.body)
 
 
 def test_the_front_page_still_takes_its_own_forms():
     b = real_env().browser()
     r = b.post("/early-access", {"email": "visitor@mail.test", "where": "hero"}, csrf=b.get("/").csrf())
     assert r.location == "/?requested=1#access-hero"
+
+
+# ---------------------------------------------------------------- signed in
+
+def test_signed_in_there_is_no_form_and_no_sign_up_button():
+    d = signed_in()
+    main = d[d.index("<main"):d.index("</main>")]  # the sign-out button in the bar is a form, the page is not
+    assert "<form" not in main and "early-access" not in main and "access__" not in main
+    sec = section(d, "early")
+    assert "You're signed in. Plans start when charging opens; we'll email you first." in text(sec)
+    assert 'href="/dashboard"' in sec and "Back to dashboard" in text(sec)
+    assert "Get early access" not in text(section(d, "plans")) and "Get early access" not in text(sec)
+    assert 'href="/pricing?plan=' not in d
+    assert len(re.findall(r'<article class="plan ', d)) == 2  # the plans themselves are still shown
+    assert "Screening only, not financial advice." in text(section(d, "plans"))
+
+
+def test_the_signed_out_nav_button_goes_to_the_one_form(doc):
+    nav = re.search(r"<header.*?</header>", doc, flags=re.S).group(0)
+    assert nav.count('href="#access-pricing">Get early access</a>') == 2
+
+
+# ---------------------------------------------------------------- layout rules that were wrong in the shots
+
+def test_the_cards_are_one_height_and_the_both_list_is_a_two_column_checklist():
+    css = (STATIC / "mk-landing.css").read_text()
+    assert re.search(r"\.plans__grid \{[^}]*align-items: stretch", css)
+    assert re.search(r"\.both ul \{[^}]*repeat\(2, minmax\(0, 1fr\)\)", css) and ".both li::before" in css
+
+
+def test_the_footer_has_no_diagonal_glow_and_its_links_wrap_tightly():
+    css = (STATIC / "mk-site.css").read_text()
+    assert "radial-gradient" not in css
+    assert re.search(r"\.closing__nav \{[^}]*grid-column: 1 / span 6; display: flex; flex-wrap: wrap; gap: 8px 24px", css)
+    # no special bigger wordmark on the pages without a close form: it is the home page's size everywhere
+    assert "closing--plain .closing__word" not in css
+
+
+def test_the_spreadsheet_table_stacks_under_640px():
+    css = (STATIC / "mk-landing.css").read_text()
+    assert re.search(r"@media \(max-width: 639px\) \{\s*\.cmp, \.cmp tbody \{ display: block; \}", css)

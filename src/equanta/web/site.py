@@ -124,8 +124,9 @@ _LIFE = re.compile(rf"([01])\.([0-9]{{1,12}})\.([0-9]{{1,12}})\.({_LIFE_ID}{{1,6
 # no good clock (made before clocks were kept, or a changed or missing cookie) and a login the service dropped
 ENDED_GENERAL, ENDED_CAP, ENDED_IDLE, ENDED_DAY = "1", "cap", "idle", "day"
 _ENDED_FLAGS = (ENDED_GENERAL, ENDED_CAP, ENDED_IDLE, ENDED_DAY)
-ACCESS_FORMS = ("hero", "close", "gold", "diamond")  # the early-access forms on the public pages; the first is the default
-PLAN_FORMS = ("gold", "diamond")  # the two on /pricing (a plan's box); the others are on the front page
+ACCESS_FORMS = ("hero", "close", "pricing")  # the early-access forms on the public pages; the first is the default
+PLAN_FORMS = ("pricing",)  # the one on /pricing; the others are on the front page
+PLAN_CHOICES = ("gold", "diamond")  # the plan radio on /pricing (not stored: the list keeps addresses only)
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
 BAD_CONNECT = "This connect link is not valid. Run `equanta login` again."
@@ -1050,16 +1051,18 @@ class _Site:
                                            **self._analytics(), **self._screening(), **extra)
         return self.html(seo.decorate(page, self.cfg.site.base_url, "/"), status)
 
-    def _access_page(self, req: _Req, *, error: str, status: int, where: str) -> _Out:
-        """A refused sign-up, shown on the page whose form was used: the front page, or /pricing for a plan's box."""
+    def _access_page(self, req: _Req, *, error: str, status: int, where: str, choice: str = "") -> _Out:
+        """A refused sign-up, shown on the page whose form was used: the front page, or /pricing."""
         if where in PLAN_FORMS:
-            return self._pricing(req, error=error, status=status, where=where)
+            return self._pricing(req, error=error, status=status, where=where, choice=choice)
         return self._marketing(req, error=error, status=status, where=where)
 
-    def _pricing(self, req: _Req, state: str = "", error: str = "", status: int = 200, where: str = "") -> _Out:
+    def _pricing(self, req: _Req, state: str = "", error: str = "", status: int = 200, where: str = "",
+                 choice: str = "") -> _Out:
         # only fixed words reach the page; nothing the visitor typed does
         page = self.views.pricing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error, where=where,
-                                         cfg=self.cfg, contact=self.cfg.site.contact_email, **self._analytics())
+                                         choice=choice, cfg=self.cfg, contact=self.cfg.site.contact_email,
+                                         **self._analytics())
         return self.html(seo.decorate(page, self.cfg.site.base_url, "/pricing"), status)
 
     def pricing_page(self, req: _Req) -> _Out:
@@ -1069,8 +1072,11 @@ class _Site:
                 self.session(req)
         except (AuthError, _Stop, _Busy):  # never refused: sign-in down, or an account no longer allowed
             pass
-        asked = req.query().get("requested", "")
-        out = self._pricing(req, state="done" if asked in PLAN_FORMS else "", where=asked if asked in PLAN_FORMS else "")
+        query = req.query()
+        done = query.get("requested", "") == "1"  # only the fixed word shows the thank-you
+        plan = query.get("plan", "")  # a card's button opens the form on that plan
+        out = self._pricing(req, state="done" if done else "", where=PLAN_FORMS[0] if done else "",
+                            choice=plan if plan in PLAN_CHOICES else "")
         out.headers.append(("Vary", "Cookie"))
         return out
 
@@ -1372,19 +1378,21 @@ class _Site:
         form = req.form()
         # which of the page's two forms was used; only a fixed word is ever used, so the redirect lands on its confirmation
         where = form.get("where", "") if form.get("where", "") in ACCESS_FORMS else ACCESS_FORMS[0]
-        done = f"/pricing?requested={where}#access-{where}" if where in PLAN_FORMS else f"/?requested=1#access-{where}"
+        done = f"/pricing?requested=1#access-{where}" if where in PLAN_FORMS else f"/?requested=1#access-{where}"
+        choice = form.get("plan", "") if form.get("plan", "") in PLAN_CHOICES else ""  # a fixed word, or nothing
         if form.get("company", "").strip():  # only a script fills the hidden field: look like success, keep nothing
             return self.redirect(done)
         email = self._valid_email(form.get("email", ""))
         if not email:
             spaced = any(c.isspace() for c in form.get("email", "").strip())  # same test as the page script (/\s/)
-            return self._access_page(req, error=EMAIL_SPACES if spaced else BAD_EMAIL, status=400, where=where)
+            return self._access_page(req, error=EMAIL_SPACES if spaced else BAD_EMAIL, status=400, where=where,
+                                     choice=choice)
         site = self.cfg.site
         keys = [_digest("early-address", self._client_address(req)), _digest("early-email", email), _digest("early-all")]
         limits = [site.early_access_max_per_window, site.early_access_max_per_window, site.early_access_max_per_window_total]
         wait, stamp = self.early_limiter.attempt(list(zip(keys, limits)))
         if wait:
-            out = self._access_page(req, error=EMAIL_BUSY, status=429, where=where)
+            out = self._access_page(req, error=EMAIL_BUSY, status=429, where=where, choice=choice)
             out.headers.append(("Retry-After", str(wait)))
             return out
         key = self.unsub_key(email)
@@ -1393,11 +1401,11 @@ class _Site:
         except EarlyAccessFull:  # at the size cap: nothing is stored
             _LOG.warning("early access list is full")
             self.early_limiter.refund(keys, stamp)
-            return self._access_page(req, error=EARLY_DOWN, status=503, where=where)
+            return self._access_page(req, error=EARLY_DOWN, status=503, where=where, choice=choice)
         except Exception as exc:  # shown to nobody; the log line has the type, status and code only
             _LOG.warning("early access store failed: %s", _failure(exc))
             self.early_limiter.refund(keys, stamp)
-            return self._access_page(req, error=EARLY_DOWN, status=502, where=where)
+            return self._access_page(req, error=EARLY_DOWN, status=502, where=where, choice=choice)
         if stored:  # a repeat address or an unsubscribed one is not a new sign-up
             self.counters.add("early_access_signup")
         return self.redirect(done)

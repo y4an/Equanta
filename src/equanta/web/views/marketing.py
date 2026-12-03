@@ -28,7 +28,7 @@ from ...scoring import industry_for, industry_name
 from ...stress import stress_sentence
 from ...verdict import verdict
 from .common import chrome, e, verdict_key, with_code
-from .disclosures import D_LIST, D_NEEDS, d_plan, dollars, price_line, short_terms, thanks_line, value_line
+from .disclosures import D_NEEDS, DETAILS, NEEDS_SHORT, d_plan, dollars, short_terms, terms_line, thanks_line
 from .layout import (COPYRIGHT, DASHBOARD_PATH, LENDER_LINE, MARK, NOT_AFFILIATED, STATEMENT, account_menu,
                      footer_links, sheet_sign_out, sheet_usage)
 from .seo import ICON_LINKS
@@ -42,6 +42,7 @@ PILL = "Early access · For people buying their first business"
 LEAD = ("Save a business for sale you're eyeing, from any site you browse. Equanta checks the price, takes off the pay "
         "of someone to run it, adds the loan payments and tests lower earnings. You get a score, a plain verdict and "
         "questions for the seller.")
+PROMISE = "A score, a plain verdict and questions for the seller."  # one short line; LEAD follows the card
 SECONDARY = "See a finished memo"
 SECONDARY_NOTE = "Made-up business. No email needed."
 HERO_CAPTION = "Made-up example. Even the top of this list gets \"Keep watching\". A high rank isn't a green light."
@@ -122,8 +123,8 @@ def _nav(*, page: str) -> str:
     links = "".join(
         f'<a class="nav__link" href="{key if key.startswith("/") else f"{base}#{key}"}"{_current(key, page)}>{label}</a>'
         for key, label in NAV_WORDS)
-    # the button jumps to the form that carries the disclosures: the hero's, or Gold's box on /pricing
-    action = {"home": "#access-hero", "pricing": "#access-gold"}.get(page, "/#access-hero")
+    # the button jumps to the form that carries the disclosures: the hero's, or the one on /pricing
+    action = {"home": "#access-hero", "pricing": "#access-pricing"}.get(page, "/#access-hero")
     hook = " data-access-link" if page == "home" else ""
     return f"""<header class="nav nav--centre">
   <div class="wrap nav__bar">
@@ -233,10 +234,11 @@ def figures(cfg: Config) -> Figures:
 
 
 def _form(*, key: str, csrf: str, state: str, error: str, lines: tuple[str, ...] = (), secondary: str = "",
-          done: str = "") -> str:
-    """An early-access form. key names this copy ("hero", "close", "gold"...) so ids stay unique.
-    `lines` are the disclosures that sit right under the button, each its own paragraph, before the privacy
-    note. `secondary` is a second action shown beside the button (the hero's sample memo). `done` is the
+          done: str = "", before: str = "") -> str:
+    """An early-access form. key names this copy ("hero", "close", "pricing") so ids stay unique.
+    `lines` are the disclosures (trusted HTML, already escaped) that sit right under the button, each its own
+    paragraph, before the privacy note. `before` is HTML above the email field (the plan choice on /pricing).
+    `secondary` is a second action shown beside the button (the hero's sample memo). `done` is the
     thank-you's inner HTML. Signed in, there is no form (the sign-up would land on the dashboard with no
     thanks): one plain line instead."""
     second = f'<div class="hero__second">{secondary}</div>' if secondary else ""
@@ -253,11 +255,12 @@ def _form(*, key: str, csrf: str, state: str, error: str, lines: tuple[str, ...]
         field = f'<div class="access__row">{row}</div>\n    <div class="access__acts">{button}{secondary}</div>'
     else:
         field = f'<div class="access__row">{row}{button}</div>'
-    said = "".join(f'<p class="access__line">{e(line)}</p>' for line in lines)
+    said = "".join(f'<p class="access__line">{line}</p>' for line in lines)
     return f"""<form class="access" id="access-{key}" method="post" action="/early-access" novalidate data-access>
   <input type="hidden" name="csrf" value="{e(csrf)}">
   <input type="hidden" name="where" value="{key}">
   <div class="access__hp" aria-hidden="true"><label for="company-{key}">Company</label><input id="company-{key}" name="company" type="text" tabindex="-1" autocomplete="off"></div>
+  {before}
   <div class="field">
     <label class="field__label" for="{fid}">Email</label>
     {field}
@@ -274,9 +277,14 @@ def done_html(cfg: Config) -> str:
             f'<p>Meanwhile, <a class="link" href="/sample">read the sample memo</a>.</p>')
 
 
-def landing_lines(cfg: Config, *, needs: bool = True) -> tuple[str, ...]:
-    """D-LIST, D-PLAN (landing wording) and D-NEEDS, in that order: what goes under every landing early-access button."""
-    return (D_LIST, d_plan(cfg, landing=True)) + ((D_NEEDS,) if needs else ())
+def details_link(href: str) -> str:
+    return f'<a class="link" href="{href}">{DETAILS}</a>'
+
+
+def landing_lines(cfg: Config) -> tuple[str, ...]:
+    """What goes under every landing early-access button: the one terms line (with a link to the full terms
+    on /pricing) and the short needs line. Trusted HTML."""
+    return (f"{e(terms_line(cfg))} {details_link(f'{PRICING_PATH}#terms')}", e(NEEDS_SHORT))
 
 
 # ---------------------------------------------------------------- product views drawn as HTML
@@ -320,7 +328,7 @@ def _hero_window(f: Figures) -> str:
         <div class="ui-worth">
           <p class="ui-worth__h">Worth checking</p>
           <p>{e(f.stress)}</p>
-          <p class="ui-worth__note">Lenders set their own bar; SBA's guide (SOP 50 10 8.1) uses {f.threshold}.</p>
+          <p class="ui-worth__note">We test that earnings cover the loan payments {f.threshold} times. Lenders set their own bar.</p>
         </div>
       </div>
     </div>
@@ -339,29 +347,18 @@ def _hero(*, csrf: str, state: str, error: str, cfg: Config, fig: Figures) -> st
       <p class="pill">{PILL}</p>
       <h1 id="hero-h">{e(H1)}</h1>
       <p class="hero__statement">{STATEMENT}</p>
-      <p class="hero__lead">{e(LEAD)}</p>
+      <p class="hero__promise">{e(PROMISE)}</p>
       <div class="hero__form">{form}</div>
     </div>
     <div class="hero__visual">
       {_hero_window(fig)}
       <p class="hero__cap">{e(HERO_CAPTION)}</p>
     </div>
+    <div class="hero__more">
+      <p class="hero__lead">{e(LEAD)}</p>
+    </div>
   </div>
 </section>"""
-
-
-# three line icons (Lucide style, ISC), one per step
-_ICONS = {
-    "save": '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
-    "rank": ('<path d="M10 6h11"/><path d="M10 12h11"/><path d="M10 18h11"/><path d="M4 6h1v4"/><path d="M4 10h2"/>'
-             '<path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>'),
-    "ask": '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
-}
-
-
-def _icon(name: str) -> str:
-    return (f'<svg class="how__icon" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" '
-            f'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{_ICONS[name]}</svg>')
 
 
 def _how() -> str:
@@ -377,8 +374,8 @@ def _how() -> str:
          ("A one-page memo flags what to check and lists questions for the seller, before you sign an NDA.",), ""),
     )
     items = "".join(
-        f'<li class="how__step how__step--{key}">{_icon(key)}<h3>{h}</h3>' + "".join(f"<p>{t}</p>" for t in texts)
-        + (f'<p class="how__small">{small}</p>' if small else "") + "</li>"
+        f'<li class="how__step how__step--{key}"><h3>{h}</h3><div class="how__text">' + "".join(f"<p>{t}</p>" for t in texts)
+        + (f'<p class="how__small">{small}</p>' if small else "") + "</div></li>"
         for key, h, texts, small in steps)
     return f"""<section class="band band--ink" id="how" aria-labelledby="how-h">
   <div class="wrap">
@@ -471,7 +468,7 @@ def _verdicts(f: Figures) -> str:
               <p class="flagbox__h"><span>Red flags</span><span class="flagbox__n">2 flags</span></p>
               <p class="flagbox__sub">Check each one with the seller before going further.</p>
               <ul>
-                <li><span class="flagbox__ic">⚠</span>The owner's earnings (SDE) are 57% of revenue (over 50%; default limit), so the price multiple and loan cover (DSCR) may be inflated; scores capped at 50</li>
+                <li><span class="flagbox__ic">⚠</span>The owner's earnings are 57% of sales (over 50%), so the price multiple and the loan cover may be inflated; scores capped at 50</li>
                 <li><span class="flagbox__ic">⚠</span>Only 2 years in business (under 3)</li>
               </ul>
             </div>
@@ -518,33 +515,6 @@ def _compare() -> str:
       <tbody>{rows}</tbody>
     </table>
     <p class="cmp__after">The maths is the same as your spreadsheet. <a class="link" href="/sample">The sample memo</a> shows every formula, so check ours against yours.</p>
-  </div>
-</section>"""
-
-
-def _cta(cfg: Config) -> str:
-    n = cfg.plans.trial_days
-    steps = (
-        ("Today:", "leave your email. No card, no charge."),
-        ("When Equanta opens:", f"one email with a link to start your {n} free days. A card is needed to start them."),
-        ("After the free week:", f"your plan renews at the price shown until you cancel in Settings. We email you at least {cfg.plans.reminder_days} days before the first charge."),
-    )
-    items = "".join(f"<li><b>{h}</b> {t}</li>" for h, t in steps)
-    said = "".join(f'<p class="cta__line">{e(x)}</p>' for x in landing_lines(cfg))
-    return f"""<section class="cta on-blue" id="cta" aria-labelledby="cta-h">
-  <div class="wrap cta__grid">
-    <div class="cta__main">
-      <h2 id="cta-h">Get a memo like this for the listings you're eyeing.</h2>
-      <p class="cta__value">{e(value_line(cfg))}</p>
-      <p class="cta__price">{e(price_line(cfg))}</p>
-      <p class="cta__btns"><a class="btn btn--primary btn--big" href="#access-hero" data-access-link>{ACTION}</a> <a class="link" href="{PRICING_PATH}">{SEE_PRICING}</a></p>
-      {said}
-    </div>
-    <div class="cta__next">
-      <h3>What happens next</h3>
-      <ol class="cta__steps">{items}</ol>
-      <p class="cta__legal">{STATEMENT} {LENDER_LINE}</p>
-    </div>
   </div>
 </section>"""
 
@@ -840,7 +810,6 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics
 {_lender(fig)}
 {_verdicts(fig)}
 {_compare()}
-{_cta(cfg)}
 {_math(fig, sample, screening)}
 {_faq(fig, cfg, screening)}
 </main>"""

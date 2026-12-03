@@ -135,8 +135,7 @@ footer.closing > .wrap { position: relative; z-index: 1; }
 }
 footer.closing { background: var(--blue); color: #fff; overflow: hidden; isolation: isolate; }
 footer.closing::before { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  background: radial-gradient(60% 90% at 100% 0%, rgba(255, 255, 255, .2), transparent 60%),
-    linear-gradient(rgba(255, 255, 255, .06) 1px, transparent 1px) 0 0 / 48px 48px,
+  background: linear-gradient(rgba(255, 255, 255, .06) 1px, transparent 1px) 0 0 / 48px 48px,
     linear-gradient(90deg, rgba(255, 255, 255, .06) 1px, transparent 1px) 0 0 / 48px 48px; }
 footer.closing > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto; row-gap: var(--s-7); }
 .closing__cta { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; gap: var(--s-6); }
@@ -148,14 +147,13 @@ footer.closing > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto;
 /* wide, but never taller than the room left on one screen (370px = the close, links row and gaps) */
 .closing__word { font-size: min(31cqi, max(120px, calc((100svh - var(--padt) - var(--padb) - 370px) / .96))); font-weight: 500; letter-spacing: -.07em; line-height: .8; padding-bottom: .16em; white-space: nowrap; }
 .closing__row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gutter); row-gap: var(--s-5); padding-top: 20px; border-top: 1px solid rgba(255, 255, 255, .4); }
-.closing__nav { grid-column: 1 / span 4; display: flex; flex-wrap: wrap; gap: 0 24px; align-items: start; } /* wraps: signed in there are five links */
+.closing__nav { grid-column: 1 / span 6; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: start; } /* wide enough for the five links in one row; wraps tightly when it must */
 .closing__legal { grid-column: 7 / -1; display: grid; gap: 6px; font-size: 14px; color: #fff; }
 .closing__big { font-size: 18px; font-weight: 500; letter-spacing: -.02em; }
 .foot-link { position: relative; display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }
 .foot-link::after { content: ""; position: absolute; left: 0; right: 0; bottom: 10px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform var(--m-out) var(--ease); }
 [data-motion] .foot-link:hover::after, .foot-link:focus-visible::after { transform: scaleX(1); transition-duration: var(--m-in); }
 footer.closing--plain { height: auto; min-height: 0; }
-footer.closing--plain .closing__word { font-size: 31cqi; }   /* no close form above it, so no cap */
 /* a wide desktop: one screen is a minimum, so the footer grows to fit the word and never cuts it */
 @media (min-width: 1280px) {
   footer.closing { height: auto; min-height: calc(var(--h, 1) * 100vh); min-height: calc(var(--h, 1) * 100svh); display: flex; flex-direction: column; }

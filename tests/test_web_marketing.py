@@ -335,12 +335,10 @@ def test_gift_shop_figures_match_the_pipeline(results, home):
     r = results["Sample Co G - Gift Shop"]
     assert r.capped and f"{r.total:.1f}" == "50.0" and f"{r.raw_total:.1f}" == "90.0"
     assert "<b>45</b>" in home and "50*" in home and "90 before the cap" in home
-    # the sample says it plain-words first and names only the score that is capped here; the rest is the real flag
-    shown = (r.flags[0].replace("multiple and DSCR", "the price multiple and loan cover (DSCR)")
-             .replace("SDE is", "The owner's earnings (SDE) are"))  # the flag keeps the app's own "scores capped at 50"
-    assert shown in text(home)
-    # the margin flag shows once on the page (the prose above it says it in plain words)
-    assert text(home).count("are 57% of revenue (over 50%; default limit)") == 1
+    # the mock shows the flag in plain words (no SDE or DSCR); the real flag's own wording sits in the sample memo
+    assert r.flags[0].startswith("SDE is 57% of revenue (over 50%; default limit)")
+    assert ("The owner's earnings are 57% of sales (over 50%), so the price multiple and the loan cover may be inflated; "
+            "scores capped at 50") in text(home)
     assert "scores capped at 50" in text(home) and "On paper capped at 50" not in text(home)
     assert "Here Equanta caps the scores at 50" in text(home) and "holds the On paper score" not in text(home)
 
@@ -381,6 +379,8 @@ def test_privacy_text_section_is_not_a_fixed_screen_height():
     # `main > section` is one screen tall; long text in it would spill over the footer
     rules = _css_rules((STATIC / "mk-site.css").read_text())
     assert any("doc__page" in s and re.search(r"(?<![-\w])height:\s*auto", d) for s, d in rules)
+
+
 def signed_in_page(**kw) -> str:
     from equanta.web.views.common import Chrome, reset_chrome, use_chrome
     token = use_chrome(Chrome(account="o@x.test", csrf=CSRF))
@@ -545,7 +545,9 @@ def test_signed_in_the_early_access_form_gives_way_to_a_plain_line(home):
 
 # ---------------------------------------------------------------- the front page (copy v4.1)
 
-D_LIST = "Joining the list isn't a trial: no card, no charge. One email when Equanta opens."
+TERMS = ("Joining the list: free, no card. When it opens: 7 days free, then Gold $49 a month or $390 a year (Diamond $99 / $790), "
+         "renews until you cancel; card needed to start; cancel any time in Settings; we email you at least 3 days before your first charge.")
+NEEDS_SHORT = "Adding listings needs a Mac and your own Claude account (sold separately)."
 D_PLAN_LANDING = ("7 days free, then $49 a month on Gold (or $390 a year), renewing until you cancel. Card needed to start the week. "
                   "Cancel any time in Settings; we email you at least 3 days before your first charge.")
 D_NEEDS = ("Adding listings needs a Mac and your own Claude account (Claude is an AI assistant from Anthropic, sold separately). "
@@ -585,23 +587,26 @@ def test_the_hero_says_the_outcome_first_and_carries_every_disclosure(home):
     assert text(re.search(r'<h1 id="hero-h">(.*?)</h1>', home).group(1)).strip() == "Spot the businesses worth a call."
     assert home.count("<h1") == 1
     assert "Early access · For people buying their first business" in t
-    # right under the headline, before the lead
-    assert hero.index("</h1>") < hero.index("hero__statement") < hero.index("hero__lead")
+    # the statement and the one-line promise sit right under the headline; the long lead comes after the card
+    assert hero.index("</h1>") < hero.index("hero__statement") < hero.index("hero__promise") < hero.index("<form")
+    assert hero.index("<form") < hero.index("hero__visual") < hero.index("hero__more") < hero.index("hero__lead")
     assert '<p class="hero__statement">Screening only, not financial advice.</p>' in hero
+    assert '<p class="hero__promise">A score, a plain verdict and questions for the seller.</p>' in hero
     assert LEAD in t
     assert 'placeholder="Your email address"' in hero
     # the primary and the ungated second action, side by side in one row
     acts = re.search(r'<div class="access__acts">(.*?)</div></div>', hero, flags=re.S).group(1)
     assert "Get early access</button>" in acts and '<a class="btn btn--line access__btn" href="/sample">See a finished memo</a>' in acts
     assert "Made-up business. No email needed." in t
-    # D-LIST, D-PLAN (landing wording), D-NEEDS, then the form note, in that order, each its own paragraph
-    for line in (D_LIST, D_PLAN_LANDING, D_NEEDS):
-        assert f'<p class="access__line">{htmllib.escape(line)}</p>' in hero, line
-    assert t.index(D_LIST) < t.index(D_PLAN_LANDING) < t.index(D_NEEDS) < t.index("Early-access and launch emails only")
+    # one terms line (with its Details link to the full terms) and the short needs line, then the form note
+    assert f'<p class="access__line">{htmllib.escape(TERMS)} <a class="link" href="/pricing#terms">Details</a></p>' in hero
+    assert f'<p class="access__line">{NEEDS_SHORT}</p>' in hero
+    assert t.index("Joining the list: free, no card.") < t.index(NEEDS_SHORT) < t.index("Early-access and launch emails only")
+    assert hero.count('class="access__line"') == 2  # not three repeated paragraphs
     # the window is real product UI above the fold, labelled where it appears
     assert "Made-up example" in t and "Sample data" not in t
     assert "Made-up example. Even the top of this list gets \"Keep watching\". A high rank isn't a green light." in t
-    assert "Lenders set their own bar; SBA's guide (SOP 50 10 8.1) uses 1.25." in t
+    assert "We test that earnings cover the loan payments 1.25 times. Lenders set their own bar." in t
     assert text(section(page(state="done"), "hero")).count("You're on the list.") == 1
 
 
@@ -616,12 +621,13 @@ def test_the_hero_window_has_one_worth_checking_line_and_the_verdict_lands_last(
     assert re.search(r"\.hero\.is-entering \.ui-worth \{[^}]*animation-delay: 1200ms", css)
 
 
-def test_every_early_access_button_carries_the_disclosures(home):
-    # the hero, the price band, the close: D-LIST, D-PLAN and D-NEEDS each time
-    for part in (section(home, "hero"), section(home, "cta"), re.search(r'<div class="closing__close".*?</form>', home, flags=re.S).group(0)):
+def test_every_early_access_button_carries_the_terms_line_and_the_needs_line(home):
+    # the hero and the close (the only two forms): the one terms line and the short needs line each time
+    for part in (section(home, "hero"), re.search(r'<div class="closing__close".*?</form>', home, flags=re.S).group(0)):
         t = text(part)
-        for line in (D_LIST, D_PLAN_LANDING, D_NEEDS):
-            assert line in t, line
+        assert TERMS in t and NEEDS_SHORT in t
+        assert part.count('class="access__line"') == 2
+    assert home.count("<form") == 2  # no email-less sign-up band between them
     # the nav button carries no text of its own: it jumps to the hero form, which carries them
     nav = re.search(r"<header.*?</header>", home, flags=re.S).group(0)
     assert nav.count('href="#access-hero" data-access-link>Get early access</a>') == 2
@@ -637,14 +643,25 @@ def test_no_jargon_in_the_headline_the_lead_or_the_nav(home):
 
 def test_jargon_comes_after_a_plain_phrase(home):
     t = text(home)
-    # the first SDE is in the number line, after its plain words; the first DSCR sits in a memo flag after "loan cover ("
+    # the first SDE is in the number line, after its plain words; the first DSCR is in a closed panel, after its gloss
     first = t.index("SDE")
     assert t[:first].endswith('Listings call it "Cash Flow" or ')
     first = t.index("DSCR")
-    assert t[:first].endswith("price multiple and loan cover (")
-    # the first SBA is the hero window's own note, which says whose bar it is
+    assert t[:first].endswith("Earnings cover the payments (")
+    # the first SBA is in the loan check's small print, after the plain words for the rate
     first = t.index("SBA")
-    assert t[:first].endswith("Lenders set their own bar; ")
+    assert t[:first].endswith("the highest margin allowed on this size of ")
+
+
+def test_the_two_mocks_use_plain_words_only(home):
+    # the hero window and the memo cards show no SOP number, DSCR or SDE; the closed panels hold the detail
+    win = text(re.search(r'<div class="hero__window.*?</div>\s*</div>\s*</div>\s*</div>\s*<p class="hero__cap"', home, flags=re.S).group(0))
+    memo = text(re.search(r'<div class="lit memo-frame">.*?</div>\s*</div>\s*</div>\s*</div>\s*<p class="vnote"', home, flags=re.S).group(0))
+    assert "Worth checking" in win and "Red flags" in memo and "Keep watching" in win
+    for mock in (win, memo):
+        for word in ("SOP 50 10 8.1", "DSCR", "SDE", "SBA"):
+            assert word not in mock, word
+    assert "SOP 50 10 8.1" in text(section(home, "lender"))  # the detail is still on the page, in the loan check's notes
 
 
 @pytest.mark.parametrize("screening", [True, False])
@@ -660,12 +677,15 @@ def test_words_the_copy_keeps_off_the_page(screening):
     assert "Request early access" not in t and "sample data" not in low
 
 
-def test_the_how_it_works_band_is_three_steps_with_an_icon_each(home):
+def test_the_how_it_works_band_is_a_numbered_vertical_list(home):
     sec = section(home, "how")
     t = text(sec)
     assert "Three steps. Your first answer is waiting at the end." in t
     steps = re.findall(r'<li class="how__step[^"]*">(.*?)</li>', sec, flags=re.S)
-    assert len(steps) == 3 and all("<svg" in s and 'aria-hidden="true"' in s for s in steps)
+    assert len(steps) == 3 and "<svg" not in sec  # a list down the page, not three icon cards in a row
+    css = (STATIC / "mk-landing.css").read_text()
+    assert re.search(r"\.how \{[^}]*counter-reset: st; display: grid;", css) and "counter(st, decimal-leading-zero)" in css
+    assert not re.search(r"\.how \{[^}]*grid-template-columns", css)
     assert [text(re.search(r"<h3>(.*?)</h3>", s).group(1)).strip() for s in steps] == ["Save a listing.", "Get a verdict.", "Know what to ask."]
     for line in ("Found one on BizBuySell or any other listings site? Ask Claude on your Mac to save it.",
                  "Each number Claude saves must appear in the listing words it copied, or Equanta refuses it.",
@@ -731,8 +751,8 @@ def test_the_page_follows_the_settings_it_is_given():
     assert "65 or more, no missing, doubtful or capped numbers." in t and "50 or more." in t and "below 50." in t
     assert "10, 25 or 40% lower" in t and "If earnings are 25% lower" in t  # nearest the page's 20%
     assert "20% down" not in t
-    assert "14 days free, then $59 a month on Gold (or $480 a year)" in t and "at least 5 days before your first charge" in t
-    assert "uses about 20 checks a month. Gold allows 200." in t and "7 days free" not in t
+    assert "at least 5 days before your first charge" in t
+    assert "7 days free" not in t and "14 days free, then Gold $59 a month or $480 a year (Diamond $99 / $790)" in t
     assert "At launch: 14 days free, then from $59 a month" in other_og(other)
 
 
@@ -774,21 +794,10 @@ def test_the_comparison_is_a_plain_table(home):
     assert "The maths is the same as your spreadsheet. The sample memo shows every formula, so check ours against yours." in text(sec)
 
 
-def test_the_price_band(home):
-    sec = section(home, "cta")
-    t = text(sec)
-    assert "Get a memo like this for the listings you're eyeing." in t
-    assert "For example, a buyer who checks 40 listings over three months uses about 13 checks a month. Gold allows 150." in t
-    assert "Launch prices: Gold $49 a month or $390 a year, Diamond $99 a month or $790 a year. Launch prices may change." in t
-    # it goes to the hero's form without script, and the pricing page is a plain link
-    assert '<a class="btn btn--primary btn--big" href="#access-hero" data-access-link>Get early access</a>' in sec
-    assert '<a class="link" href="/pricing">See pricing</a>' in sec and 'id="access-hero"' in home
-    for line in ("Today: leave your email. No card, no charge.",
-                 "When Equanta opens: one email with a link to start your 7 free days. A card is needed to start them.",
-                 "After the free week: your plan renews at the price shown until you cancel in Settings. We email you at least 3 days before the first charge.",
-                 "Screening only, not financial advice. Equanta is not a lender or broker."):
-        assert line in t, line
-    assert "launch month" not in t.lower() and "Launching" not in t
+def test_there_is_no_mid_page_sign_up_band(home):
+    # a band with a button and no email field is gone: the price is in the questions and on its own page
+    assert 'id="cta"' not in home and "cta__" not in home and "What happens next" not in text(home)
+    assert "launch month" not in text(home).lower() and "Launching" not in text(home)
 
 
 def test_the_proof_panels_are_closed_and_hold_the_method(home):
@@ -853,11 +862,11 @@ def test_what_this_cant_tell_you_is_visible_under_the_panels(home):
 
 def test_sections_run_in_the_final_order(home):
     ids = re.findall(r'<section[^>]*\bid="([^"]+)"', home)
-    assert ids == ["hero", "how", "lender", "verdicts", "compare", "cta", "math", "faq"]
+    assert ids == ["hero", "how", "lender", "verdicts", "compare", "math", "faq"]
     assert home.index('id="faq"') < home.index('id="access"') < home.index("</footer>")  # the close is last, in the footer
-    # no two neighbours share a ground: white, ink, white, grey, white, blue, grey, white
-    grounds = re.findall(r'<section class="([^"]*)" id="(?:how|verdicts|cta|math)"', home)
-    assert grounds == ["band band--ink", "section ground-surface", "cta on-blue", "section ground-surface"]
+    # no two neighbours share a ground: white, ink, white, grey, white, grey, white
+    grounds = re.findall(r'<section class="([^"]*)" id="(?:how|verdicts|math)"', home)
+    assert grounds == ["band band--ink", "section ground-surface", "section ground-surface"]
 
 
 def test_the_questions_section(home):
@@ -898,7 +907,7 @@ def test_the_close_is_in_the_footer_with_the_disclosures(home):
     t = text(close)
     assert "Have the memo written before you call the broker." in t
     assert "Get early access. Your free week can start when Equanta opens." in t
-    for line in (D_LIST, D_PLAN_LANDING, D_NEEDS, "Early-access and launch emails only, with an unsubscribe link in every email. Privacy"):
+    for line in (TERMS, NEEDS_SHORT, "Details", "Early-access and launch emails only, with an unsubscribe link in every email. Privacy"):
         assert line in t, line
     done = text(page(state="done"))
     assert done.count("One email when Equanta opens, with a link to start your 7 free days. Joining the list isn't a trial: no card, no charge. "
@@ -952,11 +961,27 @@ def test_the_nav_and_footer_link_to_pricing_signed_in_too():
 def test_the_new_parts_have_their_styles():
     css = (STATIC / "mk-landing.css").read_text()
     for sel in (".access__acts", ".access__line", ".band--ink", ".how__step", ".numline__row--red", ".cmp", ".panel",
-                ".cta__grid", ".faq__item", ".unknowns", ".bill", ".plans__grid", ".early__box"):
+                ".hero__promise", ".hero__more", ".faq__item", ".unknowns", ".bill", ".plans__grid", ".early__box", ".choose__opt", ".both li::before"):
         assert sel in css, sel
     site = (STATIC / "mk-site.css").read_text()
     for gone in (".hero", ".numline", ".gauge", ".dgm", ".popup", ".vlabel", ".cta ", ".proof", ".ui-split", ".ui-line"):
         assert not re.search(re.escape(gone) + r"(?![\w-])", site), gone  # the landing rules left the shared sheet
+
+
+def test_the_phone_hero_puts_the_card_right_after_the_form():
+    # on a phone: headline, promise, email and buttons, the one terms line, then the open listing (score and verdict)
+    css = (STATIC / "mk-landing.css").read_text()
+    phone = css[css.index("@media (max-width: 639px) {\n  .hero__window"):]
+    phone = phone[:phone.index("\n}\n")]
+    assert ".hero .pill { display: none; }" in phone
+    assert ".hero .access__cell { display: contents; }" in phone  # the two buttons share a row
+    sheet = css[css.index(".ui-split { display: flex; flex-direction: column; }"):]
+    assert ".ui-split .ui-listing { order: -1; }" in sheet[:200]  # the verdict card first, the ranked list under it
+    assert ".ui-split .ui-top { display: none; }" in sheet[:400]
+    # the long lead is a block after the card, in the page order that a phone follows
+    doc = page()
+    hero = section(doc, "hero")
+    assert hero.index("hero__visual") < hero.index("hero__more") < hero.index('class="hero__lead"')
 
 
 def test_the_landing_sheet_adds_no_gradient_badge_or_side_border_card():

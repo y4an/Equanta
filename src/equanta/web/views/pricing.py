@@ -10,9 +10,9 @@ from urllib.parse import urlparse
 
 from ...config import Config, Plan
 from .common import chrome, e, mailto
-from .disclosures import D_LIST, D_NEEDS, d_plan, dollars, per_month, save_percent, value_line
-from .layout import LENDER_LINE, STATEMENT
-from .marketing import ACTION, _form, default_config, document, faq_items, footer
+from .disclosures import D_NEEDS, NEEDS_SHORT, dollars, per_month, save_percent, terms_line, value_line
+from .layout import DASHBOARD_PATH, LENDER_LINE, STATEMENT
+from .marketing import ACTION, BACK_TO_DASHBOARD, PRICING_PATH, _form, default_config, details_link, document, done_html, faq_items, footer
 
 TITLE = "Equanta · Pricing"
 OG_TITLE = "Pricing"
@@ -43,16 +43,24 @@ def both(cfg: Config, haircuts: str) -> tuple[str, ...]:
     )
 
 
-PLANS = ("gold", "diamond")  # the keys of the two early-access boxes and their form ids
+PLANS = ("gold", "diamond")  # the two plans: the keys of the plan choice and of the cards' links
+FORM_KEY = "pricing"  # the one early-access form (its id is access-pricing and its "where" is this word)
+SIGNED_IN = "You're signed in. Plans start when charging opens; we'll email you first."
+CHOICE_LEGEND = "Plan you're interested in"
 
 
 def plan_for(cfg: Config, key: str) -> Plan:
     return getattr(cfg.plans, key)
 
 
-def _lines(cfg: Config, plan: Plan) -> str:
-    """D-LIST, D-PLAN (the plan's own prices) and D-NEEDS: what sits under a plan's button."""
-    return "".join(f'<p class="plan__line">{e(x)}</p>' for x in (D_LIST, d_plan(cfg, plan), D_NEEDS))
+def _under(cfg: Config, plan: Plan, key: str) -> str:
+    """What sits under a plan's button: its button (it opens the form with this plan chosen), the one terms line
+    with only this plan's price, the short needs line and the screening statement. Signed in, there is no button."""
+    if chrome().account:
+        return f'<p class="plan__line">{STATEMENT}</p>'
+    button = f'<p class="plan__btn"><a class="btn btn--primary btn--big" href="{PRICING_PATH}?plan={key}#early">{ACTION}</a></p>'
+    return (button + f'<p class="plan__line">{e(terms_line(cfg, plan))} {details_link("#terms")}</p>'
+            f'<p class="plan__line">{e(NEEDS_SHORT)}</p><p class="plan__line plan__line--legal">{STATEMENT}</p>')
 
 
 def _price(plan: Plan) -> str:
@@ -75,8 +83,7 @@ def _gold(cfg: Config) -> str:
       <li><b>{g.deep_dives} deep-dive reports.</b> Claude researches one listing in depth (the market, competitors, risks). Each finding names its source.</li>
       <li><b>{g.ratings} listings rated.</b> Claude rates a listing on how hands-off, how risky and how lasting it is, citing evidence. This fills in its Full picture score.</li>
     </ul>
-    <p class="plan__btn"><a class="btn btn--primary btn--big" href="#access-gold">{ACTION}</a></p>
-    {_lines(cfg, g)}
+    {_under(cfg, g, "gold")}
   </article>"""
 
 
@@ -88,8 +95,7 @@ def _diamond(cfg: Config) -> str:
     {_price(d)}
     <p class="plan__each">Each month:</p>
     <p class="plan__big"><b>{d.checks} listings checked</b> · <b>{d.deep_dives} deep-dive reports</b> · <b>{d.ratings} listings rated</b></p>
-    <p class="plan__btn"><a class="btn btn--primary btn--big" href="#access-diamond">{ACTION}</a></p>
-    {_lines(cfg, d)}
+    {_under(cfg, d, "diamond")}
   </article>"""
 
 
@@ -146,28 +152,32 @@ def _terms(cfg: Config) -> str:
 </section>"""
 
 
-def _box(cfg: Config, key: str, *, csrf: str, state: str, error: str, where: str) -> str:
-    plan = plan_for(cfg, key)
-    p = cfg.plans
-    mine = where == key
-    after = (f"When Equanta opens, you can start {p.trial_days} free days on this plan. After that, {dollars(plan.monthly)} a "
-             f"month (or {dollars(plan.yearly)} a year), renewing until you cancel. Card needed to start the week. Cancel any "
-             f"time in Settings; we email you at least {p.reminder_days} days before your first charge.")
-    done = (f'<p class="access__done-h">You\'re on the list for {e(plan.name)}.</p><p>One email when Equanta opens.</p>')
-    form = _form(key=key, csrf=csrf, state="done" if (mine and state == "done") else "", error=error if mine else "",
-                 lines=(D_LIST, after, D_NEEDS), done=done)
-    return f"""<div class="early__box">
-      <h3>Get early access to {e(plan.name)}</h3>
-      {form}
-    </div>"""
+def _choice(cfg: Config, choice: str) -> str:
+    """Gold or Diamond, as two radios (Gold unless the card's link or the last try said Diamond). Works without a script."""
+    opts = "".join(
+        f'<input class="choose__in" type="radio" name="plan" id="plan-{k}" value="{k}"{" checked" if k == choice else ""}>'
+        f'<label class="choose__opt" for="plan-{k}">{e(plan_for(cfg, k).name)} <span>{dollars(plan_for(cfg, k).monthly)} a month</span></label>'
+        for k in PLANS)
+    return f'<fieldset class="choose"><legend>{CHOICE_LEGEND}</legend>{opts}</fieldset>'
 
 
-def _early(cfg: Config, *, csrf: str, state: str, error: str, where: str) -> str:
-    boxes = "".join(_box(cfg, k, csrf=csrf, state=state, error=error, where=where) for k in PLANS)
-    return f"""<section class="early on-blue" id="early" aria-labelledby="early-h">
+def _early(cfg: Config, *, csrf: str, state: str, error: str, where: str, choice: str) -> str:
+    if chrome().account:
+        return f"""<section class="early on-blue" id="early" aria-labelledby="early-h">
   <div class="wrap">
+    <h2 id="early-h">Plans start when charging opens</h2>
+    <p class="early__signed">{SIGNED_IN}</p>
+    <p><a class="btn btn--primary btn--big" href="{DASHBOARD_PATH}">{BACK_TO_DASHBOARD}</a></p>
+  </div>
+</section>"""
+    mine = where == FORM_KEY
+    form = _form(key=FORM_KEY, csrf=csrf, state="done" if (mine and state == "done") else "", error=error if mine else "",
+                 lines=(f"{e(terms_line(cfg))} {details_link('#terms')}", e(NEEDS_SHORT)), done=done_html(cfg),
+                 before=_choice(cfg, choice))
+    return f"""<section class="early on-blue" id="early" aria-labelledby="early-h">
+  <div class="wrap early__wrap">
     <h2 id="early-h">Get early access</h2>
-    <div class="early__grid">{boxes}</div>
+    <div class="early__box">{form}</div>
   </div>
 </section>"""
 
@@ -210,16 +220,18 @@ def _faq(cfg: Config) -> str:
 
 
 def render(*, csrf: str, nonce: str, state: str = "", error: str = "", where: str = "", analytics: str = "",
-           contact: str | None = None, cfg: Config | None = None) -> str:
-    """The Pricing page. state "done" shows the thank-you in the box named by `where` ("gold" or "diamond");
-    error is shown (escaped) under that box's email field. `cfg` is the settings the plans come from."""
+           contact: str | None = None, cfg: Config | None = None, choice: str = "") -> str:
+    """The Pricing page. state "done" shows the thank-you in place of the form; error is shown (escaped) under its
+    email field. `choice` is the plan the choice starts on ("gold" unless it names Diamond). `cfg` is the settings
+    the plans come from. Signed in, the page has no form and no sign-up button."""
     cfg = cfg or default_config()
     state = "done" if state == "done" else ""
-    where = where if where in PLANS else PLANS[0]
+    where = FORM_KEY if where == FORM_KEY else ""
+    choice = choice if choice in PLANS else PLANS[0]
     main = f"""<main id="top" class="lp lp--pricing">
 {_plans(cfg)}
 {_terms(cfg)}
-{_early(cfg, csrf=csrf, state=state, error="" if state else error, where=where)}
+{_early(cfg, csrf=csrf, state=state, error="" if state else error, where=where, choice=choice)}
 {_faq(cfg)}
 </main>"""
     p = cfg.plans
