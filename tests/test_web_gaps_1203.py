@@ -145,3 +145,22 @@ def test_app_nav_marks_the_current_page_and_both_stylesheets_style_it():
     assert '.nav__links a[aria-current="page"]' in app_css
     assert re.search(r'\.nav__link\[aria-current="page"\]\s*\{[^}]*color:\s*#fff', public_css)
     assert '.nav__link[aria-current="page"]::after' in public_css
+
+
+# ---------- #22: the phone menu traps focus
+
+import shutil
+import subprocess
+
+
+@pytest.mark.skipif(shutil.which("node") is None,
+                    reason="node is not installed here; the JS tests run in CI (and wherever node exists)")
+def test_phone_menu_focus_moves_in_is_trapped_and_returns():
+    done = subprocess.run(["node", "--test", str(Path(__file__).parent / "mk_site_menu.test.mjs")],
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_mk_site_menu_code_has_the_trap_pieces():
+    js = (STATIC / "mk-site.js").read_text()
+    assert "'Tab'" in js and "shiftKey" in js and "inert" in js
