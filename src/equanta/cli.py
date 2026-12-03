@@ -489,8 +489,8 @@ def _logout(folder: Path, services: Services) -> int:
     return OK
 
 
-def _upload(client: ApiClient, path: Path) -> int:
-    data = load(path)
+def _upload(client: ApiClient, path: Path, cfg: Config) -> int:
+    data = load(path, cfg)
     if not data["listings"] and not data.get("archived"):
         return _fail(f"the local portfolio is empty ({path}). Nothing to upload.", EMPTY)
     reply = client.post("/api/import", {"portfolio": data})
@@ -524,7 +524,7 @@ def _online_main(args, cfg: Config, folder: Path, site: str, services: Services)
         return _fail(SIGN_IN_AGAIN)  # never falls back to the local file
     client = ApiClient(site, key, cfg.online.client_timeout_seconds, services.opener)
     if args.command == "upload":
-        return _upload(client, folder / FILE_NAME)
+        return _upload(client, folder / FILE_NAME, cfg)
     remote = RemoteActions(client, cfg, folder)
 
     if args.command == "list":

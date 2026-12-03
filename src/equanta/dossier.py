@@ -184,12 +184,13 @@ def _law_pattern(words: tuple, digits: int) -> re.Pattern:
 
 MONTHS = ("january february march april may june july august september october november december "
           "jan feb mar apr jun jul aug sep sept oct nov dec").split()
-AFTER_YEAR = " \t\r\n.,;:?!)"  # what may follow a plain year right away; end of text is fine too
+MARKS_AFTER_YEAR = ".,;:?!)"  # a mark right after a year ends it
+FOLLOW_WORD = re.compile(r"\s+([A-Za-z]+)(?![A-Za-z0-9/%\-])")
 WORD_AFTER = re.compile(r"\s*(%|/|[A-Za-z]+)")
 
 
 def _unit_follows(text: str, end: int, cfg: Config) -> bool:
-    """Does a unit, a currency word or a currency code come next? ("2000 dollars", "2000 USD", "5 %")"""
+    """After a law number: does a unit, a currency word or a currency code come next? ("Rule 5 USD")"""
     m = WORD_AFTER.match(text, end)
     if not m:
         return False
@@ -201,8 +202,8 @@ def _unit_follows(text: str, end: int, cfg: Config) -> bool:
 
 
 def _plain_year(text: str, m: re.Match, cfg: Config) -> bool:
-    """A year in a question or gap, in a known shape only: straight after a month or a lead word,
-    ended by text end, a space or a mark, and not before a unit or currency word."""
+    """A year in a question or gap, in a known shape only: straight after a month or a lead word, and
+    followed by text end, a mark, or a space and one of the follow words (anything else is an amount)."""
     d = cfg.dossier
     digits = m.group("digits")
     if not (digits.isascii() and digits.isdigit() and len(digits) == len(str(d.year_last))
@@ -213,9 +214,11 @@ def _plain_year(text: str, m: re.Match, cfg: Config) -> bool:
     lead = re.search(r"([A-Za-z]+)\s$", text[:m.start()])  # one space or tab before the year
     if not lead or lead.group(1).lower() not in MONTHS + list(d.year_lead_words):
         return False
-    if m.end() < len(text) and text[m.end()] not in AFTER_YEAR:
-        return False
-    return not (text[m.end():m.end() + 1].isspace() and _unit_follows(text, m.end(), cfg))
+    rest = text[m.end():]
+    if not rest or rest[0] in MARKS_AFTER_YEAR or not rest.strip():
+        return True
+    word = FOLLOW_WORD.match(rest)  # a space, then a whole word
+    return bool(word) and word.group(1).lower() in d.year_follow_words
 
 
 def number_needing_label(text: str, cfg: Config) -> str | None:

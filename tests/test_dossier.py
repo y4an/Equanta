@@ -146,7 +146,7 @@ def test_every_dossier_number_has_a_source_or_assumption_marker():
     text = (ROOT / "config.toml").read_text(encoding="utf-8")
     block = text[text.index("[dossier]"):text.index("[outside]")]
     keys = [l for l in block.splitlines() if "=" in l and not l.lstrip().startswith("#")]
-    assert len(keys) == 18
+    assert len(keys) == 19
     for line in keys:
         assert "ASSUMPTION" in line or "spec" in line, line
 
@@ -356,7 +356,8 @@ def test_a_question_or_gap_with_a_number_needs_a_label_and_a_source_like_any_poi
     "What happened to trading in July 2026?",
     "Since 1993, was the brand ever sold?",
     "July 2026", "in 2024", "since 1993", "Did sales fall in 2023?", "Dec 2025: were accounts filed?",
-    "Was the site closed from 2019 until 2021?",
+    "Was the site closed during 2019?", "in 2024 the margin fell", "in 2024 the margin fell, why?",
+    "Since 2000 and before the sale, was the brand ever sold?", "in 2024 ", "by 2030 or later?",
 ])
 def test_a_year_or_a_law_number_in_a_question_or_gap_needs_no_label(text):
     a = actions()
@@ -374,6 +375,29 @@ def test_a_year_or_a_law_number_in_a_question_or_gap_needs_no_label(text):
     ("Is the price 1,200,000?", "1,200,000"),
     ("Is the price 2012,500?", "2012,500"),
     ("Is a $2012 deposit due?", "$2012"),
+    ("Is it in 2024 yen?", "2024"),                 # after a year only a known word may follow
+    ("Is it in 2024 rupees?", "2024"),
+    ("Is it in 2024 pesos?", "2024"),
+    ("Is it in 2024 baht?", "2024"),
+    ("Is it in 2024 bucks?", "2024"),
+    ("Is it in 2024 Rs?", "2024"),
+    ("Is it in ₹2024?", "2024"),
+    ("Is it in 2024 ₹?", "2024"),
+    ("Is it since 2000 ¢?", "2000"),
+    ("Is it in 2024 R?", "2024"),
+    ("Is it in 2024 kr?", "2024"),
+    ("Is it in 2024 zł?", "2024"),
+    ("Is it in US$2024?", "$2024"),
+    ("Is it in 2024 US$?", "2024"),
+    ("Is it in 2024 bp?", "2024"),
+    ("Is it in 2024 pts?", "2024"),
+    ("Is it in 2024 points?", "2024"),
+    ("Is it in 2024 pp?", "2024"),
+    ("Is it in 2024×?", "2024"),
+    ("Is it in 2024 ×?", "2024"),
+    ("Is it in 2024 ?", "2024"),
+    ("Is it in 2024 not seen?", "2024"),
+    ("Is it in 2024 and-10?", "2024"),
     ("Is the deposit 2000 USD?", "2000"),
     ("Is the price CHF 2000?", "2000"),
     ("Is the price ₹2000?", "2000"),
@@ -464,7 +488,7 @@ def test_a_hand_edited_unlabelled_number_in_a_question_is_refused_on_load(text):
         portfolio.validate(_edited_question(text))
 
 
-@pytest.mark.parametrize("text", ["Is Prop 65 labelling in place?", "Trading in 2026 not seen.", "Is Rule 10b-5 relevant?"])
+@pytest.mark.parametrize("text", ["Is Prop 65 labelling in place?", "Trading in 2026 was not seen.", "Is Rule 10b-5 relevant?"])
 def test_a_year_or_law_number_a_save_accepts_loads_back(text):
     portfolio.validate(_edited_question(text))
 
@@ -476,7 +500,7 @@ def test_with_no_limits_at_all_a_loaded_file_gets_the_strictest_rule(monkeypatch
     with pytest.raises(PortfolioError, match="dossier"):
         portfolio.validate(_edited_question("Is Prop 65 labelling in place?"))
     with pytest.raises(PortfolioError, match="dossier"):
-        portfolio.validate(_edited_question("Trading in 2026 not seen."))
+        portfolio.validate(_edited_question("Trading in 2026 was not seen."))
 
 
 def test_a_load_uses_the_active_config_so_it_is_never_stricter_than_the_save(monkeypatch):
