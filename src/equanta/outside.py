@@ -116,8 +116,7 @@ _WORDS = (r"(?i:thousands?|millions?|billions?|trillions?|mn|mm|bn|bln|mln|mio|m
 _ANYWHERE = r"ล้าน|พัน|लाख|करोड़|करोड|हज़ार|हजार|مليون|مليار|ألف|آلاف|מיליון|מיליארד|אלף"
 # single scale letters, and short words that are also ordinary words ("MD says", "Mia"): they count only
 # next to a digit, currency, bracket or colon
-# "Mia" is a scale only as the abbreviation "Mia." or in lower or upper case; the name Mia is not
-_L1 = "(?:(?i:mds?|grand|bin|mii|mill|bill?|lk|kilo\\w*|mega\\w*|giga\\w*)|(?i:mia)(?=\\.)|mia|MIA|[mkbtMKBT])"
+_L1 = "(?:(?i:mds?|mia|grand|bin|mii|mill|bill?|lk|kilo\\w*|mega\\w*|giga\\w*)|[mkbtMKBT])"
 _DASH = r"[\-‐‑‒–—]"
 STRAY = [re.compile(p) for p in (
     r"(?<!" + _LETTER + r")(?P<s>" + _WORDS + r")\.?(?!" + _LETTER + ")",
@@ -136,8 +135,6 @@ STRAY = [re.compile(p) for p in (
     r"(?i:\bin) (?P<s>" + _L1 + r")(?!" + _LETTER + ")",  # "in m"
     r"\d (?P<s>th)\.?(?!" + _LETTER + r")|(?<!" + _LETTER + r")(?P<t>th)\.(?!" + _LETTER + ")",  # "12 th.", not "4th"
 )]
-# "(b)" or "[a]" followed by a word: a list marker, not a scale
-LIST_MARKER = re.compile(r"[(\[][a-z][)\]](?=\s+[A-Za-z])")
 # a letter, digit, letter word such as "B2B" is not an amount with a scale
 B2B = re.compile(r"(?<!" + _LETTER + r")[A-Za-z]\d[A-Za-z](?!" + _LETTER + ")")
 # a bare year is not an amount, so a scale letter after it ("2024 m: 33.5") is a header, not its own
@@ -639,8 +636,6 @@ def _strict_core(field: str, value: str, quote: str, note: str, code: str) -> No
         own = [(s, e) for s, e, ns, ne in _token_spans(where, code)
                if (i, (s, e)) == found or (not _crowded(where, s, e) and not BARE_YEAR.match(where, ns, ne))]
         own += [m.span() for m in B2B.finditer(where)]
-        # a list marker such as "(b) Revenue ..." at the start of a line or sentence is not a scale
-        own += [m.span() for m in LIST_MARKER.finditer(where) if where[:m.start()].strip(" ")[-1:] in ("", ".", ";", ":")]
         for pattern in STRAY:
             for m in pattern.finditer(where):
                 g = next((k for k in ("s", "t") if k in pattern.groupindex and m.group(k)), None)
@@ -738,9 +733,11 @@ def _currency_names(text: str) -> list[tuple[str, frozenset, bool]]:
     return out
 
 
-# short markers that several currencies share or that look like ordinary words: they never name a
-# currency on their own, only the ISO code or the full currency name does
-ABBREVIATIONS = frozenset(("rs", "dh", "dhs", "sr"))
+# short markers that several currencies share or that look like ordinary words, and the bare words several
+# currencies share ("rupees", "dirhams", "riyals", "francs", "dollars"): they never name a currency on their
+# own, only the ISO code or the qualified name ("Indian rupees", "UAE dirhams") does
+ABBREVIATIONS = frozenset(("rs", "dh", "dhs", "sr", "rupee", "rupees", "dirham", "dirhams", "riyal", "riyals",
+                           "franc", "francs", "dollar", "dollars"))
 FULL_NAMES = {"INR": "Indian rupees", "AED": "UAE dirhams", "SAR": "Saudi riyals"}
 
 
@@ -762,8 +759,8 @@ def _check_named(field: str, code: str, value: str, quote: str, note: str, suppo
     if naming and all(shown.strip(" .").lower() in ABBREVIATIONS for shown, _ in naming):
         shown = naming[0][0].strip()
         full = FULL_NAMES.get(code)
-        raise PortfolioError(f"{field}: the quote names the currency only as \"{shown}\", an abbreviation that is "
-                             f"not clear enough. Quote a line that names {code} by {code} or its full name"
+        raise PortfolioError(f"{field}: the quote names the currency only as \"{shown}\", which several currencies "
+                             f"share or is an abbreviation. Quote a line that names {code} by {code} or its full name"
                              + (f" (e.g. \"{full}\")" if full else "") + ". Equanta never guesses a currency.")
     if not naming:
         raise PortfolioError(f"{field}: the quote does not show the currency. Quote the line where the amount "

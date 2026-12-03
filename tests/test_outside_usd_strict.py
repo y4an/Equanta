@@ -127,7 +127,7 @@ def _sar():
 @pytest.mark.parametrize("code, value, quote", [
     ("INR", "2.1M", "Revenue INR 2.1M"), ("INR", "2.1M", "Revenue Rs 2.1M (Indian rupees)"),
     ("INR", "2.1M", "Revenue Rs 2.1M, INR"), ("AED", "120m", "Revenue AED 120m"),
-    ("AED", "120m", "Revenue Dhs 120m (UAE dirhams)"), ("AED", "120m", "Revenue 120m dirhams"),
+    ("AED", "120m", "Revenue Dhs 120m (UAE dirhams)"), ("AED", "120m", "Revenue 120m UAE dirhams"),
 ])
 def test_the_code_or_the_full_name_makes_it_clear(code, value, quote):
     a = wide_actions()
@@ -143,27 +143,61 @@ def test_the_hint_names_the_options():
     assert "Rs" in str(e.value) and "Indian rupees" in str(e.value)
 
 
-@pytest.mark.parametrize("quote", [
-    "(b) Revenue €33.5M", "(a) Revenue €33.5M", "Notes. (b) Revenue €33.5M", "[b] Revenue €33.5M",
-    "Mia Rossi reports revenue €33.5M", "Mia: revenue €33.5M", "Mia 2024 revenue €33.5M",
-    "Revenue €33.5M, said Mia",
-])
-def test_list_markers_and_the_name_mia_are_not_scale_noise(quote):
-    a = actions()
-    add(a)
-    a.save_outside_figures(1, [fig(value="33.5M", quote=quote, currency="EUR", year=2024, as_of="2024")])
-    assert one(a).listing.revenue == pytest.approx(33.5e6 * 1.0824)
+EUR = dict(currency="EUR", year=2024, as_of="2024")
 
 
-@pytest.mark.parametrize("quote", [
-    "Umsatz Mia. € 33.5", "Revenue 33.5 mia €", "Revenue (b) €33.5M", "(m) Revenue €33.5 mn",
-    "Revenue €33.5 Mia", "Revenue 33.5 (b)", "(b) 33.5",
+@pytest.mark.parametrize("value, quote, extra", [
+    # Mia (billions) in any case, in any place: a name like "Mia" being refused is acceptable
+    ("33.5", "Umsatz Mia. € 33.5", EUR), ("33.5", "Umsatz Mia € 33.5", EUR), ("33.5", "Umsatz (in Mia €) 33.5", EUR),
+    ("33.5", "Umsatz (Mia) €33.5", EUR), ("33.5", "Revenue €33.5 (Mia)", EUR), ("33.5", "Revenue Mia €33.5", EUR),
+    ("$2.1", "Revenue (Mia) $2.1", {}), ("$2.1", "Revenue in Mia: $2.1", {}), ("33.5", "Revenue 33.5 mia €", EUR),
+    ("33.5", "Revenue €33.5 Mia", EUR), ("33.5M", "Mia: revenue €33.5M", EUR),
+    # list markers and scale letters in brackets are refused as before
+    ("33.5", "(m) Revenue €33.5", EUR), ("33.5", "[k] Revenue €33.5", EUR), ("33.5", "(b) Revenue €33.5", EUR),
+    ("33.5", "Revenue: (m) Figures €33.5", EUR), ("$1.5", "(m) Revenue $1.5", {}),
+    ("$1,500", "(k) Revenue $1,500", {}), ("33.5", "[b] Revenue €33.5", EUR),
+    ("33.5", "Revenue 33.5 (b)", EUR), ("33.5", "(b) 33.5", EUR), ("33.5", "(m) Revenue €33.5 mn", EUR),
 ])
-def test_real_scale_markers_are_still_refused(quote):
+def test_mia_and_bracketed_scale_letters_are_refused_everywhere(value, quote, extra):
     a = actions()
     add(a)
     with pytest.raises(ActionError):
-        a.save_outside_figures(1, [fig(value="33.5", quote=quote, currency="EUR", year=2024, as_of="2024")])
+        a.save_outside_figures(1, [fig(value=value, quote=quote, **extra)])
+    assert not one(a).listing.outside
+
+
+@pytest.mark.parametrize("quote", ["Revenue Rs 2.1M rupees", "Revenue 2.1M rupees", "Revenue Rs 2.1M, rupees"])
+def test_a_bare_shared_currency_word_does_not_name_inr(quote):
+    a = wide_actions()
+    with pytest.raises(ActionError, match="INR or its full name"):
+        a.save_outside_figures(1, [fig(value="2.1M", quote=quote, currency="INR", year=2024, as_of="2024")])
+
+
+@pytest.mark.parametrize("quote", ["Revenue 120m dirhams", "Revenue 120m dirham"])
+def test_bare_dirhams_do_not_name_aed(quote):
+    a = wide_actions()
+    with pytest.raises(ActionError, match="AED or its full name"):
+        a.save_outside_figures(1, [fig(value="120m", quote=quote, currency="AED", year=2024, as_of="2024")])
+
+
+def test_bare_riyals_and_dollars_do_not_name_a_currency():
+    a = _sar()
+    with pytest.raises(ActionError, match="SAR or its full name"):
+        a.save_outside_figures(1, [fig(value="8m", quote="Revenue 8m riyals", currency="SAR", year=2024, as_of="2024")])
+    b = wide_actions()
+    with pytest.raises(ActionError):  # "dollars" is shared with the US dollar and others
+        b.save_outside_figures(1, [fig(value="4M", quote="Revenue 4M dollars", currency="AUD", year=2024, as_of="2024")])
+
+
+@pytest.mark.parametrize("code, value, quote", [
+    ("INR", "2.1M", "Revenue 2.1M Indian rupees"), ("AED", "120m", "Revenue 120m UAE dirhams"),
+    ("AED", "120m", "Revenue Dhs 120m (UAE dirhams)"), ("INR", "2.1M", "Revenue Rs 2.1M (Indian rupees)"),
+    ("AUD", "4M", "Revenue 4M Australian dollars"),
+])
+def test_the_qualified_name_still_names_the_currency(code, value, quote):
+    a = wide_actions()
+    a.save_outside_figures(1, [fig(value=value, quote=quote, currency=code, year=2024, as_of="2024")])
+    assert one(a).listing.revenue is not None
 
 
 # --- a year before a dollar value in a listing table (US dollars only) ---
