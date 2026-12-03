@@ -24,6 +24,7 @@ from ...config import Config, load_config
 from ...glance import glance
 from ...haircut import haircut_table
 from ...report import DISCLAIMER, money, ratio
+from ...scoring import industry_for, industry_name
 from ...stress import stress_sentence
 from ...verdict import verdict
 from .common import chrome, e, mailto, verdict_key, with_code
@@ -59,9 +60,6 @@ PLACEHOLDER = "Your email address"
 # the one small line right under each button (the Chrome words only when the site itself can screen)
 REQUIRES_OFF = f"{STATEMENT} Today it needs a Mac and your own Claude account."
 REQUIRES_ON = f"{STATEMENT} Works in Chrome or through Claude on your Mac."
-# The sample's "what if earnings are lower" row uses the configured cut nearest this one.
-# ASSUMPTION (a copy choice): 20% is the page's example; hero B's lead says "20% lower" too.
-WHAT_IF_CUT = 0.20
 # a signed-in visitor already has an account, so the sign-up form gives way to this
 SIGNED_IN_LINE = "You're signed in, so there is nothing to sign up for here. Your dashboard is your home page."
 
@@ -184,6 +182,7 @@ class Figures:
     why: str  # the line the listing page prints under the verdict
     favour: str  # the first "Working in its favour" line the listing page prints
     site: str  # the site's own address, from the settings
+    benchmark: str  # how the sample's price is scored: its sourced industry figure, or the default range
 
 
 @cache
@@ -202,8 +201,13 @@ def figures(cfg: Config) -> Figures:
     v = verdict(s.result, cfg)
     favour, _ = glance(s.result, cfg)
     m, a = s.result.metrics, cfg.assumptions
-    cut = min(haircut_table(s.result, cfg).rows[1:], key=lambda r: abs(r.cut - WHAT_IF_CUT))
+    cut = min(haircut_table(s.result, cfg).rows[1:], key=lambda r: abs(r.cut - cfg.stress.what_if_cut))
     when = date.fromisoformat(str(cfg.loan_rate.prime_checked))
+    ind, sc = industry_for(s.listing, cfg), cfg.scoring
+    name, span = industry_name(s.listing.industry or ""), f"{sc.multiple_best:g}–{sc.multiple_worst:g}x"
+    benchmark = (f"Scored against the sourced {name} {ind.multiple_basis}; without a benchmark the {span} default range applies."
+                 if ind is not None and ind.multiple_median is not None else
+                 f"No sourced benchmark for {name}, so the {span} default range applies.")
     return Figures(
         sde=money(s.listing.sde), manager=money(m.manager_salary), cash_flow=money(m.cash_flow_for_debt),
         debt_service=money(m.total_debt_service), dscr=ratio(m.dscr), dscr_dollars=f"${m.dscr:.2f}",
@@ -215,7 +219,8 @@ def figures(cfg: Config) -> Figures:
         labels=(f"{cfg.verdict.move_at:g}", f"{cfg.verdict.call_at:g}", f"{cfg.verdict.watch_at:g}"),
         prime=f"{cfg.loan_rate.prime_rate:.2%}", prime_date=f"{when.day} {when:%b %Y}",
         unrated=f"{cfg.factors.unrated_score:g}", paper=whole(s.result.total), full=whole(s.full_total),
-        verdict=v.label, why=v.reason, favour=favour[0].text if favour else "", site=urlparse(cfg.site.base_url).hostname or "")
+        verdict=v.label, why=v.reason, favour=favour[0].text if favour else "", site=urlparse(cfg.site.base_url).hostname or "",
+        benchmark=benchmark)
 
 
 def _form(*, key: str, csrf: str, state: str, error: str, line: str = "") -> str:
@@ -395,7 +400,7 @@ def _verdicts(f: Figures) -> str:
     strong, call, watch = f.labels
     labels = (
         ("Strong on paper.", f"{strong} or more, no missing or doubtful numbers, and the listing's stated earnings cover the loan at least {f.threshold} times.", ""),
-        ("Worth a call.", f"{call} or more. Promising, with a few things to check first.", " vlabel--call"),
+        ("Worth a call.", f"{call} or more, no missing or doubtful numbers. Promising, with a few things to check first.", " vlabel--call"),
         ("Keep watching.", f"{watch} or more. Mixed. Wait for more facts or a lower price.", ""),
         ("Likely a pass.", "Weak numbers or serious red flags.", ""),
     )
@@ -479,7 +484,7 @@ def _math(f: Figures, s) -> str:
     price, cash, debt, risk, data = (p[n] for n in ("Price vs market", "Cash return", "Debt safety", "Risk flags",
                                                     "Data completeness"))
     why = {  # the words beside each part, with the part's own figure and note
-        "Price vs market": f"{price.raw} ({price.note}). Where we have a sourced industry benchmark, we score against that instead.",
+        "Price vs market": f"{price.raw} ({price.note}). {f.benchmark}",
         "Cash return": f"{cash.raw} ({cash.note}), before taxes and other costs (made-up example)",
         "Debt safety": f"{debt.raw} (DSCR: earnings cover the payments {debt.raw} times)",
         "Risk flags": risk.raw,
@@ -686,6 +691,8 @@ def _faq(screening: bool, f: Figures) -> str:
             f"in Chrome or by asking Claude, and your ranked shortlist also lives on {f.site}."
             if screening else
             f"A Mac and your own Claude account. You add listings by asking Claude, and your ranked shortlist also lives on {f.site}.")
+    # true only without the extension; with it, the same words as step 1 of "Where it fits"
+    sees = ("Equanta reads the tab you're on when you click," if screening else "Equanta can't see the page itself,")
     qs = (
         ("I've never bought a business. Is this for me?",
          "Yes. Equanta is built for first-time buyers. Every number comes with plain words for what it means and what to ask next."),
@@ -699,7 +706,7 @@ def _faq(screening: bool, f: Figures) -> str:
         ("Can I trust numbers an AI pulled off a page?",
          "Each number Claude saves must appear in a quote it copied from the listing, or Equanta refuses it, so you can read the source "
          "line beside every figure. That proves the number was copied right, not that the seller's number is true. A figure found outside the listing is shown as a labelled outside source. The maths is fixed "
-         "code, not AI: the same saved numbers always give the same On paper score. Equanta can't see the page itself, so check "
+         "code, not AI: the same saved numbers always give the same On paper score. " + sees + " so check "
          "anything important against the listing."),
         ("The seller's numbers might be padded. What good is a score on them?",
          f"That's why Equanta tests them. It shows what happens if earnings come in {f.cuts} lower, flags earnings that look too "

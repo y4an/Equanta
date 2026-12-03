@@ -1039,7 +1039,7 @@ class _Site:
     def _marketing(self, req: _Req, state: str = "", error: str = "", status: int = 200, where: str = "") -> _Out:
         # only fixed words reach the page; nothing the visitor typed does
         extra = {"where": where} if where == "close" else {}  # "hero" is the page's own default
-        page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error,
+        page = self.views.marketing.render(csrf=req.csrf, nonce=req.nonce, state=state, error=error, cfg=self.cfg,
                                            **self._analytics(), **self._screening(), **extra)
         return self.html(seo.decorate(page, self.cfg.site.base_url, "/"), status)
 

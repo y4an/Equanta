@@ -487,7 +487,7 @@ def test_the_hero_leads_are_short_for_phones():
 def test_hero_b_twenty_percent_comes_from_the_settings():
     # the "20% lower" in hero B's lead and in the lender picture is the configured cut nearest the page's choice
     fig = marketing.figures(DEFAULT)
-    assert fig.cut == "20%" and marketing.WHAT_IF_CUT in DEFAULT.stress.haircuts
+    assert fig.cut == "20%" and DEFAULT.stress.what_if_cut in DEFAULT.stress.haircuts
 
 
 def test_the_hero_drops_the_lines_v3_cut():
@@ -579,7 +579,7 @@ def test_the_page_follows_the_settings_it_is_given():
                     verdict=replace(DEFAULT.verdict, move_at=80, call_at=65, watch_at=50))
     t = text(page(cfg=other))
     assert "30% down" in t and "Below 1.35 times" in t and "a cushion under 20%" in t
-    assert "80 or more, no missing or doubtful numbers" in t and "65 or more. Promising" in t and "50 or more. Mixed" in t
+    assert "80 or more, no missing or doubtful numbers" in t and "65 or more, no missing or doubtful numbers. Promising" in t and "50 or more. Mixed" in t
     assert "10, 25 or 40% lower" in t and "If earnings are 25% lower" in t  # nearest the page's 20%
     assert "20% down" not in t
 
@@ -596,7 +596,7 @@ def test_the_memo_section_is_v3(home):
     assert "Every listing also gets one plain label" not in t and "Earnings that look too high get flagged." not in t
     assert "(business only; lenders also look at you)" not in t
     for line in ("Strong on paper. 75 or more, no missing or doubtful numbers, and the listing's stated earnings cover the loan at least 1.25 times.",
-                 "Worth a call. 60 or more. Promising, with a few things to check first.",
+                 "Worth a call. 60 or more, no missing or doubtful numbers. Promising, with a few things to check first.",
                  "Keep watching. 45 or more. Mixed. Wait for more facts or a lower price.",
                  "Likely a pass. Weak numbers or serious red flags."):
         assert line in t, line
@@ -646,7 +646,7 @@ def test_the_score_section_shows_the_proof_and_the_formulas(home):
     assert ("adds what matters if you won't run it yourself: how hands-off it is, how risky, whether sales will last, "
             "whether the claims hold up. These ratings come from Claude when you ask, each citing a source. They are "
             "judgement, not maths. Until you ask, each counts as a cautious 40.") in t
-    assert "Where we have a sourced industry benchmark, we score against that instead." in t
+    assert "Scored against the sourced Plumbing median; without a benchmark the 2–6x default range applies." in t
     assert "before taxes and other costs (made-up example)" in t
 
 
@@ -744,7 +744,7 @@ def test_the_questions_section(home):
         "No. Equanta doesn't search for listings. Save listings from the sites you already browse, and it scores and ranks the ones you save.",
         "That proves the number was copied right, not that the seller's number is true. A figure found outside the "
         "listing is shown as a labelled outside source. The maths is fixed code, not AI: "
-        "the same saved numbers always give the same On paper score. Equanta can't see the page itself, so check anything "
+        "the same saved numbers always give the same On paper score. Equanta reads the tab you're on when you click, so check anything "
         "important against the listing.",
         "It shows what happens if earnings come in 10, 20 or 30% lower, flags earnings that look too high, and lists what to verify. "
         "It can't see the real books. Your accountant can, and the memo tells you what to ask for.",
@@ -755,6 +755,9 @@ def test_the_questions_section(home):
     off = text(section(page(screening=False), "faq"))
     assert f"your ranked shortlist also lives on {urlparse(DEFAULT.site.base_url).hostname}." in off
     assert "A Mac and your own Claude account. You add listings by asking Claude" in off
+    # the "can't see the page" line is true only without the extension (step 1's own words otherwise)
+    assert "Equanta can't see the page itself, so check anything important against the listing." in off
+    assert "can't see the page" not in t
     assert "<script" not in sec and "<details open" not in sec
 
 
@@ -925,7 +928,7 @@ def test_score_tables_are_built_from_the_computed_sample(results, home):
     t = text(math)
     price = r.parts[0]
     assert f"{price.raw} ({price.note})" in t and "industry median 2.24x" in t  # plumbing's is a BizBuySell median
-    assert "Where we have a sourced industry benchmark, we score against that instead." in t
+    assert "Scored against the sourced Plumbing median; without a benchmark the 2–6x default range applies." in t
     assert f'aria-label="Why this score, On paper: {whole(r.total)} from five parts"' in math
     assert f'aria-label="Why this score, Full picture: {whole(r.full_total)} from On paper and five buyer factors"' in math
     assert f"<th scope=\"row\">On paper</th><td></td><td></td><td>{whole(r.total)}</td></tr></tfoot>" in math
@@ -938,3 +941,27 @@ def test_the_hero_chips_use_the_verdict_class(home):
     from equanta.web.views.common import verdict_key
     for label in ("Keep watching", "Likely a pass"):
         assert f'ui-chip ui-chip--{verdict_key(label)}">{label}<' in home
+
+
+def test_the_price_sentence_follows_the_samples_industry_benchmark():
+    from dataclasses import replace
+    # plumbing has a benchmark: the sentence names it and its basis (median or average)
+    t = text(section(page(), "math"))
+    assert "Scored against the sourced Plumbing median; without a benchmark" in t
+    assert "Where we have a sourced industry benchmark" not in t
+    plumbing = DEFAULT.industries["plumbing"]
+    avg = replace(DEFAULT, industries={**DEFAULT.industries, "plumbing": replace(plumbing, multiple_basis="average")})
+    assert "Scored against the sourced Plumbing average;" in text(section(page(cfg=avg), "math"))
+    # no benchmark for the sample's industry: only the default range is claimed
+    bare = {k: v for k, v in DEFAULT.industries.items() if k != "plumbing"}
+    t = text(section(page(cfg=replace(DEFAULT, industries=bare)), "math"))
+    assert "No sourced benchmark for Plumbing, so the 2–6x default range applies." in t
+    assert "Scored against the sourced" not in t
+
+
+def test_what_if_cut_is_read_from_the_settings():
+    from dataclasses import replace
+    assert not hasattr(marketing, "WHAT_IF_CUT")
+    other = replace(DEFAULT, stress=replace(DEFAULT.stress, haircuts=(0.10, 0.25, 0.40), what_if_cut=0.40))
+    assert marketing.figures(other).cut == "40%"
+    assert "If earnings are 40% lower" in text(page(cfg=other))

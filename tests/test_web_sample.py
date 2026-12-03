@@ -398,3 +398,15 @@ def test_full_picture_rows_add_up_to_the_shown_total(built, doc):
     cells = re.findall(r'<td class="sx-n" data-label="Points">([\d.]+)</td>', doc.split("<caption class=\"sx-cap\">Full picture: On paper plus")[1])
     assert cells == shown + [f"{built.full_total:.2f}"]  # the six rows, then the total
     assert "the Full picture points show two decimals so the rows add up" in doc
+
+
+def test_the_front_page_honours_a_custom_config():
+    # "/" is built from the site's own settings, like /sample (not the shipped defaults)
+    other = replace(DEFAULT, verdict=replace(DEFAULT.verdict, move_at=80, call_at=65, watch_at=50),
+                    stress=replace(DEFAULT.stress, haircuts=(0.10, 0.25, 0.40), what_if_cut=0.40))
+    body = Env(views=_RealViews(), cfg=other).browser().get("/").body
+    t = text(body)
+    assert "80 or more, no missing or doubtful numbers" in t and "65 or more, no missing or doubtful numbers. Promising" in t
+    assert "10, 25 or 40% lower" in t
+    base = text(Env(views=_RealViews()).browser().get("/").body)
+    assert "75 or more, no missing or doubtful numbers" in base and "10, 20 or 30% lower" in base

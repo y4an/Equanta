@@ -31,7 +31,7 @@ SEEN: list[dict] = []
 KEY = "0" * 64  # an unsubscribe key for rows added by hand
 
 
-def _marketing(*, csrf, nonce, state="", error=""):
+def _marketing(*, csrf, nonce, state="", error="", cfg=None):
     SEEN.append({"csrf": csrf, "nonce": nonce, "state": state, "error": error})
     return (f'<!doctype html><html><body><script nonce="{nonce}">1</script><main id="top"><h1>marketing</h1>'
             f'<p>state={state}</p><p class="error">{error}</p>'

@@ -249,7 +249,7 @@ def test_the_nav_calls_the_dashboard_the_dashboard():
 
 
 def test_about_has_the_front_page_as_its_canonical_link_and_is_not_in_the_sitemap():
-    def marketing(*, csrf, nonce, state="", error=""):
+    def marketing(*, csrf, nonce, state="", error="", cfg=None):
         return ('<!doctype html><html><head><title>Equanta</title></head><body>'
                 f'<script nonce="{nonce}">1</script><h1>marketing</h1></body></html>')
     env = Env(views=fake_views(marketing=marketing))  # the fake page has a head, so the canonical link can be added

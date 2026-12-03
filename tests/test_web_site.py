@@ -83,7 +83,7 @@ def _signin(*, error="", google=True, email="", csrf, nonce):
     return _page("signin", nonce, csrf, "", f"<p>google={google}</p><p class='error'>{error}</p><p class='typed'>{email}</p>")
 
 
-def _marketing(*, csrf, nonce, state="", error=""):
+def _marketing(*, csrf, nonce, state="", error="", cfg=None):
     return _page("marketing", nonce, csrf, "", f"<p>state={state}</p><p class='error'>{error}</p>")
 
 
@@ -1746,7 +1746,7 @@ def test_nothing_is_printed(env, me, capsys):
 def test_the_pages_get_the_screening_off_flag_only_when_the_site_has_no_reader():
     seen = {}
 
-    def marketing(*, csrf, nonce, state="", error="", screening=True):
+    def marketing(*, csrf, nonce, state="", error="", screening=True, cfg=None):
         seen["marketing"] = screening
         return _marketing(csrf=csrf, nonce=nonce)
 

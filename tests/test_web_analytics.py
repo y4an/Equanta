@@ -215,7 +215,7 @@ def test_the_site_passes_nothing_when_analytics_is_off():
     # the page functions are not given an analytics argument at all, so a custom page function is unaffected
     seen = []
 
-    def marketing_view(*, csrf, nonce, state="", error=""):
+    def marketing_view(*, csrf, nonce, state="", error="", cfg=None):
         seen.append("home")
         return "<html></html>"
 
