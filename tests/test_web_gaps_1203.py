@@ -104,3 +104,44 @@ def test_pw_toggle_is_hidden_without_script_and_44px_tall():
     css = (STATIC / "style.css").read_text()
     assert re.search(r"\.no-js \.pw__toggle\s*\{[^}]*display:\s*none", css)
     assert re.search(r"\.pw__toggle\s*\{[^}]*min-height:\s*44px", css)
+
+
+# ---------- #18: the current page on the nav words
+
+def _pricing(signed_in):
+    from equanta.web.views import pricing
+    from equanta.web.views.common import Chrome, reset_chrome, use_chrome
+    token = use_chrome(Chrome(account="o@x.test", csrf="c" * 8)) if signed_in else None
+    try:
+        return pricing.render(csrf="c" * 8, nonce="n" * 8)
+    finally:
+        if token:
+            reset_chrome(token)
+
+
+def _marked(html):
+    """(href, words) of every link in the bar that says it is the current page."""
+    head = re.search(r"<header\b.*?</header>", html, re.S).group(0)
+    return [(m.group(1), m.group(2)) for m in re.finditer(r'<a [^>]*href="([^"]*)"[^>]*aria-current="page"[^>]*>([^<]*)</a>', head)]
+
+
+@pytest.mark.parametrize("signed_in", [False, True])
+def test_public_nav_marks_pricing_on_the_pricing_page_only(signed_in):
+    assert _marked(_pricing(signed_in)) == [("/pricing", "Pricing")]
+
+
+def test_public_nav_marks_nothing_on_the_front_page():
+    from equanta.web.views import marketing
+    out = marketing.render(csrf="c" * 8, nonce="n" * 8, cfg=DEFAULT)
+    assert _marked(out) == []
+
+
+def test_app_nav_marks_the_current_page_and_both_stylesheets_style_it():
+    from equanta.web.views import layout
+    out = layout.page("T", "portfolio", "", nonce="n" * 8, csrf="c" * 8, account="x")
+    assert _marked(out) == [("/portfolio", "Portfolio")]
+    app_css = (STATIC / "style.css").read_text()
+    public_css = (STATIC / "mk-site.css").read_text()
+    assert '.nav__links a[aria-current="page"]' in app_css
+    assert re.search(r'\.nav__link\[aria-current="page"\]\s*\{[^}]*color:\s*#fff', public_css)
+    assert '.nav__link[aria-current="page"]::after' in public_css
