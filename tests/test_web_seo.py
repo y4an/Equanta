@@ -175,7 +175,7 @@ def test_signed_in_and_signin_pages_have_no_canonical_and_stay_noindex(site):
     r = site.browser().get("/signin")
     assert 'rel="canonical"' not in r.body and "noindex" in r.body
     me = site.signed_in()
-    r = me.get("/")
+    r = me.get("/dashboard")
     assert r.status == 200 and 'rel="canonical"' not in r.body and "noindex" in r.body
 
 
@@ -258,7 +258,7 @@ def test_the_theme_colour_comes_from_the_settings_on_every_page():
     env = Env(views=_RealViews(), cfg=cfg)
     me = env.signed_in()
     pages = [env.browser().get("/"), env.browser().get("/privacy"), env.browser().get("/signin"),
-             env.browser().get("/nowhere"), me.get("/"), me.get("/portfolio"), me.get("/settings")]
+             env.browser().get("/nowhere"), me.get("/dashboard"), me.get("/portfolio"), me.get("/settings")]
     for r in pages:
         assert r.status in (200, 404), r.status
         assert meta(r.body, "theme-color", "name") == "#112233"

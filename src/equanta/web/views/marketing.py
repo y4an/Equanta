@@ -28,7 +28,7 @@ from ...scoring import industry_for, industry_name
 from ...stress import stress_sentence
 from ...verdict import verdict
 from .common import chrome, e, mailto, verdict_key, with_code
-from .layout import COPYRIGHT, MARK, NOT_AFFILIATED, STATEMENT, account_menu, footer_links, sheet_sign_out, sheet_usage
+from .layout import COPYRIGHT, DASHBOARD_PATH, MARK, NOT_AFFILIATED, STATEMENT, account_menu, footer_links, sheet_sign_out, sheet_usage
 from .seo import ICON_LINKS
 
 REPO_CONFIG = Path(__file__).resolve().parents[4] / "config.toml"  # the page's figures come from the shipped settings
@@ -132,11 +132,11 @@ def _nav(*, page: str) -> str:
 
 def _nav_signed_in(who) -> str:
     links = "".join(f'<a class="nav__link" href="{href}">{label}</a>'
-                    for href, label in (("/", DASHBOARD), ("/portfolio", "Portfolio"), ("/settings", "Settings")))
+                    for href, label in ((DASHBOARD_PATH, DASHBOARD), ("/portfolio", "Portfolio"), ("/settings", "Settings")))
     return f"""<header class="nav nav--centre">
   <div class="wrap nav__bar">
     <a class="skip-link" href="#top">Skip to content</a>
-    <a class="nav__logo" href="/" aria-label="Equanta, home">{MARK}<span>Equanta</span></a>
+    <a class="nav__logo" href="{DASHBOARD_PATH}" aria-label="Equanta, home">{MARK}<span>Equanta</span></a>
     <nav class="nav__links" id="menu" aria-label="Main">
       {links}
       {sheet_usage(who.owner)}

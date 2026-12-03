@@ -53,10 +53,10 @@ def test_sign_in_and_see_pages(folder):
     cookies = dict(jar)
     status, headers, _, jar = call(p.app, "POST", "/signin", cookies=cookies,
                                    form={"csrf": csrf, "email": p.email, "password": p.password})
-    assert (status, headers["Location"]) == (303, "/")
+    assert (status, headers["Location"]) == (303, "/dashboard")
     cookies.update(jar)
     assert "Secure" not in headers["Set-Cookie"] and "eq_at" in cookies  # plain http, so no __Host- or Secure
-    for path in ("/", "/portfolio"):
+    for path in ("/dashboard", "/portfolio"):
         status, _, body, _ = call(p.app, "GET", path, cookies=cookies)
         assert status == 200 and "Local preview" in body and "Preview Co" in body, path
     status, headers, body, _ = call(p.app, "GET", "/export", cookies=cookies)

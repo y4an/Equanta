@@ -64,7 +64,7 @@ def send(browser, fields, *, csrf="auto", **kw):
     """POST /early-access like a form: url-encoded, csrf read from the public page."""
     form = dict(fields)
     if csrf == "auto":
-        csrf = browser.get("/").csrf()
+        csrf = browser.get("/about").csrf()  # the front page, for a signed-in visitor too (/ would redirect)
     if csrf is not None:
         form["csrf"] = csrf
     return browser.request("POST", "/early-access", raw=urllib.parse.urlencode(form).encode(), **kw)
@@ -85,22 +85,25 @@ def test_signed_out_home_is_the_public_page():
 def test_the_public_page_is_never_cached_and_varies_by_cookie():
     env, _ = make()
     r = env.browser().get("/")
-    assert r.header("Cache-Control") == "no-store"
+    assert r.header("Cache-Control") == "private, no-store"
     assert r.header("Vary") == "Cookie"
 
 
-def test_signed_in_home_is_home_and_also_varies():
+def test_signed_in_home_is_the_dashboard_and_the_redirect_varies():
     env, _ = make()
     b = env.signed_in()
     r = b.get("/")
+    assert (r.status, r.location) == (303, "/dashboard")
+    assert r.header("Cache-Control") == "private, no-store" and r.header("Vary") == "Cookie"
+    r = b.get("/dashboard")
     assert r.status == 200 and "<h1>home</h1>" in r.body and "marketing" not in r.body
-    assert r.header("Cache-Control") == "no-store" and r.header("Vary") == "Cookie"
+    assert r.header("Cache-Control") == "no-store"
 
 
 def test_after_signing_out_home_is_public_again():
     env, _ = make()
     b = env.signed_in()
-    assert "<h1>home</h1>" in b.get("/").body
+    assert "<h1>home</h1>" in b.get("/dashboard").body
     assert b.post("/signout").status == 303
     r = b.get("/")
     assert "<h1>marketing</h1>" in r.body and "home" not in r.body.split("<h1>")[1]
@@ -725,7 +728,7 @@ def test_the_csv_takes_get_only():
 def test_a_signed_in_post_with_no_origin_is_still_refused():
     env, store = make()
     b = env.signed_in()
-    csrf = b.get("/").csrf()
+    csrf = b.get("/dashboard").csrf()
     r = b.request("POST", "/early-access", raw=urllib.parse.urlencode({"email": WHO, "csrf": csrf}).encode(),
                   headers={"Origin": None})
     assert r.status == 403 and store.all() == []

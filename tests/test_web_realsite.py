@@ -73,8 +73,8 @@ def every_page(e):
     out += [("home-out", b.get("/")), ("privacy-out", b.get("/privacy")), ("signin", b.get("/signin")),
             ("404-out", b.get("/nope")), ("405-out", b.request("PUT", "/privacy"))]
     b.login()
-    out += [(p + "-in", b.get(p)) for p in ("/", "/portfolio", "/listing/1", "/settings", "/settings/usage",
-                                           "/privacy", "/nope", "/listing/404")]
+    out += [(p + "-in", b.get(p)) for p in ("/dashboard", "/portfolio", "/listing/1", "/settings", "/settings/usage",
+                                           "/privacy", "/about", "/nope", "/listing/404")]
     return out
 
 
@@ -84,7 +84,7 @@ def every_page(e):
 def test_footer_has_privacy_contact_and_the_statement(who):
     e = real_env()
     b = e.browser() if who == "out" else e.signed_in()
-    paths = ["/privacy", "/nope"] + (["/"] if who == "out" else ["/", "/portfolio", "/settings", "/listing/1"])
+    paths = ["/privacy", "/nope"] + (["/"] if who == "out" else ["/dashboard", "/portfolio", "/settings", "/listing/1"])
     for p in paths:
         foot = footer_of(b.get(p).body)
         assert "/privacy" in hrefs(foot), p
@@ -121,9 +121,10 @@ def test_footer_signed_out_offers_sign_in_not_settings():
 
 def test_footer_signed_in_offers_settings_not_sign_in():
     b = real_env().signed_in()
-    for p in ("/", "/portfolio", "/privacy", "/nope"):
+    for p in ("/dashboard", "/portfolio", "/privacy", "/nope"):
         foot = footer_of(b.get(p).body)
         assert "/settings" in hrefs(foot) and "/signin" not in hrefs(foot), p
+        assert "/dashboard" in hrefs(foot) and "/about" in hrefs(foot), p  # home is the dashboard; About stays one click away
 
 
 def test_footer_has_no_terms_link_yet():
@@ -160,7 +161,7 @@ def test_signed_in_nav_has_a_menu_with_settings_usage_and_sign_out():
 
 
 def test_the_menu_button_is_a_link_to_settings_without_script():
-    nav = header_of(real_env().signed_in().get("/").body)
+    nav = header_of(real_env().signed_in().get("/dashboard").body)
     me = [a for t, a in Links(nav).tags if t == "a" and "me" in (a.get("class") or "").split()]
     assert me and me[0]["href"] == "/settings" and "data-usermenu" in me[0]
     assert me[0]["aria-label"].startswith("Account")
@@ -175,7 +176,7 @@ def test_usage_in_the_menu_is_for_owners_only():
 def test_menu_sign_out_post_works_with_the_page_csrf():
     b = real_env().signed_in()
     r = b.post("/signout", csrf=b.get("/portfolio").csrf())
-    assert (r.status, r.location) == (303, "/signin")
+    assert (r.status, r.location) == (303, "/")  # sign-out lands on the front page
     assert "eq_at" not in b.jar
     assert b.get("/portfolio").location.startswith("/signin")
 
@@ -245,17 +246,17 @@ def test_404_signed_in_has_the_app_nav():
     assert r.status == 404
     head = header_of(r.body)
     assert "/portfolio" in hrefs(head) and 'id="usermenu"' in head
-    assert "/" in hrefs(main_of(r.body))
+    assert "/dashboard" in hrefs(main_of(r.body)) and "/" not in hrefs(main_of(r.body))
 
 
 def test_500_has_nav_footer_home_and_contact_and_no_internals():
     def boom(*a, **k):
         raise RuntimeError("secret internal detail")
-    r = Env(views=fake_views(home=boom)).signed_in().get("/")
+    r = Env(views=fake_views(home=boom)).signed_in().get("/dashboard")
     assert r.status == 500 and "secret" not in r.body
     assert "<header" in r.body and "<footer" in r.body
     main = main_of(r.body)
-    assert "/" in hrefs(main) and "mailto:" in main
+    assert "/dashboard" in hrefs(main) and "mailto:" in main
     r2 = Env(views=fake_views(marketing=boom)).browser().get("/")  # signed out
     assert r2.status == 500 and "<header" in r2.body and "<footer" in r2.body and "secret" not in r2.body
 
@@ -366,7 +367,7 @@ def test_a_dead_session_goes_to_signin_with_the_ended_message_and_the_page_is_re
     r = login(b)
     assert (r.status, r.location) == (303, "/listing/2")
     assert b.get("/listing/2").status == 200
-    assert b.get("/signin").location == "/"  # the wish is used up
+    assert b.get("/signin").location == "/dashboard"  # the wish is used up
 
 
 def test_the_message_is_not_shown_to_someone_who_was_never_signed_in():
@@ -400,7 +401,7 @@ def test_only_a_get_is_remembered():
     page = b.get("/signin")
     r = b.post("/listing/1/remove", csrf=page.csrf())
     assert r.location == "/signin"
-    assert login(b).location == "/"
+    assert login(b).location == "/dashboard"
 
 
 def test_the_wish_is_used_when_signing_in_with_google_too():
@@ -431,7 +432,7 @@ def test_a_planted_wish_never_leaves_the_site_or_lands_on_a_wrong_page(target):
     b = real_env().browser()
     b.jar["eq_next"] = base64.urlsafe_b64encode(target.encode()).decode().rstrip("=")
     r = login(b)
-    assert (r.status, r.location) == (303, "/")
+    assert (r.status, r.location) == (303, "/dashboard")
 
 
 @pytest.mark.parametrize("junk", ["!!!", "a" * 4000, "%2F%2Fevil", "Ly8=",
@@ -439,7 +440,7 @@ def test_a_planted_wish_never_leaves_the_site_or_lands_on_a_wrong_page(target):
 def test_a_junk_wish_cookie_is_ignored(junk):
     b = real_env().browser()
     b.jar["eq_next"] = junk
-    assert login(b).location == "/"
+    assert login(b).location == "/dashboard"
 
 
 def test_the_wish_cookie_is_http_only_short_and_cleared_after_use():
@@ -456,7 +457,7 @@ def test_a_long_path_is_not_remembered():
     b = real_env().browser()
     r = b.get("/portfolio", query="x=" + "a" * (DEFAULT.site.next_path_max_chars + 5))
     assert not [c for c in r.set_cookies if c.startswith("eq_next=")]
-    assert login(b).location == "/"
+    assert login(b).location == "/dashboard"
 
 
 def test_the_secure_cookie_name_has_the_host_prefix():
@@ -471,7 +472,7 @@ def test_every_page_has_a_link_home_and_a_footer():
     pages = every_page(real_env())
     assert len(pages) >= 13
     for name, r in pages:
-        assert "/" in hrefs(r.body), name
+        assert ("/dashboard" if name.endswith("-in") else "/") in hrefs(r.body), name  # signed in, home is the dashboard
         if name != "signin":  # the sign-in page is a bare page by design: logo, back link and early-access link
             assert "<footer" in r.body, name
 

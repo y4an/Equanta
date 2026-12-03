@@ -193,7 +193,7 @@ def test_signout_still_clears_cookies_when_the_service_is_down():
     b = sign_in(env, "1")
     auth.error = AuthError(500)
     r = b.post("/signout")
-    assert (r.status, r.location) == (303, "/signin")
+    assert (r.status, r.location) == (303, "/")
     assert not any(k in b.jar for k in ("eq_at", "eq_rt", "eq_ses"))
 
 

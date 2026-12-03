@@ -136,13 +136,13 @@ def test_layout_no_tag_no_pill():
 def test_nav_current_marker(current, label):
     out = layout.page("T", current, "", nonce=NONCE, csrf=CSRF, account="x")
     marked = re.findall(r'<a href="([^"]*)" aria-current="page">([^<]*)</a>', out)
-    assert marked == [({"Dashboard": "/", "Portfolio": "/portfolio", "Settings": "/settings"}[label], label)]
+    assert marked == [({"Dashboard": "/dashboard", "Portfolio": "/portfolio", "Settings": "/settings"}[label], label)]
 
 
 def test_nav_no_marker_on_other_pages():
     out = layout.page("T", "", "", nonce=NONCE, csrf=CSRF, account="x")
     assert 'aria-current' not in out
-    assert 'href="/"' in out and 'href="/portfolio"' in out and 'href="/settings"' in out
+    assert 'href="/dashboard"' in out and 'href="/portfolio"' in out and 'href="/settings"' in out
 
 
 def test_account_initial_is_escaped_and_uppercase():
@@ -616,7 +616,7 @@ def test_portfolio_empty_still_lists_removed():
 def test_portfolio_nav_marker(results):
     out = portfolio_view.render(results, [], DEFAULT, TODAY, **KW)
     assert '<a href="/portfolio" aria-current="page">Portfolio</a>' in out
-    assert '<a href="/" aria-current="page">Dashboard</a>' in home.render(results, DEFAULT, TODAY, **KW)
+    assert '<a href="/dashboard" aria-current="page">Dashboard</a>' in home.render(results, DEFAULT, TODAY, **KW)
 
 
 # --- Sign-in -----------------------------------------------------------------

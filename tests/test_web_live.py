@@ -65,7 +65,7 @@ def test_a_good_environment_builds_an_app_that_shows_the_public_page():
     app = build_live_app(GOOD, DEFAULT, "")
     status, headers, body = call(app)
     assert status.startswith("200") and "Equanta" in body
-    assert headers["Cache-Control"] == "no-store"
+    assert headers["Cache-Control"] == "private, no-store"  # the front page depends on the cookie
 
 
 def test_the_app_is_live_so_its_cookies_are_secure():

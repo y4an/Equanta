@@ -336,14 +336,14 @@ def test_signin_page_renders_with_csrf_cookie(env):
 def test_signin_sets_http_only_cookies(env):
     b = env.browser()
     r = b.login()
-    assert (r.status, r.location) == (303, "/")
+    assert (r.status, r.location) == (303, "/dashboard")
     cookies = {c.split("=")[0]: c for c in r.set_cookies}
     for name in ("eq_at", "eq_rt"):
         c = cookies[name]
         assert "HttpOnly" in c and "SameSite=Lax" in c and "Path=/" in c
         assert f"Max-Age={DEFAULT.site.cookie_max_age_seconds}" in c
         assert "Secure" not in c
-    assert b.get("/").status == 200
+    assert b.get("/dashboard").status == 200
 
 
 def test_secure_cookies_when_asked():
@@ -353,7 +353,7 @@ def test_secure_cookies_when_asked():
     assert r.status == 303
     for c in r.set_cookies:
         assert c.startswith("__Host-eq_") and "; Secure" in c and "HttpOnly" in c and "Path=/" in c and "Domain" not in c
-    assert b.get("/").status == 200
+    assert b.get("/dashboard").status == 200
 
 
 def test_signin_rotates_the_csrf_pair(env):
@@ -383,7 +383,7 @@ def test_wrong_email_is_the_same_error(env):
 
 
 def test_signed_in_visit_to_signin_goes_home(me):
-    assert (me.get("/signin").status, me.get("/signin").location) == (303, "/")
+    assert (me.get("/signin").status, me.get("/signin").location) == (303, "/dashboard")
 
 
 def test_refresh_when_access_expired(env, me):
@@ -413,7 +413,7 @@ def test_garbage_cookies_are_ignored(env):
 def test_signout_clears_cookies_and_revokes(env, me):
     at, rt = me.jar["eq_at"], me.jar["eq_rt"]
     r = me.post("/signout")
-    assert (r.status, r.location) == (303, "/signin")
+    assert (r.status, r.location) == (303, "/")
     assert "eq_at" not in me.jar and "eq_rt" not in me.jar
     assert sum("Max-Age=0" in c for c in r.set_cookies) >= 2
     assert env.auth.user(at) is None and env.auth.refresh(rt) is None
@@ -433,7 +433,7 @@ def test_signout_with_expired_access_still_revokes(env, me):
 def test_signout_needs_csrf(env, me):
     r = me.post("/signout", csrf=None)
     assert r.status == 403
-    assert me.get("/").status == 200
+    assert me.get("/dashboard").status == 200
 
 
 # --- CSRF and origin ---
@@ -628,7 +628,7 @@ def test_remove_unknown_listing_is_404_and_restore_unknown_shows_notice(env, me)
 def test_home_and_portfolio_pages_get_the_tag(env):
     e = Env(tag="Local preview")
     b = e.signed_in()
-    assert "tag=Local preview" in b.get("/").body
+    assert "tag=Local preview" in b.get("/dashboard").body
     assert "ranked=" in b.get("/portfolio").body
 
 
@@ -866,7 +866,7 @@ def test_static_takes_get_only(env):
 # --- headers ---
 
 def all_paths():
-    return ["/signin", "/", "/portfolio", "/listing/1", "/listing/404", "/settings", "/export", "/nope"]
+    return ["/signin", "/", "/dashboard", "/portfolio", "/listing/1", "/listing/404", "/settings", "/export", "/nope"]
 
 
 def test_every_response_has_the_security_headers(env, me):
@@ -883,13 +883,13 @@ def test_every_response_has_the_security_headers(env, me):
         assert r.header("X-Frame-Options") == "DENY"
         assert r.header("X-Content-Type-Options") == "nosniff"
         assert r.header("Referrer-Policy") == "same-origin"
-        assert r.header("Cache-Control") in ("no-store", f"public, max-age={DEFAULT.site.static_cache_seconds}")
-    assert all(r.header("Cache-Control") == "no-store" for r in reqs if r.status == 200 and r.header("Content-Type").startswith("text/html"))
+        assert r.header("Cache-Control") in ("no-store", "private, no-store", f"public, max-age={DEFAULT.site.static_cache_seconds}")
+    assert all(r.header("Cache-Control") in ("no-store", "private, no-store") for r in reqs if r.status == 200 and r.header("Content-Type").startswith("text/html"))
 
 
 def test_nonce_is_fresh_and_matches_the_scripts(env, me):
     seen = set()
-    for p in ("/signin", "/", "/portfolio", "/listing/1", "/settings"):
+    for p in ("/signin", "/dashboard", "/portfolio", "/listing/1", "/settings"):
         r = me.get(p) if p != "/signin" else env.browser().get(p)
         assert r.status == 200, p
         scripts = re.findall(r"<script\b[^>]*>", r.body)
@@ -927,7 +927,7 @@ def test_real_pages_work_through_the_site():
     sign = b.get("/signin")
     assert sign.status == 200 and DISCLAIMER in sign.body
     b.login()
-    for path in ("/", "/portfolio"):
+    for path in ("/dashboard", "/portfolio"):
         r = b.get(path)
         assert r.status == 200 and "Traceback" not in r.body, path
         assert DISCLAIMER in r.body and EMAIL[0].upper() in r.body
@@ -1049,7 +1049,7 @@ def test_csrf_secret_is_not_in_pages(env):
 def test_allowed_users_by_email_and_by_id():
     for allow in ({"Alice@Mail.test"}, {"alice"}):
         e = Env(allowed_users=allow)
-        assert e.signed_in().get("/").status == 200
+        assert e.signed_in().get("/dashboard").status == 200
 
 
 def test_anyone_else_is_refused_at_signin():
@@ -1552,10 +1552,10 @@ def test_google_round_trip_signs_in(goog):
     code_path = r.location.removeprefix("http://localhost")
     path, _, query = code_path.partition("?")
     done = b.get(path, query=query)
-    assert (done.status, done.location) == (303, "/")
+    assert (done.status, done.location) == (303, "/dashboard")
     assert "eq_pkce" not in b.jar and "eq_at" in b.jar
     assert any("HttpOnly" in c for c in done.set_cookies if c.startswith("eq_at"))
-    assert b.get("/").status == 200
+    assert b.get("/dashboard").status == 200
     # the code works once
     b2 = goog.browser()
     b2.jar["eq_pkce"] = "x" * 43
@@ -1630,7 +1630,7 @@ def test_a_view_that_crashes_gives_a_generic_500(env):
         raise RuntimeError("secret internal detail /Users/x/.ssh token=abc")
     e = Env(views=fake_views(home=boom))
     b = e.signed_in()
-    r = b.get("/")
+    r = b.get("/dashboard")
     assert r.status == 500 and "secret" not in r.body and "RuntimeError" not in r.body and "Traceback" not in r.body
     assert "Something went wrong" in r.body
 
@@ -1647,7 +1647,7 @@ def test_store_down_is_a_502_without_details(env):
     e = Env()
     e.stores["alice"] = Down()
     b = e.signed_in()
-    for path in ("/", "/portfolio", "/listing/1", "/export"):
+    for path in ("/dashboard", "/portfolio", "/listing/1", "/export"):
         r = b.get(path)
         assert r.status == 502 and "PGRST000" not in r.body and not _leaks_503(r.body), path
     r = b.post("/listing/1/status", {"status": "nda"})
@@ -1662,7 +1662,7 @@ def test_unexpected_store_error_is_a_generic_500():
             raise ValueError("/secret/path/portfolio.json is broken")
     e = Env()
     e.stores["alice"] = Weird()
-    r = e.signed_in().get("/")
+    r = e.signed_in().get("/dashboard")
     assert r.status == 500 and "/secret/path" not in r.body
 
 
@@ -1768,7 +1768,7 @@ def test_the_pages_get_the_screening_off_flag_only_when_the_site_has_no_reader()
         env.browser().get("/")
         b = env.signed_in()
         b.get("/settings")
-        b.get("/")
+        b.get("/dashboard")
         b.get("/portfolio")
         assert seen == {"marketing": on, "settings": on, "home": on, "portfolio": on}, on
 
@@ -1781,7 +1781,7 @@ def test_the_real_pages_follow_the_flag_end_to_end():
     assert "through Anthropic" not in off.browser().get("/").body
     assert "Screening on the site: off" in off.signed_in().get("/settings").body
     assert "Screening on the site" not in on.signed_in().get("/settings").body
-    for path in ("/", "/portfolio"):  # empty portfolios show the next step
+    for path in ("/dashboard", "/portfolio"):  # empty portfolios show the next step
         for env, mac_only in ((on, False), (off, True)):
             b = env.signed_in()
             with env.store_for("alice").change() as data:
@@ -1835,7 +1835,7 @@ def test_unticked_box_gives_browser_session_cookies(env):
         c = _cookie(r, name)
         assert c and "Max-Age" not in c and "Expires" not in c and "HttpOnly" in c
     assert _clock_of(r) == (False, env.clock(), env.clock())  # not kept
-    assert b.get("/").status == 200
+    assert b.get("/dashboard").status == 200
 
 
 def _raw_signin(b, body, path="/signin"):

@@ -47,7 +47,7 @@ from .counters import MemoryCounterStore, SiteCounters, since_day, summarize
 from .failure import failure_text
 from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
-from .views.layout import BACK, MARK, STATEMENT, bare, notice_body, page as shell_page
+from .views.layout import BACK, DASHBOARD_PATH, MARK, STATEMENT, bare, notice_body, page as shell_page
 from .views import seo
 from .views.marketing import ANALYTICS_STUB, analytics_html, notice_page
 
@@ -490,6 +490,7 @@ class _Site:
         # (path, {method: handler}, needs a session)
         self.routes = [
             (re.compile(r"/"), {"GET": self.root}, False),
+            (re.compile(DASHBOARD_PATH), {"GET": self.home}, True),
             (re.compile(r"/about"), {"GET": self.about_page}, False),
             (re.compile(r"/early-access"), {"POST": self.request_access}, False),
             (re.compile(r"/privacy"), {"GET": self.privacy_page}, False),
@@ -688,15 +689,17 @@ class _Site:
         except Exception:  # sign-in down, or an account that may not enter: the page is drawn signed out
             pass
 
-    def message(self, req: _Req, status: int, title: str, text: str, link: tuple[str, str] = ("/", "Back to Equanta"),
+    def message(self, req: _Req, status: int, title: str, text: str, link: tuple[str, str] | None = None,
                 heading: str = "") -> _Out:
         """A small plain page for errors and refusals: the full bar and footer, a sentence, and the ways
         out (the page asked for, home, and the contact address)."""
         self._known_user(req, status)
         csrf = req.csrf  # the page sets the CSRF cookie, as the privacy page says
+        home = DASHBOARD_PATH if req.user else "/"  # signed in, home is the dashboard
+        link = link or (home, "Back to Equanta")
         links = [(escape(link[0], quote=True), link[1])]
-        if link[0] != "/":
-            links.append(("/", "Home"))
+        if link[0] != home:
+            links.append((home, "Home"))
         if mailto(self.cfg.site.contact_email):
             links.append((mailto(self.cfg.site.contact_email), "Contact"))
         if req.user:
@@ -709,7 +712,7 @@ class _Site:
     def not_found(self, req: _Req) -> _Out:
         if _unsub_path(req.path):  # a wrong key page sends no referrer and sets no cookie either
             return self._unsub_out(req, 404, "Not found", "There is nothing at that address.")
-        return self.message(req, 404, "Page not found", "The link may be old or mistyped.", ("/", "Back to Equanta"),
+        return self.message(req, 404, "Page not found", "The link may be old or mistyped.",
                             heading="There's nothing here.")
 
     def shown(self, req: _Req) -> dict:
@@ -923,15 +926,15 @@ class _Site:
 
     def _landing(self, req: _Req) -> str:
         """Where to go after signing in: the remembered page if it is a safe path to a sign-in page, else
-        home. The cookie is used up."""
+        the dashboard. The cookie is used up."""
         stored = req.cookie("next")
         if not stored:
-            return "/"
+            return DASHBOARD_PATH
         self.clear_cookie(req, "next")
         target = decode_cookie(stored, self._wish_limit())
         if target and self._session_page(urllib.parse.urlsplit(target).path):
             return target
-        return "/"
+        return DASHBOARD_PATH
 
     def _to_signin(self, req: _Req, method: str) -> _Out:
         # a page asked for with a sign-in that has ended says so; one asked for with none just goes on
@@ -1022,18 +1025,20 @@ class _Site:
     # --- pages ---
 
     def root(self, req: _Req) -> _Out:
-        """Home when signed in, else the public page. The reply depends on the cookies."""
+        """The public front page; a signed-in visitor is sent on to their dashboard. The reply depends on the
+        cookies, so it is never stored (a shared cache must not hand one person's redirect to another)."""
         try:
             user = self.session(req) if (req.cookie("at") or req.cookie("rt")) else None
         except (AuthError, _Busy):  # the public page must not depend on sign-in being up, or on the limit
             user = None
         if req.ended:  # a sign-in that just ended says so on the sign-in page, not on the front page
             out = self._to_signin(req, "GET")
-            out.headers.append(("Vary", "Cookie"))
-            return out
-        out = self.home(req) if user is not None else self._marketing(
-            req, state="done" if req.query().get("requested") == "1" else "")
+        elif user is not None:
+            out = self.redirect(DASHBOARD_PATH)
+        else:
+            out = self._marketing(req, state="done" if req.query().get("requested") == "1" else "")
         out.headers.append(("Vary", "Cookie"))
+        out.cache = "private, no-store"
         return out
 
     def _marketing(self, req: _Req, state: str = "", error: str = "", status: int = 200, where: str = "") -> _Out:
@@ -1623,7 +1628,7 @@ class _Site:
     def signout(self, req: _Req) -> _Out:
         self._end_on_server(req.cookie("at"), req.cookie("rt"))  # the login ends at the service, not just here
         self._clear_session(req)
-        return self.redirect("/signin")
+        return self.redirect("/")  # the front page
 
     # --- static files ---
 

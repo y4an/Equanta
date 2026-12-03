@@ -8,6 +8,7 @@ is empty the removal line is left out entirely, never printed as a placeholder.
 from urllib.parse import quote
 
 from .common import e
+from .layout import home_path
 from .marketing import document, footer
 
 TITLE = "Privacy · Equanta"
@@ -79,7 +80,7 @@ def render(*, nonce: str, contact: str, analytics: str = "", limits: str = "", c
       {removal_block}
       {statistics}<h2>Screening only</h2>
       <p>Equanta screens business listings from the numbers they state. It is not financial advice.</p>
-      <p class="doc__back"><a class="link" href="/">Back to Equanta</a></p>
+      <p class="doc__back"><a class="link" href="{home_path()}">Back to Equanta</a></p>
     </div>
   </section>
 </main>"""

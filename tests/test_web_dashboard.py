@@ -189,12 +189,12 @@ def test_listing_text_is_escaped_on_the_dashboard():
     assert "<script>alert" not in out and e(evil) in out
 
 
-# --- the site: / is the dashboard when signed in, /about is the public page ---
+# --- the site: /dashboard is the dashboard when signed in, /about is the public page ---
 
-def test_signed_in_root_is_the_dashboard_and_about_is_the_public_page():
+def test_signed_in_dashboard_is_the_dashboard_and_about_is_the_public_page():
     env, _ = make()
     b = env.signed_in()
-    assert "<h1>home</h1>" in b.get("/").body
+    assert "<h1>home</h1>" in b.get("/dashboard").body
     r = b.get("/about")
     assert r.status == 200 and "<h1>marketing</h1>" in r.body and "<h1>home</h1>" not in r.body
     assert r.header("Vary") == "Cookie" and r.header("Cache-Control") == "no-store"
@@ -245,7 +245,7 @@ def test_lead_and_todo_links_use_the_full_name_so_listings_stay_apart():
 
 def test_the_nav_calls_the_dashboard_the_dashboard():
     out = render(build(numbered(2)))
-    assert '<a href="/" aria-current="page">Dashboard</a>' in out and ">Home<" not in out
+    assert '<a href="/dashboard" aria-current="page">Dashboard</a>' in out and ">Home<" not in out
 
 
 def test_about_has_the_front_page_as_its_canonical_link_and_is_not_in_the_sitemap():

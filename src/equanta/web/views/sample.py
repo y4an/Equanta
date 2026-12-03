@@ -22,7 +22,7 @@ from ...scoring import CASH, DEBT, PRICE, factor_parts, score_listing
 from ...stress import stress_cell, stress_sentence
 from ...verdict import verdict
 from .common import e
-from .layout import STATEMENT
+from .layout import STATEMENT, home_path
 from .marketing import ACTION, FORM_NOTE, document, footer
 
 TITLE = "Sample memo · Equanta"
@@ -387,7 +387,7 @@ def render(*, nonce: str, cfg: Config, contact: str, analytics: str = "") -> str
     main = f"""<main id="top" class="doc doc--sample">
   <article class="doc__page" aria-labelledby="sample-h">
     <div class="wrap doc__wrap doc__wrap--wide">
-      <p class="doc__back"><a class="link" href="/">Back to Equanta</a></p>
+      <p class="doc__back"><a class="link" href="{home_path()}">Back to Equanta</a></p>
       {_top(s, cfg)}
       <h2>The listing's numbers</h2>
       <p>The eight facts Equanta reads from a listing. A missing or unclear one is flagged, never dropped.</p>
@@ -408,7 +408,7 @@ def render(*, nonce: str, cfg: Config, contact: str, analytics: str = "") -> str
       <p>Questions built from this listing's own results. Bring them to your first call.</p>
       {_questions(s, cfg)}
       <blockquote class="sx-disc">{e(DISCLAIMER)}</blockquote>
-      <p class="doc__actions"><a class="btn btn--primary" href="/#access-hero">{ACTION}</a><a class="btn btn--line" href="/">Back to Equanta</a></p>
+      <p class="doc__actions"><a class="btn btn--primary" href="/#access-hero">{ACTION}</a><a class="btn btn--line" href="{home_path()}">Back to Equanta</a></p>
     </div>
   </article>
 </main>"""

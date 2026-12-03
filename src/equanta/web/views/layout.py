@@ -9,7 +9,8 @@ from ...report import DISCLAIMER
 from .common import chrome, e, mailto, with_code
 from .seo import ICON_LINKS
 
-NAV = (("home", "/", "Dashboard"), ("portfolio", "/portfolio", "Portfolio"), ("settings", "/settings", "Settings"))
+DASHBOARD_PATH = "/dashboard"  # a signed-in visitor's home; "/" is the front page for everyone else
+NAV = (("home", DASHBOARD_PATH, "Dashboard"), ("portfolio", "/portfolio", "Portfolio"), ("settings", "/settings", "Settings"))
 
 # Runs before first paint: leaves no-JS mode, and turns on the entrance
 # motion unless the visitor asked for less motion.
@@ -47,6 +48,16 @@ COPYRIGHT = "© 2026 Equanta"
 
 # the way home at the top of the sign-in style pages (sign-in, connect, error pages)
 BACK = '<a class="back" href="/">Back to Equanta</a>'
+
+
+def home_path() -> str:
+    """Where "home" goes for this visitor: their dashboard when signed in, else the front page."""
+    return DASHBOARD_PATH if chrome().account else "/"
+
+
+def back_link() -> str:
+    """The way home at the top of a sign-in style page, right for who is looking."""
+    return f'<a class="back" href="{home_path()}">Back to Equanta</a>'
 
 
 def _head(title: str, *, nonce: str, csrf: str) -> str:
@@ -107,7 +118,7 @@ def _nav(current: str, account: str, tag: str, csrf: str) -> str:
     owner = chrome().owner
     return f"""<header class="nav">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="Equanta, home">{MARK}Equanta</a>
+    <a class="brand" href="{DASHBOARD_PATH}" aria-label="Equanta, home">{MARK}Equanta</a>
     <nav class="nav__links" id="menu" aria-label="Main">
       {links}
       {sheet_pill}
@@ -126,7 +137,8 @@ def _nav(current: str, account: str, tag: str, csrf: str) -> str:
 def footer_links(signed_in: bool, contact: str) -> list[tuple[str, str]]:
     """(address, words) for the footer links; Contact only when there is an address to write to."""
     # TODO: add a Terms link here once the Terms are published (they need a lawyer's review first).
-    links = [("/", "Dashboard"), ("/portfolio", "Portfolio"), ("/settings", "Settings")] if signed_in else [("/signin", "Sign in")]
+    links = ([(DASHBOARD_PATH, "Dashboard"), ("/portfolio", "Portfolio"), ("/settings", "Settings"), ("/about", "About Equanta")]
+             if signed_in else [("/signin", "Sign in")])
     if not signed_in:  # the app pages carry no sample data
         links.append(("/sample", "Sample memo"))
     links.append(("/privacy", "Privacy"))

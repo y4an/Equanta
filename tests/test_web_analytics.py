@@ -137,7 +137,7 @@ def test_every_html_page_gets_it_and_the_csp_does_not_change():
     on = Env(views=site_mod._RealViews(), cfg=ON)
     off = Env(views=site_mod._RealViews())
     b_on, b_off = on.signed_in(), off.signed_in()
-    for path in ("/", "/privacy", "/no-such-page", "/portfolio", "/listing/1", "/settings", "/settings/usage",
+    for path in ("/dashboard", "/about", "/privacy", "/no-such-page", "/portfolio", "/listing/1", "/settings", "/settings/usage",
                  "/listing/99"):
         r_on, r_off = b_on.get(path), b_off.get(path)
         assert r_on.status == r_off.status, path
