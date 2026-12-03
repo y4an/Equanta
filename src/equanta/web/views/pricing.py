@@ -28,6 +28,7 @@ SUITS = {
     "diamond": "Suits a buyer checking listings most days, or comparing deep dives on several.",
 }
 BADGE = "More reports"
+RENEWS = "Renews until you cancel."  # right under each price, so the renewal term sits beside it
 
 
 def both(cfg: Config, haircuts: str) -> tuple[str, ...]:
@@ -68,7 +69,8 @@ def _price(plan: Plan) -> str:
     return f"""<div class="price">
       <p class="price__m"><b>{dollars(plan.monthly)}</b> <span>a month, or {dollars(plan.yearly)} a year ({per_month(plan)} a month)</span></p>
       <p class="price__y"><b>{dollars(plan.yearly)}</b> <span>a year ({per_month(plan)} a month), or {dollars(plan.monthly)} a month</span></p>
-    </div>"""
+    </div>
+    <p class="plan__renew">{RENEWS}</p>"""
 
 
 def _gold(cfg: Config) -> str:

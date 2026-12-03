@@ -154,6 +154,10 @@ footer.closing > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto;
 .foot-link::after { content: ""; position: absolute; left: 0; right: 0; bottom: 10px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform var(--m-out) var(--ease); }
 [data-motion] .foot-link:hover::after, .foot-link:focus-visible::after { transform: scaleX(1); transition-duration: var(--m-in); }
 footer.closing--plain { height: auto; min-height: 0; }
+/* a phone: the small links in the footer's text get a 44px hit area (padding taken back by the margin, underline kept) */
+@media (max-width: 1023px) {
+  .closing__ask .link, .closing .access__note .link { display: inline-block; padding: 12px 0; margin: -12px 0; background-position: 0 calc(100% - 10px), 0 calc(100% - 10px); }
+}
 /* a wide desktop: one screen is a minimum, so the footer grows to fit the word and never cuts it */
 @media (min-width: 1280px) {
   footer.closing { height: auto; min-height: calc(var(--h, 1) * 100vh); min-height: calc(var(--h, 1) * 100svh); display: flex; flex-direction: column; }

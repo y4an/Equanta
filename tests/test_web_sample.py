@@ -90,7 +90,7 @@ def test_it_is_listed_in_the_sitemap_and_not_blocked(site):
 def test_the_marketing_page_links_to_it(site):
     home = site.browser().get("/").body
     assert '<a class="btn btn--line btn--big" href="/sample">Read the full sample memo</a>' in home
-    assert '<a class="btn btn--line access__btn" href="/sample">See a finished memo</a>' in home  # the hero's second action
+    assert '<a class="btn btn--line access__btn" href="/sample">See a sample memo</a>' in home  # the hero's second action
 
 
 def test_only_get_is_allowed(site):
