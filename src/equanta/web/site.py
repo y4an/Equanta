@@ -67,8 +67,6 @@ _FORM_TYPE = "application/x-www-form-urlencoded"
 _LOG = logging.getLogger(__name__)
 _HTML = "text/html; charset=utf-8"
 SECURITY_PATH = "/.well-known/security.txt"  # RFC 9116 section 3
-SECURITY_TXT_YEARS = 1  # how far ahead Expires is set: the owner's ask (2026-12-03); RFC 9116 wants under a year, or
-                        # at least a date that is kept fresh, and the date is worked out on every request
 _RETRY_STATUSES = (http.HTTPStatus.BAD_GATEWAY, http.HTTPStatus.SERVICE_UNAVAILABLE)  # replies that say "try again"
 
 _STATIC = {  # the app's own files in web/static/
@@ -1711,10 +1709,7 @@ class _Site:
     def security_txt(self, req: _Req) -> _Out:
         """RFC 9116: where to report a security problem. Expires is worked out now, so the file never goes stale."""
         today = datetime.date.fromisoformat(self.today())
-        try:
-            expires = today.replace(year=today.year + SECURITY_TXT_YEARS)
-        except ValueError:  # a leap day has no twin the next year
-            expires = today.replace(year=today.year + SECURITY_TXT_YEARS, day=today.day - 1)
+        expires = today + datetime.timedelta(days=self.cfg.site.security_txt_days)
         body = (f"Contact: mailto:{urllib.parse.quote(self.cfg.site.contact_email.strip(), safe='@.+-_')}\n"
                 f"Expires: {expires.isoformat()}T00:00:00Z\n"
                 "Preferred-Languages: en\n")

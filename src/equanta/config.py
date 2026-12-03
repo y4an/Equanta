@@ -396,6 +396,7 @@ class SiteSettings:
     preview_session_seconds: int  # how long a local preview sign-in lasts
     live_retry_seconds: int  # wait before the live site tries again after a failed build
     retry_after_seconds: int  # Retry-After on a 502 or 503 reply: how long a client waits before trying again
+    security_txt_days: int  # days ahead the security.txt Expires date is set
     secret_min_bytes: int  # shortest signing secret the live site accepts, after decoding
     google_origin: str  # where Supabase sends the browser for Google sign-in
     early_access_max_per_window: int  # early-access requests per address, and per email, in one window

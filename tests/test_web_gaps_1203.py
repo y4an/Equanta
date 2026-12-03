@@ -203,7 +203,7 @@ def test_security_txt_has_contact_expires_and_language():
     fields = dict(_fields(r.body))
     assert fields["Contact"] == f"mailto:{DEFAULT.site.contact_email}"
     assert fields["Preferred-Languages"] == "en"
-    assert fields["Expires"] == "2027-11-27T00:00:00Z"  # the test site's today is 2026-11-27: one year ahead
+    assert fields["Expires"] == "2027-05-26T00:00:00Z"  # the test site's today is 2026-11-27: 180 days ahead
     assert [k for k, _ in _fields(r.body)] == ["Contact", "Expires", "Preferred-Languages"]
 
 
@@ -211,9 +211,16 @@ def test_security_txt_expiry_is_computed_at_request_time():
     e = real_env()
     b = e.browser()
     e.app.today = lambda: "2030-06-15"
-    assert dict(_fields(b.get(SECURITY_PATH).body))["Expires"] == "2031-06-15T00:00:00Z"
-    e.app.today = lambda: "2028-02-29"  # a leap day has no twin next year
-    assert dict(_fields(b.get(SECURITY_PATH).body))["Expires"] == "2029-02-28T00:00:00Z"
+    assert dict(_fields(b.get(SECURITY_PATH).body))["Expires"] == "2030-12-12T00:00:00Z"
+    e.app.today = lambda: "2028-02-29"
+    assert dict(_fields(b.get(SECURITY_PATH).body))["Expires"] == "2028-08-27T00:00:00Z"
+
+
+def test_security_txt_days_come_from_config_and_stay_under_a_year():
+    import dataclasses
+    assert 0 < DEFAULT.site.security_txt_days < 365  # RFC 9116 section 2.5.5: less than a year ahead
+    cfg = dataclasses.replace(DEFAULT, site=dataclasses.replace(DEFAULT.site, security_txt_days=10))
+    assert dict(_fields(real_env(cfg=cfg).browser().get(SECURITY_PATH).body))["Expires"] == "2026-12-07T00:00:00Z"
 
 
 def test_security_txt_is_public_and_uses_the_configured_contact():

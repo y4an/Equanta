@@ -436,6 +436,9 @@ live_retry_seconds = 30   # after the live site fails to build (a missing settin
 retry_after_seconds = 30  # sent as Retry-After on a 502 or 503 page (sign-in or portfolio store down).
                           # RFC 9110 section 10.2.3 allows a delay in seconds. ASSUMPTION: a short outage
                           # is over within half a minute, and it matches live_retry_seconds
+security_txt_days = 180   # how far ahead /.well-known/security.txt says it expires, counted from the day it is
+                          # asked for. RFC 9116 section 2.5.5: Expires should be less than a year ahead.
+                          # ASSUMPTION: about six months, so a stale file is never served
 contact_email = "hello@equanta.example"  # shown on the privacy page as where to write.
                           # ASSUMPTION: a placeholder until the domain is bought
 postal_address = ""       # the physical postal address printed in every email's footer. The US

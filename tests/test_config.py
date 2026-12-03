@@ -229,7 +229,7 @@ SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cac
                 "early_access_page_rows", "secret_min_bytes", "live_retry_seconds", "early_access_max_per_window_total", "early_access_max_rows",
                 "early_access_local_max_chars", "ipv6_prefix_bits",
                 "unsubscribe_max_per_window", "unsubscribe_window_seconds",
-                "signin_next_seconds", "next_path_max_chars", "retry_after_seconds"]
+                "signin_next_seconds", "next_path_max_chars", "retry_after_seconds", "security_txt_days"]
 
 
 def test_site_section_required():
