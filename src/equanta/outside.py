@@ -9,6 +9,7 @@ Text comes from web pages, so it is cleaned here and escaped wherever shown.
 
 import datetime
 import re
+from decimal import Decimal, InvalidOperation
 import unicodedata
 from dataclasses import replace
 from urllib.parse import urlsplit
@@ -31,7 +32,7 @@ ALLOWED_KINDS = {
 }
 # listing fields a figure can fill
 FILLABLE = ("asking_price", "revenue", "sde", "years_in_business")
-KEYS = ("field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note", "currency", "year")
+KEYS = ("field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note", "currency", "year", "scale")
 STORED_KEYS = KEYS + ("added",)
 
 AS_OF = re.compile(r"[0-9]{4}(-[0-9]{2}-[0-9]{2})?")
@@ -96,6 +97,93 @@ def scale_phrases(text: str) -> list[tuple[int, int, frozenset]]:
         else:
             out.append([start, end, {name}])
     return [(s, e, frozenset(n)) for s, e, n in out]
+
+
+# --- a source that states its figures in thousands, millions or billions (P74) ---
+
+SCALE_HELP = ('Quote the line that states the scale, with exactly one scale phrase (e.g. "($ in millions)"), '
+              'give the value exactly as the source writes it, and set "scale" to thousands, millions or billions.')
+PLAIN_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+OWN_SCALE = re.compile(r"\s?(?:thousand|million|billion|mm|bn|k|m|b)(?![A-Za-z])", re.IGNORECASE)
+
+
+def _plain_decimal(d: Decimal) -> str:
+    text = f"{d:f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def scaled_amount(value: str, scale: str) -> Decimal | None:
+    """The full amount a raw value stands for when its source states figures in `scale`."""
+    try:
+        return Decimal(_strip_markers(value).replace(",", "")) * Decimal(10) ** SCALE_POWER[scale]
+    except (InvalidOperation, KeyError):
+        return None
+
+
+def scale_label(shown: str, scale: str) -> str:
+    """e.g. "205.82 million (source states figures in millions)"."""
+    return f"{shown} {scale[:-1]} (source states figures in {scale})"
+
+
+def _scale_of(f: dict, field: str, kind: str, value: str, quote: str, note: str) -> tuple[str, str, str]:
+    """(the scale name, the quote with its scale phrase taken out, a refusal to raise later) for a figure.
+    A figure that sets `scale` is accepted only when the quote itself holds exactly one scale phrase and it
+    is the one named, and the value is a plain number that is in the quote as written. The quote without the
+    phrase is what the currency checks read, so they run exactly as before. A figure that does not set
+    `scale` but whose quote states one gets a refusal with a hint, raised after the currency checks so a
+    figure in another currency keeps those messages first."""
+    raw = f.get("scale")
+    if raw is not None and not (isinstance(raw, str) and (raw == "" or raw in SCALE_POWER)):
+        raise PortfolioError(f"{field}: scale must be one of: {', '.join(SCALE_POWER)} (or left out).")
+    scale = raw or ""
+    stated = scale_phrases(quote)
+    if any(scale_phrases(t) for t in (value, note)):
+        message = (f"{field}: the value or note states a scale. Put the scale phrase only in the quote. {SCALE_HELP}")
+        if scale:
+            raise PortfolioError(message)
+        return "", quote, message
+    if len(stated) > 1:
+        message = (f"{field}: the quote has more than one scale phrase, so Equanta cannot tell which applies. "
+                   f"{SCALE_HELP}")
+        if scale:
+            raise PortfolioError(message)
+        return "", quote, message
+    if not scale:
+        if not stated:
+            return "", quote, ""
+        names = "/".join(sorted(stated[0][2]))
+        hint = f'Set "scale": "{next(iter(stated[0][2]))}"' if len(stated[0][2]) == 1 else "Quote a clearer line"
+        return "", quote, (f"{field}: the quote states its figures in {names} "
+                           f"(\"{quote[stated[0][0]:stated[0][1]]}\"), so the number is not the full amount. "
+                           f"{hint} and give the value exactly as the source writes it, or quote a line that "
+                           "shows the full amount.")
+    if field not in AMOUNT_FIELDS:
+        raise PortfolioError(f"{field}: scale applies only to {', '.join(AMOUNT_FIELDS)}.")
+    if kind == "derived":
+        raise PortfolioError(f"{field}: a derived figure cannot use scale. Save the reported figure with its "
+                             "scale instead.")
+    if not stated:
+        raise PortfolioError(f"{field}: scale is {scale} but the quote does not state a scale. {SCALE_HELP}")
+    start, end, names = stated[0]
+    if names != {scale}:
+        raise PortfolioError(f"{field}: the quote states its figures in {'/'.join(sorted(names))} but scale is "
+                             f"{scale}. {SCALE_HELP}")
+    plain = _strip_markers(value)
+    if not PLAIN_NUMBER.fullmatch(plain):
+        if re.search(r"[A-Za-z]", plain):
+            raise PortfolioError(f"{field}: the value \"{value[:40]}\" has a scale of its own, but the source "
+                                 f"already states figures in {scale}. Give the plain number as written, e.g. "
+                                 f"\"205.82\".")
+        raise PortfolioError(f"{field}: \"{value[:40]}\" is not a plain number. Give it as the source writes "
+                             "it, e.g. \"205.82\".")
+    seen = list(re.finditer(r"(?<![\d.,])" + re.escape(plain) + r"(?!\d|[.,]\d)", quote))
+    if not seen:
+        raise PortfolioError(f"{field}: the value {plain} is not in the quote as written. Copy the number exactly "
+                             "as the quote shows it.")
+    if any(OWN_SCALE.match(quote, m.end()) for m in seen):
+        raise PortfolioError(f"{field}: the quote shows {plain} with a scale of its own, and also states figures "
+                             f"in {scale}. Quote the line as the source writes it. {SCALE_HELP}")
+    return scale, " ".join((quote[:start] + " " + quote[end:]).split()), ""
 
 
 # the word (letters of any script) glued right after an amount; a word after a space is left to the
@@ -668,17 +756,21 @@ def _clean_one(f, cfg: Config, today: str, filed: bool = False) -> dict:
         # and it skips this guard alone: every currency check below still runs.
         raise PortfolioError(f"{field}: Companies House accounts are in pounds and may be scaled; a figure "
                              "typed from there cannot be checked. Nothing is converted.")
-    code, year, value = _currency_of(f, field, value, quote, note, as_of, cfg)
+    scale, seen, unset = _scale_of(f, field, kind, value, quote, note)  # `seen`: the quote without its phrase
+    code, year, value = _currency_of(f, field, value, seen, note, as_of, cfg)
     # the value must be in its quote, the same check listings use. A derived figure is worked out
     # from reported ones, so its result may sit in the note instead.
-    problems = check_quotes({field: value}, {field: quote})
+    problems = check_quotes({field: value}, {field: seen})
     if problems and kind == "derived" and note:
         problems = check_quotes({field: value}, {field: note})
     if problems:
         raise PortfolioError("Not saved. " + " ".join(problems))
+    if unset:
+        raise PortfolioError(unset)
     if kind == "derived":
         _check_note(field, value, quote, note)
-    if _field_issue(field, value, cfg.sanity, today):
+    full = scaled_amount(value, scale) if scale else None
+    if _field_issue(field, _plain_decimal(full) if full is not None else value, cfg.sanity, today):
         raise PortfolioError(f"{field}: \"{value[:80]}\" is not a value Equanta can read for this field. "
                              "Copy the number exactly as the source writes it.")
     out = {"field": field, "value": value, "kind": kind, "quote": quote, "source_url": url,
@@ -687,6 +779,8 @@ def _clean_one(f, cfg: Config, today: str, filed: bool = False) -> dict:
         out["note"] = note
     if code:
         out["currency"], out["year"] = code, year
+    if scale:
+        out["scale"] = scale
     return out
 
 
@@ -734,6 +828,11 @@ def _saved_currency_ok(f: dict) -> bool:
             and YEAR.fullmatch(year) is not None and f["field"] in AMOUNT_FIELDS)
 
 
+def _saved_scale_ok(f: dict) -> bool:
+    # an old figure has no scale; a scaled one names it exactly, on an amount field
+    return "scale" not in f or (f["scale"] in SCALE_POWER and f["field"] in AMOUNT_FIELDS)
+
+
 def check_outside(obj, where: str = "") -> None:
     """Check the shape of a listing's saved figures. Missing is fine. A saved file may be hand-edited."""
     bad = PortfolioError("portfolio file has unexpected outside figures")
@@ -752,6 +851,7 @@ def check_outside(obj, where: str = "") -> None:
             and safe_url(f["source_url"])
             and AS_OF.fullmatch(f["as_of"])
             and _saved_currency_ok(f)
+            and _saved_scale_ok(f)
         ):
             raise bad
         try:
@@ -766,12 +866,19 @@ def _read(f: dict, today: str, o: OutsideSettings) -> OutsideFigure:
     stale = is_stale(f["as_of"], today, o)
     kind, fx = f["kind"], {}
     code, year = f.get("currency", ""), f.get("year", "")
+    scale = f.get("scale", "")
+    full = scaled_amount(f["value"], scale) if scale else None
+    if scale:
+        fx = {"scale": scale, "scaled_text": scale_label(f["value"], scale)}
+        if full is not None and not code:
+            fx["full_value"] = _plain_decimal(full)
     if code:
         # a converted figure is worked out by Equanta, so it is never better than derived
         kind = KINDS[max(KINDS.index(kind), KINDS.index("derived"))]
         rate = Rate(code, year, o.fx)
-        amount = to_number(f["value"])
-        fx = {"currency": code, "fx_year": year, "amount": original_amount(code, f["value"]),
+        amount = float(full) if full is not None else to_number(f["value"])
+        shown = original_amount(code, f["value"])
+        fx = {**fx, "currency": code, "fx_year": year, "amount": scale_label(shown, scale) if scale else shown,
               "rate_text": rate.text, "rate_source": rate.source, "fx_problem": rate.problem}
         if not rate.problem and amount is not None:
             usd = amount * rate.usd_per_unit  # full precision; only the display is rounded

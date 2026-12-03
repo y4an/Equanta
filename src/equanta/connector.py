@@ -52,7 +52,9 @@ Outside figures: real figures found outside the listing (filings, registries, pa
 accounts, press, databases) can fill its blanks and count in its score (save_outside_figures). Each \
 carries a kind (reported, derived, estimate, benchmark), a source link and the exact source text; \
 Equanta labels it, weighs it by kind and age, and caps the scores when price, revenue or SDE rests on \
-an estimate or benchmark. Never invent or compute a figure. Never include personal data about people.
+an estimate or benchmark. Never invent or compute a figure. Never include personal data about people. \
+When the source states its figures in thousands, millions or billions, save the number as the source writes it, \
+set scale, and quote the line that holds the scale phrase; Equanta multiplies. Never multiply it yourself.
 
 UK companies: uk_company_accounts looks a company up at Companies House (free, on this Mac only) and \
 returns candidate turnover, profit and net assets with the exact filed text, source link, filing date and \
@@ -254,7 +256,7 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
 
         Only for a blank or unreadable field: a field the listing states itself always wins.
         figures is a list of {"field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note",
-        "currency", "year"}.
+        "currency", "year", "scale"}.
         - field: revenue, sde, asking_price, years_in_business or established_year.
         - value: the number exactly as the source writes it ("$1.8M", "1,820,000", "2012"). It must appear in quote.
         - kind: "reported" (a filing or the company's own statement), "derived" (simple arithmetic on
@@ -272,6 +274,13 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
           separators ("125.000"), scales such as Mio, Mrd, crore or lakh, and figures given in thousands
           ("£'000"). Equanta refuses a currency or year it has no rate for, and says which is missing.
           Leave both out for US dollars.
+        - scale: only when the source itself states its figures in thousands, millions or billions
+          ("($ in millions)", "(in thousands)", "$000", "'000"). Set scale to "thousands", "millions" or
+          "billions", give value exactly as the source writes it (205.82, not 205,820,000), and quote the line
+          with exactly one scale phrase: Equanta accepts the scale only then, does the multiplying, and shows
+          "205.82 million (source states figures in millions)". A quote with a scale phrase and no scale, or a
+          scale and no phrase, is refused. Never multiply it yourself. The currency rules above still apply.
+          Filed UK accounts are never typed here: save_uk_company_figures saves them by code.
         - quote: the exact source text the value is in, one line.
         - source_url: an http(s) link. source_title: the source's name, e.g. "Companies House".
         - as_of: the year or date the figure refers to (YYYY or YYYY-MM-DD), not the date you found it.

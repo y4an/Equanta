@@ -127,6 +127,10 @@ class OutsideFigure:
     usd: float | None = None  # the converted amount, full precision
     usd_value: str = ""  # the converted amount as text the listing parser reads
     fx_problem: str = ""  # why it could not be converted; then it is unreadable
+    # a source that states its figures in thousands, millions or billions: `value` stays as written
+    scale: str = ""  # thousands, millions or billions; blank when the value is the full amount
+    scaled_text: str = ""  # e.g. "205.82 million (source states figures in millions)"
+    full_value: str = ""  # the full amount as text the listing parser reads (US dollar figures)
 
     @property
     def converted(self) -> bool:
@@ -135,14 +139,18 @@ class OutsideFigure:
     @property
     def parse_value(self) -> str:
         """The text the listing parser reads: the converted US dollar amount, or the value as saved."""
-        return self.usd_value if self.converted and not self.fx_problem else self.value
+        if self.converted and not self.fx_problem:
+            return self.usd_value
+        return self.full_value or self.value
 
     @property
     def shown_value(self) -> str:
         """The amount to show: US dollars to the whole dollar for a converted figure (the math keeps every digit)."""
         if self.converted and self.usd is not None:
             return f"${self.usd:,.0f}"
-        return self.amount if self.converted else self.value
+        if self.converted:
+            return self.amount
+        return self.scaled_text or self.value
 
     @property
     def fx_note(self) -> str:

@@ -860,10 +860,15 @@ def test_a_real_thousand_in_the_amount_is_not_a_header():
     saved(a, lid, cur("GBP", "5000", "Revenue £5000", url=CH + "/n"))
 
 
-def test_a_us_dollar_quote_with_a_thousands_header_is_not_touched_by_this_check():
+def test_a_us_dollar_quote_with_a_thousands_header_needs_the_scale_field():
+    # P74 (Chairman, 2026-12-03): a stated scale is never ignored, in dollars either. Before, this saved
+    # 33,500 as if it were the full amount; now it is refused with a hint, and saves with scale set.
     a = actions()
     lid = add(a)
-    saved(a, lid, fig(value="$33,500", quote="Revenue $33,500 in thousands"))
+    with pytest.raises(ActionError, match='Set "scale": "thousands"'):
+        saved(a, lid, fig(value="$33,500", quote="Revenue $33,500 in thousands"))
+    saved(a, lid, fig(value="$33,500", quote="Revenue $33,500 in thousands", scale="thousands"))
+    assert one(a).listing.revenue == 33_500_000
 
 
 # --- third review: a strict amount grammar for figures in another currency ---
