@@ -384,11 +384,12 @@ main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
 .plan__badge { font: 500 12px/1 var(--mono); padding: 6px 8px; border-radius: var(--r-sm); background: #fff; color: var(--ink); letter-spacing: 0; }
 .plan__suits { font-size: 17px; }
 .price { margin: var(--s-2) 0; }
-.price b { font-size: clamp(44px, 3vw + 24px, 72px); font-weight: 500; letter-spacing: -.055em; line-height: 1; font-feature-settings: "tnum"; margin-right: 6px; }
-.price span { font-size: 16px; }
-.price__y { display: none; }
-.plans:has(#bill-y:checked) .price__m { display: none; }
-.plans:has(#bill-y:checked) .price__y { display: block; }
+.price p { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; row-gap: var(--s-1); }
+.price b { font-size: clamp(44px, 3vw + 24px, 72px); font-weight: 500; letter-spacing: -.055em; line-height: 1; font-feature-settings: "tnum"; }
+.price span { font-size: 16px; min-width: 0; }
+.price .price__y { display: none; }
+.plans:has(#bill-y:checked) .price .price__m { display: none; }
+.plans:has(#bill-y:checked) .price .price__y { display: flex; }
 .plan__each { margin-top: var(--s-2); font: 500 13px var(--mono); color: var(--g700); }
 .plan__list { display: grid; gap: var(--s-3); }
 .plan__list li { padding-top: var(--s-3); border-top: 1px solid var(--g200); font-size: 17px; line-height: 1.5; }

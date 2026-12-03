@@ -104,6 +104,9 @@ def test_the_toggle_works_without_script_and_the_saving_is_computed(doc):
     assert "$99 a month, or $790 a year ($65.83 a month)" in t and "$790 a year ($65.83 a month), or $99 a month" in t
     css = (STATIC / "mk-landing.css").read_text()
     assert ":has(#bill-y:checked)" in css
+    # the hide rules must beat ".price p { display: flex }" or both prices show at once (seen in a real browser)
+    assert ".price .price__y { display: none; }" in css
+    assert ".plans:has(#bill-y:checked) .price .price__m { display: none; }" in css
     assert "<script" not in section(doc, "plans")
 
 
