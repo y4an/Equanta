@@ -89,6 +89,7 @@ class Sanity:
     max_price_to_revenue: float
     max_years: float
     min_established_year: int
+    max_scaled_amount: float  # an outside figure scaled by thousands, millions or billions may not exceed this
 
 
 @dataclass(frozen=True)
@@ -547,6 +548,8 @@ def parse_config(data: dict) -> Config:
     if not math.isfinite(year) or year != int(year) or not 1 <= year <= datetime.MAXYEAR:
         raise ConfigError("sanity.min_established_year must be a whole year")
     sanity = replace(sanity, min_established_year=int(year))
+    if sanity.max_scaled_amount <= 0:
+        raise ConfigError("sanity.max_scaled_amount must be above 0")
 
     if not 0 <= a.down_payment <= 1:
         raise ConfigError("assumptions.down_payment must be between 0 and 1")

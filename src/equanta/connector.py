@@ -274,12 +274,17 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
           separators ("125.000"), scales such as Mio, Mrd, crore or lakh, and figures given in thousands
           ("£'000"). Equanta refuses a currency or year it has no rate for, and says which is missing.
           Leave both out for US dollars.
-        - scale: only when the source itself states its figures in thousands, millions or billions
-          ("($ in millions)", "(in thousands)", "$000", "'000"). Set scale to "thousands", "millions" or
-          "billions", give value exactly as the source writes it (205.82, not 205,820,000), and quote the line
-          with exactly one scale phrase: Equanta accepts the scale only then, does the multiplying, and shows
-          "205.82 million (source states figures in millions)". A quote with a scale phrase and no scale, or a
-          scale and no phrase, is refused. Never multiply it yourself. The currency rules above still apply.
+        - scale: only when the source itself states its figures in thousands, millions or billions.
+          Phrases Equanta reads: "in thousands", "(thousands)", "thousands of pounds", "£ thousands", "$000",
+          "£'000", "'000s", "(000s)" and the same for millions and billions ("($ in millions)", "(millions)").
+          A bare 000 or '000 is not read. Set scale to "thousands", "millions" or "billions", give value
+          exactly as the source writes it (205.82, not 205,820,000), and quote one clause: exactly one scale
+          phrase, the value, and no other number (a year after a month, "in", "for" or "FY" is fine); a
+          sentence end between the phrase and the value is refused. Equanta does the multiplying and shows
+          "205.82 million (source states figures in millions)". A quote with a scale phrase and no scale, or
+          a scale and no phrase, is refused, as is a scaled figure above the sanity limit. A currency sign or
+          name inside the phrase counts as the quote's currency. Never multiply it yourself. The currency
+          rules above still apply.
           Filed UK accounts are never typed here: save_uk_company_figures saves them by code.
         - quote: the exact source text the value is in, one line.
         - source_url: an http(s) link. source_title: the source's name, e.g. "Companies House".

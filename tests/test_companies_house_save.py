@@ -126,6 +126,28 @@ def test_other_units_and_scales_are_refused():
     refused(accounts(text="12,500", scale='scale="-3"', decimals='decimals="-3"'), "scale")
 
 
+# H3: scale and decimals are read once, strictly; any other way of writing them skips the number
+@pytest.mark.parametrize("scale", ['scale=" 9"', 'scale="+3"', 'scale="3.0"', 'scale=" 3"', 'scale="3 "',
+                                   'scale="٣"', 'scale="0x3"', 'scale=""', 'scale="1000"'])
+def test_a_scale_written_any_other_way_means_the_number_is_not_read(scale):
+    assert ch.parse_ixbrl(accounts(scale=scale), CFG).skipped == 1
+    refused(accounts(scale=scale, decimals='decimals="0"'), "format|not filed")
+
+
+@pytest.mark.parametrize("decimals", ['decimals=" 0"', 'decimals="+0"', 'decimals="0.0"', 'decimals="inf"',
+                                      'decimals="- 3"', 'decimals=""'])
+def test_decimals_written_any_other_way_means_the_number_is_not_read(decimals):
+    assert ch.parse_ixbrl(accounts(decimals=decimals), CFG).skipped == 1
+    refused(accounts(decimals=decimals), "format|not filed")
+
+
+def test_a_clean_scale_and_decimals_are_read_as_one_number_for_both_amount_and_fact():
+    parsed = ch.parse_ixbrl(accounts(text="12,500", scale='scale="3"', decimals='decimals="-3"'), CFG)
+    (fact,) = parsed.facts
+    assert fact.scale == 3 and fact.amount == 12_500_000 and fact.decimals == "-3" and parsed.skipped == 0
+    assert ch.parse_ixbrl(accounts(scale='scale="-3"', decimals='decimals="-3"'), CFG).facts[0].amount == 12.5
+
+
 # 6. period and year
 def test_period_must_be_about_a_year_and_gives_the_midpoint_year():
     refused(accounts(start="2024-07-01", end="2024-12-31"), "year|period")

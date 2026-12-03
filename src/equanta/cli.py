@@ -28,6 +28,7 @@ from .export import BOM, ranked_csv
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_MARKER, MEMO_NAME, memo_filename, render_memo
 from .models import FIELDS, ScoreResult
+from .outside import is_filed_figure
 from .portfolio import (
     FILE_NAME,
     DuplicateError,
@@ -490,13 +491,33 @@ def _logout(folder: Path, services: Services) -> int:
     return OK
 
 
-def _upload(client: ApiClient, path: Path) -> int:
+def _leave_out_filed(data: dict, cfg: Config) -> int:
+    """Take the UK filed-accounts figures out of the copy that goes online and return how many. The site
+    cannot tell them from typed figures, so it refuses them; leaving them out keeps the rest uploadable."""
+    left = 0
+    for entry in data["listings"] + data.get("archived", []):
+        figures = entry.get("outside")
+        if isinstance(figures, list):
+            kept = [f for f in figures if not is_filed_figure(f, cfg)]
+            left += len(figures) - len(kept)
+            if kept:
+                entry["outside"] = kept
+            else:
+                entry.pop("outside", None)
+    return left
+
+
+def _upload(client: ApiClient, path: Path, cfg: Config) -> int:
     data = load(path)
     if not data["listings"] and not data.get("archived"):
         return _fail(f"the local portfolio is empty ({path}). Nothing to upload.", EMPTY)
+    left = _leave_out_filed(data, cfg)  # the local file is untouched; only this copy changes
     reply = client.post("/api/import", {"portfolio": data})
     message = reply.get("message")
     print(_terminal(message) if isinstance(message, str) else "Uploaded.")
+    if left:
+        print(f"{left} UK filed-accounts figure{'s' if left != 1 else ''} stay{'' if left != 1 else 's'} on this "
+              "Mac; online copies don't take filed figures yet.")
     print(f"Your local file is unchanged ({path}); keep it as a backup.")
     return OK
 
@@ -525,7 +546,7 @@ def _online_main(args, cfg: Config, folder: Path, site: str, services: Services)
         return _fail(SIGN_IN_AGAIN)  # never falls back to the local file
     client = ApiClient(site, key, cfg.online.client_timeout_seconds, services.opener)
     if args.command == "upload":
-        return _upload(client, folder / FILE_NAME)
+        return _upload(client, folder / FILE_NAME, cfg)
     remote = RemoteActions(client, cfg, folder)
 
     if args.command == "list":

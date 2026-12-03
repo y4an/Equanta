@@ -55,16 +55,29 @@ def test_thousands_and_billions():
 
 
 @pytest.mark.parametrize("scale, phrase", [
-    ("thousands", "(in thousands)"), ("thousands", "$000"), ("thousands", "'000"), ("thousands", "000s"),
-    ("thousands", "($ thousands)"), ("millions", "in millions"), ("millions", "($ millions)"),
-    ("millions", "$ in millions"), ("millions", "(in millions)"), ("billions", "in billions"),
+    ("thousands", "in thousands"), ("thousands", "(in thousands)"), ("thousands", "(thousands)"),
+    ("thousands", "(thousands of dollars)"), ("thousands", "$000"), ("thousands", "($000)"),
+    ("thousands", "$'000"), ("thousands", "'000s"), ("thousands", "(000s)"), ("thousands", "($ thousands)"),
+    ("millions", "in millions"), ("millions", "($ millions)"), ("millions", "$ in millions"),
+    ("millions", "(in millions)"), ("millions", "(millions)"), ("millions", "(millions of dollars)"),
+    ("billions", "in billions"), ("billions", "(billions)"),
 ])
 def test_the_phrases_that_state_a_scale(scale, phrase):
     a = actions()
     add(a)
-    saved(a, fig(value="12.5", quote=f"Revenue {phrase}: 12.5", scale=scale))
+    saved(a, fig(value="1.5", quote=f"Revenue {phrase}: 1.5", scale=scale))
     power = {"thousands": 1e3, "millions": 1e6, "billions": 1e9}[scale]
-    assert listing(a).revenue == pytest.approx(12.5 * power)
+    assert listing(a).revenue == pytest.approx(1.5 * power)
+
+
+@pytest.mark.parametrize("phrase", [
+    "000", "(000)", "'000", "000s", "1 000s", "1'000s", "1,000s", "1.000s", "thousand", "k", "(m)", "mm", "000 s",
+])
+def test_shapes_that_are_not_a_scale_phrase_are_refused(phrase):
+    a = actions()
+    add(a)
+    with pytest.raises(ActionError, match="does not state a scale|states its figures|not in the quote|another number"):
+        saved(a, fig(value="12.5", quote=f"Revenue {phrase}: 12.5", scale="thousands"))
 
 
 def test_a_scale_phrase_without_scale_is_refused_with_a_hint():
@@ -189,10 +202,12 @@ def test_the_memo_and_listing_text_show_the_label():
 
 
 def test_scale_phrases_helper():
-    assert [(set(n)) for _, _, n in scale_phrases("Revenue ($ in millions): 5")] == [{"millions"}]
+    assert [(set(p.names)) for p in scale_phrases("Revenue ($ in millions): 5")] == [{"millions"}]
     assert scale_phrases("Revenue: $5") == []
     assert len(scale_phrases("in thousands ... $000")) == 2
-    assert [set(n) for _, _, n in scale_phrases("(in thousands) and in millions")] == [{"thousands"}, {"millions"}]
+    assert [set(p.names) for p in scale_phrases("(in thousands) and in millions")] == [{"thousands"}, {"millions"}]
+    (p,) = scale_phrases("Revenue (£ thousands): 5")  # only the scale word is taken out; the sign stays
+    assert "Revenue (£ thousands): 5"[p.words[0][0]:p.words[0][1]] == "thousands"
 
 
 def test_the_texts_name_scale():
@@ -201,3 +216,138 @@ def test_the_texts_name_scale():
     import inspect
     src = inspect.getsource(connector.build_server)
     assert "thousands" in src and "millions" in src and "billions" in src
+
+
+# --- review fixes: H1 the currency inside a scale phrase counts ---
+
+def gbp(**over):
+    return fig(**{"value": "12,500", "scale": "thousands", "currency": "GBP", "year": 2024, "as_of": "2024",
+                  "quote": "Revenue (£ thousands): 12,500", **over})
+
+
+def test_a_currency_sign_inside_the_scale_phrase_is_the_quotes_currency():
+    a = actions()
+    add(a)
+    with pytest.raises(ActionError, match="£|not US dollars"):
+        saved(a, fig(value="12,500", scale="thousands", quote="Revenue (£ thousands): 12,500"))  # no currency
+    saved(a, gbp())
+    u = listing(a).outside_used["revenue"]
+    assert u.converted and u.usd == pytest.approx(12_500_000 * 1.25) and u.amount.startswith("£12,500 thousand")
+    with pytest.raises(ActionError, match="€|not US dollars"):
+        saved(a, fig(value="12.5", scale="millions", quote="Revenue (€ millions) 12.5"))
+    with pytest.raises(ActionError, match="\\$"):  # conflicting markers
+        saved(a, gbp(value="12,500", quote="Turnover £12,500 ($ thousands)"))
+    with pytest.raises(ActionError, match="currency"):  # GBP stated, the quote names none
+        saved(a, gbp(quote="Revenue (in thousands): 12,500"))
+
+
+def test_a_currency_word_in_the_phrase_must_agree_with_the_stated_currency():
+    a = actions()
+    add(a)
+    with pytest.raises(ActionError, match="pounds|GBP"):
+        saved(a, fig(value="12,500", scale="thousands", quote="Revenue (thousands of pounds): 12,500"))  # as dollars
+    saved(a, gbp(quote="Revenue (thousands of pounds): 12,500"))
+    assert listing(a).revenue == pytest.approx(15_625_000)
+
+
+def test_a_dollar_phrase_still_saves_in_dollars():
+    a = actions()
+    add(a)
+    saved(a, fig(value="12,500", scale="thousands", quote="Revenue ($000): $12,500"))
+    assert listing(a).revenue == pytest.approx(12_500_000)
+
+
+# --- H2 digits next to the value, and no bare "000" ---
+
+@pytest.mark.parametrize("value", ["500", "1", "000"])
+def test_digits_next_to_the_value_across_a_separator_are_refused(value):
+    a = actions()
+    add(a)
+    with pytest.raises(ActionError, match="digits|another number|not in the quote|not a plain"):
+        saved(a, fig(value=value, scale="thousands", quote="Revenue (in thousands) $1 500 000"))
+    with pytest.raises(ActionError, match="digits|another number|not in the quote"):
+        saved(a, fig(value=value, scale="thousands", quote="Revenue (in thousands) $1'500'000"))
+
+
+def test_a_value_glued_to_a_letter_is_refused():
+    a = actions()
+    add(a)
+    with pytest.raises(ActionError, match="glued|scale of its own"):
+        saved(a, fig(value="205.82", scale="millions", quote="Revenue (in millions): $205.82x"))
+
+
+# --- M2 one clause, one number, a sane size ---
+
+def test_the_phrase_and_the_value_must_be_in_one_clause():
+    a = actions()
+    add(a)
+    for quote, value, scale in [
+        ("Revenue $5,200,000. Headcount (in thousands): 3", "3", "thousands"),
+        ("Revenue $5,200,000. Headcount (in thousands): 3", "5,200,000", "thousands"),
+        ("Revenue (in thousands). Total 205.8", "205.8", "thousands"),
+        ("Revenue (in thousands); total 205.8", "205.8", "thousands"),
+        ("Revenue (in thousands)? total 205.8", "205.8", "thousands"),
+        ("Revenue 205.8! Costs (in thousands)", "205.8", "thousands"),
+    ]:
+        with pytest.raises(ActionError):
+            saved(a, fig(value=value, scale=scale, quote=quote))
+    saved(a, fig(value="205.8", scale="thousands", quote="Revenue (in thousands): 205.8"))  # decimals are not ends
+
+
+@pytest.mark.parametrize("quote", [
+    "Revenue (in thousands) 205.8 up from 190.2",
+    "Revenue 205.8 (in thousands), costs 100",
+    "Revenue (in thousands): 205.8 vs 190",
+])
+def test_another_amount_in_the_quote_is_refused(quote):
+    a = actions()
+    add(a)
+    with pytest.raises(ActionError, match="another number"):
+        saved(a, fig(value="205.8", scale="thousands", quote=quote))
+
+
+@pytest.mark.parametrize("quote", [
+    "Revenue for 2024 (in thousands): 205.8",
+    "Revenue in December 2024 (in thousands): 205.8",
+    "Revenue 31 December 2024 (in thousands): 205.8",
+    "FY2024 revenue (in thousands): 205.8",
+    "FY 2024 revenue (in thousands) 205.8",
+    "Revenue (in thousands) in 2024: 205.8",
+])
+def test_a_year_or_a_date_is_not_another_amount(quote):
+    a = actions()
+    add(a)
+    saved(a, fig(value="205.8", scale="thousands", quote=quote, as_of="2025"))
+    assert listing(a).revenue == pytest.approx(205_800)
+
+
+def test_a_year_that_is_not_after_a_month_or_in_or_for_is_another_number():
+    a = actions()
+    add(a)
+    with pytest.raises(ActionError, match="another number"):
+        saved(a, fig(value="205.8", scale="thousands", quote="Revenue 2024 (in thousands): 205.8"))
+
+
+def test_a_scaled_figure_above_the_cap_or_with_its_own_comma_groups_is_refused():
+    a = actions()
+    add(a)
+    with pytest.raises(ActionError, match="33,500,000|too large|already"):
+        saved(a, fig(value="33,500,000", scale="thousands", quote="Revenue $33,500,000 in thousands"))
+    with pytest.raises(ActionError, match="more than|above|too large"):
+        saved(a, fig(value="10.5", scale="billions", quote="Revenue (in billions): 10.5"))
+    saved(a, fig(value="9.9", scale="billions", quote="Revenue (in billions): 9.9"))  # under the cap
+    assert listing(a).revenue == pytest.approx(9.9e9)
+    assert SPEC.sanity.max_scaled_amount == 10_000_000_000
+
+
+# --- Low: a saved scale with a lettered value is refused on load ---
+
+def test_a_saved_scale_with_a_lettered_value_is_refused_on_load():
+    a = actions()
+    add(a)
+    saved(a, fig(**MILLIONS))
+    with a.store.change() as data:
+        f = data["listings"][0]["outside"][0]
+        for bad in ("$1.8M", "205.82 million", "-5", ""):
+            with pytest.raises(PortfolioError):
+                check_outside([{**f, "value": bad}])

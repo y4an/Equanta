@@ -30,7 +30,7 @@ from pathlib import Path
 
 from .config import CompaniesHouseSettings, ConfigError, load_config
 from .connection import KEYCHAIN_NOT_FOUND, ConnectionError_, Keychain, _quoted
-from .outside import SCALE_POWER, scale_phrases
+from .outside import SCALE_POWER, THOUSANDS_HEADER, scale_phrases
 from .remote import _default_opener
 
 KEYCHAIN_SERVICE = "equanta-companies-house"
@@ -254,7 +254,11 @@ def _fraction(text: str, fmt: str) -> int:
     return len(text.split(mark)[1]) if kind in ("numdotdecimal", "numcommadecimal") and mark in text else 0
 
 
-def _amount(text: str, fmt: str, scale: str, sign: str) -> Decimal | None:
+_SCALE_ATTR = re.compile(r"-?[0-9]{1,3}")  # exactly this: no spaces, no plus sign, no decimal point
+_DECIMALS_ATTR = re.compile(r"INF|-?[0-9]{1,3}")
+
+
+def _amount(text: str, fmt: str, scale: int, sign: str) -> Decimal | None:
     """The number a tagged value stands for, or None when its format is not one we read."""
     kind = _local(fmt or "numdotdecimal").lower()
     text = re.sub(r"[\s ]", "", text)
@@ -271,8 +275,8 @@ def _amount(text: str, fmt: str, scale: str, sign: str) -> Decimal | None:
             return None
         value = Decimal(text)
     try:
-        value = value.scaleb(int(scale)) if scale else value
-    except (ValueError, InvalidOperation):
+        value = value.scaleb(scale) if scale else value
+    except InvalidOperation:
         return None
     return -value if sign == "-" else value
 
@@ -355,20 +359,29 @@ def parse_ixbrl(raw: bytes, cfg: CompaniesHouseSettings) -> Parsed:
         if nil and nil[0].lower() in ("true", "1"):
             continue
         text = clean(" ".join("".join(el.itertext()).split()), cfg.text_max_chars)
-        value = _amount(text, el.get("format", ""), el.get("scale", ""), el.get("sign", ""))
+        # scale and decimals are read once, strictly; one that is written any other way means the number
+        # is not read at all (a scale read loosely could be wrong by a power of ten)
+        raw_scale, raw_decimals = el.get("scale"), el.get("decimals")
+        if (raw_scale is not None and not _SCALE_ATTR.fullmatch(raw_scale)) or (
+                raw_decimals is not None and not _DECIMALS_ATTR.fullmatch(raw_decimals)):
+            skipped += 1
+            continue
+        scale = int(raw_scale) if raw_scale is not None else 0
+        value = _amount(text, el.get("format", ""), scale, el.get("sign", ""))
         if value is None:
             skipped += 1
             continue
         name = el.get("name", "")
         facts.append(Fact(name, _local(name), value, text, el.get("contextRef", ""),
-                          units.get(el.get("unitRef", ""), "unknown"),
-                          int(el.get("scale") or 0) if (el.get("scale") or "0").lstrip("-").isdigit() else 0,
-                          el.get("sign") == "-", (el.get("decimals") or "").strip()[:20],
-                          _fraction(text, el.get("format", ""))))
+                          units.get(el.get("unitRef", ""), "unknown"), scale,
+                          el.get("sign") == "-", raw_decimals or "", _fraction(text, el.get("format", ""))))
     end = next((_date(texts[t]) for t in cfg.period_end_tags if t in texts and _date(texts[t])), None)
     start = next((_date(texts[t]) for t in cfg.period_start_tags if t in texts and _date(texts[t])), None)
     visible = " ".join("".join(root.itertext()).split())
-    header = frozenset(n for _, _, names in scale_phrases(visible) for n in names)
+    header = {n for p in scale_phrases(visible) for n in p.names}
+    if THOUSANDS_HEADER.search(visible):  # the broad check too: "(000)", "in Tausend", ...
+        header.add("thousands")
+    header = frozenset(header)
     return Parsed(facts, contexts, start, end, skipped, header)
 
 

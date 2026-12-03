@@ -241,6 +241,7 @@ max_multiple = 10.0       # over 10x is far outside small-business norms
 max_price_to_revenue = 3.0
 max_years = 150
 min_established_year = 1800   # a founding year before this is not believed (a typo or a date format). ASSUMPTION
+max_scaled_amount = 10000000000   # an outside figure scaled by thousands, millions or billions may not be above this (10 billion, in the figure's own currency). ASSUMPTION: Equanta screens small and mid-size businesses, so a bigger scaled figure is more likely a wrong scale
 
 [fx]                      # exchange rates for outside figures stated in another currency.
                           # Chairman, B62, 2026-12-01: convert at the published year-average
