@@ -728,6 +728,9 @@ live_retry_seconds = 30   # after the live site fails to build (a missing settin
                           # it answers "not set up" without trying again. ASSUMPTION: short
                           # enough that a fixed setting shows within a minute, long enough
                           # that a broken site is not rebuilt on every request
+retry_after_seconds = 30  # sent as Retry-After on a 502 or 503 page (sign-in or portfolio store down).
+                          # RFC 9110 section 10.2.3 allows a delay in seconds. ASSUMPTION: a short outage
+                          # is over within half a minute, and it matches live_retry_seconds
 contact_email = "support@equanta.co"  # the public contact address: footer of every page, the privacy
                           # page, /pricing, /about and the unsubscribe error page. A support
                           # address only, no personal name. The owner's choice (2026-12-03)

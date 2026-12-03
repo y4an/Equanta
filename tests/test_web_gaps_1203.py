@@ -1,0 +1,67 @@
+"""Seven "real website" gaps closed on 2026-12-03: the error pages, the sign-in page, the nav's current page,
+the phone menu, the empty portfolio, security.txt and printing. Real page modules, in-memory services."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from conftest import DEFAULT
+from equanta.web import site as site_mod
+from equanta.web.auth import AuthError
+from equanta.web.early_access import MemoryEarlyAccess
+from test_web_realsite import real_env, header_of, main_of, footer_of, hrefs
+from test_web_early_access import make, send
+from test_web_site import Env, fake_views
+
+STATIC = Path(site_mod.__file__).parent / "static"
+
+
+# ---------- #9: the 500 page and Retry-After
+
+def _boom(*a, **k):
+    raise RuntimeError("secret internal detail")
+
+
+def test_500_is_html_with_the_bar_and_footer_and_no_retry_after():
+    r = Env(views=fake_views(marketing=_boom)).browser().get("/")
+    assert r.status == 500 and r.header("Content-Type").startswith("text/html")
+    assert "<header" in r.body and "<footer" in r.body and "secret" not in r.body
+    assert r.header("Retry-After") is None
+
+
+def test_500_falls_back_to_a_bare_html_page_when_the_signed_in_shell_fails(monkeypatch):
+    e = Env(views=fake_views(home=_boom))
+    b = e.signed_in()
+    monkeypatch.setattr(site_mod, "shell_page", _boom)  # the signed-in error page cannot draw
+    r = b.get("/dashboard")
+    assert r.status == 500 and r.header("Content-Type").startswith("text/html")
+    assert "<header" in r.body and "<footer" in r.body and "secret" not in r.body
+
+
+def test_500_is_plain_text_only_when_every_rendering_fails(monkeypatch):
+    monkeypatch.setattr(site_mod, "shell_page", _boom)
+    monkeypatch.setattr(site_mod, "notice_page", _boom)
+    r = Env(views=fake_views(marketing=_boom)).browser().get("/")
+    assert r.status == 500 and r.header("Content-Type").startswith("text/plain")
+    assert r.body == site_mod.SERVER_ERROR and "secret" not in r.body
+
+
+def test_502_carries_retry_after_from_config():
+    e = real_env()
+    b = e.signed_in()
+
+    def down(token):
+        raise AuthError(None, reason="down")
+    e.auth.user = down
+    r = b.get("/portfolio")
+    assert r.status == 502 and r.header("Retry-After") == str(DEFAULT.site.retry_after_seconds)
+
+
+def test_503_carries_retry_after_from_config():
+    store = MemoryEarlyAccess(1)  # a full early-access list answers 503
+    env, _ = make(early_access=store)
+    b = env.browser()
+    assert send(b, {"email": "p0@example.com"}).status == 303
+    r = send(b, {"email": "extra@example.com"})
+    assert r.status == 503 and r.header("Retry-After") == str(DEFAULT.site.retry_after_seconds)
