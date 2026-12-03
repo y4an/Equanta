@@ -193,7 +193,7 @@ class RemoteActions:
     def _local_view(self) -> Actions:
         reply = self.client.get("/api/export")
         try:
-            doc = validate(reply.get("portfolio"))
+            doc = validate(reply.get("portfolio"), self.cfg)
         except PortfolioError:
             raise ActionError(UNREADABLE, unavailable=True) from None
         try:
@@ -207,7 +207,7 @@ class RemoteActions:
     def _keep_backup(self, doc: dict) -> None:
         path = self.backup_dir / BACKUP_FILE
         try:
-            old = load(path)  # a missing file is an empty portfolio
+            old = load(path, self.cfg)  # a missing file is an empty portfolio
         except PortfolioError:
             old = None  # damaged: replace it, and don't keep it as the previous copy
         if old is not None and old["listings"]:

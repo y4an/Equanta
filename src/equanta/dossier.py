@@ -18,7 +18,7 @@ import functools
 import re
 from pathlib import Path
 
-from .config import Config, ConfigError, DossierLimits, load_config
+from .config import HOME_CURRENCY, Config, ConfigError, load_config
 from .outside import PERSONAL, _personal
 from .portfolio import PortfolioError, safe_url
 from .research import _one_line, check_researchers
@@ -176,25 +176,57 @@ def _backing(p: dict, where: str, cfg: Config, t: _Tally, *, plain_ok: bool) -> 
 
 @functools.lru_cache(maxsize=None)
 def _law_pattern(words: tuple, digits: int) -> re.Pattern:
-    # a law word (as written, capitalised), then a short number that may chain with a dash and a
-    # letter ("10b-5")
+    # a law word (as written, capitalised), then a short number, with at most one dash link and a
+    # letter before it ("10b-5")
     num = rf"\d{{1,{digits}}}(?:[a-z](?=-\d))?"
-    return re.compile(rf"\b(?:{'|'.join(map(re.escape, words))})\s+{num}(?:-{num})*(?![\d]|[.,]\d)")
+    return re.compile(rf"\b(?:{'|'.join(map(re.escape, words))})\s+{num}(?:-{num})?(?![\d]|[.,]\d)")
 
 
-def number_needing_label(text: str, d: DossierLimits) -> str | None:
+MONTHS = ("january february march april may june july august september october november december "
+          "jan feb mar apr jun jul aug sep sept oct nov dec").split()
+AFTER_YEAR = " \t\r\n.,;:?!)"  # what may follow a plain year right away; end of text is fine too
+WORD_AFTER = re.compile(r"\s*(%|/|[A-Za-z]+)")
+
+
+def _unit_follows(text: str, end: int, cfg: Config) -> bool:
+    """Does a unit, a currency word or a currency code come next? ("2000 dollars", "2000 USD", "5 %")"""
+    m = WORD_AFTER.match(text, end)
+    if not m:
+        return False
+    word = m.group(1)
+    fx = cfg.outside.fx
+    codes = set(fx.currencies if fx else ()) | {HOME_CURRENCY}
+    return (word in ("%", "/") or word.lower() in cfg.dossier.unit_words or word.upper() in codes
+            or (len(word) == 3 and word.isupper()))
+
+
+def _plain_year(text: str, m: re.Match, cfg: Config) -> bool:
+    """A year in a question or gap, in a known shape only: straight after a month or a lead word,
+    ended by text end, a space or a mark, and not before a unit or currency word."""
+    d = cfg.dossier
+    digits = m.group("digits")
+    if not (digits.isascii() and digits.isdigit() and len(digits) == len(str(d.year_last))
+            and d.year_first <= int(digits) <= d.year_last):
+        return False
+    if m.group("cur") or m.group("unit"):
+        return False
+    lead = re.search(r"([A-Za-z]+)\s$", text[:m.start()])  # one space or tab before the year
+    if not lead or lead.group(1).lower() not in MONTHS + list(d.year_lead_words):
+        return False
+    if m.end() < len(text) and text[m.end()] not in AFTER_YEAR:
+        return False
+    return not (text[m.end():m.end() + 1].isspace() and _unit_follows(text, m.end(), cfg))
+
+
+def number_needing_label(text: str, cfg: Config) -> str | None:
     """The first number in a question or gap that needs a label and a source, as written; else None."""
-    # a law or rule name keeps its number, unless a scale or percent follows it
+    d = cfg.dossier
+    # a law or rule name keeps its number, unless a unit, a currency or a percent follows it
     for m in _law_pattern(d.law_words, d.law_number_max_digits).finditer(text):
-        if not UNIT_NEXT.match(text, m.end()):
+        if not (UNIT_NEXT.match(text, m.end()) or _unit_follows(text, m.end(), cfg)):
             text = text[:m.start()] + " " * (m.end() - m.start()) + text[m.end():]
     for m in NUMBER.finditer(text):
-        digits = m.group("digits")
-        before = text[m.start() - 1] if m.start() > 0 else ""
-        plain_year = (digits.isascii() and digits.isdigit() and len(digits) == len(str(d.year_last))
-                      and d.year_first <= int(digits) <= d.year_last
-                      and not m.group("cur") and not m.group("unit") and not before.isalnum())
-        if not plain_year:
+        if not _plain_year(text, m, cfg):
             return m.group(0)
     return None
 
@@ -210,7 +242,7 @@ def _point(p, key: str, cfg: Config, t: _Tally, n: int) -> dict:
     _unknown(p, POINT_KEYS, where)
     text = t.text(p.get("text"), f"{where}'s text", cfg.dossier.point_max_chars, "point_max_chars")
     plain = key in PLAIN_KEYS
-    number = number_needing_label(text, cfg.dossier) if plain and not p.get("label") else None
+    number = number_needing_label(text, cfg) if plain and not p.get("label") else None
     if number:
         first = _first_words(text, cfg.dossier.point_words)
         raise PortfolioError(f'{where} {n} ("{first}") holds a number ("{number}"), so it needs '
@@ -357,23 +389,23 @@ SHIPPED_CONFIG = Path(__file__).resolve().parents[2] / "config.toml"
 
 
 @functools.lru_cache(maxsize=None)
-def _shipped_limits() -> DossierLimits | None:
-    """The shipped config's dossier limits, read once; None when that file can't be read."""
+def _shipped_config() -> Config | None:
+    """The shipped config.toml, read once (read only); None when that file can't be read."""
     try:
-        return load_config(SHIPPED_CONFIG).dossier
+        return load_config(SHIPPED_CONFIG)
     except (ConfigError, OSError):
         return None
 
 
-def check_dossier(obj, limits: DossierLimits | None = None) -> None:
+def check_dossier(obj, cfg: Config | None = None) -> None:
     """Check the shape of a listing's saved dossier. Missing is fine. A saved file may be hand-edited,
     so every part is type-checked before it is compared or measured: a wrong type is "unreadable",
     never a crash. An unlabelled question or gap may hold no number that needs a label, so a loaded
-    file is held to the save rule: the given limits, else the shipped config's, else the strictest
-    rule (no digit at all)."""
+    file is held to the save rule with the same config as the save: the active config, else the
+    shipped one, else (no config at all) the strictest rule: no digit."""
     if obj == {}:
         return
-    limits = limits or _shipped_limits()
+    cfg = cfg or _shipped_config()
     bad = PortfolioError("portfolio file has an unexpected dossier")
 
     def text(v) -> bool:
@@ -402,10 +434,10 @@ def check_dossier(obj, limits: DossierLimits | None = None) -> None:
         if not (isinstance(p, dict) and set(p) <= set(POINT_KEYS) and text(p.get("text"))):
             return False
         # a number needs a label, so only a plain point without one may be unlabelled
-        if limits is None:
+        if cfg is None:
             plain_ok = key in PLAIN_KEYS and not re.search(r"\d", p["text"])
         else:
-            plain_ok = key in PLAIN_KEYS and number_needing_label(p["text"], limits) is None
+            plain_ok = key in PLAIN_KEYS and number_needing_label(p["text"], cfg) is None
         return backing_ok(p, plain_ok)
 
     def section_ok(s) -> bool:

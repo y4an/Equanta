@@ -302,7 +302,7 @@ class AppServer(ThreadingHTTPServer):
         return session is not None and secrets.compare_digest(sent.encode(), session.encode())
 
     def render(self) -> str:
-        data = load(self.folder / FILE_NAME)
+        data = load(self.folder / FILE_NAME, self.cfg)
         results = score_all(to_listings(data, self.cfg.sanity, datetime.date.today().isoformat(), self.cfg.outside), self.cfg)
         app = {
             "nonce": secrets.token_urlsafe(16),  # new for every page load
@@ -318,7 +318,7 @@ class AppServer(ThreadingHTTPServer):
         path = self.folder / FILE_NAME
         try:
             with locked(self.folder):  # same lock as the command line
-                data = load(path)
+                data = load(path, self.cfg)
                 if action is remove:
                     pool, verb = data["listings"], "Removed"
                 else:

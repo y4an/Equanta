@@ -219,13 +219,18 @@ max_total_chars = 40000   # all the text and links in one dossier. ASSUMPTION: a
 url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filing or news link
 year_first = 1800         # ASSUMPTION (CEO brief P73): a plain year in a question or gap needs no label,
 year_last = 2100          # ASSUMPTION: from year_first to year_last; wide enough for any founding or filing year
-law_number_max_digits = 4  # ASSUMPTION: "Prop 65", "Section 179", "Form 1040" (the number in a law or rule name)
+# A year passes only straight after a month name or one of these words, with no minus or currency sign
+# before it, and not before a unit or currency word.
+year_lead_words = ["in", "since", "by", "before", "after", "until", "from", "during", "of", "early", "late", "mid"]  # ASSUMPTION
+# Words that make a number after them a unit or an amount, not a year ("2000 dollars"). Currency codes
+# come from [fx], and any other three-capital-letter code is refused too.
+unit_words = ["dollar", "dollars", "euro", "euros", "pound", "pounds", "unit", "units", "bps", "k", "m", "bn", "x"]  # ASSUMPTION
+law_number_max_digits = 4  # ASSUMPTION: "Prop 65", "Section 179", "Rule 1000" (the number in a law or rule name)
 point_words = 6           # words of a point an error quotes. ASSUMPTION (UX): enough to find the point
 # These capitalised words make the number after them a law or rule number, not a claim, in a question
-# or gap; any other word before a number ("Revenue 500") still needs a label.
-law_words = ["Prop", "Proposition", "Section", "Sec", "Rule", "Article", "Art", "Title", "Chapter", "Ch",  # ASSUMPTION (CEO brief P73)
-             "Act", "Regulation", "Reg", "Form", "Schedule", "Part", "Code", "Bill", "Directive", "Order",
-             "Clause", "Amendment", "Item"]
+# or gap; any other word before a number ("Revenue 500", "Order 2500") still needs a label.
+law_words = ["Prop", "Proposition", "Section", "Sec", "Rule", "Article", "Art", "Chapter", "Ch",  # ASSUMPTION
+             "Regulation", "Reg", "Directive", "Clause", "Amendment"]
 
 [outside]                 # real figures found outside the listing (filings, registries,
                           # press, databases) that fill its blanks and count in its score,

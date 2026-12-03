@@ -129,6 +129,8 @@ class DossierLimits:
     year_last: int  # ... to this one
     law_number_max_digits: int  # the number in a law or rule name ("Prop 65") has at most this many digits
     point_words: int  # words of a point an error message quotes
+    year_lead_words: tuple  # lower-case words a plain year may follow ("in 2024"); a month name also works
+    unit_words: tuple  # lower-case words that make the number before them an amount, not a year
     law_words: tuple  # capitalised words that make the number after them a law or rule number
 
 
@@ -625,23 +627,34 @@ def _fx(data: dict) -> FxSettings:
     return FxSettings(out, month)
 
 
+DOSSIER_YEARS = (1000, 2999)  # the year range in [dossier] must be four digits inside this
+DOSSIER_MAX_LAW_DIGITS = 6  # law_number_max_digits may not go above this
+DOSSIER_WORD_LISTS = {  # key -> the shape each word must have
+    "law_words": r"[A-Z][a-z]+", "year_lead_words": r"[a-z]+", "unit_words": r"[a-z]+"}
+
+
 def _dossier(data: dict) -> DossierLimits:
     t = _table(data, "dossier")
     vals = {}
     for key in DossierLimits.__dataclass_fields__:
         v = t.get(key)
-        if key == "law_words":
-            ok = isinstance(v, list) and bool(v) and all(
-                isinstance(w, str) and re.fullmatch(r"[A-Z][a-z]+", w) for w in v)
-            if not ok:
-                raise ConfigError("dossier.law_words must be a list of capitalised words like \"Section\"")
+        if key in DOSSIER_WORD_LISTS:
+            shape = DOSSIER_WORD_LISTS[key]
+            if not (isinstance(v, list) and v and all(isinstance(w, str) and re.fullmatch(shape, w) for w in v)):
+                raise ConfigError(f"dossier.{key} must be a list of words like {shape!r}")
             vals[key] = tuple(v)
             continue
         if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
             raise ConfigError(f"dossier.{key} must be a whole number above 0")
         vals[key] = v
+    lo, hi = DOSSIER_YEARS
+    for key in ("year_first", "year_last"):
+        if not lo <= vals[key] <= hi:
+            raise ConfigError(f"dossier.{key} must be a four-digit year from {lo} to {hi}")
     if vals["year_first"] >= vals["year_last"]:
         raise ConfigError("dossier.year_first must be below dossier.year_last")
+    if vals["law_number_max_digits"] > DOSSIER_MAX_LAW_DIGITS:
+        raise ConfigError(f"dossier.law_number_max_digits must be at most {DOSSIER_MAX_LAW_DIGITS}")
     return DossierLimits(**vals)
 
 

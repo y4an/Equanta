@@ -260,7 +260,7 @@ def _scored(data: dict, cfg: Config, today: str | None = None) -> list[ScoreResu
 
 def _change(args, cfg: Config, path: Path, today: str) -> int:
     """add, import or remove. Runs while holding the portfolio lock."""
-    data = load(path)
+    data = load(path, cfg)
     if args.command == "add":
         fields = {f: getattr(args, flag.replace("-", "_")) for flag, f in ADD_FLAGS.items()}
         fields = {f: v for f, v in fields.items() if v is not None}
@@ -598,7 +598,7 @@ def portfolio_main(argv: list[str], services: Services | None = None) -> int:
             from .app import serve  # only needed here
 
             return serve(folder, cfg)
-        data = load(path)
+        data = load(path, cfg)
 
         if args.command == "list" and args.removed:
             _print_removed(data)

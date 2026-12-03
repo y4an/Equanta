@@ -150,7 +150,7 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
                                      http_client=anthropic.DefaultHttpxClient(trust_env=False))
 
     def stores(user_id: str) -> Store:
-        return SupabaseStore(rest, user_id)
+        return SupabaseStore(rest, user_id, cfg)
 
     keys: KeyStore = SupabaseKeys(rest)
     return make_server_app(
