@@ -222,3 +222,62 @@ def test_security_txt_is_public_and_uses_the_configured_contact():
     r = real_env(cfg=cfg).browser().get(SECURITY_PATH)  # no sign-in needed
     assert r.status == 200 and "Contact: mailto:sec@example.org" in r.body
     assert real_env().browser().post(SECURITY_PATH, {}).status in (404, 405)
+
+
+# ---------- #30: print stylesheet for a listing page
+
+def _print_css():
+    css = (STATIC / "style.css").read_text()
+    start = css.index("@media print")
+    depth, i = 0, css.index("{", start)
+    for j in range(i, len(css)):
+        depth += css[j] == "{"
+        depth -= css[j] == "}"
+        if depth == 0:
+            return css[start:j + 1]
+    raise AssertionError("unbalanced @media print block")
+
+
+def _rules(block):
+    """(selector list, declarations) of every flat rule inside the print block."""
+    block = re.sub(r"/\*.*?\*/", "", block, flags=re.S)  # comments are not selectors
+    return [(m.group(1), m.group(2)) for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", block)]
+
+
+def _rule(block, selector_part):
+    """The declarations of the first rule inside the print block whose selector list mentions `selector_part`."""
+    for sel, decl in _rules(block):
+        if selector_part in sel:
+            return decl
+    raise AssertionError(f"no print rule for {selector_part}")
+
+
+def test_print_block_exists_in_the_app_stylesheet():
+    assert "@media print" in (STATIC / "style.css").read_text()
+    assert _print_css().count("{") == _print_css().count("}")
+
+
+def test_print_hides_the_screen_only_chrome():
+    rules = _rules(_print_css())
+    for sel in (".nav", ".skip", ".back", ".btn", "button", ".toast", ".foot__links", ".foot__word", ".controls", ".actions"):
+        assert any(sel in s and "display: none" in d for s, d in rules), sel
+
+
+def test_print_keeps_the_disclaimer_in_the_footer():
+    assert not any(".foot__legal" in s and "display: none" in d for s, d in _rules(_print_css()))
+
+
+def test_print_is_black_on_white_and_shows_everything_the_entrance_hides():
+    css = _print_css()
+    assert re.search(r"color:\s*#000", css) and re.search(r"background:\s*#fff", css)
+    assert "ground-blue" in css and ".foot" in css  # the blue bands lose their colour
+    fade = _rule(css, ".fade")
+    assert "opacity: 1" in fade and "transform: none" in fade
+
+
+def test_print_does_not_cut_tables_and_does_not_scroll_them():
+    css = _print_css()
+    assert "break-inside: avoid" in _rule(css, "table")
+    assert "overflow: visible" in _rule(css, ".tblwrap")
+    assert "display: table-header-group" in _rule(css, "thead")
+    assert "display: block" in _rule(css, ".cols")  # the two columns stack

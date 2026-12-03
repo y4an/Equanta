@@ -880,3 +880,37 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .errpage { padding-block: var(--s9) var(--s8); }
 .errpage h1 { font-size: clamp(2.5rem, 6vw, 4.5rem); margin-bottom: var(--s5); }
 .errpage .btn-row { margin-top: var(--s6); }
+
+/* ---------- print: a listing page (or any app page) on paper. Black on white, none of the screen-only chrome,
+   tables whole, the two columns stacked. The disclaimer in the footer stays. ---------- */
+@media print {
+  @page { margin: 16mm; }
+  *, *::before, *::after { color: #000 !important; text-shadow: none !important; box-shadow: none !important; }
+  html, body, main, header, section, footer, .card, .chip, .ground-blue, .on-blue, .phead, .foot, .win { background: #fff !important; }
+  .ground-blue::before, .foot::before { display: none !important; }
+  body { font-size: 11pt; line-height: 1.4; }
+  .nav, .skip, .back, .toast, .notice, .controls, .actions, .confirm, .csvbar, .filters, .count, .tagpill, .usermenu,
+  .btn, button, [data-copy], .foot__links, .foot__word, .sidenav, .chev { display: none !important; }
+  .phead, .section { padding-block: 8pt !important; }
+  .foot { padding-block: 8pt !important; }
+  .foot__legal { border-top: 1px solid #000 !important; margin-top: 8pt !important; }
+  /* the entrance animation starts words and blocks hidden; on paper they are all there */
+  .fade, .w > span, [data-enter] .fade, [data-enter-win] { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .verdict { font-size: 36pt !important; }
+  .cols { display: block; }
+  .cols > * + * { margin-top: 12pt; }
+  .side { position: static; }
+  .meter { background: #fff; border: 1px solid #000; }
+  .meter > i { background: #000 !important; }
+  /* tables stay in one piece, are not scrolled, and repeat their header if one has to split */
+  .tblwrap { overflow: visible !important; }
+  table, .tblwrap, .card, .acc, .dtog { break-inside: avoid; }
+  thead { display: table-header-group; }
+  tr, th, td { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
+  p, li { orphans: 3; widows: 3; }
+  /* folded sections print open (where the browser allows it) */
+  details::details-content { content-visibility: visible; display: block; }
+  /* a printed page cannot be clicked: show where a source link goes */
+  main a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 9pt; overflow-wrap: anywhere; }
+}
