@@ -315,10 +315,14 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
 </section>"""
     else:
         heading = "Nothing saved yet."
-        # the lead sentence, then the one step (the same button as the empty dashboard)
-        scale = (f'<p class="lead fade">{e(next_step(screening))}</p>\n'
-                 '    <div class="btn-row fade phead__step"><a class="btn" href="/settings#connect">Connect your Mac</a></div>')
-        listing = ""
+        scale = ""
+        # the one step sits in a card under the head, as on the empty dashboard: the same blue button
+        listing = f"""<section class="section dash-empty" aria-labelledby="empty-h"><div class="wrap">
+  <div class="card"><h2 id="empty-h">Add your first listing.</h2>
+  <p class="lead">{e(next_step(screening))} It shows up here, ranked, as soon as it is saved.</p>
+  <div class="btn-row"><a class="btn" href="/settings#connect">Connect your Mac</a></div>
+  </div></div>
+</section>"""
     body = f"""<section class="ground-blue on-blue phead" data-enter aria-labelledby="p-h">
   <div class="wrap">
     <span class="label fade">Portfolio</span>

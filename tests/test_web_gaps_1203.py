@@ -187,6 +187,10 @@ def test_empty_portfolio_has_a_connect_button_like_the_dashboard():
     main = main_of(out)
     assert re.search(r'<a class="btn" href="/settings#connect">Connect your Mac</a>', main)
     assert main.index("Screen a listing") < main.index("Connect your Mac")  # the sentence, then the button
+    # as on the empty dashboard: the button sits in a card on the page, not in the blue head (where it would be white)
+    head = re.search(r'<section class="ground-blue.*?</section>', main, re.S).group(0)
+    assert "btn" not in head
+    assert re.search(r'<section class="section dash-empty".*?class="card".*?class="btn" href="/settings#connect"', main, re.S)
     assert "Download CSV" not in out  # nothing to download yet
 
 
@@ -319,3 +323,34 @@ def test_signin_script_double_submit_and_password_hiding():
     done = subprocess.run(["node", "--test", str(Path(__file__).parent / "app_signin.test.mjs")],
                           capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+# ---------- second batch: print polish
+
+def test_print_keeps_the_score_track_and_bars():
+    css = _print_css()
+    for sel in (".line100 .bar", ".meter"):
+        decl = next(d for s, d in _rules(css) if sel in s and "print-color-adjust" in d)
+        assert "print-color-adjust: exact" in decl and "-webkit-print-color-adjust: exact" in decl
+    assert any(".line100 .bar i" in s and "print-color-adjust" in d for s, d in _rules(css))
+
+
+def test_print_boxes_stay_whole_and_headings_stay_with_their_content():
+    css = _print_css()
+    box = next(d for s, d in _rules(css) if ".panel" in s and ".card" in s and ".gbox" in s)
+    assert "break-inside: avoid" in box
+    heading = next(d for s, d in _rules(css) if "h2" in s and "h3" in s)
+    assert "break-after: avoid" in heading
+    glance = next(d for s, d in _rules(css) if ".glance" in s)
+    assert "display: block" in glance  # the two boxes stack, so a box can move whole to the next page
+
+
+def test_print_note_marks_are_outlined_not_solid_black():
+    marks = [d for s, d in _rules(_print_css()) if ".notes__mark" in s]
+    assert marks and any("background: transparent" in d or "background: #fff" in d for d in marks)
+    assert any("border: 1px solid #000" in d for d in marks)
+
+
+def test_page_head_leaves_room_under_the_heading():
+    css = (STATIC / "style.css").read_text()
+    assert re.search(r"\.phead h1\s*\{[^}]*margin-bottom:\s*var\(--s3\)", css)

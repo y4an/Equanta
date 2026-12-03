@@ -302,8 +302,7 @@ h3 { font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; line-height: 
 /* ---------- page headers on working pages ---------- */
 .phead { padding-block: var(--s8) var(--s7); }
 .phead .label { margin-bottom: 16px; display: block; }
-.phead h1 { max-width: 16em; }
-.phead__step { margin-top: var(--s5); }
+.phead h1 { max-width: 16em; margin-bottom: var(--s3); }
 
 /* ---------- Portfolio: the score chart ----------
    A ranked dot list: one row per business, best first. The axis zooms to the scores
@@ -900,11 +899,21 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
   .cols { display: block; }
   .cols > * + * { margin-top: 12pt; }
   .side { position: static; }
+  /* bars and marks are backgrounds, which a printer drops unless asked: keep them, in black, grey and white */
+  .meter, .meter > i, .line100 .bar, .line100 .bar i, .notes__mark { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .meter { background: #fff; border: 1px solid #000; }
   .meter > i { background: #000 !important; }
+  .line100 .bar { background: #ddd !important; border: 1px solid #000; }
+  .line100 .bar__paper { background: #888 !important; }
+  .line100 .bar__full { background: #000 !important; }
+  .gbox, .gbox--check { background: #fff !important; border: 1px solid #000; }
+  .glance, .short { display: block; }
+  .glance > * + *, .short > * + * { margin-top: 12pt; }
+  /* the pass, check and note marks: an outlined square with a dark glyph, never a solid black block */
+  .notes__mark, .notes__item--ok .notes__mark, .notes__item--check .notes__mark { background: transparent !important; border: 1px solid #000; }
   /* tables stay in one piece, are not scrolled, and repeat their header if one has to split */
   .tblwrap { overflow: visible !important; }
-  table, .tblwrap, .card, .acc, .dtog { break-inside: avoid; }
+  table, .tblwrap, .card, .panel, .gbox, .flagbox, .acc, .dtog { break-inside: avoid; }
   thead { display: table-header-group; }
   tr, th, td { break-inside: avoid; }
   h1, h2, h3 { break-after: avoid; }
