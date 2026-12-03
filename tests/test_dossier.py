@@ -348,6 +348,70 @@ def test_a_question_or_gap_with_a_number_needs_a_label_and_a_source_like_any_poi
         assert [p["label"] for p in d["sections"][0]["points"]] == ["reported", "derived", ""]
 
 
+@pytest.mark.parametrize("text", [
+    "Is Prop 65 labelling in place?",
+    "Did the seller claim Section 179 on the vans?",
+    "Any Rule 10b-5 exposure from past investors?",
+    "What happened to trading in July 2026?",
+    "Accounts for 2024 not found.",
+    "Since 1993, was the brand ever sold?",
+    "Is the lease signed (2026)?",
+])
+def test_a_year_or_a_law_number_in_a_question_or_gap_needs_no_label(text):
+    a = actions()
+    lid = add(a)
+    for key in ("questions", "gaps"):
+        d = saved(a, lid, sections=[section(key, [{"text": text}])])
+        assert d["sections"][0]["points"][0]["label"] == ""
+
+
+@pytest.mark.parametrize("text,number", [
+    ("Is the $2.5M price firm?", "$2.5M"),
+    ("What are the 14 stores worth?", "14"),
+    ("Is 5% the right fee?", "5%"),
+    ("Revenue 500 thousand a month?", "500 thousand"),
+    ("Is the price 1,200,000?", "1,200,000"),
+    ("Is the price 2012,500?", "2012,500"),
+    ("Is a $2012 deposit due?", "$2012"),
+    ("Was 1799 the founding year?", "1799"),
+    ("Was 2101 the year?", "2101"),
+    ("Is it 2012% of sales?", "2012%"),
+    ("Is it 2012k a year?", "2012k"),
+    ("Prop 65.5 applies?", "65.5"),
+    ("Section 17900 applies?", "17900"),
+    ("Did sales reach 2.5 in 2024?", "2.5"),
+])
+def test_any_other_number_in_a_question_or_gap_still_needs_a_label(text, number):
+    for key in ("questions", "gaps"):
+        refused(dossier(sections=[section(key, [{"text": text}])]), f'holds a number \\("{re.escape(number)}"\\)')
+
+
+def test_a_refused_point_names_its_place_and_its_number():
+    pts = [{"text": "What is for sale?"}, {"text": "Is Prop 65 labelling in place?"},
+           {"text": "Is the $2.5M price firm, and is it final?"}]
+    with pytest.raises(ActionError) as e:
+        a = actions()
+        a.save_dossier(add(a), dossier(sections=[section("questions", pts)]))
+    msg = str(e.value)
+    assert "point 3" in msg and "Is the $2.5M price firm" in msg and '("$2.5M")' in msg
+    assert "Prop 65" not in msg
+
+
+def test_the_number_check_is_one_function_used_by_save_and_by_the_saved_file_check():
+    from equanta import dossier as dm
+    assert dm.number_needing_label("Is Prop 65 labelling in place?") is None
+    assert dm.number_needing_label("Is the $2.5M price firm?") == "$2.5M"
+    # a saved file with a bare "$2.5M" question is unreadable, one with "Prop 65" is fine
+    def file_with(text):
+        return {"date": TODAY, "researchers": 1, "brand": "", "verdict": {
+                    "answer": "buy", "summary": "s", "price_note": "p", "deciders": ["a"]},
+                "sections": [{"key": "questions", "title": "Q", "buyer_meaning": ["x"],
+                              "points": [{"text": text, "label": "", "sources": []}]}], "tables": []}
+    check_dossier(file_with("Is Prop 65 labelling in place?"))
+    with pytest.raises(PortfolioError):
+        check_dossier(file_with("Is the $2.5M price firm?"))
+
+
 def test_every_table_row_needs_its_own_label_and_source_like_a_point():
     refused(dossier(tables=[table(rows=[row(label="")])]), "needs a label")
     refused(dossier(tables=[table(rows=[row(label="rumour")])]), "needs a label")

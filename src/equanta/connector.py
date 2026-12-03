@@ -287,7 +287,9 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
           points are {"text": one line, "label": "reported" | "derived" | "estimate" | "benchmark" |
           "assumption", "sources": [{"title", "url"}], "note": the working}. Every point needs an http(s)
           source, unless it is derived or assumption: then it needs a note showing the working.
-          In questions and gaps, a point with no number in it may have no label and no source.
+          In questions and gaps, a point with no number in it may have no label and no source. A plain
+          year (1800 to 2100) or the number in a law or rule name ("Prop 65", "Rule 10b-5") does not count
+          as a number there; any other number needs a label and a source.
         - tables (up to 3): {"title", "columns": [text], "rows": [row], "sources": [{"title", "url"}] (extra,
           optional), "section": optional key of a section to show it in}. A row is {"cells": [short text, one
           per column], "label", "sources", "note"}: every row has its own label and source, with the same
