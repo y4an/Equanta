@@ -353,3 +353,16 @@ def test_pricing_has_no_pill_chip_or_badge_and_nothing_centred(doc):
     css = (STATIC / "mk-landing.css").read_text()
     assert ".plans .pill" not in css and ".bill__chip" not in css and ".plan__badge" not in css
     assert ".plan--diamond { background: var(--ink); color: #fff; }" in css
+
+
+def test_the_two_cards_are_equal_and_line_up_row_for_row(doc):
+    sec = section(doc, "plans")
+    css = (STATIC / "mk-landing.css").read_text()
+    assert "repeat(2, minmax(0, 1fr))" in css and "grid-template-rows: subgrid" in css and "7fr) minmax(0, 5fr)" not in css.split("/* ---------------------------------------------------------------- /pricing */")[1].split(".plans__head")[0]
+    # Diamond has the same "Each month:" rows as Gold, one per allowance, the number in bold
+    dia = re.search(r'<article class="plan plan--diamond.*?</article>', sec, flags=re.S).group(0)
+    assert re.findall(r"<li><b>([^<]+)</b></li>", dia) == ["500 listings checked.", "8 deep-dive reports.", "100 listings rated."]
+    assert "plan__big" not in sec and dia.count("<li>") == 3
+    # both cards carry the same blocks in the same order, so the grid's rows match
+    kids = lambda c: re.findall(r'<(?:h2|p|div|ul) class="(plan__\w+|price)"|<h2 id', c)
+    assert len(kids(dia)) == len(kids(re.search(r'<article class="plan plan--gold".*?</article>', sec, flags=re.S).group(0)))

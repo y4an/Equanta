@@ -369,7 +369,11 @@ main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
 .bill__in:checked + .bill__opt { background: var(--ink); color: #fff; }
 .bill__in:focus-visible + .bill__opt { outline: 3px solid var(--blue); outline-offset: 2px; }
 .plans__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); align-items: stretch; }
-@media (min-width: 1024px) { .plans__grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gutter); } }
+/* two equal cards; each card's rows are the grid's rows (subgrid), so the prices and the allowances line up across both */
+@media (min-width: 1024px) {
+  .plans__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--gutter); row-gap: 0; }
+  .plan { grid-row: span 10; grid-template-rows: subgrid; row-gap: var(--s-3); }
+}
 .plan { display: grid; align-content: start; gap: var(--s-3); padding: var(--s-6); border: 2px solid var(--ink); border-radius: var(--r-lg); background: #fff; }
 .plan h2 { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3); font-size: clamp(32px, 2vw + 18px, 48px); margin: 0; max-width: none; }
 .plan__suits { font-size: 17px; }
@@ -384,8 +388,6 @@ main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
 .plan__list { display: grid; gap: var(--s-3); }
 .plan__list li { padding-top: var(--s-3); border-top: 1px solid var(--g200); font-size: 17px; line-height: 1.5; }
 .plan__list b { font-weight: 500; }
-.plan__big { font-size: 20px; line-height: 1.5; letter-spacing: -.01em; }
-.plan__big b { font-weight: 500; white-space: nowrap; }
 .plan__btn { margin: var(--s-3) 0 var(--s-1); }
 .plan__line { font-size: 16px; line-height: 1.5; }
 .plan__line--legal { font-weight: 500; }
@@ -393,6 +395,7 @@ main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
 .plan__btn + .plan__line { margin-top: 0; }
 .plan--diamond { background: var(--ink); color: #fff; }
 .plan--diamond .plan__each { color: #bdbdbd; }
+.plan--diamond .plan__list li { border-top-color: #4a4a4a; }
 .plan--diamond :focus-visible { outline-color: #fff; }
 .on-ink .btn { --bg: #fff; --fg: var(--ink); }
 @media (max-width: 639px) { .plan { padding: var(--s-5); } .plan__btn .btn { width: 100%; } }

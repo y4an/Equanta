@@ -94,7 +94,11 @@ def _diamond(cfg: Config) -> str:
     <p class="plan__suits">{SUITS["diamond"]}</p>
     {_price(d)}
     <p class="plan__each">Each month:</p>
-    <p class="plan__big"><b>{d.checks} listings checked</b> · <b>{d.deep_dives} deep-dive reports</b> · <b>{d.ratings} listings rated</b></p>
+    <ul class="plan__list">
+      <li><b>{d.checks} listings checked.</b></li>
+      <li><b>{d.deep_dives} deep-dive reports.</b></li>
+      <li><b>{d.ratings} listings rated.</b></li>
+    </ul>
     {_under(cfg, d, "diamond")}
   </article>"""
 
