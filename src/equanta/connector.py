@@ -267,8 +267,10 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
           dollars. currency is the ISO code ("EUR", "GBP", "AED"); year is the calendar year the figure
           refers to. Copy the amount exactly as the source states it ("33.5M", not a conversion): Equanta
           converts it at the published year-average rate and labels it derived. Never convert it yourself.
-          A marker in the quote (€, £, AED, Dhs) must match the code, and a $ amount is never a figure in
-          another currency. year must be as_of's own year, or the year before when as_of is a full date
+          A marker in the quote (€, £, the code AED) must match the code, and a $ amount is never a figure in
+          another currency. "Rs", "Dh/Dhs" and "SR" alone do not name INR, AED or SAR: quote the code or the
+          full name ("Indian rupees", "UAE dirhams", "Saudi riyals"). The same strict amount rules apply to
+          US dollar figures: "$125.000", "$33,5M" and "1 500 000" are refused, never read as dollars. year must be as_of's own year, or the year before when as_of is a full date
           (YYYY-MM-DD) early in the year (a fiscal year end). Quote just the amount, in plain digits with
           k, M or B ("€33.5M", "1,500,000"): Equanta refuses decimal commas, dots that may be thousands
           separators ("125.000"), scales such as Mio, Mrd, crore or lakh, and figures given in thousands

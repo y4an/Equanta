@@ -280,7 +280,9 @@ def test_a_shared_marker_is_accepted_for_any_currency_it_can_mean():
     a = actions()
     lid = add(a)
     # "Dhs" is dirhams: AED here (MAD is another dirham, but the config has no MAD rate)
-    saved(a, lid, fig(value="120m", quote="Revenue Dhs 120m", currency="AED", year=2024, as_of="2024"))
+    refused(a, lid, fig(value="120m", quote="Revenue Dhs 120m", currency="AED", year=2024, as_of="2024"),
+            "AED or its full name")  # P70: "Dhs" alone does not name AED
+    saved(a, lid, fig(value="120m", quote="Revenue Dhs 120m (UAE dirhams)", currency="AED", year=2024, as_of="2024"))
     refused(a, lid, fig(value="45", quote="Revenue 45 kr", currency="AED", year=2024, as_of="2024", url=CH + "/k"),
             'shows "kr" but the currency is AED')
 
@@ -772,11 +774,13 @@ def test_other_dots_still_read_as_decimal_points(value, quote):
     assert one(a).listing.revenue is not None
 
 
-def test_the_dot_rule_does_not_touch_us_dollar_figures():
+def test_the_dot_rule_applies_to_us_dollar_figures_too():
+    # P69 (2026-12-03): a dollar figure is held to the same strict grammar. "125.000" used to save as 125.
     a = actions()
     lid = add(a)
-    saved(a, lid, fig(value="125.000", quote="Revenue 125.000"))  # as before: read as a plain number
-    assert one(a).listing.revenue == 125
+    refused(a, lid, fig(value="125.000", quote="Revenue 125.000"), "dot that may be a thousands separator")
+    saved(a, lid, fig(value="125,000", quote="Revenue 125,000"))
+    assert one(a).listing.revenue == 125_000
 
 
 @pytest.mark.parametrize("code,value,quote", [
@@ -817,7 +821,7 @@ def test_the_allow_list_message_says_how_to_requote():
     ("EUR", "33.5M", "Revenue €33.5M"), ("EUR", "33.5M", "Revenue 33.5M EUR"), ("EUR", "33.5M", "Revenue 33.5M euros"),
     ("EUR", "33.5M", "FY2024 revenue €33.5M"), ("EUR", "33.5 million", "Revenue 33.5 million euros"),
     ("GBP", "33.5 million", "Revenue 33.5 million pounds sterling"), ("GBP", "33.5M", "Revenue 33.5M pounds"),
-    ("GBP", "33.5M", "Revenue 33.5M GBP."), ("AED", "120m", "Revenue 120m Dhs"), ("QAR", "9m", "Revenue 9m QR"),
+    ("GBP", "33.5M", "Revenue 33.5M GBP."), ("AED", "120m", "Revenue 120m Dhs AED"), ("QAR", "9m", "Revenue 9m QR"),
     ("EUR", "33.5M", "Revenue €33.5M (2023: €30M)"), ("EUR", "33.5M", "Revenue €33.5M; costs €20M"),
     ("EUR", "33.5M", "Umsatz: 33.5M€"), ("EUR", "33.5 thousand", "Revenue 33.5 thousand euros"),
 ])
@@ -999,15 +1003,18 @@ def test_ordinary_words_with_scale_letters_in_them_are_fine(quote):
     _strict_amount("revenue", "33.5", quote, "", "EUR")
 
 
-@pytest.mark.parametrize("value,quote,expected", [
-    ("500", "Turnover 33 500", 500), ("$33.5", "Revenue (m) $33.5", 33.5), ("12", "Revenue $12-million", 12),
-    ("500", "Turnover 33·500", 500), ("$1.5M", "Revenue $1.5M (×1000)", 1_500_000), ("$1.5M", "Revenue $1.5M", 1_500_000),
+@pytest.mark.parametrize("value,quote,match", [
+    ("500", "Turnover 33 500", "digits right next to it"), ("$33.5", "Revenue (m) $33.5", "scale or unit"),
+    ("12", "Revenue $12-million", "scale or unit"), ("500", "Turnover 33·500", "digits right next to it"),
+    ("$1.5M", "Revenue $1.5M (×1000)", "multiplier"),
 ])
-def test_the_strict_grammar_does_not_touch_us_dollar_figures(value, quote, expected):
+def test_the_strict_grammar_applies_to_us_dollar_figures_too(value, quote, match):
+    # P69 (2026-12-03): these used to save as dollars on the quote check alone
     a = actions()
     lid = add(a)
-    saved(a, lid, fig(value=value, quote=quote))  # as before: the quote check alone decides
-    assert one(a).listing.revenue == expected
+    refused(a, lid, fig(value=value, quote=quote), match)
+    saved(a, lid, fig(value="$1.5M", quote="Revenue $1.5M"))
+    assert one(a).listing.revenue == 1_500_000
 
 
 # --- fourth review: the quote must name the currency, shared markers, multipliers, separators,
