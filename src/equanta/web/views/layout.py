@@ -10,7 +10,8 @@ from .common import chrome, e, mailto, with_code
 from .seo import ICON_LINKS
 
 DASHBOARD_PATH = "/dashboard"  # a signed-in visitor's home; "/" is the front page for everyone else
-NAV = (("home", DASHBOARD_PATH, "Dashboard"), ("portfolio", "/portfolio", "Portfolio"), ("settings", "/settings", "Settings"))
+NAV = (("home", DASHBOARD_PATH, "Dashboard"), ("portfolio", "/portfolio", "Portfolio"), ("settings", "/settings", "Settings"),
+       ("pricing", "/pricing", "Pricing"))
 
 # Runs before first paint: leaves no-JS mode, and turns on the entrance
 # motion unless the visitor asked for less motion.
@@ -43,6 +44,7 @@ MARK = ('<svg class="mark" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13
         'stroke="currentColor" stroke-width="3"/><circle cx="21.5" cy="13" r="3.5" fill="#8ea0ff"/></svg>')
 
 STATEMENT = "Screening only, not financial advice."
+LENDER_LINE = "Equanta is not a lender or broker."
 NOT_AFFILIATED = "Claude and Anthropic are not affiliated with Equanta and do not endorse it."
 COPYRIGHT = "© 2026 Equanta"
 
@@ -138,10 +140,10 @@ def footer_links(signed_in: bool, contact: str) -> list[tuple[str, str]]:
     """(address, words) for the footer links; Contact only when there is an address to write to."""
     # TODO: add a Terms link here once the Terms are published (they need a lawyer's review first).
     links = ([(DASHBOARD_PATH, "Dashboard"), ("/portfolio", "Portfolio"), ("/settings", "Settings"), ("/about", "About Equanta")]
-             if signed_in else [("/signin", "Sign in")])
-    if not signed_in:  # the app pages carry no sample data
-        links.append(("/sample", "Sample memo"))
-    links.append(("/privacy", "Privacy"))
+             if signed_in else [("/sample", "Sample memo")])  # the app pages carry no sample data
+    links += [("/pricing", "Pricing"), ("/privacy", "Privacy")]
+    if not signed_in:
+        links.append(("/signin", "Sign in"))
     if mailto(contact):
         links.append((mailto(contact), "Contact"))
     return links

@@ -614,7 +614,7 @@ theme_color = "#0a0a0a"   # browser bar and install colour. The site's ink colou
 background_color = "#0a0a0a"  # install splash background. Same as the theme colour
 discovery_cache_seconds = 3600  # how long a browser or crawler may keep robots.txt, sitemap.xml, the
                           # manifest and the icons. ASSUMPTION: an hour; they change only on a deploy
-sitemap_paths = ["/", "/privacy", "/sample"]  # the public pages listed in sitemap.xml. Signed-in pages never go here
+sitemap_paths = ["/", "/pricing", "/privacy", "/sample"]  # the public pages listed in sitemap.xml. Signed-in pages never go here
 hsts_max_age_seconds = 63072000  # how long browsers insist on https (Strict-Transport-Security), with
                           # includeSubDomains and no preload. ASSUMPTION: 2 years, the value Vercel's own default uses
                           # (seen in equanta.co's headers, 2026-11-30)
