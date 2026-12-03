@@ -125,6 +125,11 @@ class DossierLimits:
     max_meaning_lines: int  # per section
     max_total_chars: int  # all the text and links in one dossier
     url_max_chars: int  # one source link
+    year_first: int  # a plain year in a question or gap (no label needed) is from this year ...
+    year_last: int  # ... to this one
+    law_number_max_digits: int  # the number in a law or rule name ("Prop 65") has at most this many digits
+    point_words: int  # words of a point an error message quotes
+    law_words: tuple  # capitalised words that make the number after them a law or rule number
 
 
 class Written(float):
@@ -625,9 +630,18 @@ def _dossier(data: dict) -> DossierLimits:
     vals = {}
     for key in DossierLimits.__dataclass_fields__:
         v = t.get(key)
+        if key == "law_words":
+            ok = isinstance(v, list) and bool(v) and all(
+                isinstance(w, str) and re.fullmatch(r"[A-Z][a-z]+", w) for w in v)
+            if not ok:
+                raise ConfigError("dossier.law_words must be a list of capitalised words like \"Section\"")
+            vals[key] = tuple(v)
+            continue
         if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
             raise ConfigError(f"dossier.{key} must be a whole number above 0")
         vals[key] = v
+    if vals["year_first"] >= vals["year_last"]:
+        raise ConfigError("dossier.year_first must be below dossier.year_last")
     return DossierLimits(**vals)
 
 

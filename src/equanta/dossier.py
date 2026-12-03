@@ -14,6 +14,7 @@ Shape (what is saved):
 """
 
 import datetime
+import functools
 import re
 
 from .config import Config, DossierLimits
@@ -68,16 +69,10 @@ TABLE_KEYS = ("title", "columns", "rows", "sources", "section")
 SOURCE_KEYS = ("title", "url")
 ROW_KEYS = ("cells", "label", "sources", "note")
 # a number in a question or gap is a claim too, so it needs a label and a source like any other point,
-# with two exceptions: a plain year, and the number in a law or rule name ("Prop 65", "Rule 10b-5")
-YEAR_FIRST, YEAR_LAST = 1800, 2100  # CEO brief P73: the years that count as a plain year
-POINT_WORDS = 6  # how many words of a point an error quotes
+# with two exceptions: a plain year, and the number in a law or rule name ("Prop 65", "Rule 10b-5").
+# The year range, the law words and the digit limit are in [dossier].
 SCALE = r"(?:%|percent\b|pct\b|thousand\b|million\b|billion\b|mm\b|[kmb]\b)"
 NUMBER = re.compile(rf"(?P<cur>[$€£¥]\s?)?(?P<digits>\d+(?:[.,]\d+)*)(?P<unit>\s?{SCALE})?", re.IGNORECASE)
-# a capitalised word, then up to 4 digits, which may chain with a dash and a letter ("10b-5")
-LAW = re.compile(r"\b[A-Z][a-z]+\s+\d{1,4}(?:[a-z](?=-\d))?(?:-\d{1,4}(?:[a-z](?=-\d))?)*(?![\d]|[.,]\d)")
-# a capitalised word that only starts a sentence ("Was 2101 the year?") is not a law name
-SENTENCE_STARTERS = frozenset(("is are was were do does did has have had will would can could should "
-                               "about over under around approx approximately roughly total").split())
 UNIT_NEXT = re.compile(rf"\s?{SCALE}", re.IGNORECASE)
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
@@ -178,26 +173,34 @@ def _backing(p: dict, where: str, cfg: Config, t: _Tally, *, plain_ok: bool) -> 
     return out
 
 
-def number_needing_label(text: str) -> str | None:
+@functools.lru_cache(maxsize=None)
+def _law_pattern(words: tuple, digits: int) -> re.Pattern:
+    # a law word (as written, capitalised), then a short number that may chain with a dash and a
+    # letter ("10b-5")
+    num = rf"\d{{1,{digits}}}(?:[a-z](?=-\d))?"
+    return re.compile(rf"\b(?:{'|'.join(map(re.escape, words))})\s+{num}(?:-{num})*(?![\d]|[.,]\d)")
+
+
+def number_needing_label(text: str, d: DossierLimits) -> str | None:
     """The first number in a question or gap that needs a label and a source, as written; else None."""
     # a law or rule name keeps its number, unless a scale or percent follows it
-    for m in LAW.finditer(text):
-        if m.group(0).split()[0].lower() not in SENTENCE_STARTERS and not UNIT_NEXT.match(text, m.end()):
+    for m in _law_pattern(d.law_words, d.law_number_max_digits).finditer(text):
+        if not UNIT_NEXT.match(text, m.end()):
             text = text[:m.start()] + " " * (m.end() - m.start()) + text[m.end():]
     for m in NUMBER.finditer(text):
         digits = m.group("digits")
         before = text[m.start() - 1] if m.start() > 0 else ""
-        plain_year = (digits.isascii() and len(digits) == 4 and digits.isdigit()
-                      and YEAR_FIRST <= int(digits) <= YEAR_LAST
+        plain_year = (digits.isascii() and digits.isdigit() and len(digits) == len(str(d.year_last))
+                      and d.year_first <= int(digits) <= d.year_last
                       and not m.group("cur") and not m.group("unit") and not before.isalnum())
         if not plain_year:
             return m.group(0)
     return None
 
 
-def _first_words(text: str) -> str:
+def _first_words(text: str, count: int) -> str:
     words = text.split()
-    return " ".join(words[:POINT_WORDS]) + (" ..." if len(words) > POINT_WORDS else "")
+    return " ".join(words[:count]) + (" ..." if len(words) > count else "")
 
 
 def _point(p, key: str, cfg: Config, t: _Tally, n: int) -> dict:
@@ -206,9 +209,10 @@ def _point(p, key: str, cfg: Config, t: _Tally, n: int) -> dict:
     _unknown(p, POINT_KEYS, where)
     text = t.text(p.get("text"), f"{where}'s text", cfg.dossier.point_max_chars, "point_max_chars")
     plain = key in PLAIN_KEYS
-    number = number_needing_label(text) if plain and not p.get("label") else None
+    number = number_needing_label(text, cfg.dossier) if plain and not p.get("label") else None
     if number:
-        raise PortfolioError(f'{where} {n} ("{_first_words(text)}") holds a number ("{number}"), so it needs '
+        first = _first_words(text, cfg.dossier.point_words)
+        raise PortfolioError(f'{where} {n} ("{first}") holds a number ("{number}"), so it needs '
                              f"a label ({', '.join(LABELS)}) and a source "
                              "(or, for derived and assumption, a note with the working)")
     return {"text": text, **_backing(p, where, cfg, t, plain_ok=plain)}
@@ -348,10 +352,11 @@ def clean_saved(saved: dict, cfg: Config) -> None:
         raise PortfolioError("the dossier is not in the form Equanta saves it in")
 
 
-def check_dossier(obj) -> None:
+def check_dossier(obj, limits: DossierLimits | None = None) -> None:
     """Check the shape of a listing's saved dossier. Missing is fine. A saved file may be hand-edited,
     so every part is type-checked before it is compared or measured: a wrong type is "unreadable",
-    never a crash."""
+    never a crash. With the limits, an unlabelled question or gap must also hold no number that needs
+    a label; without them (loading a file) that is left to save and upload, which have the config."""
     if obj == {}:
         return
     bad = PortfolioError("portfolio file has an unexpected dossier")
@@ -382,7 +387,8 @@ def check_dossier(obj) -> None:
         if not (isinstance(p, dict) and set(p) <= set(POINT_KEYS) and text(p.get("text"))):
             return False
         # a number needs a label, so only a plain point without one may be unlabelled
-        return backing_ok(p, key in PLAIN_KEYS and number_needing_label(p["text"]) is None)
+        plain_ok = key in PLAIN_KEYS and (limits is None or number_needing_label(p["text"], limits) is None)
+        return backing_ok(p, plain_ok)
 
     def section_ok(s) -> bool:
         return (isinstance(s, dict) and one_of(s.get("key"), SECTION_KEYS) and text(s.get("title"))

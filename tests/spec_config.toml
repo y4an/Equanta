@@ -152,6 +152,15 @@ max_deciders = 3          # the "three things that decide it" (the spec's limit)
 max_meaning_lines = 5     # "what it means for you" lines per section (the spec's limit)
 max_total_chars = 40000   # all the text and links in one dossier. ASSUMPTION: about 2.5x the example
 url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filing or news link
+year_first = 1800         # ASSUMPTION (CEO brief P73): a plain year in a question or gap needs no label,
+year_last = 2100          # ASSUMPTION: from year_first to year_last; wide enough for any founding or filing year
+law_number_max_digits = 4  # ASSUMPTION: "Prop 65", "Section 179", "Form 1040" (the number in a law or rule name)
+point_words = 6           # words of a point an error quotes. ASSUMPTION (UX): enough to find the point
+# These capitalised words make the number after them a law or rule number, not a claim, in a question
+# or gap; any other word before a number ("Revenue 500") still needs a label.
+law_words = ["Prop", "Proposition", "Section", "Sec", "Rule", "Article", "Art", "Title", "Chapter", "Ch",  # ASSUMPTION (CEO brief P73)
+             "Act", "Regulation", "Reg", "Form", "Schedule", "Part", "Code", "Bill", "Directive", "Order",
+             "Clause", "Amendment", "Item"]
 
 [fx]                      # test rates only: the worked examples never read the shipped values
 prior_year_until_month = 6   # a year-before figure needs an as_of date in January to June

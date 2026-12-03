@@ -146,7 +146,7 @@ def test_every_dossier_number_has_a_source_or_assumption_marker():
     text = (ROOT / "config.toml").read_text(encoding="utf-8")
     block = text[text.index("[dossier]"):text.index("[outside]")]
     keys = [l for l in block.splitlines() if "=" in l and not l.lstrip().startswith("#")]
-    assert len(keys) == 11
+    assert len(keys) == 16
     for line in keys:
         assert "ASSUMPTION" in line or "spec" in line, line
 
@@ -350,6 +350,7 @@ def test_a_question_or_gap_with_a_number_needs_a_label_and_a_source_like_any_poi
 
 @pytest.mark.parametrize("text", [
     "Is Prop 65 labelling in place?",
+    "Is Form 990 filed?", "Prop 65 not checked.", "Is the Section 179 deduction used?",
     "Did the seller claim Section 179 on the vans?",
     "Any Rule 10b-5 exposure from past investors?",
     "What happened to trading in July 2026?",
@@ -373,6 +374,10 @@ def test_a_year_or_a_law_number_in_a_question_or_gap_needs_no_label(text):
     ("Is the price 1,200,000?", "1,200,000"),
     ("Is the price 2012,500?", "2012,500"),
     ("Is a $2012 deposit due?", "$2012"),
+    ("Is Revenue 500 right?", "500"),
+    ("Revenue 500 not confirmed.", "500"),
+    ("Is prop 65 right?", "65"),            # a law word must be capitalised as written
+    ("Is Form 99000 filed?", "99000"),
     ("Was 1799 the founding year?", "1799"),
     ("Was 2101 the year?", "2101"),
     ("Is it 2012% of sales?", "2012%"),
@@ -399,17 +404,38 @@ def test_a_refused_point_names_its_place_and_its_number():
 
 def test_the_number_check_is_one_function_used_by_save_and_by_the_saved_file_check():
     from equanta import dossier as dm
-    assert dm.number_needing_label("Is Prop 65 labelling in place?") is None
-    assert dm.number_needing_label("Is the $2.5M price firm?") == "$2.5M"
-    # a saved file with a bare "$2.5M" question is unreadable, one with "Prop 65" is fine
+    d = SPEC.dossier
+    assert dm.number_needing_label("Is Prop 65 labelling in place?", d) is None
+    assert dm.number_needing_label("Is the $2.5M price firm?", d) == "$2.5M"
+    # a saved file with a bare "$2.5M" question is unreadable once the limits are given
     def file_with(text):
         return {"date": TODAY, "researchers": 1, "brand": "", "verdict": {
                     "answer": "buy", "summary": "s", "price_note": "p", "deciders": ["a"]},
                 "sections": [{"key": "questions", "title": "Q", "buyer_meaning": ["x"],
                               "points": [{"text": text, "label": "", "sources": []}]}], "tables": []}
-    check_dossier(file_with("Is Prop 65 labelling in place?"))
+    check_dossier(file_with("Is Prop 65 labelling in place?"), d)
     with pytest.raises(PortfolioError):
-        check_dossier(file_with("Is the $2.5M price firm?"))
+        check_dossier(file_with("Is the $2.5M price firm?"), d)
+    with pytest.raises(PortfolioError):
+        check_dossier(file_with("Revenue 500 is firm."), d)
+
+
+def test_the_year_range_law_words_and_quote_length_come_from_config():
+    d = SPEC.dossier
+    assert (d.year_first, d.year_last, d.law_number_max_digits, d.point_words) == (1800, 2100, 4, 6)
+    assert {"Prop", "Section", "Form", "Item"} <= set(d.law_words) and "Revenue" not in d.law_words
+    assert DEFAULT.dossier.law_words == d.law_words
+
+
+@pytest.mark.parametrize("key,value", [
+    ("year_first", 0), ("year_last", 1800), ("law_number_max_digits", 0), ("point_words", True),
+    ("law_words", []), ("law_words", ["section"]), ("law_words", "Section"), ("law_words", ["Section 1"]),
+])
+def test_bad_law_and_year_settings_are_refused(key, value):
+    data = _data()
+    data["dossier"][key] = value
+    with pytest.raises(ConfigError, match=key):
+        parse_config(data)
 
 
 def test_every_table_row_needs_its_own_label_and_source_like_a_point():
