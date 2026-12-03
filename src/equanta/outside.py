@@ -34,7 +34,14 @@ ALLOWED_KINDS = {
 # listing fields a figure can fill
 FILLABLE = ("asking_price", "revenue", "sde", "years_in_business")
 KEYS = ("field", "value", "kind", "quote", "source_url", "source_title", "as_of", "note", "currency", "year", "scale")
-STORED_KEYS = KEYS + ("added",)
+# `filed_by` is written only by code that builds a figure from filed accounts (filed=True); no typed or
+# uploaded figure may carry it. `added` is stamped on save.
+FILED_BY = "companies_house"
+STORED_KEYS = KEYS + ("added", "filed_by")
+# the note on a code-built filed figure (companies_house.filed_figures); also how an old, unmarked one is told
+FILED_NOTE = "Filed accounts, tagged turnover, scale applied by code"
+PROVE_FILED = ("figures read from Companies House filed accounts are in pounds and are saved only by Equanta's "
+               "own code. A typed or uploaded figure cannot come from there or carry that mark. Nothing is converted.")
 
 AS_OF = re.compile(r"[0-9]{4}(-[0-9]{2}-[0-9]{2})?")
 DAYS_IN_YEAR = 365.25  # calendar constant, for the age of a figure
@@ -817,6 +824,8 @@ def _clean_one(f, cfg: Config, today: str, filed: bool = False, strict_usd: bool
     o = cfg.outside
     if not isinstance(f, dict):
         raise PortfolioError("each outside figure needs a field, value, kind, quote, source link and as_of")
+    if "filed_by" in f:
+        raise PortfolioError(f"an outside figure cannot carry a filed_by mark: {PROVE_FILED}")
     unknown = sorted(set(f) - set(KEYS))
     if unknown:
         raise PortfolioError(f"an outside figure has unknown parts: {', '.join(unknown)[:200]}. Use: {', '.join(KEYS)}")
@@ -863,12 +872,12 @@ def _clean_one(f, cfg: Config, today: str, filed: bool = False, strict_usd: bool
         raise PortfolioError(f"{field}: " + PERSONAL)
     ch = cfg.companies_house
     link = urlsplit(url)
-    if (not filed and field in AMOUNT_FIELDS and "$" not in value + quote + note
+    if (not filed and field in AMOUNT_FIELDS
             and (link.hostname or "").endswith(ch.source_host_suffix) and ch.source_path_marker in link.path):
         # Companies House accounts are in pounds, often scaled (thousands), and a tagged number carries no
         # pound sign in its text. A typed figure from there can't be checked, so it is refused whatever
-        # currency it states; `filed` is set only by the code that reads the scale itself (save_filed_figures),
-        # and it skips this guard alone: every currency check below still runs.
+        # it states ("$" included); `filed` is set only by the code that reads the scale itself
+        # (save_filed_figures), and it skips this guard alone: every currency check below still runs.
         raise PortfolioError(f"{field}: Companies House accounts are in pounds and may be scaled; a figure "
                              "typed from there cannot be checked. Nothing is converted.")
     scale, seen, unset = _scale_of(f, field, kind, value, quote, note, cfg.sanity)  # `seen`: the quote without its phrase
@@ -901,6 +910,8 @@ def _clean_one(f, cfg: Config, today: str, filed: bool = False, strict_usd: bool
         out["currency"], out["year"] = code, year
     if scale:
         out["scale"] = scale
+    if filed:
+        out["filed_by"] = FILED_BY
     return out
 
 
@@ -931,12 +942,32 @@ def set_outside(data: dict, listing_id: int, figures, today: str, cfg: Config, *
     return list(clean.values())
 
 
+# an old filed figure, saved before the mark existed, is told by the exact shape the code built
+_FILED_VALUE = re.compile(r"[0-9,]+(\.[0-9]{2})?")  # the stored value has its pound sign stripped
+_FILED_QUOTE = re.compile(r"Turnover (£[0-9,]+(?:\.[0-9]{2})?) \((?:filed in full|filed as [^()]+) with scale -?[0-9]+ "
+                          r"and decimals (?:INF|-?[0-9]+), period [0-9]{4}-[0-9]{2}-[0-9]{2} to [0-9]{4}-[0-9]{2}-[0-9]{2}\)")
+
+
+def _old_filed_shape(f: dict, cfg: Config) -> bool:
+    ch, link = cfg.companies_house, urlsplit(f["source_url"])
+    quote = f.get("quote")
+    m = _FILED_QUOTE.fullmatch(quote) if isinstance(quote, str) else None
+    return (f["field"] == "revenue" and f.get("kind") == "reported" and f.get("currency") == "GBP"
+            and "scale" not in f and f.get("note") == FILED_NOTE
+            and isinstance(f.get("value"), str) and _FILED_VALUE.fullmatch(f["value"]) is not None
+            and m is not None and m.group(1) == "£" + f["value"]
+            and (link.hostname or "").endswith(ch.source_host_suffix) and ch.source_path_marker in link.path)
+
+
 def is_filed_figure(f, cfg: Config) -> bool:
-    """True for an amount saved from a Companies House filed document (by save_filed_figures)."""
+    """True for an amount saved from a Companies House filed document by save_filed_figures: it carries the
+    filed_by mark, or (saved before the mark) it has exactly the shape that code builds. A typed figure
+    with a Companies House link is not filed."""
     if not isinstance(f, dict) or f.get("field") not in AMOUNT_FIELDS or not isinstance(f.get("source_url"), str):
         return False
-    ch, link = cfg.companies_house, urlsplit(f["source_url"])
-    return (link.hostname or "").endswith(ch.source_host_suffix) and ch.source_path_marker in link.path
+    if "filed_by" in f:
+        return f["filed_by"] == FILED_BY
+    return _old_filed_shape(f, cfg)
 
 
 def clean_saved(figures: list, cfg: Config, today: str) -> None:
@@ -983,6 +1014,8 @@ def check_outside(obj, where: str = "") -> None:
             and AS_OF.fullmatch(f["as_of"])
             and _saved_currency_ok(f)
             and _saved_scale_ok(f)
+            and f.get("filed_by", FILED_BY) == FILED_BY
+            and ("filed_by" not in f or f["field"] in AMOUNT_FIELDS)
         ):
             raise bad
         try:

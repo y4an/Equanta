@@ -11,7 +11,7 @@ from conftest import SPEC
 from equanta import companies_house as ch
 from equanta.actions import ActionError, Actions
 from equanta.config import ConfigError, parse_config
-from equanta.outside import set_outside
+from equanta.outside import FILED_BY, check_outside, clean_saved, is_filed_figure, set_outside
 from equanta.portfolio import PortfolioError
 from equanta.remote import RemoteActions
 from equanta.store import MemoryStore
@@ -209,9 +209,25 @@ def test_typed_figures_from_a_filed_document_are_refused(over):
               "as_of": "2024-12-31", **over}
     with pytest.raises(PortfolioError, match="in pounds"):
         set_outside({"listings": [{"id": 1}]}, 1, [figure], TODAY, SPEC)
-    dollars = {**figure, "value": "$12,500", "quote": "Turnover $12,500"}
-    dollars.pop("currency"), dollars.pop("year")
-    assert set_outside({"listings": [{"id": 1}]}, 1, [dollars], TODAY, SPEC)  # a dollar figure passes, as before
+
+
+@pytest.mark.parametrize("where", ["value", "quote", "note"])  # value and quote hold the "$" already
+def test_a_dollar_sign_no_longer_skips_the_filed_link_guard(where):
+    # P79: a "$" anywhere used to skip the guard, so a typed figure with a filed-document link saved
+    figure = {"field": "revenue", "kind": "reported", "source_url": CH_LINK, "source_title": "Companies House",
+              "as_of": "2024-12-31", "value": "$12,500", "quote": "Turnover $12,500"}
+    if where == "note":
+        figure["note"] = "typed from the accounts in $"
+    with pytest.raises(PortfolioError, match="in pounds"):
+        set_outside({"listings": [{"id": 1}]}, 1, [figure], TODAY, SPEC)
+    with pytest.raises(PortfolioError, match="in pounds"):
+        clean_saved([figure], SPEC, TODAY)  # and the upload check holds the same line
+
+
+def test_a_dollar_figure_with_an_ordinary_link_still_passes():
+    figure = {"field": "revenue", "kind": "reported", "source_url": URL, "source_title": "Registry",
+              "as_of": "2024-12-31", "value": "$12,500", "quote": "Turnover $12,500"}
+    assert set_outside({"listings": [{"id": 1}]}, 1, [figure], TODAY, SPEC)
 
 
 def test_the_same_figure_passes_by_code_and_is_refused_typed():
@@ -230,6 +246,66 @@ def test_the_figure_still_meets_every_currency_check():
         data = {"listings": [{"id": 1}]}
         with pytest.raises(PortfolioError, match=words):
             set_outside(data, 1, [{**f, **edit}], TODAY, SPEC, filed=True)
+
+
+# P79: the filed_by mark
+def filed_entry() -> dict:
+    (f,) = figures(accounts())
+    return set_outside({"listings": [{"id": 1}]}, 1, [f], TODAY, SPEC, filed=True)[0]
+
+
+def test_only_the_code_path_writes_the_mark():
+    saved = filed_entry()
+    assert saved["filed_by"] == FILED_BY == "companies_house" and is_filed_figure(saved, SPEC)
+    check_outside([saved])  # a marked figure reloads clean
+    typed = {"field": "revenue", "kind": "reported", "source_url": URL, "source_title": "Registry",
+             "as_of": "2024-12-31", "value": "$12,500", "quote": "Turnover $12,500"}
+    (plain,) = set_outside({"listings": [{"id": 1}]}, 1, [typed], TODAY, SPEC)
+    assert "filed_by" not in plain and not is_filed_figure(plain, SPEC)
+
+
+@pytest.mark.parametrize("filed", [False, True])
+def test_a_typed_figure_cannot_carry_the_mark(filed):
+    (f,) = figures(accounts())
+    with pytest.raises(PortfolioError, match="filed_by"):
+        set_outside({"listings": [{"id": 1}]}, 1, [{**f, "filed_by": FILED_BY}], TODAY, SPEC, filed=filed)
+
+
+def test_an_uploaded_mark_is_refused():
+    saved = filed_entry()
+    with pytest.raises(PortfolioError, match="filed_by"):
+        clean_saved([saved], SPEC, TODAY)  # filed figures stay off upload
+
+
+def test_the_link_alone_does_not_make_a_figure_filed():
+    saved = filed_entry()
+    old = {k: v for k, v in saved.items() if k != "filed_by"}
+    assert is_filed_figure(old, SPEC)  # an old Mac-saved figure: the exact code-built shape
+    for edit in ({"kind": "derived"}, {"currency": "EUR"}, {"note": "typed by hand"}, {"value": "99"},
+                 {"quote": "Turnover £12,500,000"}, {"field": "sde"}, {"source_url": URL}, {"scale": "thousands"}):
+        assert not is_filed_figure({**old, **edit}, SPEC), edit
+    assert not is_filed_figure({**old, "value": "$12,500", "quote": "Turnover $12,500"}, SPEC)
+    assert not is_filed_figure({**saved, "filed_by": "someone"}, SPEC)
+
+
+def test_a_bad_mark_in_a_saved_file_is_refused():
+    saved = filed_entry()
+    for bad in ("someone", 1, None):
+        with pytest.raises(PortfolioError, match="unexpected outside figures"):
+            check_outside([{**saved, "filed_by": bad}])
+
+
+def test_an_old_filed_figure_without_the_mark_still_loads_and_fills_the_blank():
+    a = actions()
+    (f,) = figures(accounts())
+    a.save_filed_figures(1, [f])
+    with a.store.change() as data:
+        data["listings"][0]["outside"] = [{k: v for k, v in data["listings"][0]["outside"][0].items()
+                                           if k != "filed_by"}]
+    with a.store.change() as data:
+        check_outside(data["listings"][0]["outside"])  # loads
+        assert is_filed_figure(data["listings"][0]["outside"][0], SPEC)
+    assert "£12,500,000" in a.results()[0].listing.outside_used["revenue"].chip
 
 
 # 9. kept on reload and upload checks; shown with the original amount and rate

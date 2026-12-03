@@ -30,7 +30,7 @@ from pathlib import Path
 
 from .config import CompaniesHouseSettings, ConfigError, load_config
 from .connection import KEYCHAIN_NOT_FOUND, ConnectionError_, Keychain, _quoted
-from .outside import SCALE_POWER, THOUSANDS_HEADER, scale_phrases
+from .outside import FILED_NOTE, SCALE_POWER, THOUSANDS_HEADER, scale_phrases
 from .remote import _default_opener
 
 KEYCHAIN_SERVICE = "equanta-companies-house"
@@ -670,7 +670,7 @@ def filed_figures(result: Result, expected_name: str, cfg: CompaniesHouseSetting
         "source_url": result.source_url,
         "source_title": cfg.source_title.format(number=company["number"]),
         "as_of": f.period_end, "currency": "GBP", "year": str(year),
-        "note": "Filed accounts, tagged turnover, scale applied by code",
+        "note": FILED_NOTE,
     }]
 
 
