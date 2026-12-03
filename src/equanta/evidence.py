@@ -60,9 +60,11 @@ def _candidates(field: str, quote: str) -> list[float]:
         if field == "established_year":
             # only a bare four-digit year counts: not money, a percent, a bigger number,
             # or one glued to a letter or digit ("X2012")
-            num = m.group("num").strip()
+            # the amount pattern takes a comma after the digits ("Since 1993, ..."): drop it here
+            num = m.group("num").strip().rstrip(",")
+            start = m.start("num") + len(m.group("num")) - len(m.group("num").lstrip())
             plain = not (m.group("minus") or m.group("pct") or m.group("open"))
-            before = quote[m.end("num") - len(num) - 1] if m.end("num") - len(num) > 0 else ""
+            before = quote[start - 1] if start > 0 else ""
             if plain and YEAR.fullmatch(num) and not before.isalnum():
                 out.append(float(num))
             continue

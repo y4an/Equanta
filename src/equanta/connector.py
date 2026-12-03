@@ -97,7 +97,7 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         cfg, where = setup()
         site = site_of(where)
         if site is None:
-            return Actions(FileStore(where), cfg)
+            return Actions(FileStore(where, cfg), cfg)
         # online: a missing key never falls back to the local file
         try:
             key = keychain.get(site, where)
@@ -287,7 +287,9 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
           points are {"text": one line, "label": "reported" | "derived" | "estimate" | "benchmark" |
           "assumption", "sources": [{"title", "url"}], "note": the working}. Every point needs an http(s)
           source, unless it is derived or assumption: then it needs a note showing the working.
-          In questions and gaps, a point with no number in it may have no label and no source.
+          In questions and gaps, a point with no number in it may have no label and no source. A plain
+          year (1800 to 2100) or the number in a law or rule name ("Prop 65", "Rule 10b-5") does not count
+          as a number there; any other number needs a label and a source.
         - tables (up to 3): {"title", "columns": [text], "rows": [row], "sources": [{"title", "url"}] (extra,
           optional), "section": optional key of a section to show it in}. A row is {"cells": [short text, one
           per column], "label", "sources", "note"}: every row has its own label and source, with the same
@@ -360,7 +362,7 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
             actions()  # same key check as every other tool; nothing is written here
             return f"Your portfolio is online: {site}/portfolio"
         with guard():
-            results = Actions(FileStore(where), cfg).results()
+            results = Actions(FileStore(where, cfg), cfg).results()
         if not results:
             raise ToolError("The portfolio is empty, so there is nothing to show yet.")
         from .cli import write_outputs  # shared with `equanta report`
@@ -368,7 +370,7 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         names = [memo_filename(i, r) for i, r in enumerate(results, 1)]
         page = out / "portfolio.html"
         try:
-            write_outputs(results, cfg, out, source=FileStore(where).label)
+            write_outputs(results, cfg, out, source=FileStore(where, cfg).label)
             write_page(page, render_page(results, cfg, memo_names=names,
                                          ids=[r.listing.row for r in results],
                                          today=datetime.date.today().isoformat()))

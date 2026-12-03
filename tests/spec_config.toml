@@ -153,6 +153,22 @@ max_deciders = 3          # the "three things that decide it" (the spec's limit)
 max_meaning_lines = 5     # "what it means for you" lines per section (the spec's limit)
 max_total_chars = 40000   # all the text and links in one dossier. ASSUMPTION: about 2.5x the example
 url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filing or news link
+year_first = 1800         # ASSUMPTION (CEO brief P73): a plain year in a question or gap needs no label,
+year_last = 2100          # ASSUMPTION: from year_first to year_last; wide enough for any founding or filing year
+# A year passes only straight after a month name or one of these words, with no minus or currency sign
+# before it, and only when text ends, a mark (. , ; : ? ! )) follows it, or one of follow_words.
+year_lead_words = ["in", "since", "by", "before", "after", "until", "from", "during", "of", "early", "late", "mid"]  # ASSUMPTION
+# The only words that may follow a plain year or a law number ("in 2024 the margin fell", "Prop 65 is
+# a risk"); anything else after it ("2024 yen", "Rule 5 pts") means an amount, so the point needs a label.
+follow_words = ["and", "or", "to", "the", "was", "were", "did", "when", "after", "before", "versus", "vs",  # ASSUMPTION
+                "compared", "through", "onward", "onwards", "while", "but", "as", "so", "then", "has", "had",
+                "is", "are", "with", "without", "for", "at", "until", "not", "a", "an", "on"]
+law_number_max_digits = 4  # ASSUMPTION: "Prop 65", "Section 179", "Rule 1000" (the number in a law or rule name)
+point_words = 6           # words of a point an error quotes. ASSUMPTION (UX): enough to find the point
+# These capitalised words make the number after them a law or rule number, not a claim, in a question
+# or gap; any other word before a number ("Revenue 500", "Order 2500") still needs a label.
+law_words = ["Prop", "Proposition", "Section", "Sec", "Rule", "Article", "Art", "Chapter", "Ch",  # ASSUMPTION
+             "Regulation", "Reg", "Directive", "Clause", "Amendment"]
 
 [fx]                      # test rates only: the worked examples never read the shipped values
 prior_year_until_month = 6   # a year-before figure needs an as_of date in January to June

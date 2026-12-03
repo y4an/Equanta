@@ -376,7 +376,7 @@ class _App:
     def upload(self, actions, user, body):
         # one-time move of a whole portfolio into an empty online one
         try:
-            doc = check_import(validate(body.get("portfolio")), self.cfg)
+            doc = check_import(validate(body.get("portfolio"), self.cfg), self.cfg)
         except PortfolioError as e:
             raise _bad(str(e)) from None
         actions.import_portfolio(doc)

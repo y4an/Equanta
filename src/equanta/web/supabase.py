@@ -136,9 +136,10 @@ class SupabaseStore:
 
     label = "online"
 
-    def __init__(self, rest: Rest, user_id: str):
+    def __init__(self, rest: Rest, user_id: str, cfg=None):
         self._rest = rest
         self._user = user_id
+        self._cfg = cfg  # the active config, for the saved dossier check
 
     def _row(self) -> dict | None:
         rows = self._rest.request(
@@ -149,17 +150,17 @@ class SupabaseStore:
 
     def read(self) -> dict:
         row = self._row()
-        return portfolio.empty() if row is None else portfolio.validate(row["doc"])
+        return portfolio.empty() if row is None else portfolio.validate(row["doc"], self._cfg)
 
     @contextlib.contextmanager
     def change(self) -> Iterator[dict]:
         row = self._row()
-        data = portfolio.empty() if row is None else copy.deepcopy(portfolio.validate(row["doc"]))
+        data = portfolio.empty() if row is None else copy.deepcopy(portfolio.validate(row["doc"], self._cfg))
         before = _dump(data)
         yield data
         if _dump(data) == before:
             return
-        portfolio.validate(data)  # a bad document is never sent
+        portfolio.validate(data, self._cfg)  # a bad document is never sent
         if row is None:
             # a 409 here means someone saved first
             self._rest.request(

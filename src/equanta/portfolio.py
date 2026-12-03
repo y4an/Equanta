@@ -89,7 +89,7 @@ def _history_ok(v) -> bool:
     )
 
 
-def _check_shape(data) -> None:
+def _check_shape(data, cfg=None) -> None:
     # The file may have been edited by hand; check before trusting it.
     bad = PortfolioError("portfolio file has an unexpected layout")
     if not (
@@ -132,7 +132,7 @@ def _check_shape(data) -> None:
         check_outside(e.get("outside", []))
         from .dossier import check_dossier
 
-        check_dossier(e.get("dossier", {}))
+        check_dossier(e.get("dossier", {}), cfg)
         ids.append(e["id"])
     if any(not isinstance(e.get("removed"), str) for e in archived):
         raise bad  # an archived entry must say when it was removed
@@ -142,14 +142,15 @@ def _check_shape(data) -> None:
         raise PortfolioError("portfolio file's next_id is not above every listing ID")
 
 
-def validate(data: object) -> dict:
-    """Check the portfolio layout and return it. Raises PortfolioError."""
-    _check_shape(data)
+def validate(data: object, cfg=None) -> dict:
+    """Check the portfolio layout and return it. Raises PortfolioError. cfg is the active config: a
+    saved dossier is held to the same rules as when it was saved (else the shipped config's)."""
+    _check_shape(data, cfg)
     return data  # type: ignore[return-value]
 
 
-def load(path: str | Path) -> dict:
-    """Read the portfolio. A missing file is an empty portfolio."""
+def load(path: str | Path, cfg=None) -> dict:
+    """Read the portfolio. A missing file is an empty portfolio. cfg: see validate."""
     path = Path(path)
     if not path.exists():
         return empty()
@@ -158,7 +159,7 @@ def load(path: str | Path) -> dict:
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         # never overwrite a file we can't read; the user may fix it by hand
         raise PortfolioError(f"{path} is not valid JSON ({e}). Fix or move it.") from None
-    return validate(data)
+    return validate(data, cfg)
 
 
 def _make_folder(folder: Path) -> None:

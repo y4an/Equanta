@@ -234,6 +234,9 @@ def test_old_portfolio_without_the_field_still_loads():
 
 @pytest.mark.parametrize("quote", [
     "Established: 2012", "Years established: 2012", "Est. 2012", "Founded in 2012 by two brothers",
+    # a year in a longer quote, with a comma, full stop or bracket right after it (P72)
+    "Since 2012, JC Sales has been the wholesaler of choice for retailers",
+    "Founded in 2012. Family owned.", "Family owned (since 2012), growing", "Est. 2012; 14 staff",
 ])
 def test_year_found_in_quote(quote):
     assert check_quotes({"established_year": "2012"}, {"established_year": quote}) == []
@@ -246,11 +249,20 @@ def test_year_found_in_quote(quote):
     ("2012", "Serving the area for 14 years"),
     ("2012", "Cash flow $2,012 a month"),
     ("2012", "Seller finances 2012%"),
+    ("2012", "Since 2013, JC Sales has been the wholesaler of choice"),  # other year, comma after it
+    ("2012", "Cash flow $2,012, paid monthly"),                          # an amount, not a year
+    ("2012", "Sales rose to 2,012, a record"),                           # a bigger number
+    ("2012", "Since 2012,500 customers have signed up"),                 # digits glued after the comma
     ("2012", ""),
 ])
 def test_year_not_in_quote_is_refused(value, quote):
     problems = check_quotes({"established_year": value}, {"established_year": quote})
     assert len(problems) == 1 and "established_year" in problems[0]
+
+
+def test_p72_exact_quote_from_the_wholesaler_listing():
+    quote = "Since 1993, JC Sales has been the wholesaler of choice for retailers"
+    assert check_quotes({"established_year": "1993"}, {"established_year": quote}) == []
 
 
 def test_known_limit_year_in_a_clause_about_money_is_accepted():

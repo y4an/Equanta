@@ -40,18 +40,19 @@ class Store(Protocol):
 class FileStore:
     """The portfolio file in a folder. The folder lock rules out conflicts."""
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, cfg=None):
         self.folder = Path(folder)
         self.path = self.folder / FILE_NAME
         self.label = str(self.path)
+        self.cfg = cfg  # the active config; a saved dossier is checked with the rules it was saved under
 
     def read(self) -> dict:
-        return portfolio.load(self.path)
+        return portfolio.load(self.path, self.cfg)
 
     @contextlib.contextmanager
     def change(self) -> Iterator[dict]:
         with portfolio.locked(self.folder):
-            data = portfolio.load(self.path)
+            data = portfolio.load(self.path, self.cfg)
             before = _dump(data)
             yield data
             if _dump(data) != before:

@@ -147,9 +147,9 @@ def login(tmp_path, world, *steps, site=SITE, keychain=None, run_out=False):
     return code, keychain, browser
 
 
-def connected(tmp_path):
+def connected(tmp_path, cfg=DEFAULT):
     """A Mac that is logged in to a fake site with a real API app behind it."""
-    world = World(tmp_path / "world", DEFAULT)
+    world = World(tmp_path / "world", cfg)
     keychain = FakeKeychain()
     keychain.keys.update(mine(tmp_path, world.key))
     save_connection(tmp_path / "mac", SITE)
@@ -740,6 +740,31 @@ def test_upload_moves_portfolio_and_keeps_local_file(tmp_path, capsys):
     assert local.read_bytes() == before  # the local file is the backup
     assert world.store.doc == load(local)
     assert [(c.method, c.path) for c in world.opener.calls] == [("POST", "/api/import")]
+
+
+def test_upload_reads_the_local_file_with_the_active_config(tmp_path, capsys):
+    # a dossier saved under a looser config ("Revenue" is a law word there) uploads under that config
+    from equanta.actions import Actions
+    from equanta.config import load_config
+    from equanta.store import FileStore
+    text = (ROOT / "config.toml").read_text(encoding="utf-8").replace('"Regulation", "Reg"', '"Revenue", "Regulation", "Reg"')
+    loose_file = tmp_path / "loose.toml"
+    loose_file.write_text(text, encoding="utf-8")
+    loose = load_config(loose_file)
+    assert "Revenue" in loose.dossier.law_words and "Revenue" not in DEFAULT.dossier.law_words
+    mac = tmp_path / "mac"
+    a = Actions(FileStore(mac, loose), loose, today=lambda: "2026-12-01")
+    lid = a.add_listing(FIELDS, QUOTES, URL).listing_id
+    sec = {"key": "questions", "title": "", "buyer_meaning": ["Ask."], "points": [{"text": "Is it Revenue 500?"}]}
+    a.save_dossier(lid, {"researchers": 1, "verdict": {"answer": "buy", "summary": "s", "price_note": "p",
+                                                       "deciders": ["a"]}, "sections": [sec]})
+    world, keychain, services, _ = connected(tmp_path, loose)
+    capsys.readouterr()
+    assert main(["upload", "--config", str(loose_file), "--dir", str(mac)], services) == 0
+    assert "Uploaded 1 listing" in capsys.readouterr().out
+    assert world.store.doc["listings"][0]["dossier"]
+    # the shipped config would refuse that local file
+    assert main(["upload", "--config", CONFIG, "--dir", str(mac)], services) == 2
 
 
 def test_upload_refused_when_online_not_empty(tmp_path, capsys):
