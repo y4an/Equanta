@@ -740,6 +740,10 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .signin__card form { display: grid; gap: 16px; }
 .signin__card .txt { width: 100%; }
 .signin__google { width: 100%; }
+.pw__toggle { justify-self: start; min-height: 44px; padding: 0; background: none; border: 0; color: inherit; font: inherit; font-size: .875rem; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pw__toggle[aria-pressed="true"] { text-decoration-thickness: 2px; }
+.no-js .pw__toggle { display: none; }
+.signin__card .btn[aria-busy="true"] { cursor: progress; }
 .signin__or { text-align: center; font: 500 .8125rem/1 var(--mono); color: var(--g600); }
 .signin__error { border: 1px solid var(--red); background: var(--red-l); color: var(--red); border-radius: var(--r-btn); padding: 12px 14px; font-weight: 500; }
 .signin .confirm { max-width: 440px; }

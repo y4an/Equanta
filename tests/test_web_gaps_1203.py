@@ -65,3 +65,42 @@ def test_503_carries_retry_after_from_config():
     assert send(b, {"email": "p0@example.com"}).status == 303
     r = send(b, {"email": "extra@example.com"})
     assert r.status == 503 and r.header("Retry-After") == str(DEFAULT.site.retry_after_seconds)
+
+
+# ---------- #14: sign-in show-password button and busy label
+
+def _signin():
+    from equanta.web.views import signin
+    return signin.render(csrf="c" * 8, nonce="n" * 8)
+
+
+def test_signin_has_a_real_show_password_button():
+    out = _signin()
+    btn = re.search(r'<button[^>]*class="[^"]*pw__toggle[^"]*"[^>]*>(.*?)</button>', out, re.S)
+    assert btn, "no toggle button"
+    tag = btn.group(0)
+    assert 'type="button"' in tag  # never submits the form
+    assert 'aria-pressed="false"' in tag and 'aria-controls="si-password"' in tag
+    assert "Show password" in btn.group(1)
+    # the toggle sits right after the password input, so keyboard order is field then toggle
+    assert out.index('id="si-password"') < out.index("pw__toggle")
+    assert 'type="password"' in re.search(r'<input[^>]*id="si-password"[^>]*>', out).group(0)
+
+
+def test_signin_submit_buttons_name_their_busy_text():
+    out = _signin()
+    assert re.search(r'<button class="btn" type="submit" data-busy="Signing in[^"]*">Sign in</button>', out)
+    assert re.search(r'signin__google"[^>]*data-busy="[^"]+"', out)
+
+
+def test_app_js_toggles_the_password_and_shows_a_busy_label():
+    js = (STATIC / "app.js").read_text()
+    assert ".pw__toggle" in js and "aria-pressed" in js and "'text'" in js and "'password'" in js
+    assert "dataset.busy" in js
+    assert "submitter" in js  # only the pressed button changes its words
+
+
+def test_pw_toggle_is_hidden_without_script_and_44px_tall():
+    css = (STATIC / "style.css").read_text()
+    assert re.search(r"\.no-js \.pw__toggle\s*\{[^}]*display:\s*none", css)
+    assert re.search(r"\.pw__toggle\s*\{[^}]*min-height:\s*44px", css)
