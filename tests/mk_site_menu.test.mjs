@@ -28,6 +28,7 @@ const toggle = new El('toggle'), menu = new El('menu');
 const links = [new El('link1'), new El('link2'), new El('link3')];
 menu.kids = links;
 const main = new El('main'), footer = new El('footer');
+const cta = new El('cta');  // a visible bar control that sits in the page between the links and the close button
 const doc = {
   activeElement: null, on: {},
   documentElement: new El('html'),
@@ -64,9 +65,20 @@ test('Tab from the last control wraps to the first, Shift+Tab from the first wra
   assert.ok(key('Tab', { shiftKey: true }).prevented && doc.activeElement === toggle);
 });
 
-test('Tab in the middle is left to the browser', () => {
+// The bar's own controls (the sign-up button, the account button) sit in the page between the links and the
+// close button and are visible on a phone. A real browser would Tab into them, so the trap steers every Tab.
+test('Tab moves one step through the sheet and never reaches a bar control outside it', () => {
   links[1].focus();
-  assert.equal(key('Tab').prevented, false);
+  assert.ok(key('Tab').prevented && doc.activeElement === links[2]);
+  assert.ok(key('Tab').prevented && doc.activeElement === toggle);  // from the last link, not the sign-up button
+  assert.notEqual(doc.activeElement, cta);
+  assert.ok(key('Tab', { shiftKey: true }).prevented && doc.activeElement === links[2]);
+  assert.ok(key('Tab', { shiftKey: true }).prevented && doc.activeElement === links[1]);
+});
+
+test('Shift+Tab from the close button goes back to the last link', () => {
+  toggle.focus();
+  assert.ok(key('Tab', { shiftKey: true }).prevented && doc.activeElement === links[2]);
 });
 
 test('focus that has left the sheet is pulled back in', () => {

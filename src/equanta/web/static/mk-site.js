@@ -32,11 +32,12 @@ if (toggle && menu) {
     if (!isOpen()) return;
     if (ev.key === 'Escape') { set(false, true); return; }
     if (ev.key !== 'Tab') return;
+    // every Tab is steered here: the bar's other controls (sign-up button, account button) sit between the
+    // links and the close button in the page, so the browser's own next step would leave the sheet
     const all = items(), at = all.indexOf(document.activeElement);
-    if (ev.shiftKey ? at <= 0 : at === -1 || at === all.length - 1) {
-      ev.preventDefault();
-      all[ev.shiftKey ? all.length - 1 : 0].focus();
-    }
+    const next = at === -1 ? (ev.shiftKey ? all.length - 1 : 0) : (at + (ev.shiftKey ? -1 : 1) + all.length) % all.length;
+    ev.preventDefault();
+    all[next].focus();
   });
   matchMedia('(min-width: 1024px)').addEventListener('change', () => set(false));
 }
