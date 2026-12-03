@@ -164,3 +164,44 @@ def test_real_scale_markers_are_still_refused(quote):
     add(a)
     with pytest.raises(ActionError):
         a.save_outside_figures(1, [fig(value="33.5", quote=quote, currency="EUR", year=2024, as_of="2024")])
+
+
+# --- a year before a dollar value in a listing table (US dollars only) ---
+
+@pytest.mark.parametrize("quote", [
+    "Revenue 2023 $1,500,000 $1,400,000", "Revenue 2023  $1,500,000", "Revenue 1900 $1,500,000",
+    "Revenue 2100 $1,500,000", "Turnover 2024 2023 2022 $1,500,000 $1,400,000", "Revenue 2023 US$1,500,000",
+])
+def test_a_year_then_a_dollar_value_saves(quote):
+    a = actions()
+    add(a)
+    a.save_outside_figures(1, [fig(value="$1,500,000", quote=quote)])
+    assert one(a).listing.revenue == pytest.approx(1_500_000)
+
+
+@pytest.mark.parametrize("value, quote", [
+    ("1,500,000", "Revenue 2022 1,500,000"),  # a year directly before an unsigned number
+    ("$500", "Revenue 12 $500"),  # digits that are not a year
+    ("$1,500,000", "Revenue 1899 $1,500,000"), ("$1,500,000", "Revenue 2101 $1,500,000"),
+    ("$1,500,000", "Revenue 20231 $1,500,000"), ("$1,500,000", "Revenue 123 2023 $1,500,000 $1,400,000 5 000"),
+    ("$1,500,000", "Revenue $1,500,000 2023"),  # the year is after the value
+    ("$1,400,000", "Revenue 2023 $1,500,000 $1,400,000"),  # a second value has an amount before it, not a year
+    ("500", "Revenue 2023 $1 500 000"), ("500", "Revenue 2023 $1'500'000"),
+    ("$1,500,000", "Revenue 2023$1,500,000"),  # no space
+])
+def test_a_year_is_allowed_only_right_before_a_dollar_value(value, quote):
+    a = actions()
+    add(a)
+    with pytest.raises(ActionError):
+        a.save_outside_figures(1, [fig(value=value, quote=quote)])
+
+
+def test_foreign_currencies_are_exactly_as_before():
+    a = actions()
+    add(a)
+    with pytest.raises(ActionError, match="digits right next to it"):
+        a.save_outside_figures(1, [fig(value="1,500,000", quote="Revenue 2023 €1,500,000", currency="EUR",
+                                       year=2024, as_of="2024")])
+    with pytest.raises(ActionError, match="digits right next to it"):
+        a.save_outside_figures(1, [fig(value="£1,500,000", quote="Revenue 2023 £1,500,000", currency="GBP",
+                                       year=2024, as_of="2024")])

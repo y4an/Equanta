@@ -551,6 +551,24 @@ def _crowded(text: str, start: int, end: int) -> str:
     return ""
 
 
+YEAR_BEFORE = re.compile(r"(?<![\d.,'’])(?:19\d\d|20\d\d|2100)\s+$")
+
+
+def _year_before_dollar(value: str, text: str, start: int, end: int) -> bool:
+    """US dollars only: a listing table writes "2023 $1,500,000". A four-digit year (1900 to 2100) and
+    whitespace right before a value that starts with a dollar sign is not part of the number."""
+    return (value.lstrip().startswith(("$", "US$")) and text[start:end].startswith(("$", "US$"))
+            and YEAR_BEFORE.search(text[:start]) is not None)
+
+
+def _crowded_right(text: str, end: int) -> str:
+    """What sits right after a token that makes it unsafe (the right-hand half of _crowded)."""
+    right = text[end:end + 2]
+    if right[:1].isdigit() or (_separator(right[:1]) and right[1:2].isdigit()):
+        return "digits"
+    return right[:1] if right[:1] and re.fullmatch(_LETTER, right[:1]) else ""
+
+
 def _strict_amount(field: str, value: str, quote: str, note: str, code: str) -> None:
     """The strict grammar for a figure in another currency (see TOKEN). The value must be one plain
     token in the quote (or, for a derived figure, the note), with nothing that splits digit groups
@@ -597,8 +615,10 @@ def _strict_core(field: str, value: str, quote: str, note: str, code: str) -> No
         if len(same) > 1:
             raise PortfolioError(f"{field}: the amount {plain} appears more than once in the quote, so Equanta "
                                  f"cannot tell which one is meant. {REQUOTE} Equanta never guesses a conversion.")
-        start, end, _, _ = same[0]
+        start, end, _, num_end = same[0]
         why = _crowded(where, start, end)
+        if why == "digits" and code == HOME and _year_before_dollar(value, where, start, end):
+            why = _crowded_right(where, num_end)
         if why == "digits":
             near = where[max(0, start - 4):end + 4]
             raise PortfolioError(f"{field}: the amount \"{where[start:end]}\" has digits right next to it (\"{near}\"), "

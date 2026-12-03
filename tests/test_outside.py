@@ -537,7 +537,7 @@ def test_personal_data_is_refused(bad):
 def test_money_and_year_lists_are_not_mistaken_for_phone_numbers():
     a = actions()
     lid = add(a)
-    a.save_outside_figures(lid, [fig(quote="Turnover 2024, 2023, 2022: $1,500,000, $1,400,000")])
+    a.save_outside_figures(lid, [fig(quote="Turnover 2024 2023 2022 $1,500,000 $1,400,000")])
 
 
 def test_text_is_cleaned_to_one_line_and_title_falls_back_to_the_host():
