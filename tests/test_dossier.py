@@ -146,7 +146,7 @@ def test_every_dossier_number_has_a_source_or_assumption_marker():
     text = (ROOT / "config.toml").read_text(encoding="utf-8")
     block = text[text.index("[dossier]"):text.index("[outside]")]
     keys = [l for l in block.splitlines() if "=" in l and not l.lstrip().startswith("#")]
-    assert len(keys) == 19
+    assert len(keys) == 18
     for line in keys:
         assert "ASSUMPTION" in line or "spec" in line, line
 
@@ -349,14 +349,14 @@ def test_a_question_or_gap_with_a_number_needs_a_label_and_a_source_like_any_poi
 
 
 @pytest.mark.parametrize("text", [
-    "Is Prop 65 labelling in place?",
-    "Is Rule 10b-5 relevant?", "Prop 65 not checked.", "Is the Section 179 deduction used?",
+    "Is the label required by Prop 65?", "Is Prop 65 a risk?", "Section 179 and depreciation",
+    "Is it covered by Rule 10b-5?", "Prop 65 not checked.", "Is the deduction under Section 179?",
     "Did the seller claim Section 179 on the vans?",
-    "Any Rule 10b-5 exposure from past investors?",
+    "Any exposure from past investors under Rule 10b-5?",
     "What happened to trading in July 2026?",
     "Since 1993, was the brand ever sold?",
     "July 2026", "in 2024", "since 1993", "Did sales fall in 2023?", "Dec 2025: were accounts filed?",
-    "Was the site closed during 2019?", "in 2024 the margin fell", "in 2024 the margin fell, why?",
+    "Was the site closed during 2019?", "Was the site closed from 2019 until 2021?", "in 2024 the margin fell", "in 2024 the margin fell, why?",
     "Since 2000 and before the sale, was the brand ever sold?", "in 2024 ", "by 2030 or later?",
 ])
 def test_a_year_or_a_law_number_in_a_question_or_gap_needs_no_label(text):
@@ -396,8 +396,7 @@ def test_a_year_or_a_law_number_in_a_question_or_gap_needs_no_label(text):
     ("Is it in 2024×?", "2024"),
     ("Is it in 2024 ×?", "2024"),
     ("Is it in 2024 ?", "2024"),
-    ("Is it in 2024 not seen?", "2024"),
-    ("Is it in 2024 and-10?", "2024"),
+        ("Is it in 2024 and-10?", "2024"),
     ("Is the deposit 2000 USD?", "2000"),
     ("Is the price CHF 2000?", "2000"),
     ("Is the price ₹2000?", "2000"),
@@ -425,8 +424,15 @@ def test_a_year_or_a_law_number_in_a_question_or_gap_needs_no_label(text):
     ("Bill 1500 owed?", "1500"),
     ("Part 1-9999", "1"),
     ("Form 990 filed?", "990"),
-    ("Rule 1000-2000-3000 applies?", "3000"),
+    ("Rule 1000-2000-3000 applies?", "1000"),
     ("Rule 5 dollars a month?", "5"),
+    ("Rule 5 yen", "5"),
+    ("Section 179 bucks", "179"),
+    ("Prop 65 pts", "65"),
+    ("Section 179 %", "179 %"),
+    ("Prop 65k", "65k"),
+    ("Rule 5 USD", "5"),
+    ("Rule 5 million", "5 million"),
     ("Is Revenue 500 right?", "500"),
     ("Revenue 500 not confirmed.", "500"),
     ("Is prop 65 right?", "65"),            # a law word must be capitalised as written
@@ -445,7 +451,7 @@ def test_any_other_number_in_a_question_or_gap_still_needs_a_label(text, number)
 
 
 def test_a_refused_point_names_its_place_and_its_number():
-    pts = [{"text": "What is for sale?"}, {"text": "Is Prop 65 labelling in place?"},
+    pts = [{"text": "What is for sale?"}, {"text": "Is the label required by Prop 65?"},
            {"text": "Is the $2.5M price firm, and is it final?"}]
     with pytest.raises(ActionError) as e:
         a = actions()
@@ -457,7 +463,7 @@ def test_a_refused_point_names_its_place_and_its_number():
 
 def test_the_number_check_is_one_function_used_by_save_and_by_the_saved_file_check():
     from equanta import dossier as dm
-    assert dm.number_needing_label("Is Prop 65 labelling in place?", SPEC) is None
+    assert dm.number_needing_label("Is the label required by Prop 65?", SPEC) is None
     assert dm.number_needing_label("Is the $2.5M price firm?", SPEC) == "$2.5M"
     # a saved file with a bare "$2.5M" question is unreadable once the limits are given
     def file_with(text):
@@ -465,7 +471,7 @@ def test_the_number_check_is_one_function_used_by_save_and_by_the_saved_file_che
                     "answer": "buy", "summary": "s", "price_note": "p", "deciders": ["a"]},
                 "sections": [{"key": "questions", "title": "Q", "buyer_meaning": ["x"],
                               "points": [{"text": text, "label": "", "sources": []}]}], "tables": []}
-    check_dossier(file_with("Is Prop 65 labelling in place?"), SPEC)
+    check_dossier(file_with("Is the label required by Prop 65?"), SPEC)
     with pytest.raises(PortfolioError):
         check_dossier(file_with("Is the $2.5M price firm?"), SPEC)
     with pytest.raises(PortfolioError):
@@ -488,7 +494,7 @@ def test_a_hand_edited_unlabelled_number_in_a_question_is_refused_on_load(text):
         portfolio.validate(_edited_question(text))
 
 
-@pytest.mark.parametrize("text", ["Is Prop 65 labelling in place?", "Trading in 2026 was not seen.", "Is Rule 10b-5 relevant?"])
+@pytest.mark.parametrize("text", ["Is the label required by Prop 65?", "Trading in 2026 not seen.", "Is it covered by Rule 10b-5?"])
 def test_a_year_or_law_number_a_save_accepts_loads_back(text):
     portfolio.validate(_edited_question(text))
 
@@ -498,16 +504,16 @@ def test_with_no_limits_at_all_a_loaded_file_gets_the_strictest_rule(monkeypatch
     monkeypatch.setattr(dm, "_shipped_config", lambda: None)
     portfolio.validate(_edited_question("Is the lease signed?"))
     with pytest.raises(PortfolioError, match="dossier"):
-        portfolio.validate(_edited_question("Is Prop 65 labelling in place?"))
+        portfolio.validate(_edited_question("Is the label required by Prop 65?"))
     with pytest.raises(PortfolioError, match="dossier"):
-        portfolio.validate(_edited_question("Trading in 2026 was not seen."))
+        portfolio.validate(_edited_question("Trading in 2026 not seen."))
 
 
 def test_a_load_uses_the_active_config_so_it_is_never_stricter_than_the_save(monkeypatch):
     import dataclasses
     loose = dataclasses.replace(SPEC, dossier=dataclasses.replace(
         SPEC.dossier, law_words=SPEC.dossier.law_words + ("Revenue",), year_last=2200))
-    text = "Is Revenue 500 right, and what about in 2150?"
+    text = "Is it Revenue 500, and what about in 2150?"
     a = actions(loose)
     lid = add(a)
     d = saved(a, lid, sections=[section("questions", [{"text": text}])])  # the looser config saves it
@@ -526,7 +532,7 @@ def test_a_file_store_reads_with_its_config(tmp_path):
         SPEC.dossier, law_words=SPEC.dossier.law_words + ("Revenue",)))
     a = Actions(FileStore(tmp_path, loose), loose, today=lambda: TODAY)
     lid = add(a)
-    a.save_dossier(lid, dossier(sections=[section("questions", [{"text": "Is Revenue 500 right?"}])]))
+    a.save_dossier(lid, dossier(sections=[section("questions", [{"text": "Is it Revenue 500?"}])]))
     assert FileStore(tmp_path, loose).read()["listings"][0]["dossier"]  # loads under the saving config
     with pytest.raises(PortfolioError, match="dossier"):
         FileStore(tmp_path, SPEC).read()
@@ -537,13 +543,13 @@ def test_the_year_range_law_words_and_quote_length_come_from_config():
     assert (d.year_first, d.year_last, d.law_number_max_digits, d.point_words) == (1800, 2100, 4, 6)
     assert {"Prop", "Section", "Rule", "Directive"} <= set(d.law_words)
     assert not {"Revenue", "Order", "Item", "Bill", "Part", "Code", "Act", "Form", "Title", "Schedule"} & set(d.law_words)
-    assert {"in", "since"} <= set(d.year_lead_words) and {"dollars", "bps", "x"} <= set(d.unit_words)
+    assert {"in", "since"} <= set(d.year_lead_words) and {"and", "until", "not"} <= set(d.follow_words)
     assert DEFAULT.dossier.law_words == d.law_words
 
 
 @pytest.mark.parametrize("key,value", [
     ("year_first", 0), ("year_first", 999), ("year_last", 3000), ("year_last", 1800), ("law_number_max_digits", 7),
-    ("year_lead_words", []), ("year_lead_words", ["In"]), ("unit_words", ["Dollars"]), ("unit_words", "k"), ("law_number_max_digits", 0), ("point_words", True),
+    ("year_lead_words", []), ("year_lead_words", ["In"]), ("follow_words", ["And"]), ("follow_words", []), ("law_number_max_digits", 0), ("point_words", True),
     ("law_words", []), ("law_words", ["section"]), ("law_words", "Section"), ("law_words", ["Section 1"]),
 ])
 def test_bad_law_and_year_settings_are_refused(key, value):

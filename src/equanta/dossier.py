@@ -18,7 +18,7 @@ import functools
 import re
 from pathlib import Path
 
-from .config import HOME_CURRENCY, Config, ConfigError, load_config
+from .config import Config, ConfigError, load_config
 from .outside import PERSONAL, _personal
 from .portfolio import PortfolioError, safe_url
 from .research import _one_line, check_researchers
@@ -74,7 +74,6 @@ ROW_KEYS = ("cells", "label", "sources", "note")
 # The year range, the law words and the digit limit are in [dossier].
 SCALE = r"(?:%|percent\b|pct\b|thousand\b|million\b|billion\b|mm\b|[kmb]\b)"
 NUMBER = re.compile(rf"(?P<cur>[$€£¥]\s?)?(?P<digits>\d+(?:[.,]\d+)*)(?P<unit>\s?{SCALE})?", re.IGNORECASE)
-UNIT_NEXT = re.compile(rf"\s?{SCALE}", re.IGNORECASE)
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -184,21 +183,8 @@ def _law_pattern(words: tuple, digits: int) -> re.Pattern:
 
 MONTHS = ("january february march april may june july august september october november december "
           "jan feb mar apr jun jul aug sep sept oct nov dec").split()
-MARKS_AFTER_YEAR = ".,;:?!)"  # a mark right after a year ends it
+MARKS_AFTER = ".,;:?!)"  # a mark right after a year ends it
 FOLLOW_WORD = re.compile(r"\s+([A-Za-z]+)(?![A-Za-z0-9/%\-])")
-WORD_AFTER = re.compile(r"\s*(%|/|[A-Za-z]+)")
-
-
-def _unit_follows(text: str, end: int, cfg: Config) -> bool:
-    """After a law number: does a unit, a currency word or a currency code come next? ("Rule 5 USD")"""
-    m = WORD_AFTER.match(text, end)
-    if not m:
-        return False
-    word = m.group(1)
-    fx = cfg.outside.fx
-    codes = set(fx.currencies if fx else ()) | {HOME_CURRENCY}
-    return (word in ("%", "/") or word.lower() in cfg.dossier.unit_words or word.upper() in codes
-            or (len(word) == 3 and word.isupper()))
 
 
 def _plain_year(text: str, m: re.Match, cfg: Config) -> bool:
@@ -214,19 +200,25 @@ def _plain_year(text: str, m: re.Match, cfg: Config) -> bool:
     lead = re.search(r"([A-Za-z]+)\s$", text[:m.start()])  # one space or tab before the year
     if not lead or lead.group(1).lower() not in MONTHS + list(d.year_lead_words):
         return False
-    rest = text[m.end():]
-    if not rest or rest[0] in MARKS_AFTER_YEAR or not rest.strip():
+    return _may_follow(text, m.end(), d)
+
+
+def _may_follow(text: str, end: int, d) -> bool:
+    """Is what comes after a year or a law number allowed? Only text end, a mark right after it,
+    or a space and one of the follow words; anything else (a unit, a currency, a symbol) is an amount."""
+    rest = text[end:]
+    if not rest or rest[0] in MARKS_AFTER or not rest.strip():
         return True
     word = FOLLOW_WORD.match(rest)  # a space, then a whole word
-    return bool(word) and word.group(1).lower() in d.year_follow_words
+    return bool(word) and word.group(1).lower() in d.follow_words
 
 
 def number_needing_label(text: str, cfg: Config) -> str | None:
     """The first number in a question or gap that needs a label and a source, as written; else None."""
     d = cfg.dossier
-    # a law or rule name keeps its number, unless a unit, a currency or a percent follows it
+    # a law or rule name keeps its number, if only a known word or mark follows it
     for m in _law_pattern(d.law_words, d.law_number_max_digits).finditer(text):
-        if not (UNIT_NEXT.match(text, m.end()) or _unit_follows(text, m.end(), cfg)):
+        if _may_follow(text, m.end(), d):
             text = text[:m.start()] + " " * (m.end() - m.start()) + text[m.end():]
     for m in NUMBER.finditer(text):
         if not _plain_year(text, m, cfg):

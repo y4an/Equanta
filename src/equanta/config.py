@@ -130,8 +130,7 @@ class DossierLimits:
     law_number_max_digits: int  # the number in a law or rule name ("Prop 65") has at most this many digits
     point_words: int  # words of a point an error message quotes
     year_lead_words: tuple  # lower-case words a plain year may follow ("in 2024"); a month name also works
-    year_follow_words: tuple  # the only lower-case words that may follow a plain year
-    unit_words: tuple  # lower-case words after a law number that make it an amount
+    follow_words: tuple  # the only lower-case words that may follow a plain year or a law number
     law_words: tuple  # capitalised words that make the number after them a law or rule number
 
 
@@ -631,8 +630,7 @@ def _fx(data: dict) -> FxSettings:
 DOSSIER_YEARS = (1000, 2999)  # the year range in [dossier] must be four digits inside this
 DOSSIER_MAX_LAW_DIGITS = 6  # law_number_max_digits may not go above this
 DOSSIER_WORD_LISTS = {  # key -> the shape each word must have
-    "law_words": r"[A-Z][a-z]+", "year_lead_words": r"[a-z]+", "year_follow_words": r"[a-z]+",
-    "unit_words": r"[a-z]+"}
+    "law_words": r"[A-Z][a-z]+", "year_lead_words": r"[a-z]+", "follow_words": r"[a-z]+"}
 
 
 def _dossier(data: dict) -> DossierLimits:

@@ -755,7 +755,7 @@ def test_upload_reads_the_local_file_with_the_active_config(tmp_path, capsys):
     mac = tmp_path / "mac"
     a = Actions(FileStore(mac, loose), loose, today=lambda: "2026-12-01")
     lid = a.add_listing(FIELDS, QUOTES, URL).listing_id
-    sec = {"key": "questions", "title": "", "buyer_meaning": ["Ask."], "points": [{"text": "Is Revenue 500 right?"}]}
+    sec = {"key": "questions", "title": "", "buyer_meaning": ["Ask."], "points": [{"text": "Is it Revenue 500?"}]}
     a.save_dossier(lid, {"researchers": 1, "verdict": {"answer": "buy", "summary": "s", "price_note": "p",
                                                        "deciders": ["a"]}, "sections": [sec]})
     world, keychain, services, _ = connected(tmp_path, loose)

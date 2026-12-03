@@ -155,17 +155,13 @@ url_max_chars = 500       # one source link. ASSUMPTION: long enough for a filin
 year_first = 1800         # ASSUMPTION (CEO brief P73): a plain year in a question or gap needs no label,
 year_last = 2100          # ASSUMPTION: from year_first to year_last; wide enough for any founding or filing year
 # A year passes only straight after a month name or one of these words, with no minus or currency sign
-# before it, and only when text ends, a mark (. , ; : ? ! )) follows it, or one of year_follow_words.
+# before it, and only when text ends, a mark (. , ; : ? ! )) follows it, or one of follow_words.
 year_lead_words = ["in", "since", "by", "before", "after", "until", "from", "during", "of", "early", "late", "mid"]  # ASSUMPTION
-# The only words that may follow a plain year ("in 2024 the margin fell"); anything else after it
-# ("2024 yen", "2024 pts") means an amount, so the point needs a label.
-year_follow_words = ["and", "or", "to", "the", "was", "were", "did", "when", "after", "before", "versus", "vs",  # ASSUMPTION
-                     "compared", "through", "onward", "onwards", "while", "but", "as", "so", "then", "has", "had",
-                     "is", "are", "with", "without", "for", "at"]
-# Words after a law number that make it an amount ("Rule 5 dollars"). Currency codes come from [fx],
-# and any other three-capital-letter code is refused too.
-unit_words = ["dollar", "dollars", "euro", "euros", "pound", "pounds", "yen", "rupees", "pesos", "baht", "bucks",  # ASSUMPTION
-              "unit", "units", "points", "pts", "bps", "bp", "pp", "k", "m", "bn", "x"]
+# The only words that may follow a plain year or a law number ("in 2024 the margin fell", "Prop 65 is
+# a risk"); anything else after it ("2024 yen", "Rule 5 pts") means an amount, so the point needs a label.
+follow_words = ["and", "or", "to", "the", "was", "were", "did", "when", "after", "before", "versus", "vs",  # ASSUMPTION
+                "compared", "through", "onward", "onwards", "while", "but", "as", "so", "then", "has", "had",
+                "is", "are", "with", "without", "for", "at", "until", "not", "a", "an", "on"]
 law_number_max_digits = 4  # ASSUMPTION: "Prop 65", "Section 179", "Rule 1000" (the number in a law or rule name)
 point_words = 6           # words of a point an error quotes. ASSUMPTION (UX): enough to find the point
 # These capitalised words make the number after them a law or rule number, not a claim, in a question
