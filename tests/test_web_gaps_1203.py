@@ -354,3 +354,30 @@ def test_print_note_marks_are_outlined_not_solid_black():
 def test_page_head_leaves_room_under_the_heading():
     css = (STATIC / "style.css").read_text()
     assert re.search(r"\.phead h1\s*\{[^}]*margin-bottom:\s*var\(--s3\)", css)
+
+
+def test_phone_sheet_marks_the_current_page_with_more_than_colour():
+    public = (STATIC / "mk-site.css").read_text()
+    app = (STATIC / "style.css").read_text()
+    m = re.search(r'\.nav__links \.nav__link\[aria-current="page"\]\s*\{([^}]*)\}', public)
+    assert m and "text-decoration: underline" in m.group(1)
+    m = re.search(r'\.js \.nav__links a\[aria-current="page"\]\s*\{([^}]*)\}', app)
+    assert m and "text-decoration: underline" in m.group(1)
+
+
+def test_pricing_intro_paragraphs_share_one_width_and_the_month_label_is_readable():
+    css = (STATIC / "mk-landing.css").read_text()
+    assert re.search(r"\.plans__intro\s*\{[^}]*max-width:\s*34rem", css)
+    assert not re.search(r"\.plans__(lead|value)\s*\{[^}]*max-width", css)  # no separate widths
+    size = re.search(r"\.plan__each\s*\{[^}]*font:\s*\d+\s+(\d+)px", css)
+    assert size and int(size.group(1)) >= 12
+
+
+def test_signin_page_has_the_same_footer_links_as_the_public_pages_and_keeps_the_back_link():
+    body = real_env().browser().get("/signin").body
+    nav = re.search(r'<nav class="signin__links" aria-label="Footer">(.*?)</nav>', body, re.S).group(1)
+    assert re.findall(r'<a class="link link--tap" href="([^"]*)">([^<]*)</a>', nav) == [
+        ("/sample", "Sample memo"), ("/pricing", "Pricing"), ("/privacy", "Privacy"),
+        (f"mailto:{DEFAULT.site.contact_email}", "Contact")]
+    assert '<a class="back" href="/">Back to Equanta</a>' in body
+    assert body.index("signin__card") < body.index("signin__links") < body.index("signin__legal")

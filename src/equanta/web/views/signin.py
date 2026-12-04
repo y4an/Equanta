@@ -1,8 +1,8 @@
 """The Sign-in page: no nav, an existing account only. People without one are pointed at early access."""
 
 from ...report import DISCLAIMER
-from .common import e
-from .layout import BACK, MARK, STATEMENT, bare
+from .common import chrome, e
+from .layout import BACK, MARK, STATEMENT, bare, footer_links
 
 # the early-access form on the public page
 EARLY_ACCESS = "/#access-hero"
@@ -24,6 +24,9 @@ def render(*, error: str = "", google: bool = True, email: str = "", csrf: str, 
         'Continue with Google</button>'
         if google else ""
     )
+    # the public pages' footer words (not Sign in: this is that page), so the way on is the same everywhere
+    links = "".join(f'<a class="link link--tap" href="{href}">{label}</a>'
+                    for href, label in footer_links(False, chrome().contact) if href != "/signin")
     body = f"""<main id="top" class="signin ground-blue on-blue">
   <div class="wrap">
     {BACK}
@@ -43,7 +46,7 @@ def render(*, error: str = "", google: bool = True, email: str = "", csrf: str, 
         {google_button}
       </form>
     </div>
-    <p class="signin__privacy"><a class="link link--tap" href="/privacy">Privacy</a></p>
+    <nav class="signin__links" aria-label="Footer">{links}</nav>
     <div class="signin__legal">
       <p class="big">{STATEMENT}</p>
       <p class="small">{e(DISCLAIMER)}</p>

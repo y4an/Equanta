@@ -116,7 +116,7 @@ p { text-wrap: pretty; }
   .nav__links.is-open { visibility: visible; opacity: 1; transition-delay: 0s; }
   .nav__links .nav__link { min-height: 56px; padding: 0; font-size: 24px; letter-spacing: -.02em; border-bottom: 1px solid #262626; color: #fff; }
   .nav__links .nav__link::after { display: none; }
-  .nav__links .nav__link[aria-current="page"] { color: #8ea0ff; }
+  .nav__links .nav__link[aria-current="page"] { color: #8ea0ff; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 8px; }  /* not by colour alone */
   .nav__sheet-only { display: inline-flex; }
   /* without script the words sit in a second row under the bar, so they still work */
   .no-js .nav { height: auto; }

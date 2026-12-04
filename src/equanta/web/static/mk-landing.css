@@ -356,9 +356,8 @@ main.lp > section.cost > .wrap > h2 { margin: 0; max-width: 9em; }
 main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
 .plans__head { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); align-items: end; }
 .plans h1 { font-size: clamp(42px, 3.2vw + 24px, 76px); max-width: 9em; line-height: .98; margin: 0; }
-.plans__intro { display: grid; gap: var(--s-3); align-content: end; }
-.plans__lead { max-width: 46ch; }
-.plans__value { max-width: 46ch; font-size: 17px; }
+.plans__intro { display: grid; gap: var(--s-3); align-content: end; max-width: 34rem; }  /* one width for the lead and the example line, whatever their type sizes */
+.plans__value { font-size: 17px; }
 @media (min-width: 1024px) {
   .plans__head { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); column-gap: var(--gutter); }
 }

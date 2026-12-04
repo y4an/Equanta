@@ -145,6 +145,7 @@ h3 { font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; line-height: 
   .js .nav__links.is-open { visibility: visible; opacity: 1; }
   .js .nav__links a { height: 64px; font-size: 1.75rem; letter-spacing: -.03em; border-bottom: 1px solid #262626; padding: 0; }
   .js .nav__links a::after { display: none; }
+  .js .nav__links a[aria-current="page"] { color: var(--blue-hi); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 8px; }  /* not by colour alone */
   .nav__sheet-tag { display: block !important; }
   .no-js .nav .wrap { grid-template-columns: 1fr; height: auto; padding: 8px 0; }
   .no-js .nav { height: auto; }
@@ -753,8 +754,8 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .signin .back { display: flex; width: fit-content; align-items: center; min-height: 44px; margin-bottom: var(--s2); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .signin__sub { max-width: 60ch; margin: calc(var(--s3) * -1) 0 var(--s6); }
 .signin__sub .link { text-decoration: underline; }
-.signin__privacy { margin-top: var(--s3); }
-.signin__privacy .link { text-decoration: underline; text-underline-offset: 3px; }
+.signin__links { margin-top: var(--s3); display: flex; flex-wrap: wrap; gap: 0 24px; }
+.signin__links .link { text-decoration: underline; text-underline-offset: 3px; }
 .check { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .check input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--ink); cursor: pointer; }
 .check label { cursor: pointer; font-weight: 500; line-height: 1.3; }
