@@ -2,6 +2,7 @@
 
 import datetime
 import re
+from pathlib import Path
 
 from conftest import DEFAULT
 from equanta.web import counters as cmod
@@ -153,3 +154,11 @@ def test_the_route_asks_for_only_the_rows_it_shows():
     env = Env(counters=SiteCounters(store, DEFAULT.usage.keep_months, lambda: NOON))
     env.signed_in().get("/settings/usage")
     assert asked == [cmod.since_day(TODAY, DEFAULT.usage.recent_days).isoformat()]
+
+
+def test_the_date_column_never_wraps_mid_date():
+    doc = render()
+    day = doc.partition("Counts by day")[2]
+    assert 'class="tbl tbl--days"' in day and '<th scope="row">2026-11-29</th>' in day
+    css = (Path(usage.__file__).parents[1] / "static" / "style.css").read_text()
+    assert ".tbl--days tbody th { white-space: nowrap; }" in css

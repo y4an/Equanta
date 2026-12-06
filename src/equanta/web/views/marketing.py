@@ -38,7 +38,7 @@ DASHBOARD = "Dashboard"  # the signed-in front page's name in the app bar, as on
 
 H1 = "Spot a bad deal before you call the broker."
 SUBHEAD = ("Save any business for sale you're looking at. Equanta takes the seller's yearly profit, subtracts a manager's pay "
-           "and the loan payments, and shows what happens if profit falls. The maths is done the moment you save it, with a "
+           "and the loan payments, and shows what happens if profit falls. The math is done the moment you save it, with a "
            "verdict and questions for the seller.")
 SECONDARY = "See a sample memo"
 FORM_LINE = "No card needed. We send one email when Equanta opens. The finished memo is a made-up business and needs no email."
@@ -86,7 +86,7 @@ BOOT = (
 # the bar's words, in page order; each goes to its section (Pricing is its own page)
 NAV_WORDS = (("how", "How it works"), ("verdicts", "The memo"), (PRICING_PATH, "Pricing"), ("faq", "Questions"))
 
-SHEET_PAGES = ("home", "pricing")  # the pages that load mk-landing.css
+SHEET_PAGES = ("home", "pricing", "notice-more")  # the pages that load mk-landing.css
 
 
 def _head(*, nonce: str, title: str, description: str, og_title: str, og_description: str, page: str = "") -> str:
@@ -406,7 +406,7 @@ def _how(f: Figures) -> str:
   <div class="wrap how__grid">
     <div class="how__lead">
       <h2 id="how-h">What you get for every listing you save.</h2>
-      <p class="t-lead">Ask Claude on your Mac to save the listing you're reading. Claude saves the seller's numbers with the exact words they came from, and a number that isn't in those words is refused. Equanta does the maths and files the listing in your ranked list.</p>
+      <p class="t-lead">Ask Claude on your Mac to save the listing you're reading. Claude saves the seller's numbers with the exact words they came from, and a number that isn't in those words is refused. Equanta does the math and files the listing in your ranked list.</p>
       <p class="how__deep">Ask Claude for a deep dive on one listing and each finding names its source. A figure found outside the listing is labelled reported, estimate or benchmark.</p>
     </div>
     <div class="how__frames">
@@ -522,7 +522,7 @@ def _verdicts(f: Figures) -> str:
 def _sample() -> str:
     return """<section class="band band--ink sample" id="sample" aria-labelledby="sample-h">
   <div class="wrap sample__grid">
-    <h2 id="sample-h">Check our maths against your spreadsheet.</h2>
+    <h2 id="sample-h">Check our math against your spreadsheet.</h2>
     <div class="sample__text">
       <p class="t-lead">Every figure and its formula, for a made-up business, with no email needed. Run your own spreadsheet beside it and compare.</p>
       <p><a class="btn btn--line btn--big" href="/sample">Read the full sample memo</a></p>
@@ -732,25 +732,33 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics
                     analytics=analytics)
 
 
-def notice_page(*, nonce: str, title: str, text: str, links: list[tuple[str, str]], heading: str = "") -> str:
+def notice_page(*, nonce: str, title: str, text: str, links: list[tuple[str, str]], heading: str = "",
+                more: tuple[str, str] | None = None, after: str = "") -> str:
     """A short page (an error or a refusal) in the public shell: the same bar and footer as /privacy, a
     heading (the title unless `heading` is given), one plain sentence and the ways out. `links` are (escaped address, words); the first is the
-    main button."""
+    main button. `more` is an optional closed block (its title, then its text in `like this` code marks);
+    `after` is one more plain line under it."""
     buttons = "".join(
         f'<a class="btn{" btn--primary" if i == 0 else " btn--line"}" href="{href}">{e(label)}</a>'
         for i, (href, label) in enumerate(links))
     plain = text.replace("`", "")  # the page description has no markup
+    block = ""
+    if more:
+        paragraphs = "".join(f"<p>{with_code(line)}</p>" for line in more[1].split("\n"))
+        block = f'\n      <div class="doc__more">{_panel(e(more[0]), paragraphs)}</div>'
+    if after:
+        block += f'\n      <p class="doc__after">{with_code(after)}</p>'
     main = f"""<main id="top" class="doc">
   <section class="doc__page" aria-labelledby="notice-h">
     <div class="wrap doc__wrap">
       <h1 id="notice-h">{e(heading or title)}</h1>
       <p class="t-lead">{with_code(text)}</p>
-      <p class="doc__actions">{buttons}</p>
+      <p class="doc__actions">{buttons}</p>{block}
     </div>
   </section>
 </main>"""
     page = document(nonce=nonce, title=f"{title} · Equanta", description=plain, og_title=f"{title} · Equanta",
-                    og_description=plain, page="notice", main=main, foot=footer())
+                    og_description=plain, page="notice-more" if more else "notice", main=main, foot=footer())
     # the icons, and no search listing for an error page (it has no canonical address of its own)
     page = page.replace('<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">\n', "", 1)  # ICON_LINKS has it
     return page.replace("</head>", f'<meta name="robots" content="noindex">\n{ICON_LINKS}\n</head>', 1)

@@ -131,7 +131,8 @@ PLAN_FORMS = ("pricing",)  # the one on /pricing; the others are on the front pa
 PLAN_CHOICES = ("gold", "diamond")  # the plan radio on /pricing (not stored: the list keeps addresses only)
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
-BAD_CONNECT = "This connect link is not valid. Run `equanta login` again."
+BAD_CONNECT_HEAD = "This connect link has expired or was already used."
+BAD_CONNECT = "On your Mac, run `equanta login` again to get a new one."
 ALREADY_APPROVED = "Already approved. Run `equanta login` again."
 CONNECT_DOWN = "Connecting is unavailable right now. Nothing was approved. Try again in a moment, then run `equanta login` again."
 # notices shown after a redirect; the page picks one by a fixed word, never from query text
@@ -144,13 +145,19 @@ ACCOUNT_DELETE_DOWN = ("We couldn't finish deleting your account just now. Some 
                        "It is safe to try again, and the second try picks up where this one stopped.")
 ACCOUNT_DELETE_OFF = "Deleting an account is not set up on this site, so nothing was deleted."
 ACCOUNT_GONE_TITLE = "Your account is deleted"
-ACCOUNT_GONE = ("We deleted your account: your saved listings, your keys, your usage counts and your sign-in. "
-                "You are signed out. The Equanta folder on your Mac (~/Equanta, or the folder you chose with --dir) "
-                "was not touched. Those are your own files, including online-backup.json if you connected this Mac. "
-                "To remove them, drag that folder to the Bin, or run rm -r ~/Equanta in Terminal. "
-                "The key stored in your Mac's Keychain no longer works; equanta logout removes it. "
-                "The early-access list is separate and was not changed. "
-                "To leave that list, use the unsubscribe link in any email from us.")
+ACCOUNT_GONE_HEAD = "Your account is deleted. You are signed out."
+ACCOUNT_GONE = "We deleted your saved listings, your keys, your usage counts and your sign-in."
+ACCOUNT_GONE_MAC_TITLE = "Also clear Equanta from your Mac"
+# one paragraph per line; the Mac files are the user's own, so they were not touched
+ACCOUNT_GONE_MAC = ("The Equanta folder on your Mac (`~/Equanta`, or the folder you chose with `--dir`) was not touched. "
+                    "Those are your own files, including `online-backup.json` if you connected this Mac.\n"
+                    "To remove them, drag that folder to the Bin, or run `rm -r ~/Equanta` in Terminal.\n"
+                    "The key stored in your Mac's Keychain no longer works; `equanta logout` removes it.")
+ACCOUNT_GONE_LIST = ("The early-access list is separate and was not changed. "
+                     "To leave that list, use the unsubscribe link in any email from us.")
+UNSUB_MISSING_HEAD = "This unsubscribe link isn't valid"
+UNSUB_MISSING = "It may be old or copied wrong."
+UNSUB_MISSING_WRITE = "To stop emails, write to {contact}."  # added only when the site has a contact address
 
 
 class _Out:
@@ -718,7 +725,11 @@ class _Site:
 
     def not_found(self, req: _Req) -> _Out:
         if _unsub_path(req.path):  # a wrong key page sends no referrer and sets no cookie either
-            return self._unsub_out(req, 404, "Not found", "There is nothing at that address.")
+            contact = self.cfg.site.contact_email
+            write = UNSUB_MISSING_WRITE.format(contact=contact.strip()) if mailto(contact) else ""
+            links = [("/", "Back to Equanta")] + ([(mailto(contact), "Contact")] if mailto(contact) else [])
+            return self._public_notice(req, 404, "Page not found", f"{UNSUB_MISSING} {write}".strip(),
+                                       links, heading=UNSUB_MISSING_HEAD)
         return self.message(req, 404, "Page not found", "The link may be old or mistyped.",
                             heading="There's nothing here.")
 
@@ -1264,7 +1275,7 @@ class _Site:
         return int(port), state
 
     def _bad_connect(self, req: _Req) -> _Out:
-        return self.message(req, 400, "Connect link not valid", BAD_CONNECT)
+        return self.message(req, 400, "Connect link not valid", BAD_CONNECT, heading=BAD_CONNECT_HEAD)
 
     def _mac_label(self) -> str:
         return f"Mac ({self.today()})"
@@ -1366,8 +1377,9 @@ class _Site:
 
     def account_deleted(self, req: _Req) -> _Out:
         # no cookie, no cache, no referrer: the page is the same for anyone
-        return self._unsub_out(req, 200, ACCOUNT_GONE_TITLE, ACCOUNT_GONE,
-                               '<p><a class="btn" href="/">Back to Equanta</a></p>')
+        return self._public_notice(req, 200, ACCOUNT_GONE_TITLE, ACCOUNT_GONE, [("/", "Back to Equanta")],
+                                   heading=ACCOUNT_GONE_HEAD, more=(ACCOUNT_GONE_MAC_TITLE, ACCOUNT_GONE_MAC),
+                                   after=ACCOUNT_GONE_LIST)
 
     def export(self, req: _Req) -> _Out:
         try:
@@ -1481,6 +1493,20 @@ class _Site:
   </div>
 </main>"""
         out = self.html(bare(title, body, nonce=req.nonce, csrf=""), status)
+        out.referrer = "no-referrer"
+        return out
+
+    def _public_notice(self, req: _Req, status: int, title: str, text: str, links: list[tuple[str, str]], *,
+                       heading: str = "", more: tuple[str, str] | None = None, after: str = "") -> _Out:
+        """The styled public page (bar, footer) for the pages that must read no sign-in: it is drawn signed out,
+        sets no cookie, is not cached and sends no referrer (the unsubscribe 404, the account-deleted page)."""
+        token = use_chrome(Chrome(contact=self.cfg.site.contact_email))
+        try:
+            page = notice_page(nonce=req.nonce, title=title, text=text, links=links, heading=heading,
+                               more=more, after=after)
+        finally:
+            reset_chrome(token)
+        out = self.html(page, status)
         out.referrer = "no-referrer"
         return out
 

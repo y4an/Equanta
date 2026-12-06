@@ -137,6 +137,25 @@ def test_the_confirmation_page_is_plain_and_says_what_is_and_is_not_touched():
     assert EMAIL not in page.body
 
 
+def test_the_confirmation_page_leads_plain_and_keeps_the_mac_steps_in_a_closed_block():
+    env = populated()
+    me = env.signed_in()
+    page = me.follow(me.post("/settings/delete-account", {"confirm": PHRASE}))
+    body = page.body
+    assert page.status == 200
+    assert "Your account is deleted. You are signed out." in body
+    assert "your saved listings, your keys, your usage counts and your sign-in" in body
+    head, _, rest = body.partition("<details")
+    assert rest and "Also clear Equanta from your Mac" in rest.partition("</summary>")[0]
+    inside = rest.partition("</details>")[0]
+    for command in ("~/Equanta", "--dir", "rm -r ~/Equanta", "Keychain", "equanta logout", "online-backup.json"):
+        assert command in inside and command not in head.partition("<main")[2]  # the jargon lives only in the block
+    assert "<details open" not in body  # closed until opened
+    assert "early-access list is separate" in body
+    assert "<footer" in body and "/privacy" in body and "/pricing" in body and "/signin" in body
+    assert "mailto:" in body.partition("<footer")[2]
+
+
 def test_the_confirmation_page_is_public_and_changes_nothing():
     env = populated()
     page = env.browser().get("/account-deleted")

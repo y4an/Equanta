@@ -218,6 +218,24 @@ def test_the_404_for_this_path_sends_no_referrer_and_no_cookie(path):
     assert r.header("Referrer-Policy") == "no-referrer" and r.set_cookies == []
 
 
+@pytest.mark.parametrize("path", ["/unsubscribe/bad/bad", "/unsubscribe/nope", f"/unsubscribe/{KEY}"])
+def test_the_404_is_the_styled_page_with_the_footer_and_the_contact_address(path):
+    env, _ = listed()
+    r = env.browser().get(path)
+    text = plain(r)
+    assert r.status == 404
+    assert "This unsubscribe link isn't valid" in text and "Not found" not in text
+    assert "old or copied wrong" in text and f"write to {DEFAULT.site.contact_email}" in text
+    assert "<footer" in r.body and "/privacy" in r.body and f"mailto:{DEFAULT.site.contact_email}" in r.body
+    assert r.header("Cache-Control") == "no-store"  # same as the other pages on this path
+
+
+def test_the_404_here_looks_the_same_whoever_is_signed_in():
+    env, _ = listed()
+    out, inn = env.browser().get("/unsubscribe/bad/bad"), env.signed_in().get("/unsubscribe/bad/bad")
+    assert (inn.status, norm(inn.body)) == (out.status, norm(out.body)) and inn.set_cookies == []
+
+
 def test_a_404_elsewhere_is_unchanged():
     env, _ = listed()
     r = env.browser().get("/nothing-here")

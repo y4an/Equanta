@@ -649,7 +649,7 @@ def test_what_you_get_shows_three_real_pieces_of_the_product(home):
     t = text(sec)
     assert "What you get for every listing you save." in t
     assert ("Ask Claude on your Mac to save the listing you're reading. Claude saves the seller's numbers with the exact words they "
-            "came from, and a number that isn't in those words is refused. Equanta does the maths and files the listing in your "
+            "came from, and a number that isn't in those words is refused. Equanta does the math and files the listing in your "
             "ranked list.") in t
     # no icons, no numbered step row, no per-frame label: one label above the three frames
     assert "<svg" not in sec and "how__step" not in sec and "<ol class=\"how\"" not in sec
@@ -1014,7 +1014,7 @@ def test_a_cut_is_worded_as_a_fraction_only_when_it_is_one():
 def test_the_sample_section_is_a_link_only(home):
     sec = section(home, "sample")
     t = text(sec)
-    assert "Check our maths against your spreadsheet." in t
+    assert "Check our math against your spreadsheet." in t
     assert "Every figure and its formula, for a made-up business, with no email needed. Run your own spreadsheet beside it and compare." in t
     assert '<a class="btn btn--line btn--big" href="/sample">Read the full sample memo</a>' in sec
     assert "<form" not in sec and "<input" not in sec and "Get early access" not in t  # a link, not a sign-up band

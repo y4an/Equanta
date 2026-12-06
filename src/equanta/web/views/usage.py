@@ -26,7 +26,7 @@ def _days(s: Summary) -> str:
     head = "".join(f'<th scope="col" class="r">{e(LABELS[k])}</th>' for k in KINDS)
     rows = "".join(f'<tr><th scope="row">{e(day)}</th>{"".join(_cell(counts[k]) for k in KINDS)}</tr>'
                    for day, counts in s.days)
-    return (f'<div class="tblwrap" tabindex="0" role="region" aria-label="Counts by day, scrolls sideways"><table class="tbl"><thead><tr><th scope="col">Day (UTC)</th>{head}</tr></thead>'
+    return (f'<div class="tblwrap" tabindex="0" role="region" aria-label="Counts by day, scrolls sideways"><table class="tbl tbl--days"><thead><tr><th scope="col">Day (UTC)</th>{head}</tr></thead>'
             f'<tbody>{rows}</tbody></table></div>')
 
 

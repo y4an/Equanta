@@ -311,7 +311,7 @@ def test_connector_tool_takes_the_year(tmp_path):
     assert "established_year" in add_tool.input_schema["properties"]
     assert "established_year" in add_tool.description and "exactly" in add_tool.description
     assert "established_year" in tools["clear_listing_fields"].description
-    assert "Equanta does the maths" in INSTRUCTIONS
+    assert "Equanta does the math" in INSTRUCTIONS
     args = {**FIELDS_IN, "quotes": QUOTES_IN, "source_url": "https://example.com/l/1"}
     result = asyncio.run(server.call_tool("add_listing", args))
     assert not result.is_error

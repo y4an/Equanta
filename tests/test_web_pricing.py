@@ -366,3 +366,9 @@ def test_the_two_cards_are_equal_and_line_up_row_for_row(doc):
     # both cards carry the same blocks in the same order, so the grid's rows match
     kids = lambda c: re.findall(r'<(?:h2|p|div|ul) class="(plan__\w+|price)"|<h2 id', c)
     assert len(kids(dia)) == len(kids(re.search(r'<article class="plan plan--gold".*?</article>', sec, flags=re.S).group(0)))
+
+
+def test_the_billing_toggle_stacks_below_360px_and_keeps_its_words(doc):
+    css = (STATIC / "mk-landing.css").read_text()
+    assert "@media (max-width: 359px) { .bill { display: flex; flex-direction: column; }" in css
+    assert "Yearly, save " in doc and ">Monthly</label>" in doc

@@ -365,6 +365,8 @@ main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
 .bill { position: relative; display: inline-flex; margin: var(--s-6) 0 var(--s-5); padding: 0; border: 1px solid var(--ink); border-radius: var(--r-btn); min-inline-size: 0; }
 .bill__in { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .bill__opt { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 20px; font-weight: 500; font-size: 16px; cursor: pointer; border-radius: 3px; }
+/* under 360px "Yearly, save 33%" does not fit beside "Monthly": the two options stack, each the full width */
+@media (max-width: 359px) { .bill { display: flex; flex-direction: column; } .bill__opt { justify-content: center; padding: 0 16px; } }
 .bill__in:checked + .bill__opt { background: var(--ink); color: #fff; }
 .bill__in:focus-visible + .bill__opt { outline: 3px solid var(--blue); outline-offset: 2px; }
 .plans__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); align-items: stretch; }

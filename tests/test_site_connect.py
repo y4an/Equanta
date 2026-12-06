@@ -26,7 +26,8 @@ PORT = 49321
 STATE = "A" * 43  # what secrets.token_urlsafe(32) gives: 43 url-safe characters
 OK = f"port={PORT}&state={STATE}"
 FORM = {"port": str(PORT), "state": STATE}
-BAD_LINK = "This connect link is not valid. Run <code>equanta login</code> again."  # backticks shown as code
+BAD_LINK = "This connect link has expired or was already used."
+BAD_LINK_NEXT = "On your Mac, run <code>equanta login</code> again to get a new one."  # backticks shown as code
 KEY = re.compile(r'name="key" value="(eq_[A-Za-z0-9_-]+)"')
 
 
@@ -297,6 +298,7 @@ def test_settings_mac_and_key_instructions_agree(env, me):
 def test_bad_connect_link_shows_code_not_backticks(env, me):
     r = me.get("/connect/mac", query="port=1&state=x")
     assert r.status == 400 and "`" not in r.body and "<code>equanta login</code>" in r.body
+    assert BAD_LINK in r.body and BAD_LINK_NEXT in r.body and r.body.index(BAD_LINK) < r.body.index(BAD_LINK_NEXT)
 
 
 def test_notice_text_is_escaped_around_code():

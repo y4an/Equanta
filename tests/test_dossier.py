@@ -311,7 +311,7 @@ def test_unknown_parts_are_refused_at_every_level():
         refused(d, "unknown parts")
 
 
-def test_a_point_needs_a_label_and_a_source_unless_it_is_our_maths_or_an_assumption():
+def test_a_point_needs_a_label_and_a_source_unless_it_is_our_math_or_an_assumption():
     refused(dossier(sections=[section("market", [point(label="")])]), "needs a label")
     refused(dossier(sections=[section("market", [point(label="rumour")])]), "needs a label")
     for label in ("reported", "estimate", "benchmark"):
@@ -732,7 +732,7 @@ def test_the_memo_has_a_buyers_dossier_with_the_header_the_verdict_and_the_exact
     # the not-advice line sits directly under the verdict card (after its last decider)
     assert "3. 2026 trading\n\nScreening only, not financial advice.\n" in memo
     assert "1. Who carries the loans" in memo and "3. 2026 trading" in memo
-    assert "[Reported] Corporate tax is 9%" in memo and "[Our maths] Staff gratuity" in memo
+    assert "[Reported] Corporate tax is 9%" in memo and "[Our math] Staff gratuity" in memo
     assert "Working: 21 days a year, 5 years" in memo
     assert "<https://find-and-update.company-information.service.gov.uk/c/1>" in memo
     assert "**What it means for you:**" in memo and "| Risk | Check | Basis | Source |" in memo
@@ -786,7 +786,7 @@ def test_the_listing_page_shows_the_verdict_card_and_folded_sections():
     assert html.count("What it means for you") == 3
     assert html.index("Tax is not the problem.") < html.index("<details class=\"dtog\"")
     # the label chips, in plain words
-    for word in ("Reported", "Our maths", "Estimate"):
+    for word in ("Reported", "Our math", "Estimate"):
         assert f'>{word}</span>' in html
     # a table is its own scrolling, keyboard-reachable box
     assert 'class="tblwrap" tabindex="0" role="region"' in html and "Risk register, scrolls sideways" in html
@@ -984,12 +984,12 @@ def test_every_table_row_shows_its_label_working_and_source_in_the_memo_and_on_b
         row("Gap", "Fund", label="derived", sources=[], note="2 x 3 = 6")])])
     memo = a.get_memo(lid)
     assert "| Loans | Ask | Reported | " in memo and SRC[0]["url"] in memo.split("| Loans | Ask |")[1].split("\n")[0]
-    assert "| Gap | Fund | Our maths (2 x 3 = 6) |" in memo
+    assert "| Gap | Fund | Our math (2 x 3 = 6) |" in memo
     html = _page(a)
     box = html[html.index('class="tblwrap"'):]
     box = box[:box.index("</table>")]
     assert ">Basis</th>" in box and ">Source</th>" in box
-    assert ">Reported</span>" in box and ">Our maths</span>" in box and "2 x 3 = 6" in box
+    assert ">Reported</span>" in box and ">Our math</span>" in box and "2 x 3 = 6" in box
     assert f'href="{SRC[0]["url"]}"' in box and "Companies House" in box
     page_file = render_page(a.results(), SPEC, ids=[1], today=TODAY)
     assert "2 x 3 = 6" in page_file and ">Basis</th>" in page_file and SRC[0]["url"] in page_file
@@ -1037,7 +1037,7 @@ def test_a_tables_row_label_is_a_small_chip_and_its_sources_are_numbered_links_l
     box = html[html.index('class="tblwrap"'):]
     table_html, after = box[:box.index("</table>")], box[box.index("</table>"):]
     assert ">Basis</th>" in table_html and ">Source</th>" in table_html
-    assert 'title="2 x 3 = 6">Our maths</span>' in table_html  # the working is the chip's hover text
+    assert 'title="2 x 3 = 6">Our math</span>' in table_html  # the working is the chip's hover text
     assert "2 x 3 = 6" not in table_html.replace('title="2 x 3 = 6"', "")
     assert f'title="Companies House" aria-label="Source 1: Companies House"' in table_html and ">[1]</a>" in table_html
     assert ">[2]</a>" in table_html and 'title="Gulf News"' in table_html

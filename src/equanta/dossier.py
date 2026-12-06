@@ -44,7 +44,7 @@ SECTION_TITLES = {
 PLAIN_KEYS = ("questions", "gaps")
 # how far a point can be trusted, best first
 LABELS = ("reported", "derived", "estimate", "benchmark", "assumption")
-LABEL_WORDS = {"reported": "Reported", "derived": "Our maths", "estimate": "Estimate",
+LABEL_WORDS = {"reported": "Reported", "derived": "Our math", "estimate": "Estimate",
                "benchmark": "Benchmark", "assumption": "Assumption"}
 # a point with one of these labels is our own working: it shows its working instead of a source
 NEEDS_NOTE = ("derived", "assumption")

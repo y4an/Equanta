@@ -205,6 +205,8 @@ main.doc > .doc__page { height: auto; }
 @media (max-width: 639px) { .nav__sheet-cta { display: inline-flex; margin-top: 24px; justify-content: center; } }
 .doc__actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: var(--s-6); }
 .doc .t-lead { max-width: 52ch; }
+.doc__more { margin-top: var(--s-6); }
+.doc__after { margin-top: var(--s-5); max-width: 52ch; }
 
 /* ---------------------------------------------------------------- /sample: one made-up memo, read in full */
 .doc__wrap--wide { max-width: 960px; }

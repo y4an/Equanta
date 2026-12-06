@@ -626,6 +626,7 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 @media (max-width: 759px) { .wt { grid-template-columns: repeat(3, 1fr); } .wt > div { border-bottom: 1px solid var(--g200); } }
 .tbl { width: 100%; border-collapse: collapse; font-size: .9375rem; }
 .tbl th, .tbl td { padding: 10px 12px 10px 0; text-align: left; border-bottom: 1px solid var(--g200); }
+.tbl--days tbody th { white-space: nowrap; }  /* a date stays on one line (2026-12-06), the table scrolls instead */
 .tbl th { font-size: .8125rem; font-weight: 500; color: var(--g600); }
 .tbl td.num, .tbl th.r { text-align: right; }
 .tblwrap { overflow-x: auto; --fade: color-mix(in srgb, var(--ink) 22%, transparent);
