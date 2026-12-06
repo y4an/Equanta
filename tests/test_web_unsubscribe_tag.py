@@ -79,8 +79,9 @@ FORGED = {
 def _invalid_page(r):
     assert r.status == 400
     text = plain(r)
-    assert "This link isn't valid." in text
-    assert f"Email {DEFAULT.site.contact_email} and we'll remove you." in text
+    assert "This unsubscribe link isn't valid" in text
+    assert f"To stop emails, write to {DEFAULT.site.contact_email}." in text
+    assert "<footer" in r.body and "/privacy" in r.body and f"mailto:{DEFAULT.site.contact_email}" in r.body
     assert "unsubscribed" not in text.lower() and "Yes, unsubscribe" not in text
     assert r.header("Cache-Control") == "no-store" and r.header("Referrer-Policy") == "no-referrer"
     assert r.set_cookies == []
@@ -365,3 +366,13 @@ def test_every_store_says_when_it_is_full(kind, tmp_path):
     assert store.full() is False
     store.add("b@example.com", "t", "2" * 64)
     assert store.full() is True
+
+
+def test_the_wrong_tag_page_is_the_styled_one_whoever_is_signed_in_and_writes_nothing():
+    env, store = counted()
+    path = f"/unsubscribe/{KEY}/{'0' * 32}"
+    out, inn = env.browser().get(path), env.signed_in().get(path)
+    for r in (out, inn):
+        _invalid_page(r)
+    assert norm(inn.body) == norm(out.body)
+    assert CALLS == [] and [e for e, _ in store.all()] == [STORED]

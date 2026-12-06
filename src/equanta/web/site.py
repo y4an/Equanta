@@ -725,11 +725,7 @@ class _Site:
 
     def not_found(self, req: _Req) -> _Out:
         if _unsub_path(req.path):  # a wrong key page sends no referrer and sets no cookie either
-            contact = self.cfg.site.contact_email
-            write = UNSUB_MISSING_WRITE.format(contact=contact.strip()) if mailto(contact) else ""
-            links = [("/", "Back to Equanta")] + ([(mailto(contact), "Contact")] if mailto(contact) else [])
-            return self._public_notice(req, 404, "Page not found", f"{UNSUB_MISSING} {write}".strip(),
-                                       links, heading=UNSUB_MISSING_HEAD)
+            return self._unsub_invalid(req, 404)
         return self.message(req, 404, "Page not found", "The link may be old or mistyped.",
                             heading="There's nothing here.")
 
@@ -1527,8 +1523,17 @@ class _Site:
         the secret, so saying so leaks nothing about who is listed. No store is read, and the log line holds
         no key, tag or address."""
         _LOG.warning("unsubscribe tag mismatch")
-        return self._unsub_out(req, 400, "This link isn't valid",
-                               f"This link isn't valid. Email {self.cfg.site.contact_email} and we'll remove you.")
+        return self._unsub_invalid(req, 400)
+
+    def _unsub_invalid(self, req: _Req, status: int) -> _Out:
+        """The styled "this unsubscribe link isn't valid" page (a wrong tag is 400, a link of the wrong shape 404).
+        Only the drawing is here: it reads no store and no session."""
+        contact = self.cfg.site.contact_email
+        write = UNSUB_MISSING_WRITE.format(contact=contact.strip()) if mailto(contact) else ""
+        links = [("/", "Back to Equanta")] + ([(mailto(contact), "Contact")] if mailto(contact) else [])
+        title = "Page not found" if status == http.HTTPStatus.NOT_FOUND else "Link not valid"
+        return self._public_notice(req, status, title, f"{UNSUB_MISSING} {write}".strip(),
+                                   links, heading=UNSUB_MISSING_HEAD)
 
     def unsubscribe_page(self, req: _Req, key: str, tag: str) -> _Out:
         """The link in an email: asks once, removes nothing (mail scanners and previews fetch GET links).
