@@ -3,6 +3,7 @@
 import io
 import json
 import logging
+import re
 import urllib.error
 
 import pytest
@@ -154,6 +155,16 @@ def test_the_confirmation_page_leads_plain_and_keeps_the_mac_steps_in_a_closed_b
     assert "early-access list is separate" in body
     assert "<footer" in body and "/privacy" in body and "/pricing" in body and "/signin" in body
     assert "mailto:" in body.partition("<footer")[2]
+
+
+def test_the_confirmation_page_looks_signed_out_even_with_a_live_session():
+    env = populated()
+    out = env.browser().get("/account-deleted")
+    inn = env.signed_in().get("/account-deleted")
+    nonce = lambda b: re.sub(r'nonce="[^"]+"', 'nonce="N"', b)
+    assert inn.status == 200 and inn.set_cookies == []
+    assert nonce(inn.body) == nonce(out.body)
+    assert 'id="usermenu"' not in inn.body and "/portfolio" not in inn.body.partition("<main")[0]
 
 
 def test_the_confirmation_page_is_public_and_changes_nothing():

@@ -26,7 +26,7 @@ PORT = 49321
 STATE = "A" * 43  # what secrets.token_urlsafe(32) gives: 43 url-safe characters
 OK = f"port={PORT}&state={STATE}"
 FORM = {"port": str(PORT), "state": STATE}
-BAD_LINK = "This connect link has expired or was already used."
+BAD_LINK = "This connect link isn&#x27;t complete or isn&#x27;t valid."  # apostrophes are escaped in the page
 BAD_LINK_NEXT = "On your Mac, run <code>equanta login</code> again to get a new one."  # backticks shown as code
 KEY = re.compile(r'name="key" value="(eq_[A-Za-z0-9_-]+)"')
 
