@@ -20,7 +20,8 @@
     // behind is inert. Closing with Esc or the button puts focus back on the button.
     const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
     const behind = $$('main, footer');
-    const items = () => [...$$(FOCUSABLE, links), tog];
+    // only links that are drawn: one that is display:none cannot take focus
+    const items = () => [...$$(FOCUSABLE, links).filter((el) => el.getClientRects().length), tog];
     const isOpen = () => links.classList.contains('is-open');
     const set = (open, giveBack = false) => {
       tog.setAttribute('aria-expanded', String(open));

@@ -91,3 +91,12 @@ test('sending the form hides the password again', () => {
   assert.equal(field.type, 'password');
   assert.equal(pw.getAttribute('aria-pressed'), 'false');
 });
+
+test('the password goes back to hidden when the page is shown again from the back/forward cache', () => {
+  (pw.on.click || []).forEach((fn) => fn());  // shown
+  assert.equal(field.type, 'text');
+  assert.equal(pw.getAttribute('aria-pressed'), 'true');
+  pageshow.forEach((fn) => fn());             // the browser restores the page
+  assert.equal(field.type, 'password');
+  assert.equal(pw.getAttribute('aria-pressed'), 'false');
+});

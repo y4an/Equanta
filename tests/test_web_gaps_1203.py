@@ -28,6 +28,7 @@ def test_500_is_html_with_the_bar_and_footer_and_no_retry_after():
     assert r.status == 500 and r.header("Content-Type").startswith("text/html")
     assert "<header" in r.body and "<footer" in r.body and "secret" not in r.body
     assert r.header("Retry-After") is None
+    assert r.header("Cache-Control") == "no-store"  # an error page is never kept by a cache
 
 
 def test_500_falls_back_to_a_bare_html_page_when_the_signed_in_shell_fails(monkeypatch):
@@ -56,6 +57,7 @@ def test_502_carries_retry_after_from_config():
     e.auth.user = down
     r = b.get("/portfolio")
     assert r.status == 502 and r.header("Retry-After") == str(DEFAULT.site.retry_after_seconds)
+    assert r.header("Cache-Control") == "no-store"
 
 
 def test_503_carries_retry_after_from_config(monkeypatch):
@@ -212,6 +214,7 @@ def _fields(body):
 def test_security_txt_has_contact_expires_and_language():
     r = real_env().browser().get(SECURITY_PATH)
     assert r.status == 200 and r.header("Content-Type") == "text/plain; charset=utf-8"
+    assert r.header("Cache-Control") == "public, max-age=3600"
     fields = dict(_fields(r.body))
     assert fields["Contact"] == f"mailto:{DEFAULT.site.contact_email}"
     assert fields["Preferred-Languages"] == "en"

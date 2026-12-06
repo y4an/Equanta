@@ -320,6 +320,36 @@ def test_site_ipv6_prefix_is_at_most_the_address_length(bits):
         parse_config(data)
 
 
+@pytest.mark.parametrize("days", [365, 1000])
+def test_site_security_txt_expiry_must_be_under_a_year(days):
+    data = base_data()
+    data["site"]["security_txt_days"] = days
+    with pytest.raises(ConfigError, match=r"site.security_txt_days must be 1 to 364"):
+        parse_config(data)
+
+
+def test_site_security_txt_expiry_edges_are_allowed():
+    for days in (1, 364):
+        data = base_data()
+        data["site"]["security_txt_days"] = days
+        assert parse_config(data).site.security_txt_days == days
+
+
+@pytest.mark.parametrize("secs", [86401, 10**7])
+def test_site_retry_after_has_a_ceiling_of_one_day(secs):
+    data = base_data()
+    data["site"]["retry_after_seconds"] = secs
+    with pytest.raises(ConfigError, match=r"site.retry_after_seconds must be 1 to 86400"):
+        parse_config(data)
+
+
+def test_site_retry_after_edges_are_allowed():
+    for secs in (1, 86400):
+        data = base_data()
+        data["site"]["retry_after_seconds"] = secs
+        assert parse_config(data).site.retry_after_seconds == secs
+
+
 def test_site_port_is_a_port():
     data = base_data()
     data["site"]["preview_port"] = 70000

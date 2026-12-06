@@ -928,6 +928,9 @@ def is_https_origin(v) -> bool:
 
 
 IPV6_BITS = 128  # an IPv6 address is 128 bits long (RFC 4291)
+SECURITY_TXT_MAX_DAYS = 364  # RFC 9116 section 2.5.5: Expires should be less than a year ahead
+# ASSUMPTION: one day. A Retry-After of days would tell clients to stay away through a short outage
+RETRY_AFTER_MAX_SECONDS = 86400
 # a same-origin path of plain segments: one leading slash, no "//", quotes, spaces, "?" or "#"
 _ANALYTICS_PATH = re.compile(r"/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*")
 def analytics_path_ok(value) -> bool:
@@ -994,6 +997,10 @@ def _site(data: dict) -> SiteSettings:
             raise ConfigError("site.preview_port must be a port number (1 to 65535)")
         elif key == "ipv6_prefix_bits" and v > IPV6_BITS:
             raise ConfigError(f"site.ipv6_prefix_bits must be 1 to {IPV6_BITS}")
+        elif key == "security_txt_days" and v > SECURITY_TXT_MAX_DAYS:
+            raise ConfigError(f"site.security_txt_days must be 1 to {SECURITY_TXT_MAX_DAYS}")
+        elif key == "retry_after_seconds" and v > RETRY_AFTER_MAX_SECONDS:
+            raise ConfigError(f"site.retry_after_seconds must be 1 to {RETRY_AFTER_MAX_SECONDS}")
         vals[key] = v
     if vals["early_access_max_per_window_total"] < vals["early_access_max_per_window"]:
         raise ConfigError("site.early_access_max_per_window_total must be at least site.early_access_max_per_window")

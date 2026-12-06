@@ -13,7 +13,8 @@ if (toggle && menu) {
   // is last), and the page behind is inert. Closing with Esc or the button puts focus back on the button.
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
   const behind = [...document.querySelectorAll('main, footer')];
-  const items = () => [...menu.querySelectorAll(FOCUSABLE), toggle];
+  // only links that are drawn: one that is display:none (the sheet's sign-up button from 640px) cannot take focus
+  const items = () => [...[...menu.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length), toggle];
   const isOpen = () => menu.classList.contains('is-open');
   const set = (open, giveBack = false) => {
     toggle.setAttribute('aria-expanded', String(open));

@@ -11,6 +11,7 @@ const SRC = readFileSync(new URL(`../src/equanta/web/static/${SCRIPT}`, import.m
 class El {
   constructor(name) {
     this.name = name; this.attrs = new Map(); this.on = {}; this.kids = []; this.inert = false;
+    this.rendered = true;  // false models display:none: a hidden element has no boxes and cannot take focus
     const set = new Set();
     this.classList = {
       add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c),
@@ -23,7 +24,8 @@ class El {
   addEventListener(type, fn) { (this.on[type] ||= []).push(fn); }
   closest() { return this.name.startsWith('link') ? this : null; }
   querySelectorAll() { return this.kids; }
-  focus() { doc.activeElement = this; }
+  getClientRects() { return this.rendered ? [{}] : []; }
+  focus() { if (this.rendered) doc.activeElement = this; }
 }
 
 const toggle = new El('toggle'), menu = new El('menu');
@@ -42,7 +44,8 @@ const doc = {
 globalThis.document = doc;
 globalThis.location = { hash: '' };
 globalThis.innerHeight = 800;
-globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+const mediaChange = [];  // the "window size changed" listeners the script registers, by query
+globalThis.matchMedia = (q) => ({ matches: false, addEventListener: (t, fn) => { if (t === 'change') mediaChange.push({ q, fn }); } });
 globalThis.addEventListener = () => {};
 globalThis.requestAnimationFrame = () => {};
 await import('data:text/javascript,' + encodeURIComponent(SRC));
@@ -121,4 +124,32 @@ test('a tap on a link closes the sheet without taking focus from where the link 
   links[2].focus();
   (menu.on.click || []).forEach((fn) => fn({ target: links[2] }));  // the click bubbles up to the menu
   assert.equal(isOpen(), false);
+});
+
+// A link that is not drawn (the sheet's sign-up button is display:none from 640px, while the sheet stays open to
+// 1023px) cannot take focus. If Tab were steered to it, focus would stay put and the close button would be unreachable.
+test('Tab skips a link that is not drawn, so the close button stays reachable', () => {
+  const hidden = new El('link-hidden');
+  hidden.rendered = false;
+  menu.kids = [links[0], links[1], links[2], hidden];
+  click(toggle);
+  links[2].focus();
+  assert.ok(key('Tab').prevented && doc.activeElement === toggle);  // not stuck on the hidden link
+  assert.ok(key('Tab', { shiftKey: true }).prevented && doc.activeElement === links[2]);
+  menu.kids = [hidden, links[0], links[1], links[2]];  // a hidden link first: opening still lands on a real one
+  click(toggle); click(toggle);
+  assert.equal(doc.activeElement, links[0]);
+  key('Escape');
+  menu.kids = links;
+});
+
+test('widening the window past the sheet width closes it and frees the page', () => {
+  click(toggle);
+  assert.ok(isOpen() && main.inert && footer.inert);
+  const wide = mediaChange.filter((m) => /min-width: (760|1024)px/.test(m.q));
+  assert.equal(wide.length, 1);
+  wide[0].fn({ matches: true });
+  assert.equal(isOpen(), false);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.ok(!main.inert && !footer.inert);
 });
