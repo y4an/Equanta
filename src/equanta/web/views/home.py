@@ -236,6 +236,17 @@ def _empty(screening: bool) -> str:
     )
 
 
+def _no_shortlist(hero_has_button: bool) -> str:
+    """Every saved listing is marked no longer listed. The next-step button sits here only when the head
+    above does not already show it."""
+    button = ("" if hero_has_button
+              else f'<div class="btn-row"><a class="btn" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a></div>')
+    return ('<section class="section" id="shortlist" aria-labelledby="short-h"><div class="wrap">'
+            '<h2 id="short-h">Your shortlist.</h2>'
+            '<div class="short__empty"><p>Nothing to shortlist: every saved listing is marked no longer listed.</p>'
+            f'{button}</div></div></section>')
+
+
 def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, csrf: str,
            account: str, tag: str = "", screening: bool = True) -> str:
     """The dashboard. `results` are ranked (best first, clean rows before rows with data issues), as
@@ -276,11 +287,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
   </div>
 </section>"""
     elif results:
-        main = ('<section class="section" id="shortlist" aria-labelledby="short-h"><div class="wrap">'
-                '<h2 id="short-h">Your shortlist.</h2>'
-                '<div class="short__empty"><p>Nothing to shortlist: every saved listing is marked no longer listed.</p>'
-                f'<div class="btn-row"><a class="btn" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a></div></div>'
-                '</div></section>')
+        main = _no_shortlist(NEXT_STEP_PATH in actions)
     else:
         main = _empty(screening)
 

@@ -102,14 +102,34 @@ def test_settings_account_email_is_escaped():
 
 # ---------- B4: empty states on the dashboard
 
-def test_empty_shortlist_has_the_same_button_as_the_empty_portfolio():
+def test_empty_shortlist_does_not_repeat_the_button_the_head_already_shows():
     res = build([(f, {"gone": "2026-11-26"}) for f, _ in fixture_entries()[:3]], DEFAULT)
     out = home.render(res, DEFAULT, TODAY, **KW)
-    box = re.search(r'<div class="short__empty">.*?</div></div>', out, re.S).group(0)
-    button = f'<a class="btn" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a>'
-    assert button in box
-    assert button in portfolio_view.render([], [], DEFAULT, TODAY, **KW)
+    box = re.search(r'<div class="short__empty">.*?</div>', out, re.S).group(0)
+    assert "Nothing to shortlist" in box and NEXT_STEP_LABEL not in box and "btn" not in box
+    assert out.count(NEXT_STEP_LABEL) == 1  # the head's button only
+
+
+def test_empty_shortlist_shows_the_button_when_the_head_has_none():
+    box = home._no_shortlist(False)
+    assert f'<a class="btn" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a>' in box
+    assert "btn" not in home._no_shortlist(True)
+    # the empty portfolio keeps its one button
+    assert f'<a class="btn" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a>' in portfolio_view.render([], [], DEFAULT, TODAY, **KW)
     assert (NEXT_STEP_PATH, NEXT_STEP_LABEL) == ("/settings#connect", "Connect your Mac")
+
+
+def test_empty_shortlist_box_has_a_gap_under_its_heading():
+    css = (STATIC / "style.css").read_text()
+    assert re.search(r"\.short__empty \{[^}]*margin-top:\s*var\(--s\d\)", css)
+
+
+def test_short_message_pages_fill_the_screen_so_the_footer_sits_at_the_bottom():
+    css = (STATIC / "style.css").read_text()
+    body = re.search(r"body:has\(\.errpage\) \{([^}]*)\}", css).group(1)
+    assert "display: flex" in body and "flex-direction: column" in body and "min-height: 100svh" in body
+    assert re.search(r"body:has\(\.errpage\) > main \{[^}]*flex:\s*1 0 auto", css)
+    assert not re.search(r"(?m)^body \{[^}]*min-height", css)  # other pages keep their own height
 
 
 def test_empty_todo_has_a_button_to_the_next_step():

@@ -722,7 +722,7 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .todo__empty { padding: 20px 20px 12px; }
 .todo .todo__act { margin: 0; padding: 0 20px 20px; }
 .assume-line { margin-top: var(--s5); max-width: 70ch; }
-.short__empty { border: 1px solid var(--ink); border-radius: var(--r-lg); padding: 24px; }
+.short__empty { margin-top: var(--s6); border: 1px solid var(--ink); border-radius: var(--r-lg); padding: 24px; }
 .short__empty .btn-row { margin-top: 16px; }
 .mt-0 { margin-top: 0; } .mt-8 { margin-top: 8px; } .mt-12 { margin-top: 12px; } .mt-16 { margin-top: 16px; } .mt-24 { margin-top: 24px; }
 .rows__note { padding-block: 24px 96px; }
@@ -881,6 +881,9 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 
 /* ---------- short pages (an error or a refusal) inside the app's bar and footer ---------- */
 .errpage { padding-block: var(--s9) var(--s8); }
+/* a short message page fills the screen, so the footer sits at the bottom and no white band shows under it */
+body:has(.errpage) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; }
+body:has(.errpage) > main { flex: 1 0 auto; }
 .errpage h1 { font-size: clamp(2.5rem, 6vw, 4.5rem); margin-bottom: var(--s5); }
 .errpage .btn-row { margin-top: var(--s6); }
 
