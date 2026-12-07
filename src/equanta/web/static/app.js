@@ -333,7 +333,7 @@
   $$('.signin__card form:not([data-autosubmit])').forEach((f) => {
     const buttons = () => $$('button[type="submit"]', f);
     const busy = (on, who) => buttons().forEach((b) => {
-      b.disabled = on;
+      b.disabled = on || b.getAttribute('data-locked') !== null;  // a lockout keeps its button off until it ends
       if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
       // only the pressed button changes its words; the others just switch off
       if (on && b === who && b.dataset.busy) { if (!b.dataset.was) b.dataset.was = b.textContent; b.textContent = b.dataset.busy; }
@@ -346,6 +346,45 @@
       setTimeout(() => busy(false), RETRY_MS);
     });
     addEventListener('pageshow', () => busy(false));
+  });
+
+  /* ---- sign-in lockout: the server writes the seconds left in data-retry-in and sends the Sign in button off.
+          The words count down on screen every second (hidden from screen readers); a second copy for them changes
+          only every ANNOUNCE_S seconds and at the end, so the polite live region is not read out every second.
+          The end time is fixed when the page loads, so a slow or paused timer cannot make it drift.
+          TICK_MS and ANNOUNCE_S are presentation choices, not product settings. ---- */
+  const TICK_MS = 1000, ANNOUNCE_S = 15, SECONDS = 60;
+  $$('[data-retry-in]').forEach((box) => {
+    const total = parseInt(box.getAttribute('data-retry-in'), 10);
+    if (!(total > 0)) return;
+    const end = Date.now() + total * 1000;
+    const held = $$('button[data-locked]');
+    const clock = (s) => Math.floor(s / SECONDS) + ':' + String(s % SECONDS).padStart(2, '0');
+    const spoken = (s) => {
+      const m = Math.floor(s / SECONDS), r = s % SECONDS;
+      const part = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+      return 'Too many tries. Try again in ' + [m ? part(m, 'minute') : '', r ? part(r, 'second') : ''].filter(Boolean).join(' ') + '.';
+    };
+    const seen = document.createElement('span'), heard = document.createElement('span');
+    seen.setAttribute('aria-hidden', 'true');
+    heard.className = 'vh';
+    box.textContent = '';
+    box.append(seen, heard);
+    let announced = -1, timer = 0;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      if (left === 0) {
+        seen.textContent = heard.textContent = 'You can try again now.';
+        held.forEach((b) => { b.disabled = false; b.removeAttribute('data-locked'); });
+        clearInterval(timer);
+        return;
+      }
+      seen.textContent = 'Too many tries. Try again in ' + clock(left);
+      const slot = Math.ceil(left / ANNOUNCE_S);
+      if (slot !== announced) { announced = slot; heard.textContent = spoken(slot * ANNOUNCE_S); }
+    };
+    tick();
+    timer = setInterval(tick, TICK_MS);
   });
 
   /* ---- show password: a real button beside the field. aria-pressed says whether the password is shown.

@@ -1599,10 +1599,13 @@ class _Site:
 
     # --- sign-in ---
 
-    def _signin_out(self, req: _Req, error: str = "", status: int = 200, email: str = "") -> _Out:
-        # `email` is what was typed in the email field (never the password); the page escapes it
+    def _signin_out(self, req: _Req, error: str = "", status: int = 200, email: str = "", retry_in: int = 0) -> _Out:
+        # `email` is what was typed in the email field (never the password); the page escapes it.
+        # `retry_in` is the whole seconds left of a lockout; only then does the page get it (a page that
+        # knows nothing of lockouts is never handed the word).
+        extra = {"retry_in": retry_in} if retry_in > 0 else {}
         page = self.views.signin.render(error=error, google=self.auth.google_enabled, email=email,
-                                        csrf=req.csrf, nonce=req.nonce)
+                                        csrf=req.csrf, nonce=req.nonce, **extra)
         return self.html(page, status)
 
     def signin_page(self, req: _Req) -> _Out:
@@ -1672,7 +1675,8 @@ class _Site:
         wait, stamp = self.limiter.attempt(limits)
         if wait:  # locked: the password is not even checked
             minutes = max(1, math.ceil(wait / SECONDS_PER_MINUTE))
-            return self._signin_out(req, f"Too many tries. Wait {plural(minutes, 'minute')} and try again.", 429, email)
+            return self._signin_out(req, f"Too many tries. Wait {plural(minutes, 'minute')} and try again.", 429, email,
+                                    retry_in=wait)
         try:
             s = self.auth.password(email, form.get("password", ""))
         except BaseException:  # an outage is not a wrong password

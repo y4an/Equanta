@@ -79,7 +79,11 @@ def _usage(summary, cfg, *, nonce, csrf, account, tag=""):
     return _page("usage", nonce, csrf, account)
 
 
-def _signin(*, error="", google=True, email="", csrf, nonce):
+SIGNIN_SEEN = []  # the retry_in each fake sign-in page was given (None when not given)
+
+
+def _signin(*, error="", google=True, email="", csrf, nonce, retry_in=None):
+    SIGNIN_SEEN.append(retry_in)
     return _page("signin", nonce, csrf, "", f"<p>google={google}</p><p class='error'>{error}</p><p class='typed'>{email}</p>")
 
 

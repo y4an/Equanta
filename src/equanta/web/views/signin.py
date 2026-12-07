@@ -8,13 +8,22 @@ from .layout import BACK, MARK, STATEMENT, bare, footer_links
 EARLY_ACCESS = "/#access-hero"
 
 
-def render(*, error: str = "", google: bool = True, email: str = "", csrf: str, nonce: str) -> str:
+def render(*, error: str = "", google: bool = True, email: str = "", csrf: str, nonce: str, retry_in: int = 0) -> str:
     """The sign-in page. After a refused try, `email` fills the email field again (escaped) and the password field
-    takes focus. The password is never sent back to the page."""
+    takes focus. The password is never sent back to the page. `retry_in` is the whole seconds left of a lockout:
+    the message keeps its plain words (they are all a reader without script sees), carries the seconds for app.js
+    to count down, and the Sign in button is off until the lockout ends (app.js turns it back on; the server
+    still refuses a try that comes too early)."""
+    locked = retry_in > 0 and bool(error)
     token = f'<input type="hidden" name="csrf" value="{e(csrf)}">'
     value = f' value="{e(email)}"' if email else ""
     focus = " autofocus" if email else ""
-    alert = f'<div class="signin__error" role="alert">{e(error)}</div>' if error else ""
+    if locked:  # a polite live region: app.js speaks the time left every so often, not every second
+        alert = (f'<div class="signin__error" role="status" aria-live="polite" data-retry-in="{int(retry_in)}">'
+                 f'{e(error)}</div>')
+    else:
+        alert = f'<div class="signin__error" role="alert">{e(error)}</div>' if error else ""
+    hold = ' disabled data-locked="1"' if locked else ""
     # One form holds both buttons, so the "keep me signed in" choice reaches Google too. The Google button
     # posts to its own address (formaction) and skips the field checks. The box comes before the hidden 0:
     # a ticked box sends 1 first and the server reads the first value; an unticked box sends only 0.
@@ -42,7 +51,7 @@ def render(*, error: str = "", google: bool = True, email: str = "", csrf: str, 
           <button class="pw__toggle" type="button" aria-pressed="false" aria-controls="si-password">Show password</button></div>
         <div class="check"><input id="si-keep" name="keep" type="checkbox" value="1" checked><label for="si-keep">Keep me signed in on this computer</label></div>
         <input type="hidden" name="keep" value="0">
-        <button class="btn" type="submit" data-busy="Signing in…">Sign in</button>
+        <button class="btn" type="submit" data-busy="Signing in…"{hold}>Sign in</button>
         {google_button}
       </form>
     </div>
