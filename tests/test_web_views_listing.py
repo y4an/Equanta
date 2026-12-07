@@ -587,7 +587,7 @@ def test_listing_page_chrome(results):
     out, *_ = page(results, "B", tag="Local preview")
     assert "<title>Test Business B - Residential Plumbing · Equanta</title>" in out
     assert ">Local preview<" in out
-    assert 'aria-current="page"' not in out  # a listing is not one of the three nav pages
+    assert re.findall(r'aria-current="page">([^<]*)<', out) == ["Portfolio"]  # a listing sits under Portfolio
     assert "not financial advice" in out.lower()
 
 

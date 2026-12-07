@@ -135,7 +135,7 @@ main.lp > .hero { padding: calc(var(--nav) + var(--s-7)) 0 var(--s-8); }
 .access__acts .btn { width: 100%; padding-inline: 12px; }
 .access, .access--done { scroll-margin-top: calc(var(--nav) + 16px); }
 .field__error { font-size: 14px; font-weight: 500; color: var(--red); }
-.field__error:empty { display: none; }
+.field__error:empty, .on-blue .field__error:empty { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }  /* empty: unseen but still in the page, so a reader announces the reason the moment it is written (display: none would hide the live region) */
 /* the disclosures sit under the button at body size, in the page's ink (not grey) */
 .access__line { font-size: 16px; line-height: 1.5; color: var(--ink); }
 .access__line:first-of-type { margin-top: 8px; }
