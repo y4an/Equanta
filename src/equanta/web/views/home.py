@@ -152,7 +152,8 @@ def _todo_items(shortlist: list[ScoreResult], active: list[ScoreResult], cfg: Co
     return items
 
 
-def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config) -> str:
+def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config, hero_has_button: bool = False) -> str:
+    """The To do box. Its empty state offers the next-step button only when the head above does not already show it."""
     if items:
         lis = "".join(
             '<li><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg></span><div>'
@@ -164,8 +165,9 @@ def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config) -> str
         body = f"<ul>{lis}</ul>"
         tag = plural(len(items), "open check")
     else:
-        body = ('<p class="todo__empty muted">Nothing to check yet.</p>'
-                f'<p class="todo__act"><a class="btn btn--secondary" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a></p>')
+        button = ("" if hero_has_button else
+                  f'<p class="todo__act"><a class="btn btn--secondary" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a></p>')
+        body = f'<p class="todo__empty muted">Nothing to check yet.</p>{button}'
         tag = "no open checks"
     return (
         '<aside class="todo" aria-labelledby="todo-h">'
@@ -282,7 +284,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
     <div class="section__head"><h2 id="short-h">Your shortlist. <span class="muted">Top {size} in ranked order.</span></h2><a class="link link--tap" href="/portfolio">See all {len(results)} ranked</a></div>
     <div class="short">
       <div>{cards}</div>
-      {_todo(items, counts, cfg)}
+      {_todo(items, counts, cfg, NEXT_STEP_PATH in actions)}
     </div>
   </div>
 </section>"""

@@ -132,12 +132,20 @@ def test_short_message_pages_fill_the_screen_so_the_footer_sits_at_the_bottom():
     assert not re.search(r"(?m)^body \{[^}]*min-height", css)  # other pages keep their own height
 
 
-def test_empty_todo_has_a_button_to_the_next_step():
+def test_empty_todo_has_a_button_only_when_the_head_has_none():
+    button = f'<a class="btn btn--secondary" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a>'
     out = home._todo([], '<div class="counts"></div>', DEFAULT)
-    assert "Nothing to check yet." in out
-    assert f'<a class="btn btn--secondary" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a>' in out
+    assert "Nothing to check yet." in out and button in out
+    quiet = home._todo([], '<div class="counts"></div>', DEFAULT, hero_has_button=True)
+    assert "Nothing to check yet." in quiet and "btn" not in quiet
     full = home._todo([(build(fixture_entries(), DEFAULT)[0], "x")], "", DEFAULT)
     assert "Nothing to check yet." not in full and NEXT_STEP_PATH not in full  # the button is for the empty state only
+
+
+def test_a_dashboard_with_saved_listings_shows_the_connect_button_once():
+    res = build(fixture_entries(), DEFAULT)
+    out = home.render(res, DEFAULT, TODAY, **KW)
+    assert out.count(NEXT_STEP_LABEL) == 1  # the head's; the To do box never adds a second
 
 
 def test_the_empty_dashboard_still_has_its_one_button():
