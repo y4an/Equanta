@@ -13,8 +13,8 @@ from ...outside import label as outside_label
 from ...portfolio import STATUSES
 from ...report import dscr_text, ratio
 from ...verdict import CALL, MOVE, PASS, WATCH, verdict
-from .common import (badge_chip, e, fill, flag_count, icon, listing_id, next_step, plural, score_text,
-                     status_label, verdict_chip, verdict_key)
+from .common import (NEXT_STEP_LABEL, NEXT_STEP_PATH, badge_chip, e, fill, flag_count, icon, listing_id, next_step,
+                     plural, score_text, status_label, verdict_chip, verdict_key)
 from .layout import page
 
 SCALE_MIN, SCALE_MAX = 0, 100  # scores always run 0 to 100; the chart axis zooms inside that
@@ -320,7 +320,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
         listing = f"""<section class="section dash-empty" aria-labelledby="empty-h"><div class="wrap">
   <div class="card"><h2 id="empty-h">Add your first listing.</h2>
   <p class="lead">{e(next_step(screening))} It shows up here, ranked, as soon as it is saved.</p>
-  <div class="btn-row"><a class="btn" href="/settings#connect">Connect your Mac</a></div>
+  <div class="btn-row"><a class="btn" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a></div>
   </div></div>
 </section>"""
     body = f"""<section class="ground-blue on-blue phead" data-enter aria-labelledby="p-h">

@@ -15,6 +15,7 @@ The page works with JavaScript off: the forms post normally, every section shows
 nothing waits for a script.
 """
 
+import json
 from dataclasses import dataclass
 from datetime import date
 from functools import cache
@@ -31,7 +32,7 @@ from .common import chrome, contact_line, e, verdict_key, with_code
 from .disclosures import DETAILS, landing_price, landing_thanks, thanks_line, value_line
 from .layout import (COPYRIGHT, DASHBOARD_PATH, LENDER_LINE, MARK, NOT_AFFILIATED, STATEMENT, account_menu,
                      footer_links, sheet_sign_out, sheet_usage)
-from .seo import FAVICON_LINK, ICON_LINKS
+from .seo import FAVICON_LINK, ICON_LINKS, SITE_NAME
 
 REPO_CONFIG = Path(__file__).resolve().parents[4] / "config.toml"  # the page's figures come from the shipped settings
 
@@ -129,17 +130,18 @@ def _nav(*, page: str) -> str:
     # the button jumps to the form that carries the disclosures: the hero's, or the one on /pricing
     action = {"home": "#access-hero", "pricing": "#access-pricing"}.get(page, "/#access-hero")
     hook = " data-access-link" if page == "home" else ""
+    here = ' aria-current="page"' if page == "signin" else ""  # the Sign in links, while a sign-in page shows this bar
     return f"""<header class="nav nav--centre">
   <div class="wrap nav__bar">
     <a class="skip-link" href="#top">Skip to content</a>
     <a class="nav__logo" href="/" aria-label="Equanta, home">{MARK}<span>Equanta</span></a>
     <nav class="nav__links" id="menu" aria-label="Main">
       {links}
-      <a class="nav__link nav__sheet-only" href="/signin">Sign in</a>
+      <a class="nav__link nav__sheet-only" href="/signin"{here}>Sign in</a>
       <a class="btn btn--primary nav__sheet-cta" href="{action}"{hook}>{ACTION}</a>
     </nav>
     <div class="nav__actions">
-      <a class="nav__link nav__signin" href="/signin">Sign in</a>
+      <a class="nav__link nav__signin" href="/signin"{here}>Sign in</a>
       <a class="btn btn--primary nav__cta" href="{action}"{hook}>{ACTION}</a>
       <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Menu"><span></span><span></span></button>
     </div>
@@ -278,7 +280,7 @@ def _form(*, key: str, csrf: str, state: str, error: str, lines: tuple[str, ...]
   <div class="field">
     <label class="field__label" for="{fid}">Email</label>
     {field}
-    <p class="field__error" id="{fid}-error" data-field-error>{e(error)}</p>
+    <p class="field__error" id="{fid}-error" data-field-error aria-live="polite">{e(error)}</p>
   </div>
   {said}
   <p class="access__note" id="{fid}-note">{FORM_NOTE} <a class="link" href="/privacy">Privacy</a></p>{later}
@@ -704,6 +706,25 @@ def document(*, nonce: str, title: str, description: str, og_title: str, og_desc
 """
 
 
+LOGO_PATH = "/android-chrome-512x512.png"  # the square logo the site already serves at its root (seo.ICON_FILES)
+
+
+def structured_data(cfg: Config, nonce: str) -> str:
+    """The front page's facts for search engines, as JSON-LD: who the site is (Organization) and what it is
+    called (WebSite). Only what the site already says: its name, address, logo and support address; no
+    ratings, prices or reviews. The address and email come from the settings. It is data, not script, so
+    the page's script rule does not block it; it carries the page's nonce all the same, like every tag here."""
+    base = cfg.site.base_url
+    org = {"@type": "Organization", "name": SITE_NAME, "url": base, "logo": f"{base}{LOGO_PATH}"}
+    if cfg.site.contact_email.strip():
+        org["email"] = cfg.site.contact_email.strip()
+    site = {"@type": "WebSite", "name": SITE_NAME, "url": base}
+    text = json.dumps({"@context": "https://schema.org", "@graph": [org, site]}, separators=(",", ":"))
+    # "<", ">", "&" and "/" as \u escapes (all still plain JSON): the text can never close the tag
+    text = text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026").replace("/", "\\u002f")
+    return f'<script type="application/ld+json" nonce="{e(nonce)}">{text}</script>'
+
+
 def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics: str = "",
            screening: bool = True, where: str = "", cfg: Config | None = None) -> str:
     """The signed-out home page. state "done" shows the thank-you in place of both
@@ -726,7 +747,8 @@ def render(*, csrf: str, nonce: str, state: str = "", error: str = "", analytics
 {_sample()}
 {_price(cfg)}
 {_faq(fig, screening)}
-</main>"""
+</main>
+{structured_data(cfg, nonce)}"""
     return document(nonce=nonce, title=TITLE, description=DESCRIPTION, og_title=OG_TITLE,
                     og_description=OG_DESCRIPTION, page="home", main=main,
                     foot=footer(close=_close(csrf=csrf, state=state, error=error, cfg=cfg)),

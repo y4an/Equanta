@@ -112,7 +112,7 @@ p { text-wrap: pretty; }
   .nav__bar { grid-template-columns: 1fr auto; }
   .nav__toggle { display: grid; }
   .nav__signin { display: none; }
-  .nav__links { position: fixed; inset: var(--nav) 0 auto 0; height: calc(100svh - var(--nav)); background: var(--ink); flex-direction: column; gap: 0; padding: 16px var(--gut) 32px; visibility: hidden; opacity: 0; transition: opacity var(--m-in), visibility 0s linear var(--m-in); }
+  .nav__links { position: fixed; inset: var(--nav) 0 auto 0; min-height: calc(100svh - var(--nav)); max-height: calc(100svh - var(--nav)); overflow-y: auto; background: var(--ink); flex-direction: column; gap: 0; padding: 16px var(--gut) 32px; visibility: hidden; opacity: 0; transition: opacity var(--m-in), visibility 0s linear var(--m-in); }
   .nav__links.is-open { visibility: visible; opacity: 1; transition-delay: 0s; }
   .nav__links .nav__link { min-height: 56px; padding: 0; font-size: 24px; letter-spacing: -.02em; border-bottom: 1px solid #262626; color: #fff; }
   .nav__links .nav__link::after { display: none; }
@@ -120,7 +120,7 @@ p { text-wrap: pretty; }
   .nav__sheet-only { display: inline-flex; }
   /* without script the words sit in a second row under the bar, so they still work */
   .no-js .nav { height: auto; }
-  .no-js .nav__links { position: static; height: auto; visibility: visible; opacity: 1; flex-direction: row; flex-wrap: wrap; padding: 0 0 8px; grid-column: 1 / -1; }
+  .no-js .nav__links { position: static; height: auto; min-height: 0; max-height: none; overflow: visible; visibility: visible; opacity: 1; flex-direction: row; flex-wrap: wrap; padding: 0 0 8px; grid-column: 1 / -1; }
   .no-js .nav__links .nav__link { min-height: 44px; font-size: 15px; border: 0; padding-right: 16px; }
   .no-js .nav__toggle { display: none; }
 }

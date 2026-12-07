@@ -13,8 +13,8 @@ from ...glance import glance
 from ...models import ScoreResult, friendly, gloss, pct_text
 from ...report import assumptions_line
 from ...verdict import CALL, MOVE, verdict
-from .common import (badge_chip, count_words, e, fill, flag_count, headline, is_active, listing_id,
-                     next_step, plural, recent_badges, score_text, sentence_case, verdict_chip)
+from .common import (NEXT_STEP_LABEL, NEXT_STEP_PATH, badge_chip, count_words, e, fill, flag_count, headline,
+                     is_active, listing_id, next_step, plural, recent_badges, score_text, sentence_case, verdict_chip)
 from .layout import page
 
 ELLIPSIS = "…"
@@ -164,7 +164,8 @@ def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config) -> str
         body = f"<ul>{lis}</ul>"
         tag = plural(len(items), "open check")
     else:
-        body = '<p class="todo__empty muted">Nothing to check yet.</p>'
+        body = ('<p class="todo__empty muted">Nothing to check yet.</p>'
+                f'<p class="todo__act"><a class="btn btn--secondary" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a></p>')
         tag = "no open checks"
     return (
         '<aside class="todo" aria-labelledby="todo-h">'
@@ -230,7 +231,7 @@ def _empty(screening: bool) -> str:
         '<section class="section dash-empty" aria-labelledby="empty-h"><div class="wrap">'
         '<div class="card"><h2 id="empty-h">Add your first listing.</h2>'
         f'<p class="lead">{e(next_step(screening))} It shows up here, ranked, as soon as it is saved.</p>'
-        '<div class="btn-row"><a class="btn" href="/settings#connect">Connect your Mac</a></div>'
+        f'<div class="btn-row"><a class="btn" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a></div>'
         "</div></div></section>"
     )
 
@@ -277,7 +278,8 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
     elif results:
         main = ('<section class="section" id="shortlist" aria-labelledby="short-h"><div class="wrap">'
                 '<h2 id="short-h">Your shortlist.</h2>'
-                '<div class="short__empty"><p>Nothing to shortlist: every saved listing is marked no longer listed.</p></div>'
+                '<div class="short__empty"><p>Nothing to shortlist: every saved listing is marked no longer listed.</p>'
+                f'<div class="btn-row"><a class="btn" href="{NEXT_STEP_PATH}">{NEXT_STEP_LABEL}</a></div></div>'
                 '</div></section>')
     else:
         main = _empty(screening)

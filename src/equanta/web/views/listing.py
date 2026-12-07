@@ -729,4 +729,4 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
     {_remove(r, cfg, csrf)}
   </div>
 </section>"""
-    return page(l.label, "", body, nonce=nonce, csrf=csrf, account=account, tag=tag)
+    return page(l.label, "portfolio", body, nonce=nonce, csrf=csrf, account=account, tag=tag)
