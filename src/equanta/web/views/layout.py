@@ -6,6 +6,7 @@ Content-Security-Policy with a per-request nonce, so the one inline script
 """
 
 from ...report import DISCLAIMER
+from ..assets import asset_url
 from .common import chrome, contact_line, e, mailto, with_code
 from .seo import ICON_LINKS
 
@@ -70,16 +71,16 @@ def _head(title: str, *, nonce: str, csrf: str) -> str:
 <meta name="csrf" content="{e(csrf)}">
 <meta name="robots" content="noindex">
 {ICON_LINKS}
-<link rel="stylesheet" href="/static/style.css">
-<link rel="stylesheet" href="/static/mk-usermenu.css">
+<link rel="stylesheet" href="{asset_url("style.css")}">
+<link rel="stylesheet" href="{asset_url("mk-usermenu.css")}">
 <script nonce="{e(nonce)}">{BOOT}</script>
 </head>"""
 
 
 def _script(nonce: str) -> str:
     n = e(nonce)
-    return (f'<script src="/static/app.js" defer nonce="{n}"></script>\n'
-            f'<script type="module" src="/static/mk-usermenu.js" nonce="{n}"></script>')
+    return (f'<script src="{asset_url("app.js")}" defer nonce="{n}"></script>\n'
+            f'<script type="module" src="{asset_url("mk-usermenu.js")}" nonce="{n}"></script>')
 
 
 def account_menu(account: str, csrf: str, owner: bool) -> str:

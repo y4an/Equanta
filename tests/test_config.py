@@ -221,7 +221,7 @@ def test_online_reader_model_validated(bad):
 
 # --- [site]: the hosted pages ---
 
-SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cache_seconds",
+SITE_NUMBERS = ["cookie_max_age_seconds", "google_verifier_seconds", "static_cache_seconds", "static_immutable_seconds",
                 "preview_port", "form_max_bytes", "key_label_max_chars", "keys_max", "form_max_fields",
                 "signin_max_failures", "signin_max_failures_per_email", "signin_lockout_seconds",
                 "signin_max_tracked", "signin_email_max_chars", "preview_session_seconds",
@@ -245,6 +245,7 @@ def test_site_settings_loaded():
         s = cfg.site
         assert (s.cookie_max_age_seconds, s.google_verifier_seconds) == (2592000, 600)
         assert (s.static_cache_seconds, s.preview_port) == (300, 8765)
+        assert s.static_immutable_seconds == 31536000
         assert (s.form_max_bytes, s.key_label_max_chars, s.keys_max) == (65536, 60, 20)
         assert (s.form_max_fields, s.signin_max_failures, s.signin_lockout_seconds) == (20, 5, 900)
         assert (s.signin_max_failures_per_email, s.signin_max_tracked, s.signin_email_max_chars) == (50, 10000, 320)
@@ -333,6 +334,21 @@ def test_site_security_txt_expiry_edges_are_allowed():
         data = base_data()
         data["site"]["security_txt_days"] = days
         assert parse_config(data).site.security_txt_days == days
+
+
+@pytest.mark.parametrize("secs", [31536001, 10**9])
+def test_site_static_immutable_has_a_ceiling_of_one_year(secs):
+    data = base_data()
+    data["site"]["static_immutable_seconds"] = secs
+    with pytest.raises(ConfigError, match=r"site.static_immutable_seconds must be 1 to 31536000"):
+        parse_config(data)
+
+
+def test_site_static_immutable_is_not_shorter_than_the_short_cache():
+    data = base_data()
+    data["site"]["static_immutable_seconds"] = data["site"]["static_cache_seconds"] - 1
+    with pytest.raises(ConfigError, match="not be shorter"):
+        parse_config(data)
 
 
 @pytest.mark.parametrize("secs", [86401, 10**7])

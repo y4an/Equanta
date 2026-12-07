@@ -652,6 +652,9 @@ google_verifier_seconds = 600  # how long the Google sign-in proof cookie lives
                           # and approve
 static_cache_seconds = 300  # how long a browser may keep the stylesheet and script.
                           # ASSUMPTION: short, so a new version shows within minutes
+static_immutable_seconds = 31536000  # how long a browser keeps a file fetched by its versioned address
+                          # (/static/x?v=hash), marked "immutable". One year, the most a server
+                          # should promise. Source: RFC 8246 (immutable), RFC 2616 section 14.21
 preview_port = 8765       # port for the local preview. ASSUMPTION: any free port
                           # above 1024
 form_max_bytes = 65536    # biggest form post accepted. ASSUMPTION: a note is at most

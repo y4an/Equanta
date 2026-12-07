@@ -9,6 +9,7 @@ import pytest
 
 import equanta.web.site as site_mod
 from conftest import DEFAULT
+from equanta.web.assets import asset_url
 from equanta.web.views import marketing, privacy
 from test_web_site import Env
 
@@ -49,7 +50,7 @@ def test_enabled_privacy_has_the_stub_the_section_and_the_button():
     doc = priv(analytics=PATH)
     assert f'<script nonce="{NONCE}">{STUB}</script>\n<script defer src="{PATH}" nonce="{NONCE}"></script>' in doc
     assert "<h2>Visitor statistics</h2>" in doc
-    assert f'<script type="module" src="/static/mk-analytics-optout.js" nonce="{NONCE}"></script>' in doc
+    assert f'<script type="module" src="{asset_url("mk-analytics-optout.js")}" nonce="{NONCE}"></script>' in doc
     assert "Don't count my visits" in doc and 'id="optout-button"' in doc and 'id="optout-state"' in doc
     assert "The opt-out needs JavaScript." in text(doc)  # what shows when the script does not run
     assert re.search(r'<button[^>]*id="optout-button"[^>]*\bhidden\b', doc)  # shown only once the script runs

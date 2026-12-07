@@ -36,6 +36,7 @@ from ..portfolio import PortfolioError, to_listings
 from ..report import DISCLAIMER
 from ..scoring import score_all
 from ..store import ConflictError, Store
+from . import assets
 from .allowed import AllowedUsers
 from .auth import _TOKEN, Auth, AuthError, Session, session_id_of
 from .nextpath import decode_cookie, encode_cookie
@@ -1731,8 +1732,15 @@ class _Site:
             data = _static_bytes(name)
         except OSError:  # no such file (or not a file)
             return self.not_found(req)
+        # The address that carries this file's own version never changes meaning, so it is kept a year. A missing
+        # or old version still gets the file (an open page or a bookmark keeps working), kept only briefly.
+        try:
+            current = assets.file_hash(name)
+        except OSError:
+            current = ""
+        if current and req.query().get("v") == current:
+            return _Out(200, data, ctype, cache=f"public, max-age={self.cfg.site.static_immutable_seconds}, immutable")
         return _Out(200, data, ctype, cache=f"public, max-age={self.cfg.site.static_cache_seconds}")
-
 
     # --- robots, sitemap, manifest, icons: found at the root, public, cached ---
 
@@ -1769,7 +1777,7 @@ class _Site:
 
 
 def _static_bytes(name: str) -> bytes:
-    return importlib.resources.files("equanta.web").joinpath("static", *name.split("/")).read_bytes()
+    return assets.read(name)
 
 
 def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: KeyStore, *,

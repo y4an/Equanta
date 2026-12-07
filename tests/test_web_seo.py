@@ -13,6 +13,7 @@ import pytest
 
 from conftest import DEFAULT, ROOT, SPEC
 from equanta.config import ConfigError, load_config, parse_config
+from equanta.web.assets import asset_url
 from equanta.web.site import _RealViews
 from equanta.web.views import seo
 from test_vercel_entry import ignored
@@ -138,7 +139,7 @@ def test_no_site_address_in_the_web_code():
 @pytest.mark.parametrize("which,path", [("home", "/"), ("priv", "/privacy")])
 def test_preview_tags_are_absolute_and_complete(which, path, home, priv):
     doc = home if which == "home" else priv
-    image = f"{BASE}/static/mk-share-card.png"
+    image = f"{BASE}{asset_url('mk-share-card.png')}"
     assert meta(doc, "og:image") == image and meta(doc, "twitter:image", "name") == image
     assert meta(doc, "og:url") == BASE + path
     assert meta(doc, "og:site_name") == "Equanta"
@@ -277,7 +278,7 @@ def test_theme_leaves_a_page_without_a_head_alone():
 
 EXPECTED_LINKS = [
     '<link rel="icon" href="/favicon.ico" sizes="48x48">',
-    '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">',
+    f'<link rel="icon" href="{asset_url("favicon.svg")}" type="image/svg+xml">',
     '<link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32">',
     '<link rel="icon" href="/favicon-16x16.png" type="image/png" sizes="16x16">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">',
@@ -296,7 +297,8 @@ def test_every_page_has_the_icon_links(site, path):
 
 def test_icon_links_point_at_served_files(site, home):
     for href in re.findall(r'<link rel="(?:icon|apple-touch-icon|manifest)" href="([^"]+)"', home):
-        assert site.browser().get(href).status == 200, href
+        path, _, query = href.partition("?")
+        assert site.browser().get(path, query=query).status == 200, href
 
 
 def test_manifest_is_allowed_by_the_csp(site):

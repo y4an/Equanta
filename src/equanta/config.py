@@ -377,6 +377,7 @@ class SiteSettings:
     signin_session_cap_seconds: int  # longest an unticked sign-in lasts on the server, from sign-in
     google_verifier_seconds: int  # how long the Google sign-in proof cookie lives
     static_cache_seconds: int  # how long a browser may keep the stylesheet and script
+    static_immutable_seconds: int  # how long it may keep a file fetched by its versioned address (?v=hash)
     preview_port: int  # port for the local preview
     form_max_bytes: int  # biggest form post accepted
     key_label_max_chars: int  # longest label on a personal key
@@ -931,6 +932,7 @@ IPV6_BITS = 128  # an IPv6 address is 128 bits long (RFC 4291)
 SECURITY_TXT_MAX_DAYS = 364  # RFC 9116 section 2.5.5: Expires should be less than a year ahead
 # ASSUMPTION: one day. A Retry-After of days would tell clients to stay away through a short outage
 RETRY_AFTER_MAX_SECONDS = 86400
+STATIC_IMMUTABLE_MAX_SECONDS = 31536000  # RFC 2616 section 14.21: servers should not give an expiry more than one year ahead
 # a same-origin path of plain segments: one leading slash, no "//", quotes, spaces, "?" or "#"
 _ANALYTICS_PATH = re.compile(r"/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*")
 def analytics_path_ok(value) -> bool:
@@ -999,6 +1001,10 @@ def _site(data: dict) -> SiteSettings:
             raise ConfigError(f"site.ipv6_prefix_bits must be 1 to {IPV6_BITS}")
         elif key == "security_txt_days" and v > SECURITY_TXT_MAX_DAYS:
             raise ConfigError(f"site.security_txt_days must be 1 to {SECURITY_TXT_MAX_DAYS}")
+        elif key == "static_immutable_seconds" and v > STATIC_IMMUTABLE_MAX_SECONDS:
+            raise ConfigError(f"site.static_immutable_seconds must be 1 to {STATIC_IMMUTABLE_MAX_SECONDS}")
+        elif key == "static_immutable_seconds" and v < t.get("static_cache_seconds", 0):
+            raise ConfigError("site.static_immutable_seconds must not be shorter than site.static_cache_seconds")
         elif key == "retry_after_seconds" and v > RETRY_AFTER_MAX_SECONDS:
             raise ConfigError(f"site.retry_after_seconds must be 1 to {RETRY_AFTER_MAX_SECONDS}")
         vals[key] = v

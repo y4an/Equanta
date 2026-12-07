@@ -7,6 +7,7 @@ is empty the removal line is left out entirely, never printed as a placeholder.
 
 from urllib.parse import quote
 
+from ..assets import asset_url
 from .common import e
 from .layout import home_path
 from .marketing import document, footer
@@ -24,7 +25,7 @@ def _removal(contact: str) -> str:
     return f'<p>Email <a class="link" href="{e(href)}">{e(contact)}</a> and we\'ll remove your address. We keep only a scrambled code, as when you unsubscribe, so you won\'t be added back.</p>'
 
 
-OPT_OUT_SCRIPT = "/static/mk-analytics-optout.js"  # sets or clears localStorage "va-disable", which the analytics stub honours
+OPT_OUT_SCRIPT = asset_url("mk-analytics-optout.js")  # sets or clears localStorage "va-disable", which the analytics stub honours
 
 
 def _statistics(nonce: str) -> str:

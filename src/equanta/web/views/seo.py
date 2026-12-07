@@ -8,6 +8,8 @@ import json
 import re
 from html import escape
 
+from ..assets import asset_url
+
 SHARE_FILE = "mk-share-card.png"  # in web/static/
 SHARE_WIDTH, SHARE_HEIGHT = 1200, 630  # the size link scrapers expect (1.91:1); a test reads the real file
 SHARE_ALT = "The Equanta mark and name on a dark background"
@@ -27,10 +29,13 @@ MANIFEST_TYPE = "application/manifest+json"
 ROBOTS_TYPE = "text/plain; charset=utf-8"
 SITEMAP_TYPE = "application/xml; charset=utf-8"
 
+# The tab icon's link carries the file's version, like every other static file a page loads.
+FAVICON_LINK = f'<link rel="icon" href="{asset_url("favicon.svg")}" type="image/svg+xml">'
+
 # Same on every page, so it is a plain string. Paths are relative: icons load from the page's own site.
 ICON_LINKS = "\n".join((
     '<link rel="icon" href="/favicon.ico" sizes="48x48">',
-    '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">',
+    FAVICON_LINK,
     '<link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32">',
     '<link rel="icon" href="/favicon-16x16.png" type="image/png" sizes="16x16">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">',
@@ -67,7 +72,7 @@ def decorate(page: str, base_url: str, path: str) -> str:
     og_title = _content(head, "property", "og:title") or (title.group(1) if title else "")
     og_description = _content(head, "property", "og:description") or description
     url = escape(base_url + path, quote=True)
-    image = escape(f"{base_url}/static/{SHARE_FILE}", quote=True)
+    image = escape(f"{base_url}{asset_url(SHARE_FILE)}", quote=True)
     tags = [
         f'<link rel="canonical" href="{url}">',
         '<meta property="og:type" content="website">',

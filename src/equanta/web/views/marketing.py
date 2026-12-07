@@ -26,11 +26,12 @@ from ...report import DISCLAIMER, money, ratio
 from ...seller_email import ASKS, GREETING
 from ...stress import stress_sentence
 from ...verdict import verdict
+from ..assets import asset_url, plain_url
 from .common import chrome, contact_line, e, verdict_key, with_code
 from .disclosures import DETAILS, landing_price, landing_thanks, thanks_line, value_line
 from .layout import (COPYRIGHT, DASHBOARD_PATH, LENDER_LINE, MARK, NOT_AFFILIATED, STATEMENT, account_menu,
                      footer_links, sheet_sign_out, sheet_usage)
-from .seo import ICON_LINKS
+from .seo import FAVICON_LINK, ICON_LINKS
 
 REPO_CONFIG = Path(__file__).resolve().parents[4] / "config.toml"  # the page's figures come from the shipped settings
 
@@ -91,8 +92,8 @@ SHEET_PAGES = ("home", "pricing", "notice-more")  # the pages that load mk-landi
 
 def _head(*, nonce: str, title: str, description: str, og_title: str, og_description: str, page: str = "") -> str:
     n = e(nonce)
-    menu_css = '<link rel="stylesheet" href="/static/mk-usermenu.css">\n' if chrome().account else ""
-    landing_css = '<link rel="stylesheet" href="/static/mk-landing.css">\n' if page in SHEET_PAGES else ""
+    menu_css = f'<link rel="stylesheet" href="{asset_url("mk-usermenu.css")}">\n' if chrome().account else ""
+    landing_css = f'<link rel="stylesheet" href="{asset_url("mk-landing.css")}">\n' if page in SHEET_PAGES else ""
     return f"""<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -103,11 +104,11 @@ def _head(*, nonce: str, title: str, description: str, og_title: str, og_descrip
 <meta property="og:type" content="website">
 <meta property="og:title" content="{e(og_title)}">
 <meta property="og:description" content="{e(og_description)}">
-<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/mk-site.css">
+{FAVICON_LINK}
+<link rel="stylesheet" href="{asset_url("mk-site.css")}">
 {landing_css}{menu_css}<script nonce="{n}">{BOOT}</script>
-<link rel="modulepreload" href="/static/mk-moments.js" nonce="{n}">
-<link rel="modulepreload" href="/static/mk-moment-lib.js" nonce="{n}">
+<link rel="modulepreload" href="{asset_url("mk-moments.js")}" nonce="{n}">
+<link rel="modulepreload" href="{plain_url("mk-moment-lib.js")}" nonce="{n}">
 </head>"""
 
 
@@ -664,9 +665,9 @@ def _close(*, csrf: str, state: str, error: str, cfg: Config) -> str:
 
 def _scripts(nonce: str) -> str:
     n = e(nonce)
-    menu = f'\n<script type="module" src="/static/mk-usermenu.js" nonce="{n}"></script>' if chrome().account else ""
-    return (f'<script type="module" src="/static/mk-site.js" nonce="{n}"></script>\n'
-            f'<script type="module" src="/static/mk-moments.js" nonce="{n}"></script>{menu}')
+    menu = f'\n<script type="module" src="{asset_url("mk-usermenu.js")}" nonce="{n}"></script>' if chrome().account else ""
+    return (f'<script type="module" src="{asset_url("mk-site.js")}" nonce="{n}"></script>\n'
+            f'<script type="module" src="{asset_url("mk-moments.js")}" nonce="{n}"></script>{menu}')
 
 
 # Vercel Web Analytics (https://vercel.com/docs/analytics/quickstart): a queue stub, then the script.
@@ -760,5 +761,5 @@ def notice_page(*, nonce: str, title: str, text: str, links: list[tuple[str, str
     page = document(nonce=nonce, title=f"{title} · Equanta", description=plain, og_title=f"{title} · Equanta",
                     og_description=plain, page="notice-more" if more else "notice", main=main, foot=footer())
     # the icons, and no search listing for an error page (it has no canonical address of its own)
-    page = page.replace('<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">\n', "", 1)  # ICON_LINKS has it
+    page = page.replace(FAVICON_LINK + "\n", "", 1)  # ICON_LINKS has it
     return page.replace("</head>", f'<meta name="robots" content="noindex">\n{ICON_LINKS}\n</head>', 1)

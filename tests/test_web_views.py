@@ -23,6 +23,7 @@ from equanta.portfolio import to_listings
 from equanta.report import DISCLAIMER, money
 from equanta.scoring import score_all
 from equanta.verdict import CALL, MOVE, verdict
+from equanta.web.assets import asset_url
 from equanta.web.views import home, layout, portfolio as portfolio_view, signin
 from equanta.web.views.layout import e
 
@@ -118,8 +119,8 @@ def test_layout_shell():
     assert out.startswith("<!doctype html>")
     assert "<title>A &lt;title&gt; · Equanta</title>" in out
     assert f'<meta name="csrf" content="{CSRF}">' in out
-    assert '<link rel="stylesheet" href="/static/style.css">' in out
-    assert f'<script src="/static/app.js" defer nonce="{NONCE}"></script>' in out
+    assert f'<link rel="stylesheet" href="{asset_url("style.css")}">' in out
+    assert f'<script src="{asset_url("app.js")}" defer nonce="{NONCE}"></script>' in out
     assert '<a class="skip" href="#top">' in out and '<main id="top">' in out
     assert "<p>body</p>" in out
     assert DISCLAIMER in out and "Screening only, not financial advice." in out
