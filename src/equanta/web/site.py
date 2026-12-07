@@ -1740,11 +1740,9 @@ class _Site:
             return self.not_found(req)
         # The address that carries this file's own version never changes meaning, so it is kept a year. A missing
         # or old version still gets the file (an open page or a bookmark keeps working), kept only briefly.
-        try:
-            current = assets.file_hash(name)
-        except OSError:
-            current = ""
-        if current and req.query().get("v") == current:
+        # The version is read from the bytes being sent, not from the kept hash, so a file edited while the
+        # server runs (the local preview) is never sent under its old version with the long header.
+        if req.query().get("v") == assets.digest(data):
             return _Out(200, data, ctype, cache=f"public, max-age={self.cfg.site.static_immutable_seconds}, immutable")
         return _Out(200, data, ctype, cache=f"public, max-age={self.cfg.site.static_cache_seconds}")
 

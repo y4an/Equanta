@@ -20,12 +20,17 @@ def read(name: str) -> bytes:
     return importlib.resources.files("equanta.web").joinpath("static", *name.split("/")).read_bytes()
 
 
+def digest(data: bytes) -> str:
+    """The version of some bytes."""
+    return hashlib.sha256(data).hexdigest()[:HASH_CHARS]
+
+
 def file_hash(name: str) -> str:
     """The version of a static file. Raises OSError when there is no such file."""
     with _LOCK:
         found = _HASHES.get(name)
     if found is None:
-        found = hashlib.sha256(read(name)).hexdigest()[:HASH_CHARS]
+        found = digest(read(name))
         with _LOCK:
             _HASHES[name] = found
     return found

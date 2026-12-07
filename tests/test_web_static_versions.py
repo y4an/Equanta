@@ -6,6 +6,7 @@ import re
 import pytest
 
 from conftest import DEFAULT, ROOT
+import equanta.web.site as site_mod
 from equanta.web import assets
 from equanta.web.assets import asset_url, file_hash, plain_url
 from equanta.web.site import _RealViews
@@ -79,6 +80,17 @@ def test_a_missing_or_old_version_still_answers_but_is_kept_briefly(site, query)
     r = site.browser().get("/static/style.css", query=query)
     assert r.status == 200 and r.header("Cache-Control") == SHORT
     assert r.raw == (STATIC / "style.css").read_bytes()
+
+
+def test_an_edited_file_under_its_old_version_is_kept_briefly(site, monkeypatch):
+    # the file changes while the server runs and the kept hash is not refreshed (the local preview)
+    old = asset_url("style.css").split("?v=")[1]
+    new = b"body { color: red }"
+    monkeypatch.setattr(site_mod, "_static_bytes", lambda name: new)
+    r = site.browser().get("/static/style.css", query=f"v={old}")
+    assert r.status == 200 and r.raw == new and r.header("Cache-Control") == SHORT
+    fresh = site.browser().get("/static/style.css", query=f"v={assets.digest(new)}")
+    assert fresh.header("Cache-Control") == LONG
 
 
 def test_one_files_version_does_not_unlock_another(site):
