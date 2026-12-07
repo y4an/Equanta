@@ -67,6 +67,7 @@ _LOOPBACK = "http://127.0.0.1"  # where the Mac's login listener runs
 _FORM_TYPE = "application/x-www-form-urlencoded"
 _LOG = logging.getLogger(__name__)
 _HTML = "text/html; charset=utf-8"
+CONNECT_PATH = "/connect/mac"
 SECURITY_PATH = "/.well-known/security.txt"  # RFC 9116 section 3
 _RETRY_STATUSES = (http.HTTPStatus.BAD_GATEWAY, http.HTTPStatus.SERVICE_UNAVAILABLE)  # replies that say "try again"
 
@@ -523,7 +524,7 @@ class _Site:
             (re.compile(r"/settings/delete-all"), {"POST": self.delete_all}, True),
             (re.compile(r"/settings/delete-account"), {"POST": self.delete_account}, True),
             (re.compile(r"/account-deleted"), {"GET": self.account_deleted}, False),
-            (re.compile(r"/connect/mac"), {"GET": self.connect_page, "POST": self.connect_approve}, True),
+            (re.compile(re.escape(CONNECT_PATH)), {"GET": self.connect_page, "POST": self.connect_approve}, True),
             (re.compile(r"/export"), {"GET": self.export}, True),
             (re.compile(r"/settings/early-access\.csv"), {"GET": self.early_access_csv}, True),
             (re.compile(r"/settings/usage"), {"GET": self.usage_page}, True),
@@ -719,7 +720,8 @@ class _Site:
             links.append((mailto(self.cfg.site.contact_email), "Contact"))
         if req.user:
             body = notice_body(heading or title, text, links)
-            page = shell_page(title, "", body, nonce=req.nonce, csrf=csrf, account=req.user[1], tag=self.tag)
+            current = "settings" if req.path == CONNECT_PATH else ""  # Connect this Mac is reached from Settings
+            page = shell_page(title, current, body, nonce=req.nonce, csrf=csrf, account=req.user[1], tag=self.tag)
         else:
             page = notice_page(nonce=req.nonce, title=title, text=text, links=links, heading=heading)
         return self.html(page, status)

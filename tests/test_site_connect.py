@@ -400,3 +400,22 @@ def test_key_check_ignores_nonces_that_hold_eq_underscore_by_chance():
     # page nonces are random base64 text: "eq_" inside one is not a key
     assert not leaks_key('<script nonce="aaeq_bbbbbbbbbbbbbbbbbb">')
     assert leaks_key('value="eq_' + "A" * 43 + '"')
+
+
+# --- the bar on the error pages marks Settings, where the Mac is connected from ---
+
+CURRENT_SETTINGS = '<a href="/settings" aria-current="page">Settings</a>'
+
+
+def test_connect_error_pages_mark_settings_in_the_bar(env, me):
+    bad = me.get("/connect/mac", query="port=1&state=x")
+    assert bad.status == 400 and CURRENT_SETTINGS in bad.body and bad.body.count('aria-current="page"') == 1
+    for i in range(DEFAULT.site.keys_max):
+        env.keys.add("alice", hash_key(f"eq_mark{i}"), f"k{i}")
+    full = approve(me)
+    assert full.status == 409 and CURRENT_SETTINGS in full.body and full.body.count('aria-current="page"') == 1
+
+
+def test_other_error_pages_do_not_mark_settings(me):
+    r = me.get("/nowhere-at-all")
+    assert r.status == 404 and 'aria-current="page"' not in r.body
