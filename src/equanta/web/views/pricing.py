@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 from ...config import Config, Plan
 from .common import chrome, contact_line, e, mailto
-from .disclosures import D_NEEDS, NEEDS_SHORT, dollars, per_month, save_percent, terms_line, value_line
+from .disclosures import D_NEEDS, NO_TRIAL, NEEDS_SHORT, dollars, per_month, save_percent, terms_line, value_line
 from .layout import DASHBOARD_PATH, LENDER_LINE, STATEMENT
 from .marketing import ACTION, BACK_TO_DASHBOARD, PRICING_PATH, _form, default_config, details_link, document, done_html, faq_items, footer
 
@@ -132,6 +132,7 @@ def _plans(cfg: Config, contact: str) -> str:
       {_gold(cfg)}
       {_diamond(cfg)}
     </div>
+    <p class="plans__free">{e(NO_TRIAL)}</p>
     <div class="both">
       <h2>In both plans</h2>
       <ul>{included}</ul>
@@ -150,7 +151,7 @@ def _terms(cfg: Config) -> str:
       <div class="terms__body">
         <p><b>Renewal.</b> After your {p.trial_days} free days, your plan renews automatically at the price shown, every month on a monthly plan and every year on a yearly plan, until you cancel. We email you at least {p.reminder_days} days before your first charge. Cancel during the free week and you pay nothing.</p>
         <p><b>Yearly plans.</b> You can cancel any time. Your access runs to the end of the year you've paid for. There's no refund for part of a year.</p>
-        <p><b>Charging isn't live yet.</b> "{ACTION}" saves your email. Joining the list isn't a trial: no card, no charge. One email when Equanta opens.</p>
+        <p><b>Charging isn't live yet.</b> "{ACTION}" saves your email. One email when Equanta opens.</p>
         <p><b>Who it's for.</b> One person buying for themselves. No team or broker plans.</p>
         <p><b>What you need.</b> {e(D_NEEDS)}</p>
         <p>Launch prices may change. Prices in US dollars. Taxes may apply.</p>

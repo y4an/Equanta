@@ -158,6 +158,12 @@ footer.closing > .wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto;
 .foot-link::after { content: ""; position: absolute; left: 0; right: 0; bottom: 10px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform var(--m-out) var(--ease); }
 [data-motion] .foot-link:hover::after, .foot-link:focus-visible::after { transform: scaleX(1); transition-duration: var(--m-in); }
 footer.closing--plain { height: auto; min-height: 0; }
+/* an error page's footer: the name is a logo there, about half the size of the front page's (31cqi) */
+.mk--notice .closing__word, .mk--notice-more .closing__word { font-size: min(15.5cqi, max(60px, calc((100svh - var(--padt) - var(--padb) - 370px) / 1.92))); }
+/* ...and with the smaller name the footer is only as tall as it needs; the short page fills the screen, the footer at the bottom */
+body.mk--notice, body.mk--notice-more { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; }
+.mk--notice > main, .mk--notice-more > main { flex: 1 0 auto; }
+.mk--notice footer.closing, .mk--notice-more footer.closing { flex: none; min-height: 0; }
 /* a phone: the small links in the footer's text get a 44px hit area (padding taken back by the margin, underline kept) */
 @media (max-width: 1023px) {
   .closing__ask .link, .closing .access__note .link { display: inline-block; padding: 12px 0; margin: -12px 0; background-position: 0 calc(100% - 10px), 0 calc(100% - 10px); }

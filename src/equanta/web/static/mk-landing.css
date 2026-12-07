@@ -362,6 +362,7 @@ main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
   .plans__head { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); column-gap: var(--gutter); }
 }
 .plans__ask { margin-top: var(--s-5); font-size: 17px; }
+.plans__free { margin-top: var(--s-4); font-size: 17px; font-weight: 500; }
 .bill { position: relative; display: inline-flex; margin: var(--s-6) 0 var(--s-5); padding: 0; border: 1px solid var(--ink); border-radius: var(--r-btn); min-inline-size: 0; }
 .bill__in { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .bill__opt { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 20px; font-weight: 500; font-size: 16px; cursor: pointer; border-radius: 3px; }
@@ -386,7 +387,7 @@ main.lp--pricing > section.plans { padding-top: calc(var(--nav) + var(--s-8)); }
 .plans:has(#bill-y:checked) .price .price__m { display: none; }
 .plans:has(#bill-y:checked) .price .price__y { display: flex; }
 .plan__each { margin-top: var(--s-2); font: 500 13px var(--mono); color: var(--g700); }
-.plan__list { display: grid; gap: var(--s-3); }
+.plan__list { display: grid; align-content: start; gap: var(--s-3); }  /* start: in the taller shared row the shorter card's rows keep the same gaps, not stretched ones */
 .plan__list li { padding-top: var(--s-3); border-top: 1px solid var(--g200); font-size: 17px; line-height: 1.5; }
 .plan__list b { font-weight: 500; }
 .plan__btn { margin: var(--s-3) 0 var(--s-1); }

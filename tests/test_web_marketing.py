@@ -499,7 +499,7 @@ def test_signed_in_the_early_access_form_gives_way_to_a_plain_line(home):
 
 # TERMS, NEEDS_SHORT and D_NEEDS are the Pricing page's lines (its tests import them); the front page words its own
 
-TERMS = ("Joining the list: free, no card. When it opens: 7 days free, then Gold $49 a month or $390 a year (Diamond $99 / $790), "
+TERMS = ("When it opens: 7 days free, then Gold $49 a month or $390 a year (Diamond $99 / $790), "
          "renews until you cancel; card needed to start; cancel any time in Settings; we email you at least 3 days before your first charge.")
 NEEDS_SHORT = "Adding listings needs a Mac and your own Claude account (sold separately)."
 D_NEEDS = ("Adding listings needs a Mac and your own Claude account (Claude is an AI assistant from Anthropic, sold separately). "

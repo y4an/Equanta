@@ -11,7 +11,7 @@ from ...config import Config, Plan
 from .common import count_words
 
 # Under every early-access button sits one terms line (terms_line) and one short needs line (NEEDS_SHORT).
-# NO_TRIAL and D_NEEDS are the longer wordings, used in the thank-you, the terms block and the questions.
+# NO_TRIAL (said once, under the plan cards) and D_NEEDS are the longer wordings, used in the thank-you, the terms block and the questions.
 NO_TRIAL = "Joining the list isn't a trial: no card, no charge."
 D_NEEDS = ("Adding listings needs a Mac and your own Claude account (Claude is an AI assistant from Anthropic, "
            "sold separately). Your list and memos open on any phone or computer.")
@@ -73,8 +73,8 @@ def landing_price(cfg: Config) -> tuple[str, str, tuple[str, str]]:
 
 
 def terms_line(cfg: Config, plan: Plan | None = None) -> str:
-    """The one line under an early-access button: the list is free with no card, then what the launch offer is,
-    in one breath. With no plan it names both plans' prices; with a plan, only that plan's."""
+    """The one line under an early-access button: what the launch offer is, in one breath (that joining the list
+    is free is said once, in NO_TRIAL, under the plan cards). With no plan it names both plans' prices; with a plan, only that plan's."""
     p = cfg.plans
     if plan is None:
         g, d = p.gold, p.diamond
@@ -82,7 +82,7 @@ def terms_line(cfg: Config, plan: Plan | None = None) -> str:
                  f"({d.name} {dollars(d.monthly)} / {dollars(d.yearly)})")
     else:
         price = f"{dollars(plan.monthly)} a month or {dollars(plan.yearly)} a year"
-    return (f"Joining the list: free, no card. When it opens: {p.trial_days} days free, then {price}, renews until you "
+    return (f"When it opens: {p.trial_days} days free, then {price}, renews until you "
             f"cancel; card needed to start; cancel any time in Settings; we email you at least {p.reminder_days} days "
             f"before your first charge.")
 

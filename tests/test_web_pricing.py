@@ -69,15 +69,15 @@ def test_the_worked_example_is_the_settings_listings_over_their_months():
 
 def test_the_terms_line_holds_every_element_in_one_line():
     both = dis.terms_line(DEFAULT)
-    assert both == ("Joining the list: free, no card. When it opens: 7 days free, then Gold $49 a month or $390 a year "
+    assert both == ("When it opens: 7 days free, then Gold $49 a month or $390 a year "
                     "(Diamond $99 / $790), renews until you cancel; card needed to start; cancel any time in Settings; "
                     "we email you at least 3 days before your first charge.")
     gold = dis.terms_line(DEFAULT, DEFAULT.plans.gold)
     assert "then $49 a month or $390 a year, renews" in gold and "Diamond" not in gold and "$99" not in gold
     dia = dis.terms_line(DEFAULT, DEFAULT.plans.diamond)
     assert "then $99 a month or $790 a year, renews" in dia and "$49" not in dia
-    # list vs launch are split, so "no card" and "card needed" never meet in one claim
-    assert gold.index("Joining the list: free, no card.") < gold.index("When it opens:") < gold.index("card needed to start")
+    # "joining is free" is said once on the page (NO_TRIAL, under the cards), so "no card" and "card needed" never meet in one line
+    assert gold.startswith("When it opens:") and "no card" not in gold and "card needed to start" in gold
     assert dis.NEEDS_SHORT == "Adding listings needs a Mac and your own Claude account (sold separately)."
     assert dis.d_plan(DEFAULT, landing=True).startswith("7 days free, then $49 a month on Gold (or $390 a year)")
     assert dis.thanks_line(DEFAULT).startswith("One email when Equanta opens, with a link to start your 7 free days. ")
@@ -147,8 +147,8 @@ def test_the_two_cards_come_from_the_plan_settings(doc):
     for card, plan, other in ((gold, DEFAULT.plans.gold, "$99"), (dia, DEFAULT.plans.diamond, "$49 a month or")):
         assert "Get early access" in card
         assert dis.terms_line(DEFAULT, plan) in card and NEEDS_SHORT in card and "Screening only, not financial advice." in card
-        assert other not in card.split("Joining the list")[1]
-        assert card.count("Joining the list") == 1
+        assert other not in card.split("When it opens")[1]
+        assert "Joining the list" not in card  # said once, under both cards
     arts = re.findall(r'<article class="plan plan--(\w+).*?</article>', sec, flags=re.S)
     assert arts == ["gold", "diamond"]
     assert 'href="/pricing?plan=gold#early"' in sec and 'href="/pricing?plan=diamond#early"' in sec
@@ -172,7 +172,7 @@ def test_the_renewal_block_says_what_happens_after_the_free_week(doc):
     assert "renews automatically at the price shown, every month on a monthly plan and every year on a yearly plan, until you cancel." in t
     assert "We email you at least 3 days before your first charge. Cancel during the free week and you pay nothing." in t
     assert "There's no refund for part of a year." in t
-    assert "Charging isn't live yet." in t and "Joining the list isn't a trial: no card, no charge." in t
+    assert "Charging isn't live yet." in t and "Joining the list" not in t  # said once, under the cards
     assert "One person buying for themselves. No team or broker plans." in t
     assert dis.D_NEEDS in t and "Prices in US dollars. Taxes may apply." in t
     assert "Screening only, not financial advice." in t and "Equanta is not a lender or broker." in t
@@ -372,3 +372,25 @@ def test_the_billing_toggle_stacks_below_360px_and_keeps_its_words(doc):
     css = (STATIC / "mk-landing.css").read_text()
     assert "@media (max-width: 359px) { .bill { display: flex; flex-direction: column; }" in css
     assert "Yearly, save " in doc and ">Monthly</label>" in doc
+
+
+def test_joining_the_list_is_free_is_said_once_on_the_pricing_page(doc):
+    assert text(doc).count("Joining the list") == 1
+    sec = section(doc, "plans")
+    free = re.search(r'<p class="plans__free">(.*?)</p>', sec).group(1)
+    assert htmllib.unescape(free) == dis.NO_TRIAL
+    assert sec.index("plans__grid") < sec.index("plans__free") < sec.index('class="both"')  # right under both cards
+
+
+def test_the_plan_cards_keep_equal_row_gaps_whatever_their_height():
+    css = (STATIC / "mk-landing.css").read_text()
+    # the cards share rows (subgrid): the shorter card's list must start at the top, not stretch its gaps
+    assert re.search(r"\.plan__list \{[^}]*align-content:\s*start", css)
+
+
+def test_an_error_pages_wordmark_is_about_half_the_front_pages():
+    css = (STATIC / "mk-site.css").read_text()
+    base = int(re.search(r"\.closing__word \{ font-size: min\((\d+)cqi", css).group(1))
+    small = re.search(r"\.mk--notice \.closing__word[^{]*\{ font-size: min\(([\d.]+)cqi", css)
+    assert small and abs(float(small.group(1)) * 2 - base) < 1
+    assert ".mk--notice-more .closing__word" in css
