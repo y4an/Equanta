@@ -221,6 +221,9 @@ class Listing:
     status: str = ""  # your own status (portfolio only), e.g. "contacted"
     note: str = ""  # your own note (portfolio only)
     status_changed: str = ""  # date the status last changed
+    next_action: str = ""  # your next step on the deal (portfolio only)
+    next_action_due: str = ""  # YYYY-MM-DD it is due, or blank
+    status_history: list = field(default_factory=list)  # [{"status", "date"}], oldest first
     research: dict = field(default_factory=dict)  # "quick"/"deep" -> saved run
     ratings: dict = field(default_factory=dict)  # factor -> saved rating
     dossier: dict = field(default_factory=dict)  # the saved buyer's dossier; blank if none

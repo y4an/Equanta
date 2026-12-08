@@ -65,7 +65,7 @@ def test_status_spellings(given):
 
 
 def test_unknown_status_lists_the_choices():
-    with pytest.raises(PortfolioError, match="new, contacted, nda, passed"):
+    with pytest.raises(PortfolioError, match="new, contacted, nda, cim, loi, diligence, closed, passed"):
         set_status(one(), 1, "maybe", max_note=1000)
 
 
@@ -210,7 +210,7 @@ def test_memo_shows_status_and_note():
 
 
 def test_every_status_has_a_label():
-    assert list(STATUSES) == ["new", "contacted", "nda", "passed"]
+    assert list(STATUSES) == ["new", "contacted", "nda", "cim", "loi", "diligence", "closed", "passed"]
     assert all(STATUSES.values())
 
 

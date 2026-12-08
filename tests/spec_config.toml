@@ -55,6 +55,13 @@ note_max_chars = 1000     # longest note per listing. ASSUMPTION: room for a
                           # few sentences; raise it if you keep longer notes
                           # Kept outside the repo so your research stays private.
 
+[pipeline]                # the deal pipeline: a next action and due date per listing, and the stage history
+next_action_max_chars = 140  # longest next action text. ASSUMPTION: one plain sentence
+status_history_max = 50   # most stage changes kept per listing, oldest dropped. ASSUMPTION: far more
+                          # than one deal ever has (8 stages), small enough to keep the file light
+due_min_year = 2000       # earliest year a due date may have. ASSUMPTION: catches a typo like 1999
+due_max_year = 2100       # latest year a due date may have. ASSUMPTION: catches a typo like 2101
+
 [app]                     # the local page opened with `equanta open`
 confirm_seconds = 3       # wait before "Yes, remove" works. ASSUMPTION: long
                           # enough to stop a slip, short enough not to annoy

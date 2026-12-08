@@ -5,6 +5,7 @@ and scores again, so a config change rescores everything.
 """
 
 import contextlib
+import datetime
 import fcntl
 import json
 import math
@@ -24,8 +25,13 @@ from .models import FIELDS, Listing
 VERSION = 1
 FILE_NAME = "portfolio.json"
 
-# your own status per listing: stored key -> what we show
-STATUSES = {"new": "New", "contacted": "Contacted", "nda": "Under NDA", "passed": "Passed"}
+# your own stage per listing, in deal order: stored key -> what we show
+STATUSES = {
+    "new": "New", "contacted": "Contacted", "nda": "Under NDA", "cim": "CIM received",
+    "loi": "LOI sent", "diligence": "In diligence", "closed": "Bought", "passed": "Passed",
+}
+# other ways to type a stage (besides its key and its label)
+STATUS_ALIASES = {"loi": "loi", "bought": "closed", "diligence": "diligence", "cim": "cim", "nda": "nda"}
 
 
 class PortfolioError(Exception):
@@ -55,6 +61,9 @@ def checked_link(url: str) -> str:
             "source link must start with http:// or https:// and have no spaces or < >"
         )
     return clean_link(url)
+
+
+DATE_SHAPE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def empty() -> dict:
@@ -120,6 +129,35 @@ def _addbacks_ok(v) -> bool:
     )
 
 
+def _real_date(v) -> bool:
+    # YYYY-MM-DD and a real calendar day
+    if not (isinstance(v, str) and DATE_SHAPE.fullmatch(v)):
+        return False
+    try:
+        datetime.date.fromisoformat(v)
+    except ValueError:
+        return False
+    return True
+
+
+def _next_ok(e: dict) -> bool:
+    # the next action is text; its due date is blank or a real date
+    due = e.get("next_action_due", "")
+    return isinstance(e.get("next_action", ""), str) and (due == "" or _real_date(due))
+
+
+def _stage_history_ok(v) -> bool:
+    # [{"status": stage key, "date": YYYY-MM-DD or blank}]
+    return isinstance(v, list) and all(
+        isinstance(h, dict)
+        and set(h) == {"status", "date"}
+        and isinstance(h["status"], str)
+        and h["status"] in STATUSES
+        and (h["date"] == "" or _real_date(h["date"]))
+        for h in v
+    )
+
+
 def _profile_ok(v, max_cash: float) -> bool:
     return isinstance(v, dict) and set(v) <= {"cash"} and ("cash" not in v or _number_ok(v["cash"], max_cash))
 
@@ -153,6 +191,8 @@ def _check_shape(data, cfg=None) -> None:
             and e.get("status", "new") in STATUSES
             and isinstance(e.get("note", ""), str)
             and isinstance(e.get("status_changed", ""), str)
+            and _next_ok(e)
+            and _stage_history_ok(e.get("status_history", []))
             and isinstance(e.get("removed", ""), str)
             and _history_ok(e.get("history", []))
             and isinstance(e.get("gone", ""), str)
@@ -322,7 +362,7 @@ def update(
 
     Only fields given (not blank) are replaced; the rest keep their saved
     value and quote.
-    Status, note, research and ratings stay. Fields whose text changed (apart
+    Status, stage history, next action and due date, note, research and ratings stay. Fields whose text changed (apart
     from spacing and case) go into history; if none did, there is no entry.
     """
     given = {k: v for k, v in _clean(fields, "fields").items() if v.strip()}
@@ -471,16 +511,21 @@ def restore(data: dict, listing_id: int) -> dict:
 
 
 def _status_key(text: str) -> str:
-    # "Under NDA", "under-nda" and "nda" all mean nda
-    key = "-".join(text.casefold().split()).removeprefix("under-")
-    if key not in STATUSES:
-        raise PortfolioError(f'unknown status "{text}". Use one of: {", ".join(STATUSES)}')
-    return key
+    # "Under NDA", "under-nda", "CIM received", "bought" and "nda" all name a stage
+    words = " ".join(text.casefold().replace("-", " ").replace("_", " ").split())
+    if words in STATUSES:
+        return words
+    for key, label in STATUSES.items():
+        if words == label.casefold():
+            return key
+    if words in STATUS_ALIASES:
+        return STATUS_ALIASES[words]
+    raise PortfolioError(f'unknown status "{short(text, 40)}". Use one of: {", ".join(STATUSES)}')
 
 
 def _one_line(text: str) -> str:
     # one line, no control characters
-    return " ".join(re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]+", " ", text).split())
+    return " ".join(re.sub(r"[\x00-\x1f\x7f\x85  ]+", " ", text).split())
 
 
 def _clean_note(note: str, max_note: int) -> str:
@@ -492,6 +537,36 @@ def _clean_note(note: str, max_note: int) -> str:
     return note
 
 
+def clean_next_action(text, max_chars: int) -> str:
+    """The next action as saved: one line, no control characters, within the limit. Blank clears it."""
+    if not isinstance(text, str):
+        raise PortfolioError("the next action must be text")
+    text = _one_line(text)
+    if len(text) > max_chars:
+        raise PortfolioError(f"next action is {len(text)} characters; the limit is {max_chars} "
+                             "(pipeline.next_action_max_chars)")
+    return text
+
+
+def clean_due(text, min_year: int, max_year: int) -> str:
+    """A due date as saved: YYYY-MM-DD, a real calendar day, in the allowed years. Blank clears it."""
+    if not isinstance(text, str):
+        raise PortfolioError("the due date must be text like 2026-12-31")
+    text = text.strip()
+    if not text:
+        return ""
+    shown = short(text, 40)
+    if not DATE_SHAPE.fullmatch(text):
+        raise PortfolioError(f'due date "{shown}" must be written YYYY-MM-DD, like 2026-12-31')
+    try:
+        day = datetime.date.fromisoformat(text)
+    except ValueError:
+        raise PortfolioError(f'due date "{shown}" is not a real calendar day') from None
+    if not min_year <= day.year <= max_year:
+        raise PortfolioError(f"due date year must be between {min_year} and {max_year}")
+    return text
+
+
 def set_status(
     data: dict,
     listing_id: int,
@@ -500,26 +575,55 @@ def set_status(
     today: str = "",
     *,
     max_note: int,
+    next_action: str | None = None,
+    due: str | None = None,
+    pipeline=None,
 ) -> dict:
-    """Set your status and/or note on a listing. None leaves that part as it is.
+    """Set your stage, note, next action and/or its due date on a listing. None leaves that part as it is;
+    "" empties a note, a next action or a due date.
 
     This never changes the score or the rank; it's only for you. The note
     limit applies here, when a note is written; a hand-edited file is
-    still escaped everywhere it's shown.
+    still escaped everywhere it's shown. pipeline (the [pipeline] settings) is needed for a next action
+    or a due date, and caps the stage history; without it the history is not capped.
+    A stage change adds {"status", "date"} to status_history; saying the same stage again adds nothing.
+    Nothing is changed unless every part is allowed.
     """
-    if status is None and note is None:
-        raise PortfolioError("give a status or a note to change")
+    if status is None and note is None and next_action is None and due is None:
+        raise PortfolioError("give a status or a note to change (or a next action or a due date)")
+    if (next_action is not None or due is not None) and pipeline is None:
+        raise ValueError("pipeline settings are needed to set a next action or a due date")
     entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
     if entry is None:
         raise PortfolioError(f"no listing #{listing_id} in the portfolio")
     key = _status_key(status) if status is not None else None
     clean = _clean_note(note, max_note) if note is not None else None
+    action = clean_next_action(next_action, pipeline.next_action_max_chars) if next_action is not None else None
+    day = clean_due(due, pipeline.due_min_year, pipeline.due_max_year) if due is not None else None
     if key is not None and key != entry.get("status", "new"):
         entry["status"] = key
         entry["status_changed"] = today
+        history = entry.setdefault("status_history", [])
+        history.append({"status": key, "date": today})
+        if pipeline is not None and len(history) > pipeline.status_history_max:
+            del history[: len(history) - pipeline.status_history_max]  # oldest dropped
     entry.setdefault("status", "new")
     if clean is not None:
         entry["note"] = clean
+    if action is not None:
+        entry["next_action"] = action
+    if day is not None:
+        entry["next_action_due"] = day
+    return entry
+
+
+def clear_next_action(data: dict, listing_id: int) -> dict:
+    """Empty both the next action and its due date. Nothing else changes."""
+    entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
+    if entry is None:
+        raise PortfolioError(f"no listing #{listing_id} in the portfolio")
+    entry["next_action"] = ""
+    entry["next_action_due"] = ""
     return entry
 
 
@@ -652,6 +756,9 @@ def to_listings(data: dict, sanity=None, today: str | None = None, outside=None)
         listing.status = e.get("status", "new")
         listing.note = e.get("note", "")
         listing.status_changed = e.get("status_changed", "")
+        listing.next_action = e.get("next_action", "")
+        listing.next_action_due = e.get("next_action_due", "")
+        listing.status_history = [dict(h) for h in e.get("status_history", [])]
         listing.research = dict(e.get("research", {}))
         listing.ratings = dict(e.get("ratings", {}))
         listing.dossier = dict(e.get("dossier", {}))

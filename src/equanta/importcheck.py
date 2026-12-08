@@ -13,7 +13,7 @@ import math
 from .config import Config
 from .links import norm_url
 from .models import FIELDS, OUTSIDE_FIELDS
-from .portfolio import PortfolioError, _addback_row, _one_line, safe_url
+from .portfolio import PortfolioError, _addback_row, _one_line, clean_due, clean_next_action, safe_url
 from . import dossier as dossier_mod
 from .outside import STORED_KEYS as OUTSIDE_KEYS, clean_saved, filed_link, label as outside_label
 from .ratings import RATED_FACTORS, _clean as _clean_rating, _evidence_pool
@@ -32,16 +32,19 @@ DUPLICATE_LINK = "Two listings have the same link."
 TOO_LONG_OR_BAD_FIGURE = "An outside figure is not allowed (its source, kind, value or quote, or too many)."
 BAD_DOSSIER = "A buyer's dossier is not allowed (its sources, labels, size or text, or personal data)."
 BAD_ADDBACKS = "A listing's add-backs are not allowed (a category, a label, too many rows, or text it can't hold)."
+BAD_PIPELINE = "A listing's next action, due date or stage history is not allowed (text, a date, or too many entries)."
 TOO_LONG = "A note, rating reason, finding or source title is longer than allowed."
 
 # the keys each part of portfolio.json may hold: what portfolio.py, research.py and ratings.py write
 TOP_KEYS = {"version", "next_id", "listings", "archived", "profile"}
 LISTING_KEYS = {"id", "added", "source_url", "fields", "quotes", "status", "note", "status_changed",
+                "next_action", "next_action_due", "status_history",
                 "removed", "history", "gone", "last_checked", "research", "ratings", "outside", "dossier", "addbacks"}
 PROFILE_KEYS = {"cash"}
 ADDBACKS_KEYS = {"rows", "as_of", "saved"}
 ADDBACK_ROW_KEYS = {"label", "amount", "category"}
 HISTORY_KEYS = {"date", "changes", "quotes"}
+STAGE_KEYS = {"status", "date"}
 RUN_KEYS = {"date", "researchers", "brand", "findings"}
 FINDING_KEYS = {"topic", "text", "signal", "sources"}
 SOURCE_KEYS = {"title", "url"}
@@ -79,6 +82,8 @@ def _check_keys(doc: dict) -> None:
         _only(e, LISTING_KEYS)
         _only(e.get("fields", {}), FIELDS)
         _only(e.get("quotes", {}), FIELDS)
+        for h in e.get("status_history", []):
+            _only(h, STAGE_KEYS)
         for h in e.get("history", []):
             _only(h, HISTORY_KEYS)
             _only(h.get("changes", {}), FIELDS)
@@ -163,6 +168,8 @@ def _check_links(doc: dict) -> None:
 def _check_lengths(doc: dict, cfg: Config) -> None:
     for e in doc["listings"] + doc.get("archived", []):
         if len(e.get("note", "")) > cfg.note_max_chars:
+            raise PortfolioError(TOO_LONG)
+        if len(e.get("next_action", "")) > cfg.pipeline.next_action_max_chars:
             raise PortfolioError(TOO_LONG)
         for r in e.get("ratings", {}).values():
             if len(r["reason"]) > cfg.factors.reason_max_chars:
@@ -255,6 +262,21 @@ def _check_addbacks(doc: dict, cfg: Config) -> None:
             raise PortfolioError(BAD_ADDBACKS)
 
 
+def _check_pipeline(doc: dict, cfg: Config) -> None:
+    # the limits set_status holds a new next action, due date and stage history to
+    p = cfg.pipeline
+    for e in doc["listings"] + doc.get("archived", []):
+        action, due = e.get("next_action", ""), e.get("next_action_due", "")
+        try:
+            ok = (clean_next_action(action, p.next_action_max_chars) == action
+                  and clean_due(due, p.due_min_year, p.due_max_year) == due
+                  and len(e.get("status_history", [])) <= p.status_history_max)
+        except PortfolioError:
+            ok = False
+        if not ok:
+            raise PortfolioError(BAD_PIPELINE)
+
+
 def check_import(doc: dict, cfg: Config) -> dict:
     """Refuse an uploaded portfolio that is not strictly clean. Call after portfolio.validate."""
     _check_keys(doc)
@@ -267,4 +289,5 @@ def check_import(doc: dict, cfg: Config) -> dict:
     _check_outside(doc, cfg)
     _check_dossiers(doc, cfg)
     _check_addbacks(doc, cfg)
+    _check_pipeline(doc, cfg)
     return doc

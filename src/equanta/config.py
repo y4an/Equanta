@@ -326,6 +326,16 @@ class AddbackSettings:
 
 
 @dataclass(frozen=True)
+class PipelineSettings:
+    """The deal pipeline: next action, due date and stage history on a saved listing."""
+
+    next_action_max_chars: int  # longest next action text
+    status_history_max: int  # most stage changes kept per listing
+    due_min_year: int  # earliest year a due date may have
+    due_max_year: int  # latest year a due date may have
+
+
+@dataclass(frozen=True)
 class VerdictSettings:
     """Score cut-offs for the action verdict."""
 
@@ -370,6 +380,7 @@ class Config:
     plans: "PlansSettings"
     addbacks: AddbackSettings
     afford: AffordSettings
+    pipeline: PipelineSettings
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -673,7 +684,7 @@ def parse_config(data: dict) -> Config:
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
         _sba(data), _export(data), _chart(data), _outside(data), _dossier(data), _companies_house(data),
-        _plans(data), _addbacks(data), _afford(data),
+        _plans(data), _addbacks(data), _afford(data), _pipeline(data),
     )
 
 
@@ -872,6 +883,19 @@ def _afford(data: dict) -> AffordSettings:
         if not _is_number(t[key]) or t[key] <= 0:
             raise ConfigError(f"afford.{key} must be a number above 0")
     return AffordSettings(t["price_step"], t["max_cash"])
+
+
+def _pipeline(data: dict) -> PipelineSettings:
+    t = _table(data, "pipeline")
+    values = {}
+    for key in PipelineSettings.__dataclass_fields__:
+        v = t.get(key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"pipeline.{key} must be a whole number above 0")
+        values[key] = v
+    if values["due_min_year"] >= values["due_max_year"]:
+        raise ConfigError("pipeline.due_min_year must be below due_max_year")
+    return PipelineSettings(**values)
 
 
 def _addbacks(data: dict) -> AddbackSettings:
