@@ -1081,8 +1081,8 @@ class _Site:
         try:
             if req.cookie("at") or req.cookie("rt"):
                 self.session(req)  # only to notice an ended sign-in (sets req.ended); the page does not use it
-        except (AuthError, _Busy):  # the public page must not depend on sign-in being up, or on the limit
-            pass
+        except (AuthError, _Stop):  # never refused: sign-in down, the limit, or an account no longer allowed
+            pass  # (for a removed account the cookies are already cleared, so the public page shows)
         if req.ended:  # a sign-in that just ended says so on the sign-in page, not on the front page
             out = self._to_signin(req, "GET")
         else:
@@ -1133,8 +1133,8 @@ class _Site:
         return out
 
     def about_page(self, req: _Req) -> _Out:
-        """The public front page at its own address, so a signed-in user (whose / is their dashboard) can
-        reach it. Same page and same words as the signed-out /. The reply depends on the cookies."""
+        """The public front page at its own address. Same words as /, but drawn with the visitor's own shell
+        (a signed-in visitor sees the account menu, and / is the same for everyone). The reply depends on the cookies."""
         try:
             if req.cookie("at") or req.cookie("rt"):
                 self.session(req)

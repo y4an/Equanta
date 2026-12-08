@@ -262,6 +262,25 @@ def test_500_has_nav_footer_home_and_contact_and_no_internals():
     assert r2.status == 500 and "<header" in r2.body and "<footer" in r2.body and "secret" not in r2.body
 
 
+def test_500_on_the_front_page_uses_the_visitors_own_shell_signed_in():
+    # / is drawn with a signed-out shell override; a failure inside it must reset that, so the error page
+    # is the signed-in visitor's own (account menu, app nav), not the signed-out one
+    def boom(*a, **k):
+        raise RuntimeError("secret internal detail")
+    r = Env(views=fake_views(marketing=boom)).signed_in().get("/")
+    assert r.status == 500 and "secret" not in r.body and "<footer" in r.body
+    assert 'id="usermenu"' in header_of(r.body) and "/portfolio" in hrefs(header_of(r.body))
+
+
+def test_a_removed_user_sees_the_public_front_page_and_the_cookies_are_cleared():
+    e = real_env()
+    b = e.signed_in()
+    e.app.allowed = {"someone-else@mail.test"}  # the account is no longer allowed in
+    r = b.get("/")
+    assert r.status == 200 and 'href="/signin"' in r.body and "Not available" not in r.body
+    assert "eq_at" not in b.jar and "eq_rt" not in b.jar  # the stale cookies are cleared
+
+
 def test_error_pages_with_a_sign_in_outage_still_draw():
     e = real_env()
     b = e.signed_in()
