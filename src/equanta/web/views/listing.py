@@ -28,6 +28,8 @@ from ...report import dscr_text, money
 from ...scoring import DEBT
 from ...sba import sba_footer, sba_notes
 from ...research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
+from ...outreach import (EXPLAIN as OUTREACH_EXPLAIN, FOLLOW_UP, HEADING as OUTREACH_HEADING, call_script, first_message,
+                         mailto_href, offered, script_text)
 from ...seller_email import EXPLAIN as ASK_EXPLAIN, HEADING as ASK_HEADING, email_body
 from ...stress import cushion_pct, stress_cell, stress_sentence
 from ...verdict import verdict, verdict_sources
@@ -249,6 +251,49 @@ def _questions(r: ScoreResult) -> str:
             f'<pre id="seller-email" class="emailbox">{e(gloss(email_body(r)))}</pre>'
             '<div class="btn-row mt-12"><button class="btn btn--secondary" type="button" data-copy="seller-email">'
             f'{icon("copy")}Copy as email</button></div></section>')
+
+
+def _contacted(r: ScoreResult, cfg: Config, csrf: str, today: str) -> str:
+    # its own small form, outside the pipeline form; the status route keeps whatever is not sent
+    l = r.listing
+    if l.status not in ("", "new"):
+        return ""
+    extra = ""
+    if not l.next_action:  # a follow-up step, unless the buyer already set one
+        extra = f'<input type="hidden" name="next_action" value="{e(FOLLOW_UP)}">'
+        if not l.next_action_due:
+            try:
+                due = datetime.date.fromisoformat(today) + datetime.timedelta(days=cfg.outreach.follow_up_days)
+                extra += f'<input type="hidden" name="next_action_due" value="{due.isoformat()}">'
+            except ValueError:
+                pass
+    return (f'<form class="contacted mt-24" method="post" action="/listing/{int(l.row)}/status#pipeline">'
+            f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="status" value="contacted">'
+            f'{extra}<div class="btn-row"><button class="btn" type="submit">Mark as Contacted</button></div>'
+            '<p class="small muted mt-12">Saves your stage as Contacted. It does not send anything.</p></form>')
+
+
+def _outreach(r: ScoreResult, cfg: Config, csrf: str, today: str) -> str:
+    # a short first message and a call script; the copy buttons in app.js read the elements they name
+    if not offered(r.listing):
+        return ""
+    href = mailto_href(r, cfg)
+    mail = (f'<a class="btn btn--secondary" href="{e(href)}">{icon("go", "go")}Open in your email app</a>'
+            if href else "")
+    items = "".join(f'<li>{e(a.text)}<span class="why small muted">Why: {e(a.why)}</span></li>'
+                    for a in call_script(r, cfg))
+    return (f'<section class="card mt-24" aria-labelledby="bk"><h2 id="bk">{e(OUTREACH_HEADING)}</h2>'
+            '<h3 class="afford__h">First message</h3>'
+            f'<pre id="broker-message" class="emailbox">{e(first_message(r, cfg))}</pre>'
+            '<div class="btn-row mt-12"><button class="btn btn--secondary" type="button" data-copy="broker-message">'
+            f'{icon("copy")}Copy message</button>{mail}</div>'
+            '<h3 class="afford__h mt-24">Call script</h3>'
+            f'<ol class="script">{items}</ol>'
+            f'<pre id="broker-script" hidden>{e(script_text(r, cfg))}</pre>'
+            '<div class="btn-row mt-12"><button class="btn btn--secondary" type="button" data-copy="broker-script">'
+            f'{icon("copy")}Copy script</button></div>'
+            f'{_contacted(r, cfg, csrf, today)}'
+            f'<p class="small muted mt-12">{e(OUTREACH_EXPLAIN)}</p></section>')
 
 
 def _sba(r: ScoreResult, cfg: Config) -> str:
@@ -860,6 +905,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
       {_dossier(r, cfg)}
       {_flags(r)}
       {_haircut(r, cfg)}
+      {_outreach(r, cfg, csrf, today)}
       {_questions(r)}
       {_sba(r, cfg)}
       {_afford(r, cfg, csrf, cash, form_rows, form_error)}

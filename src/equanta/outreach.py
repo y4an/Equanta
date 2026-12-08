@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 from .config import Config
-from .models import FIELD_NAMES, ScoreResult
+from .models import FIELD_NAMES, ScoreResult, gloss
 from .portfolio import safe_url
 from .report import money
 from .scoring import margin_suspect, sanity_flags
@@ -54,14 +54,14 @@ REASON = Ask("reason", "What is the owner's reason for selling, and when do they
              "The listing gives no reason for sale.")
 ADDBACKS = Ask("addbacks", "What add-backs make up the owner earnings (SDE), and what proves each one?",
                "Cash flow looks high next to revenue.")
-CHECK = Ask("check", "Can you confirm the asking price, revenue and SDE on the listing are right?",
+CHECK = Ask("check", "Can you confirm the asking price, revenue and cash flow (SDE) on the listing are right?",
             "Some numbers look odd next to each other.")
 YEARS = Ask("years", "How long has the business traded, and how long has the current owner run it?",
             "The listing gives no years, or only a few.")
 REVENUE = Ask("revenue", "What was revenue for the last full year and the year before?",
               "The listing gives no revenue.")
 SDE = Ask("sde", "What were the owner earnings (SDE) for the last full year, and how are they worked out?",
-          "The listing gives no SDE.")
+          "The listing gives no cash flow (SDE).")
 PRICE = Ask("price", "What is the asking price, and what does it include?", "The listing gives no price.")
 FINANCING = Ask("financing", "Would the owner finance part of the price, and on what terms?",
                 "Loan cover is thin, or the listing is silent on seller financing.")
@@ -92,7 +92,7 @@ def _unstated(listing, field: str) -> bool:
 
 def _field_words(field: str) -> str:
     label = FIELD_NAMES.get(field, field.replace("_", " "))
-    return label if label.isupper() else label.lower()
+    return gloss(label) if label.isupper() else label.lower()  # SDE gets its plain words first
 
 
 def _unreadable(listing) -> list[Ask]:

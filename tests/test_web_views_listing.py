@@ -259,6 +259,8 @@ def test_every_outside_link_is_safe(results):
         href = re.search(r'href="([^"]*)"', tag).group(1)
         if href.startswith("http"):
             assert 'rel="noopener noreferrer"' in tag and 'target="_blank"' in tag, tag
+        elif href.startswith("mailto:"):  # only the outreach kit's own link: no recipient, subject and body only
+            assert href.startswith("mailto:?subject=") and "&amp;body=" in href, tag
         else:
             assert href.startswith(("/", "#")), tag
 
