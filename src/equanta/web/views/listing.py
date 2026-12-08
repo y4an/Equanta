@@ -234,7 +234,7 @@ def _sba(r: ScoreResult, cfg: Config) -> str:
 # --- can you afford it? ------------------------------------------------------------------
 
 ROW_FIELDS = ("label", "amount", "category")  # the three inputs of one add-back row
-ABOUT_ADDBACKS = ("Add the add-backs the seller or broker counts in the SDE. Lenders usually accept some, want "
+ABOUT_ADDBACKS = ("Enter the add-backs the seller or broker counts in the SDE. Lenders usually accept some, want "
                   "proof for others and reject a few. The Full picture score uses the earnings a lender would "
                   "count; On paper never changes.")
 YOU_ENTERED = "You entered these figures. Equanta has not checked them."
@@ -259,9 +259,13 @@ def addback_rows(r: ScoreResult, cfg: Config) -> list[tuple[str, str, str]]:
 def _table_rows(rows) -> str:
     out = []
     for x in rows:
-        src = f' {_link(x.source, "Source", "link")}' if x.source else ""
-        out.append(f'<tr><td>{e(x.label)}</td><td class="num">{e(x.amount)}</td><td>{e(x.treatment)}</td>'
-                   f'<td>{e(x.proof)}{src}</td></tr>')
+        src = (f' <a class="link link--tap" href="{e(x.source)}" rel="noopener noreferrer" target="_blank" '
+               f'aria-label="Source for {e(x.label)}">Source</a>') if x.source else ""
+        # each cell names itself (data-label) so the row can stack on a phone
+        out.append(f'<tr><th scope="row">{e(x.label)}</th>'
+                   f'<td class="num" data-label="{e(AFFORD_COLUMNS[1])}">{e(x.amount)}</td>'
+                   f'<td data-label="{e(AFFORD_COLUMNS[2])}">{e(x.treatment)}</td>'
+                   f'<td data-label="{e(AFFORD_COLUMNS[3])}">{e(x.proof)}{src}</td></tr>')
     return "".join(out)
 
 
@@ -306,7 +310,7 @@ def _afford(r: ScoreResult, cfg: Config, csrf: str, cash: float | None, form_row
     a = afford(r, cfg, cash, WEB)
     if a is None:
         return ""
-    lines = [f'<p class="afford__price">{e(a.headline)}</p>']
+    lines = [f'<p class="measure">{e(a.lede)}</p>', f'<p class="afford__price">{e(a.headline)}</p>']
     if a.caution:
         lines.append(f'<p class="measure">{e(gloss(a.caution))}</p>')
     if a.limited:
@@ -325,7 +329,7 @@ def _afford(r: ScoreResult, cfg: Config, csrf: str, cash: float | None, form_row
         as_of = f" (as of {e(a.as_of)})" if a.as_of else ""
         out.append(f'<p class="small muted">{e(YOU_ENTERED)}{as_of}</p>')
         out.append('<div class="tblwrap" tabindex="0" role="region" aria-label="Add-backs table, scrolls sideways">'
-                   f'<table class="tbl"><thead><tr>{head}</tr></thead><tbody>{_table_rows(a.rows)}</tbody></table></div>')
+                   f'<table class="tbl tbl--stack"><thead><tr>{head}</tr></thead><tbody>{_table_rows(a.rows)}</tbody></table></div>')
         if a.totals:
             out.append(f'<p class="measure mt-12"><strong>{e(a.totals)}</strong></p>')
         out.append(f'<p class="small muted">{e(a.owner_note)}</p>')
@@ -337,7 +341,7 @@ def _afford(r: ScoreResult, cfg: Config, csrf: str, cash: float | None, form_row
         out.append(f'<p class="measure afford__flag" role="alert">{icon("alert")}<span>{e(error)}</span></p>')
     out.append(_addback_form(r, cfg, csrf, form_rows))
     out.append(f'<p class="small muted mt-12">{e(a.footer)}</p>')
-    return f'<section class="card mt-24" aria-labelledby="afford">{"".join(out)}</section>'
+    return f'<section class="card mt-24 afford" aria-labelledby="afford">{"".join(out)}</section>'
 
 
 # --- accordions -------------------------------------------------------------------------

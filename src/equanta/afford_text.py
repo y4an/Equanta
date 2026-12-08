@@ -15,7 +15,10 @@ from .scoring import margin_suspect
 TITLE = "Can you afford it?"
 NEEDS_CASH = "Add the cash you can put in, in Settings, to see what your cash covers."
 NEEDS_CASH_FILE = 'Add your cash on the website or with "equanta profile --cash" to see what your cash covers.'
-EARNOUT = "Earnouts aren't allowed with an SBA loan."
+LEDE = ("The price an SBA 7(a) loan (the US government-backed bank loan most small-business buyers use) "
+        "could carry on these earnings.")
+EARNOUT = ("Earnouts (part of the price paid later only if the business hits targets) aren't allowed with an "
+           "SBA loan.")
 VALUATION = "The loan can't be more than the lender's valuation of the business."
 OWNER_NOTE = ("Equanta already takes out a manager's salary, so keeping the owner's salary add-back "
               "isn't double counting.")
@@ -42,6 +45,7 @@ class Row:
 
 @dataclass(frozen=True)
 class Afford:
+    lede: str  # what the panel works out, in plain words
     headline: str
     caution: str  # said next to the price when the listing's SDE looks too high, else ""
     limited: str  # "Limited by: ..." or ""
@@ -89,12 +93,21 @@ def _notes(r: ScoreResult, cfg: Config) -> list[str]:
     return [*notes, VALUATION]
 
 
-def _cash_lines(cash: float, cfg: Config) -> list[str]:
+def _cash_lines(cash: float, cfg: Config, top) -> list[str]:
     s = cfg.sba
     c = cash_limits(cash, cfg)
-    return [f"Your cash covers up to {money(c.at_min_down)} at {_pct(s.min_equity_injection)} down.",
+    down = _pct(s.min_equity_injection)
+    if top.price is not None and c.at_min_down > top.price:
+        # the cash reaches further than the loan allows: say what holds the price down
+        why = "the SBA loan limit" if top.limit == "cap" else "the earnings"
+        first = (f"Your cash covers the {down} down payment on a price up to {money(c.at_min_down)}, "
+                 f"but {why} keep the price to {money(top.price)} in total.")
+    else:
+        first = f"Your cash covers up to {money(c.at_min_down)} at {down} down."
+    return [first,
             f"If the seller agrees to carry {_pct(s.min_equity_injection * s.max_limited_equity_share)} on full "
-            f"standby (no payments for the life of the loan), your cash covers up to {money(c.with_standby_note)}."]
+            f"standby (no payments for the life of the loan), your cash covers the down payment on a price up to "
+            f"{money(c.with_standby_note)}."]
 
 
 def _rows(r: ScoreResult, cfg: Config) -> list[Row]:
@@ -123,13 +136,13 @@ def afford(r: ScoreResult, cfg: Config, cash: float | None = None, where: str = 
         headline = f"Highest price {kind}: {money(top.price)}"
         # with no cash set, "the earnings" is already in the headline
         limited = "" if top.limit == "earnings" and not show_cash else f"Limited by: {LIMITS[top.limit]}."
-    cash_lines = _cash_lines(cash, cfg) if show_cash else [NEEDS_CASH if where == WEB else NEEDS_CASH_FILE]
+    cash_lines = _cash_lines(cash, cfg, top) if show_cash else [NEEDS_CASH if where == WEB else NEEDS_CASH_FILE]
     rows = _rows(r, cfg)
     totals = ""
     if rows and lv is not None and lv.applied:
         totals = (f"Earnings a lender would count: {money(lv.lender_sde)} (of {money(r.listing.sde)}). "
                   f"Without proof: {money(lv.strict_sde)}.")
     estimate = ESTIMATE if any(f.target == "sde" for f in r.listing.weak_outside) else ""
-    return Afford(headline, MARGIN if margin_suspect(r.listing, cfg) else "", limited, _assumes(cfg), _ask_line(r), cash_lines, _notes(r, cfg), rows,
+    return Afford(LEDE, headline, MARGIN if margin_suspect(r.listing, cfg) else "", limited, _assumes(cfg), _ask_line(r), cash_lines, _notes(r, cfg), rows,
                   r.listing.addbacks_as_of, totals, lv.flag if lv else "", estimate,
                   OWNER_NOTE if rows else "", FOOTER)

@@ -283,6 +283,10 @@ main.doc > .doc__page { height: auto; }
   .sx--cuts th { flex: 1 1 100%; }
   .sx--cuts td { margin-top: 4px; font-size: 13px; }
   .sx--cuts td[data-label]::before { content: attr(data-label) " "; font-family: var(--sans); color: var(--g700); }
+  /* the add-back table: the add-back on its own line, then each figure named beside its value */
+  .sx--addbacks th { flex: 1 1 100%; }
+  .sx--addbacks td { margin-top: 4px; font-size: 13px; }
+  .sx--addbacks td[data-label]::before { content: attr(data-label) " "; font-family: var(--sans); color: var(--g700); }
   /* the join button and the legal line come first, then the longer intro and the scores */
   .sx-top { display: flex; flex-direction: column; }
   .sx-top > .sx-intro, .sx-top > .sx-head { order: 1; }

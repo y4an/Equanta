@@ -432,3 +432,10 @@ def test_the_sample_panel_has_no_cash_and_leaves_the_scores_alone():
     assert s.result.total == plain.total and not s.listing.addbacks
     html = text(Env(views=_RealViews()).browser().get("/sample").body)
     assert "Your cash covers" not in html and "Add the cash you can put in" not in html
+
+
+def test_the_sample_add_back_table_names_each_figure_for_the_phone(doc):
+    table = re.search(r'<table class="sx sx--addbacks">.*?</table>', doc, re.S).group(0)
+    assert table.count('data-label="Lenders usually"') == len(sample.SAMPLE_ADDBACKS)
+    assert table.count('data-label="Amount"') == len(sample.SAMPLE_ADDBACKS)
+    assert "sx--addbacks td[data-label]::before" in CSS.read_text()

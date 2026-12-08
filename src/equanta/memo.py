@@ -175,7 +175,7 @@ def _afford_lines(result: ScoreResult, cfg: Config) -> list[str]:
     a = afford(result, cfg)
     if a is None:
         return []
-    lines = ["", f"## {AFFORD_TITLE}", "", f"**{md(a.headline)}**"]
+    lines = ["", f"## {AFFORD_TITLE}", "", md(a.lede), "", f"**{md(a.headline)}**"]
     lines += [f"{md(x)}" for x in (a.caution, a.limited, a.assumes, a.ask, *a.cash) if x]
     lines += ["", *[f"- {md(n)}" for n in a.notes]]
     if a.rows:

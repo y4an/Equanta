@@ -393,10 +393,11 @@ def _afford(s: Sample, cfg: Config) -> str:
     # only the limits, the lender view and the add-backs of this run are used; the scores above stay as they are
     r = score_listing(replace(s.listing, addbacks=list(SAMPLE_ADDBACKS)), cfg)
     a = afford(r, cfg)
-    out = [f'<p class="t-lead">{e(a.headline)}</p>']
+    out = [f"<p>{e(a.lede)}</p>", f'<p class="t-lead">{e(a.headline)}</p>']
     out += [f"<p>{e(x)}</p>" for x in (a.caution, a.limited, a.assumes, a.ask) if x]
     out.append("<ul>" + "".join(f"<li>{e(n)}</li>" for n in a.notes) + "</ul>")
-    rows = [_row(e(x.label), e(x.amount), e(x.treatment), e(x.proof), words=(2, 3)) for x in a.rows]
+    rows = [_row(e(x.label), e(x.amount), e(x.treatment), e(x.proof), words=(2, 3), labels=AFFORD_COLUMNS[1:])
+            for x in a.rows]
     out.append(_table("Add-backs, as lenders usually treat them", [e(c) for c in AFFORD_COLUMNS], rows, words=(2, 3),
                       kind="addbacks"))
     out += [f"<p><strong>{e(a.totals)}</strong></p>", f'<p class="sx-note">{e(a.owner_note)}</p>',

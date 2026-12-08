@@ -514,7 +514,7 @@ def test_addback_bad_treatment_refused():
 
 def test_addback_limits():
     a = load_config(ROOT / "config.toml").addbacks
-    assert (a.max_rows, a.max_label_chars, a.form_blank_rows) == (30, 80, 5)
+    assert (a.max_rows, a.max_label_chars, a.form_blank_rows) == (30, 80, 3)
 
 
 @pytest.mark.parametrize("key,bad", [("max_loan", 0), ("max_loan", "5000000"), ("max_limited_equity_share", 0),

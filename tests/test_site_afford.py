@@ -1,6 +1,7 @@
 """The "Can you afford it?" panel on the website: add-back form, Settings cash, and who can see what."""
 
 import re
+from pathlib import Path
 from urllib.parse import quote
 
 import pytest
@@ -53,7 +54,7 @@ def test_the_listing_page_has_the_panel_with_the_pinned_words(me):
     page = me.get("/listing/1").body
     for text in ("Can you afford it?", "Highest price the earnings support: $",
                  "This assumes the SBA minimum: 10% down, a 10-year loan, no seller payments during the loan.",
-                 NEEDS_CASH, "Earnouts aren&#x27;t allowed with an SBA loan.",
+                 NEEDS_CASH, "Earnouts (part of the price paid later only if the business hits targets) aren&#x27;t allowed with an SBA loan.",
                  "The seller can stay on as a paid consultant for up to 24 months.",
                  "Screening only, not financial advice."):
         assert text in page, text
@@ -199,9 +200,9 @@ def test_settings_cash_save_show_and_clear(env, me):
     assert "Your cash stays in your own account." in page and "$150,000" in page
     listing = me.get("/listing/1").body
     assert "Highest price you can reach: $" in listing
-    assert "Your cash covers up to $1,500,000 at 10% down." in listing
+    assert "Your cash covers the 10% down payment on a price up to $1,500,000, but the earnings keep the price" in listing
     assert ("If the seller agrees to carry 5% on full standby (no payments for the life of the loan), "
-            "your cash covers up to $3,000,000.") in listing
+            "your cash covers the down payment on a price up to $3,000,000.") in listing
     assert NEEDS_CASH not in listing
     r = me.post("/settings/cash", {"clear": "1"})
     assert r.status == 303 and portfolio.get_cash(env.store_for("alice").read(), DEFAULT.afford.max_cash) is None
@@ -345,3 +346,37 @@ def test_the_key_form_is_the_only_keyform_and_creates_a_key_as_rendered(env, me)
     assert "Your new key is shown once" in r.body and "Work laptop" in r.body
     # the cash form still posts to its own address
     assert 'class="cashform" method="post" action="/settings/cash"' in page
+
+
+# --- visual review round ---
+
+STYLE = (Path(__file__).resolve().parents[1] / "src" / "equanta" / "web" / "static" / "style.css").read_text()
+
+
+def test_the_table_cells_name_themselves_and_the_source_link_is_a_tap_target(env, me):
+    me.post("/listing/1/addbacks", rows_form(("Owner pay", "50000", "owner_salary"), ("Savings", "100", "pro_forma")))
+    page = me.get("/listing/1").body
+    table = re.search(r'<table class="tbl tbl--stack">.*?</table>', page, re.S).group(0)
+    for label in ("Amount", "Lenders usually", "Proof"):
+        assert table.count(f'data-label="{label}"') == 2
+    assert 'aria-label="Source for Owner pay"' in table and 'aria-label="Source for Savings"' in table
+    assert 'class="link link--tap"' in table
+    assert ".tbl--stack" in STYLE and "attr(data-label)" in STYLE
+
+
+def test_the_form_rows_are_always_stacked_and_three_blank_rows_show(env, me):
+    page = me.get("/listing/1").body
+    assert DEFAULT.addbacks.form_blank_rows == 3 and len(re.findall(r'name="label_\d+"', page)) == 3
+    assert re.search(r"\.abrow \{[^}]*grid-template-columns: minmax\(0, 1fr\)", STYLE)
+
+
+def test_the_panel_intro_and_lede(env, me):
+    page = me.get("/listing/1").body
+    assert "Enter the add-backs the seller or broker counts in the" in page and "Add the add-backs" not in page
+    assert "SBA 7(a) loan (the US government-backed bank loan most small-business buyers use)" in page
+    assert page.index("SBA 7(a) loan (the US") < page.index("Highest price")
+
+
+def test_settings_says_what_can_be_changed(me):
+    page = me.get("/settings").body
+    assert "Your cash is the only thing you can change here for now." in page and "Read-only for now" not in page

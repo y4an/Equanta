@@ -233,7 +233,7 @@ def test_the_saved_page_never_holds_the_cash_but_the_local_page_does():
     assert "Can you afford it?" in saved and escape(NEEDS_CASH_FILE) in saved and "123,456" not in saved
     local = render_page(results, DEFAULT, today="2026-11-26", cash=1_500_000,
                         app={"nonce": "n", "token": "t", "confirm_seconds": 7, "removed": []})
-    assert "Your cash covers up to $15,000,000 at 10% down." in local
+    assert "Your cash covers the 10% down payment on a price up to $15,000,000" in local
     assert "Highest price" in local and "Screening only, not financial advice." in local
 
 
@@ -248,6 +248,6 @@ def test_the_local_server_reads_the_cash_from_the_portfolio(tmp_path):
     save(folder / FILE_NAME, data)
     srv = AppServer(folder, DEFAULT)
     try:
-        assert "Your cash covers up to $1,500,000 at 10% down." in srv.render()
+        assert "Your cash covers the 10% down payment on a price up to $1,500,000, but the earnings keep" in srv.render()
     finally:
         srv.server_close()

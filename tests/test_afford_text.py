@@ -49,7 +49,7 @@ def test_cash_limited():
     assert a.limited == "Limited by: your cash."
     assert a.cash == ["Your cash covers up to $300,000 at 10% down.",
                       "If the seller agrees to carry 5% on full standby (no payments for the life of the loan), "
-                      "your cash covers up to $600,000."]
+                      "your cash covers the down payment on a price up to $600,000."]
 
 
 def test_earnings_limited_with_cash_names_it():
@@ -79,12 +79,14 @@ def test_files_and_no_cash_never_show_cash(where, cash, line):
 
 def test_local_page_shows_the_cash_lines():
     _, a = panel(cash=150_000, where=LOCAL)
-    assert a.cash[0] == "Your cash covers up to $1,500,000 at 10% down."
+    assert a.cash[0] == ("Your cash covers the 10% down payment on a price up to $1,500,000, but the earnings "
+                         "keep the price to $528,000 in total.")
 
 
 def test_notes_and_the_review_threshold():
     _, a = panel(asking_price=2_000_000)
-    assert a.notes == ["Earnouts aren't allowed with an SBA loan.",
+    assert a.notes == ["Earnouts (part of the price paid later only if the business hits targets) aren't "
+                       "allowed with an SBA loan.",
                        "The seller can stay on as a paid consultant for up to 24 months.",
                        "The loan can't be more than the lender's valuation of the business."]
     _, a = panel(asking_price=3_000_000)
@@ -178,3 +180,26 @@ def test_the_caution_follows_the_margin_suspicion_not_which_cap_is_lower():
     assert margin_suspect(r.listing, low) and r.cap_kind == "outside" and r.margin_flag == ""
     assert afford(r, low).caution == MARGIN
     assert afford(score_listing(listing(), DEFAULT), DEFAULT).caution == ""
+
+
+# --- visual review round: cash lines and plain words ---
+
+def test_cash_above_the_earnings_says_what_holds_the_price_down():
+    r, a = panel(cash=5_000_000)
+    assert a.cash[0] == (f"Your cash covers the 10% down payment on a price up to $50,000,000, but the earnings keep "
+                         f"the price to {money(r.limits.earnings)} in total.")
+    r, a = panel(cash=1_000_000, sde=10_000_000, revenue=30_000_000, asking_price=6_000_000)
+    assert a.cash[0] == (f"Your cash covers the 10% down payment on a price up to $10,000,000, but the SBA loan limit "
+                         f"keep the price to {money(r.limits.cap)} in total.")
+
+
+def test_cash_that_binds_keeps_the_short_line():
+    _, a = panel(cash=30_000)
+    assert a.cash[0] == "Your cash covers up to $300,000 at 10% down."
+
+
+def test_the_lede_and_the_plain_words():
+    _, a = panel()
+    assert a.lede.startswith("The price an SBA 7(a) loan (the US government-backed bank loan most small-business "
+                             "buyers use)")
+    assert "Earnouts (part of the price paid later only if the business hits targets)" in a.notes[0]

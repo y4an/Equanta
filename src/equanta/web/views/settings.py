@@ -430,7 +430,7 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
     {notice_html(notice)}
     <span class="label fade">Settings</span>
     <h1 class="h1-page" id="s-h" data-split>The assumptions behind every score.</h1>
-    <p class="lead fade mt-24">Read-only for now. Every number below is read from the settings Equanta runs with. Each number shows where it comes from: a source, your choice, the original spec, or an assumption.</p>
+    <p class="lead fade mt-24">Your cash is the only thing you can change here for now. Every number below is read from the settings Equanta runs with. Each number shows where it comes from: a source, your choice, the original spec, or an assumption.</p>
     <p class="small muted mt-16" id="s-account">Account: <strong>{e(account)}</strong></p>
   </div>
 </section>
