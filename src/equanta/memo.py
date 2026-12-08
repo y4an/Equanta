@@ -264,6 +264,12 @@ def _status_lines(l) -> list[str]:
         return []
     since = f" (since {md(l.status_changed)})" if l.status_changed else ""
     lines = [f"Your status: **{STATUSES.get(l.status, md(l.status))}**{since}  "]
+    if l.next_action or l.next_action_due:
+        if l.next_action:
+            due = f" (due {md(l.next_action_due)})" if l.next_action_due else ""
+            lines.append(f"Your next step: {md(l.next_action)}{due}  ")
+        else:
+            lines.append(f"Your next step is due: {md(l.next_action_due)}  ")
     if l.note:
         lines.append(f"Your note: {md(l.note)}")
     return [*lines, ""]

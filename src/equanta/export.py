@@ -15,7 +15,7 @@ from .verdict import verdict
 COLUMNS = (
     "rank", "id", "name", "verdict", "full_picture", "on_paper", "data_issues",
     "asking_price", "revenue", "sde", "industry", "years_in_business", "multiple",
-    "price_to_revenue", "dscr", "cash_return", "max_price_earnings", "lender_view_sde", "red_flags", "status", "gone", "note", "link",
+    "price_to_revenue", "dscr", "cash_return", "max_price_earnings", "lender_view_sde", "red_flags", "status", "gone", "note", "next_action", "next_action_due", "link",
     "date_added", "figures_from", "dossier",
 )
 
@@ -67,7 +67,7 @@ def _row(rank: int, r: ScoreResult, cfg: Config) -> list[str]:
         _num(m.cash_return, ra), _num(r.limits.earnings if r.limits else None),
         _num(r.lender.lender_sde if r.lender and r.lender.applied else None), str(len(r.flags)), guard(STATUSES.get(l.status, "")),
         "yes" if l.gone else "no",
-        guard(l.note), guard(l.source_url), guard(l.added), guard(figures_from(r)),
+        guard(l.note), guard(l.next_action), guard(l.next_action_due), guard(l.source_url), guard(l.added), guard(figures_from(r)),
         guard(dossier_cell(r)),
     ]
 
