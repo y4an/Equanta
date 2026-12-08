@@ -91,11 +91,14 @@ def test_an_old_style_write_keeps_the_queue_in_a_file(tmp_path):
     OLD_CHECK_SHAPE(saved)
 
 
-def test_an_empty_queue_is_never_written_so_the_file_matches_an_older_one():
+def test_an_emptied_queue_keeps_its_key_and_still_passes_every_check():
     data = doc_with_queue()
     queue_remove(data, 1)
     queue_remove(data, 2)
-    assert "queue" not in data
+    assert data["queue"] == {"next_id": 3, "items": []}
+    OLD_CHECK_SHAPE(data)
+    validate(data, DEFAULT)
+    assert importcheck.check_import(data, DEFAULT) is data
 
 
 # --- the upload check (check_import) ---

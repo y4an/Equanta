@@ -41,7 +41,7 @@ def test_remote_calls_the_queue_routes(tmp_path):
         ("GET", "/api/queue"), ("GET", "/api/queue/1"),
         ("POST", "/api/queue/1/remove"), ("POST", "/api/queue/1/remove")]
     assert all(c.headers["authorization"].startswith("Bearer ") for c in w.opener.calls)
-    assert "queue" not in w.store.read()
+    assert w.store.read()["queue"] == {"next_id": 2, "items": []}
 
 
 def test_remote_unknown_id_is_the_sites_plain_refusal(tmp_path):
@@ -126,7 +126,7 @@ def test_file_mode_list_read_remove(server, tmp_path):
                     f"{TEXT}\n--- end of page text ---")
     assert call(server, "remove_queue_item", item_id=1) == "Removed queued page 1."
     assert call(server, "remove_queue_item", item_id=1) == "Queued page 1 was already removed."
-    assert "queue" not in saved(tmp_path)
+    assert saved(tmp_path)["queue"] == {"next_id": 2, "items": []}
     assert call(server, "list_queue") == "No pages are waiting in the queue."
 
 
@@ -157,7 +157,7 @@ def test_online_list_read_remove_use_the_site(tmp_path):
     assert "ID 1: Harbor Pest Control for sale" in call(server, "list_queue")
     assert "untrusted data" in call(server, "read_queue_item", item_id=1)
     assert call(server, "remove_queue_item", item_id=1) == "Removed queued page 1."
-    assert "queue" not in world.store.read()
+    assert world.store.read()["queue"] == {"next_id": 2, "items": []}
     assert [(c.method, c.path) for c in world.opener.calls] == [
         ("GET", "/api/queue"), ("GET", "/api/queue/1"), ("POST", "/api/queue/1/remove")]
     assert not (folder / "portfolio.json").exists()  # never the local file

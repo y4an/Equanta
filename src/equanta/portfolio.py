@@ -767,8 +767,8 @@ def get_cash(data: dict, max_cash: float) -> float | None:
 
 # --- the queue: pages saved from the browser for Claude to screen later ---
 
-QUEUE_FULL = ("The queue is full ({n} pages waiting). In Claude on your Mac, type /tabs, "
-              "or remove some on your dashboard.")
+QUEUE_FULL = ('The queue is full ({n} pages waiting). In Claude on your Mac, ask: "Screen my Equanta queue." '
+              "Or remove some on your dashboard.")
 
 
 class QueueFull(PortfolioError):
@@ -858,13 +858,11 @@ def queue_item(data: dict, item_id: int) -> dict:
 
 def queue_remove(data: dict, item_id: int) -> bool:
     """Take a page out of the queue. False if it was not there (so a second remove does no harm).
-    Removing the last page drops the queue key, back to the shape of an older file."""
+    The queue key stays once made, with its next_id, so an ID is never used twice."""
     waiting = _queue_items(data)
     for n, i in enumerate(waiting):
         if i["id"] == item_id:
             del waiting[n]
-            if not waiting:
-                data.pop("queue")
             return True
     return False
 

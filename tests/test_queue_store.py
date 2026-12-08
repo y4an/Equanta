@@ -79,7 +79,7 @@ def test_cap_refuses_a_new_page_but_allows_a_replace_when_full():
         put(data, url=f"https://example.com/p/{n}", cfg=cap)
     before = json.dumps(data)
     with pytest.raises(PortfolioError, match=r"The queue is full \(3 pages waiting\)\. In Claude on your Mac, "
-                                             r"type /tabs, or remove some on your dashboard\."):
+                                             r'ask: "Screen my Equanta queue\." Or remove some on your dashboard\.'):
         put(data, url="https://example.com/new", cfg=cap)
     assert json.dumps(data) == before
     r = put(data, url="https://example.com/p/1", text="fresh", cfg=cap)  # same link, already waiting
@@ -196,21 +196,38 @@ def test_item_returns_the_page_with_its_text_or_refuses_an_unknown_id():
         queue_item(empty(), 1)
 
 
-def test_remove_is_idempotent_and_the_last_remove_drops_the_key():
+def test_remove_is_idempotent_and_the_key_stays_when_the_queue_empties():
     data = empty()
     put(data, url="https://example.com/a")
     put(data, url="https://example.com/b")
     assert queue_remove(data, 1) is True
     assert queue_remove(data, 1) is False  # already gone
-    assert [i["id"] for i in items(data)] == [2] and "queue" in data
+    assert [i["id"] for i in items(data)] == [2]
     assert queue_remove(data, 2) is True
-    assert "queue" not in data  # back to the shape of an older file
+    assert data["queue"] == {"next_id": 3, "items": []}  # never dropped once made
     assert queue_remove(data, 2) is False
-    assert queue_remove(empty(), 5) is False
+    assert queue_remove(empty(), 5) is False and "queue" not in empty()
+    assert queue_summaries(data) == []
     validate(data)
 
 
-def test_ids_are_never_reused_while_the_queue_has_pages():
+def test_ids_are_never_reused_after_the_queue_empties_and_refills():
+    data = empty()
+    put(data, url="https://example.com/a")
+    put(data, url="https://example.com/b")
+    queue_remove(data, 1)
+    queue_remove(data, 2)
+    assert queue_summaries(data) == []
+    again = put(data, url="https://example.com/c")
+    assert again.entry["id"] == 3
+    # a stale remove of an old ID (held from before) never hits the new page
+    assert queue_remove(data, 1) is False and queue_remove(data, 2) is False
+    assert [i["id"] for i in items(data)] == [3]
+    with pytest.raises(PortfolioError, match="No queued page with ID 1."):
+        queue_item(data, 1)
+
+
+def test_ids_are_never_reused_while_pages_are_waiting():
     data = empty()
     for n in range(3):
         put(data, url=f"https://example.com/p/{n}")
@@ -302,8 +319,9 @@ def test_actions_full_message_is_exact_and_not_prefixed():
     a.queue_add(URL, "t", "text")
     with pytest.raises(ActionError) as e:
         a.queue_add("https://example.com/other", "t", "text")
-    assert str(e.value) == ("The queue is full (1 pages waiting). In Claude on your Mac, type /tabs, "
-                            "or remove some on your dashboard.")
+    assert str(e.value) == ('The queue is full (1 pages waiting). In Claude on your Mac, ask: '
+                            '"Screen my Equanta queue." Or remove some on your dashboard.')
+    assert "/tabs" not in str(e.value)
     assert not e.value.conflict
 
 
