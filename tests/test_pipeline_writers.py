@@ -308,3 +308,27 @@ def test_a_hostile_next_action_is_stored_as_one_plain_line():
     w.add()
     w.post("/api/listings/1/status", {"next_action": "a\r\nb\x00<img src=x onerror=1>"})
     assert w.stores["alice"].doc["listings"][0]["next_action"] == "a b <img src=x onerror=1>"
+
+
+# --- review follow-ups ---
+
+def test_offline_cli_refuses_clear_next_together_with_next_or_due(tmp_path, capsys):
+    cli_listing(tmp_path)
+    cli(tmp_path, "status", "1", "nda", "--next", ACTION, "--due", "2026-12-20")
+    before = (tmp_path / "portfolio.json").read_text()
+    capsys.readouterr()
+    for extra in (["--next", "x"], ["--due", "2026-12-25"], ["--next", "x", "--due", "2026-12-25"]):
+        assert cli(tmp_path, "status", "1", "--clear-next", *extra) == 2
+        assert "--clear-next" in capsys.readouterr().err
+        assert (tmp_path / "portfolio.json").read_text() == before
+
+
+def test_online_api_refuses_clear_next_together_with_a_next_step():
+    w = ApiWorld()
+    w.add()
+    w.post("/api/listings/1/status", {"next_action": ACTION, "next_action_due": "2026-12-20"})
+    before = copy.deepcopy(w.stores["alice"].doc)
+    for extra in ({"next_action": "x"}, {"next_action_due": "2026-12-25"}, {"next_action": ""}):
+        status, resp, _ = w.post("/api/listings/1/status", {"clear_next": True, **extra})
+        assert status == 400 and "not both" in resp["error"]
+        assert w.stores["alice"].doc == before

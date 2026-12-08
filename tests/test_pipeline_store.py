@@ -340,15 +340,16 @@ def test_upload_check_accepts_a_clean_pipeline_and_refuses_the_rest():
 def test_the_pipeline_limits_are_in_config_with_sources():
     text = CONFIG.read_text()
     assert "[pipeline]" in text
-    assert (P.next_action_max_chars, P.status_history_max, P.due_min_year, P.due_max_year) == (140, 50, 2000, 2100)
+    assert (P.next_action_max_chars, P.status_history_max, P.due_min_year, P.due_max_year,
+            P.due_soon_days) == (140, 50, 2000, 2100, 7)
     block = text.split("[pipeline]")[1].split("\n[")[0]
-    assert block.count("ASSUMPTION") >= 4
+    assert block.count("ASSUMPTION") >= 5
 
 
 @pytest.mark.parametrize("key,value", [
     ("next_action_max_chars", "0"), ("next_action_max_chars", "-1"), ("next_action_max_chars", "1.5"),
     ("next_action_max_chars", '"x"'), ("status_history_max", "0"), ("status_history_max", "true"),
-    ("due_min_year", "0"), ("due_max_year", "2000"),
+    ("due_min_year", "0"), ("due_max_year", "2000"), ("due_soon_days", "0"), ("due_soon_days", "-7"),
 ])
 def test_bad_pipeline_settings_are_refused(tmp_path, key, value):
     lines = CONFIG.read_text().splitlines()
@@ -367,3 +368,51 @@ def test_a_missing_pipeline_table_is_refused(tmp_path):
     bad.write_text(text)
     with pytest.raises(ConfigError, match="pipeline"):
         load_config(bad)
+
+
+# --- review follow-ups ---
+
+def test_line_and_paragraph_separators_are_stripped_from_notes_and_next_actions():
+    data = one()
+    go(data, note="a b c\x85d", next_action="x y z\x85w")
+    entry = data["listings"][0]
+    assert entry["note"] == "a b c d" and entry["next_action"] == "x y z w"
+    for text in (entry["note"], entry["next_action"]):
+        assert not any(c in text for c in "  \x85")
+
+
+def test_the_cleaning_pattern_is_written_with_escapes_not_invisible_characters():
+    import inspect
+
+    from equanta import portfolio
+
+    source = inspect.getsource(portfolio._one_line)
+    assert "\\u2028" in source and "\\u2029" in source
+    assert " " not in source and " " not in source
+
+
+@pytest.mark.parametrize("due", [" 2026-12-20", "2026-12-20 ", "\t2026-12-20", "2026-12-20\n"])
+def test_a_due_date_with_spaces_around_it_is_refused(due):
+    data = one()
+    before = copy.deepcopy(data)
+    with pytest.raises(PortfolioError, match="YYYY-MM-DD"):
+        go(data, due=due)
+    assert data == before
+
+
+def test_the_upload_check_refuses_a_bad_pipeline_on_an_archived_listing():
+    from equanta.portfolio import remove
+
+    base = one()
+    add(base, {**FIELDS, "name": "Other"}, source_url="https://example.com/b", today="2026-11-01")
+    go(base, "nda", next_action="Call", due="2026-12-20")
+    remove(base, 1, today="2026-12-02")
+    assert importcheck.check_import(validate(copy.deepcopy(base), DEFAULT), DEFAULT)
+    for change in ({"next_action": "x" * (P.next_action_max_chars + 1)}, {"next_action": "two\nlines"},
+                   {"next_action_due": "1999-01-01"}, {"next_action_due": "2101-01-01"},
+                   {"next_action_due": " 2026-12-20"},
+                   {"status_history": [{"status": "nda", "date": "2026-12-01"}] * (P.status_history_max + 1)}):
+        bad = copy.deepcopy(base)
+        bad["archived"][0].update(change)
+        with pytest.raises(PortfolioError):
+            importcheck.check_import(validate(bad, DEFAULT), DEFAULT)
