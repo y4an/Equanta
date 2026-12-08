@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from .config import Config
 from .ingest import to_number
-from .models import DILIGENCE_FIELDS, ScoreResult, pct_text
+from .models import DILIGENCE_FIELDS, ScoreResult
 from .scoring import industry_for, margin_limit, margin_suspect, sde_share
 
 HEADING = "Diligence to plan for"
@@ -63,8 +63,8 @@ def _qoe_reasons(result: ScoreResult, cfg: Config) -> list[str]:
         ind = industry_for(l, cfg)
         limit, _ = margin_limit(ind, cfg)
         kind = " for this industry" if ind is not None and ind.sde_margin_typical is not None else ""
-        reasons.append(f"the listed cash flow (SDE) is {pct_text(sde_share(l))} of revenue, "
-                       f"above the {pct_text(limit)} limit{kind}")
+        reasons.append(f"the listed cash flow (SDE) is {sde_share(l):.0%} of revenue, "
+                       f"above the {limit:.0%} limit{kind}")
     lender = result.lender
     if lender is not None and lender.applied and lender.rejected_total > 0:
         reasons.append(f"{_money(lender.rejected_total)} of the add-backs you entered are ones lenders often reject")

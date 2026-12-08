@@ -54,9 +54,11 @@ def test_qoe_fires_at_the_sba_price_not_below(cfg):
 
 
 def test_qoe_margin_reason_uses_the_flag_numbers():
-    _, d = run(DEFAULT, industry="Plumbing", sde=900_000)  # 60% of revenue; plumbing's limit is 23% x 1.75
+    # 60% of revenue; plumbing's limit is 23% x 1.75 = 40.25%, rounded as the red flag rounds it
+    r, d = run(DEFAULT, industry="Plumbing", sde=900_000)
+    assert "SDE is 60% of revenue (over 40%;" in r.red_flags[0]
     text = item(d, "qoe").text
-    assert "the listed cash flow (SDE) is 60% of revenue, above the 40.25% limit for this industry." in text
+    assert "the listed cash flow (SDE) is 60% of revenue, above the 40% limit for this industry." in text
     assert "price (" not in text  # only the true reasons are listed
 
 
