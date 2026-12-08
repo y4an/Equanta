@@ -150,6 +150,7 @@ def test_blank_text_is_refused(text):
 
 
 @pytest.mark.parametrize("url", [
+    "https://example.com/\ud800", "https://exa\udc00mple.com/",  # a lone surrogate is a bad link
     "javascript:alert(1)", "file:///etc/passwd", "ftp://example.com/x", "https://exa mple.com/x",
     "https://example.com/<b>", "", "   ", "example.com/page", "https://example.com/\x00",
 ])
