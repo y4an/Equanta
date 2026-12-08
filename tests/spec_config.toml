@@ -64,6 +64,17 @@ due_max_year = 2100       # latest year a due date may have. ASSUMPTION: catches
 due_soon_days = 7         # the dashboard's Next up panel lists next steps due within this many days. ASSUMPTION
                           # (Chairman-approved design, 2026-12-08): a week ahead
 
+[queue]                   # "Send to Equanta": pages the Chrome extension saves for Claude to screen later
+items_max = 25            # most pages waiting at once. ASSUMPTION (CEO-accepted design, 2026-12-08): a
+                          # day's browsing, and a full queue adds only about 300 KB to the portfolio
+text_max_chars = 12000    # most characters of page text kept per page; the rest is cut. ASSUMPTION
+                          # (CEO-accepted design, 2026-12-08): a listing's facts sit in the first few
+                          # thousand characters, and 25 pages of this size stay small
+title_max_chars = 200     # longest page title kept, cut after this. ASSUMPTION: one plain line
+url_max_chars = 2000      # longest page link accepted. ASSUMPTION: the common browser limit
+body_max_bytes = 100000   # biggest request body POST /api/queue accepts, checked before reading it.
+                          # ASSUMPTION: 12,000 characters of text, JSON-escaped, stay well under 100 KB
+
 [app]                     # the local page opened with `equanta open`
 confirm_seconds = 3       # wait before "Yes, remove" works. ASSUMPTION: long
                           # enough to stop a slip, short enough not to annoy

@@ -166,6 +166,26 @@ def _profile_ok(v, max_cash: float) -> bool:
     return isinstance(v, dict) and set(v) <= {"cash"} and ("cash" not in v or _number_ok(v["cash"], max_cash))
 
 
+def _queue_ok(v) -> bool:
+    # {"next_id": n, "items": [{"id", "url", "text", and optional "title", "saved_at"}]}: the shape only.
+    # The caps (queue.*) hold when a page is saved, never on read, so a saved queue is always readable.
+    if not (isinstance(v, dict) and _is_id(v.get("next_id")) and isinstance(v.get("items"), list)):
+        return False
+    ids = []
+    for item in v["items"]:
+        if not (
+            isinstance(item, dict)
+            and _is_id(item.get("id"))
+            and isinstance(item.get("url"), str)
+            and isinstance(item.get("text"), str)
+            and isinstance(item.get("title", ""), str)
+            and isinstance(item.get("saved_at", ""), str)
+        ):
+            return False
+        ids.append(item["id"])
+    return len(ids) == len(set(ids)) and (not ids or v["next_id"] > max(ids))
+
+
 def _check_shape(data, cfg=None) -> None:
     # The file may have been edited by hand; check before trusting it.
     bad = PortfolioError("portfolio file has an unexpected layout")
@@ -182,6 +202,8 @@ def _check_shape(data, cfg=None) -> None:
         raise bad
     # with no settings given, the cash is only checked to be a plain positive number
     if not _profile_ok(data.get("profile", {}), cfg.afford.max_cash if cfg is not None else math.inf):
+        raise bad
+    if "queue" in data and not _queue_ok(data["queue"]):
         raise bad
     for e in data["listings"] + archived:
         if not (
@@ -741,6 +763,110 @@ def set_cash(data: dict, amount: float | None, max_cash: float) -> None:
 def get_cash(data: dict, max_cash: float) -> float | None:
     cash = data.get("profile", {}).get("cash")
     return cash if _number_ok(cash, max_cash) else None
+
+
+# --- the queue: pages saved from the browser for Claude to screen later ---
+
+QUEUE_FULL = ("The queue is full ({n} pages waiting). In Claude on your Mac, type /tabs, "
+              "or remove some on your dashboard.")
+
+
+class QueueFull(PortfolioError):
+    """The queue holds the most pages it may."""
+
+
+@dataclass
+class QueueResult:
+    """What queue_add did."""
+
+    entry: dict  # the saved page, with its text
+    replaced: bool  # the link was already waiting, so its saved copy was updated in place
+    truncated: bool  # the text was cut at queue.text_max_chars
+    saved_as: int | None  # the ID of the saved listing with this link, if there is one
+
+
+# control characters except newline and tab, and lone surrogates (a file can't hold them)
+_QUEUE_BAD_CHARS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
+_QUEUE_SPACES = re.compile(" {2,}")
+_QUEUE_BLANK_LINES = re.compile("\n{3,}")
+_SURROGATES = re.compile("[\ud800-\udfff]")
+
+
+def _queue_text(text: str) -> str:
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = _QUEUE_BAD_CHARS.sub("", text)
+    return _QUEUE_BLANK_LINES.sub("\n\n", _QUEUE_SPACES.sub(" ", text)).strip()
+
+
+def _queue_title(title: str, max_chars: int) -> str:
+    # one line, no lone surrogates, then cut
+    return _one_line(_SURROGATES.sub("", title))[:max_chars].strip()
+
+
+def _queue_items(data: dict) -> list[dict]:
+    queue = data.get("queue")
+    return queue["items"] if isinstance(queue, dict) and isinstance(queue.get("items"), list) else []
+
+
+def queue_add(data: dict, url: str, title: str, text: str, today: str, cfg) -> QueueResult:
+    """Save a page for Claude to screen. cfg is the [queue] settings. The same link (ignoring tracking) replaces
+    the saved copy in place, keeping its ID and place, even when the queue is full; a new link when the queue
+    is full is refused (QueueFull). Nothing is changed unless the page is accepted."""
+    if not all(isinstance(x, str) for x in (url, title, text)):
+        raise PortfolioError("the page link, title and text must be text")
+    if not url.strip():
+        raise PortfolioError("the page link is missing")
+    link = checked_link(url)
+    if len(link) > cfg.url_max_chars:
+        raise PortfolioError(f"the page link is too long (the limit is {cfg.url_max_chars} characters)")
+    clean = _queue_text(text)
+    if not clean:
+        raise PortfolioError("there is no page text to save")
+    truncated = len(clean) > cfg.text_max_chars
+    clean = clean[: cfg.text_max_chars].rstrip()
+    page = {"url": link, "title": _queue_title(title, cfg.title_max_chars), "text": clean, "saved_at": today}
+    saved = next((e["id"] for e in data["listings"]
+                  if e.get("source_url") and same_link(e["source_url"], link)), None)
+    waiting = _queue_items(data)
+    for i, item in enumerate(waiting):
+        if same_link(item["url"], link):
+            waiting[i] = {"id": item["id"], **page}  # same ID and place
+            return QueueResult(waiting[i], True, truncated, saved)
+    if len(waiting) >= cfg.items_max:
+        raise QueueFull(QUEUE_FULL.format(n=len(waiting)))
+    queue = data.setdefault("queue", {"next_id": 1, "items": []})
+    entry = {"id": queue["next_id"], **page}
+    queue["items"].append(entry)
+    queue["next_id"] += 1  # IDs are never reused while pages are waiting
+    return QueueResult(entry, False, truncated, saved)
+
+
+def queue_summaries(data: dict) -> list[dict]:
+    """Every waiting page, oldest first, without its text: id, url, title, saved_at and chars (length of the text)."""
+    return [{"id": i["id"], "url": i["url"], "title": i.get("title", ""), "saved_at": i.get("saved_at", ""),
+             "chars": len(i["text"])} for i in _queue_items(data)]
+
+
+def queue_item(data: dict, item_id: int) -> dict:
+    """One waiting page with its text (a copy), or PortfolioError."""
+    for i in _queue_items(data):
+        if i["id"] == item_id:
+            return {"id": i["id"], "url": i["url"], "title": i.get("title", ""),
+                    "saved_at": i.get("saved_at", ""), "chars": len(i["text"]), "text": i["text"]}
+    raise PortfolioError(f"No queued page with ID {item_id}.")
+
+
+def queue_remove(data: dict, item_id: int) -> bool:
+    """Take a page out of the queue. False if it was not there (so a second remove does no harm).
+    Removing the last page drops the queue key, back to the shape of an older file."""
+    waiting = _queue_items(data)
+    for n, i in enumerate(waiting):
+        if i["id"] == item_id:
+            del waiting[n]
+            if not waiting:
+                data.pop("queue")
+            return True
+    return False
 
 
 def to_listings(data: dict, sanity=None, today: str | None = None, outside=None) -> list[Listing]:

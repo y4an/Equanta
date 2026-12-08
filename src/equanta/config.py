@@ -337,6 +337,17 @@ class PipelineSettings:
 
 
 @dataclass(frozen=True)
+class QueueSettings:
+    """Pages saved in the portfolio for Claude to screen later (Send to Equanta)."""
+
+    items_max: int  # most pages waiting at once
+    text_max_chars: int  # most characters of page text kept per page
+    title_max_chars: int  # longest page title kept
+    url_max_chars: int  # longest page link accepted
+    body_max_bytes: int  # biggest request body POST /api/queue accepts
+
+
+@dataclass(frozen=True)
 class VerdictSettings:
     """Score cut-offs for the action verdict."""
 
@@ -382,6 +393,7 @@ class Config:
     addbacks: AddbackSettings
     afford: AffordSettings
     pipeline: PipelineSettings
+    queue: QueueSettings
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -685,7 +697,7 @@ def parse_config(data: dict) -> Config:
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
         _sba(data), _export(data), _chart(data), _outside(data), _dossier(data), _companies_house(data),
-        _plans(data), _addbacks(data), _afford(data), _pipeline(data),
+        _plans(data), _addbacks(data), _afford(data), _pipeline(data), _queue(data),
     )
 
 
@@ -897,6 +909,17 @@ def _pipeline(data: dict) -> PipelineSettings:
     if values["due_min_year"] >= values["due_max_year"]:
         raise ConfigError("pipeline.due_min_year must be below due_max_year")
     return PipelineSettings(**values)
+
+
+def _queue(data: dict) -> QueueSettings:
+    t = _table(data, "queue")
+    values = {}
+    for key in QueueSettings.__dataclass_fields__:
+        v = t.get(key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"queue.{key} must be a whole number above 0")
+        values[key] = v
+    return QueueSettings(**values)
 
 
 def _addbacks(data: dict) -> AddbackSettings:
