@@ -459,7 +459,8 @@ test("describeQueued: a plain save", () => {
   const d = describeQueued(SAVED, 200);
   assert.equal(d.error, null);
   assert.equal(d.title, "");
-  assert.equal(d.lines[0].text, "Saved for Claude. 3 pages waiting. In Claude on your Mac, type /tabs.");
+  assert.equal(d.lines[0].text, 'Saved for Claude. 3 pages waiting. In Claude on your Mac, ask: "Screen my Equanta queue."');
+  assert.ok(!allText(d).includes("/tabs"));
   assert.equal(d.lines.length, 1);
   assert.equal(d.disclaimer, "Screening only.");
 });
@@ -484,7 +485,7 @@ test("describeQueued: a link that is already a saved listing says Claude will re
 });
 
 test("describeQueued: full queue shows the server's own words as an error", () => {
-  const msg = "The queue is full (25 pages waiting). In Claude on your Mac, type /tabs, or remove some on your dashboard.";
+  const msg = "The queue is full (25 pages waiting). In Claude on your Mac, ask: \"Screen my Equanta queue.\", or remove some on your dashboard.";
   const d = describeQueued({ error: msg, disclaimer: "Screening only." }, 400);
   assert.equal(d.error, msg);
   assert.deepEqual(d.lines, []);

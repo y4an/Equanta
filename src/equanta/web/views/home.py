@@ -7,11 +7,12 @@ empty portfolio the page gives one next step.
 
 import datetime
 import re
+from urllib.parse import urlsplit
 from ...changes import nice_date
 from ...config import Config
 from ...glance import glance
 from ...models import ScoreResult, friendly, gloss, pct_text
-from ...portfolio import ACTIVE_STAGES, NDA_NUDGE_STAGES, STATUSES
+from ...portfolio import ACTIVE_STAGES, NDA_NUDGE_STAGES, STATUSES, safe_url
 from ...report import assumptions_line
 from ...verdict import CALL, MOVE, verdict
 from .common import (NEXT_STEP_LABEL, NEXT_STEP_PATH, _day, badge_chip, count_words, due_tag, e, fill, flag_count, headline,
@@ -218,6 +219,56 @@ def _next_up(results: list[ScoreResult], cfg: Config, today: str) -> str:
     )
 
 
+# --- waiting for Claude: pages sent from the browser, not yet screened ------------------
+
+ASK_CLAUDE = 'In Claude on your Mac, ask: "Screen my Equanta queue."'
+UNTITLED = "Untitled page"
+
+
+def _host(url: str) -> str:
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+
+
+def _queue_row(item: dict, cfg: Config, csrf: str) -> str:
+    """One queued page: its title (escaped, cut), date, link host, Open and Remove. Never the page text."""
+    title = str(item.get("title") or "").strip()
+    limit = cfg.online.name_max_chars
+    if len(title) > limit:
+        title = title[: limit - len(ELLIPSIS)].rstrip() + ELLIPSIS
+    url = str(item.get("url") or "")
+    ok = safe_url(url)
+    saved = str(item.get("saved_at") or "")
+    sub = "".join(f"<span>{e(t)}</span>" for t in (nice_date(saved) if saved else "", _host(url) if ok else "") if t)
+    open_link = (f'<a class="link link--tap" href="{e(url)}" target="_blank" rel="noopener noreferrer">Open</a>'
+                 if ok else "")
+    return (
+        '<li class="qrow"><div class="qrow__main">'
+        f'<div class="item__name">{e(title or UNTITLED)}</div><div class="item__sub">{sub}</div></div>'
+        f'<div class="qrow__act">{open_link}'
+        f'<form class="qrow__form" method="post" action="/queue/{int(item["id"])}/remove">'
+        f'<input type="hidden" name="csrf" value="{e(csrf)}">'
+        '<button class="btn btn--line qrow__btn" type="submit">Remove</button></form></div></li>'
+    )
+
+
+def _queue(queue: list[dict], cfg: Config, csrf: str) -> str:
+    """The Waiting for Claude panel, drawn only when something is waiting."""
+    if not queue:
+        return ""
+    rows = "".join(_queue_row(i, cfg, csrf) for i in queue)
+    return (
+        '<section class="section dash-queue" aria-labelledby="queue-h"><div class="wrap">'
+        '<div class="win">'
+        f'<div class="win__bar"><h2 id="queue-h">{plural(len(queue), "page")} waiting for Claude</h2></div>'
+        f'<p class="qwait__line">{e(ASK_CLAUDE)}</p>'
+        f'<ul class="items">{rows}</ul>'
+        '</div></div></section>'
+    )
+
+
 # --- assumptions ------------------------------------------------
 
 def _caption(cfg: Config) -> str:
@@ -292,7 +343,7 @@ def _no_shortlist(hero_has_button: bool) -> str:
 
 
 def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, csrf: str,
-           account: str, tag: str = "", screening: bool = True) -> str:
+           account: str, tag: str = "", screening: bool = True, queue: list[dict] | None = None) -> str:
     """The dashboard. `results` are ranked (best first, clean rows before rows with data issues), as
     Actions.results() returns them."""
     active = [r for r in results if is_active(r)]
@@ -340,6 +391,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
              "is the public front page.</p></div></section>")
 
     body = f"""{head}
+{_queue(queue or [], cfg, csrf)}
 {_next_up(results, cfg, today) if results else ""}
 {main}
 {_window(results, cfg, today, shortlist)}

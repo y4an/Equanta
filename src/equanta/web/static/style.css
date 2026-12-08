@@ -761,6 +761,15 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .win__bar h2::before { content: ""; width: 8px; height: 8px; background: var(--blue); }
 .nextup__empty { padding: 20px 16px; }
 .nextup__empty p + p { margin-top: 12px; }
+/* Waiting for Claude panel: each queued page is a row with Open and a Remove form (own classes, no shared form class) */
+.qwait__line { padding: 12px 16px; border-bottom: 1px solid var(--g200); font-size: .875rem; color: var(--g600); overflow-wrap: anywhere; }
+.qrow { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 14px 16px; }
+.qrow__main { min-width: 0; }
+.qrow__main .item__name { overflow-wrap: anywhere; }
+.qrow__act { display: flex; align-items: center; gap: 16px; flex: none; }
+.qrow__form { margin: 0; }
+.qrow__btn { min-height: 44px; }
+@media (max-width: 639px) { .qrow { flex-direction: column; align-items: stretch; } .qrow__act { justify-content: space-between; } }
 .nextup__empty[hidden], .items[hidden] { display: none; }
 .stagecounts { display: grid; grid-template-columns: repeat(6, 1fr); border-top: 1px solid var(--ink); }
 .stagecounts li { padding: 12px 16px; }

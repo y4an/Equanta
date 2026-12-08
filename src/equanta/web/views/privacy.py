@@ -61,7 +61,7 @@ def render(*, nonce: str, contact: str, analytics: str = "", limits: str = "", c
   <section class="doc__page" aria-labelledby="privacy-h">
     <div class="wrap doc__wrap">
       <h1 id="privacy-h">Privacy for the early-access list</h1>
-      <p class="doc__meta">Last updated 29 November 2026. This page covers {covers}.</p>
+      <p class="doc__meta">Last updated 8 December 2026. This page covers {covers}.</p>
       <h2>What this form collects</h2>
       <p>Your email address and the time you asked. Nothing else from this form.</p>
       <p>To limit abuse, the server uses your connection's IP address for about an hour. It keeps only a hashed (scrambled) form, in memory, and never writes it to our database. Restarting the server clears it. Our hosting provider may keep its own request logs, which can include IP addresses.</p>
@@ -79,7 +79,9 @@ def render(*, nonce: str, contact: str, analytics: str = "", limits: str = "", c
       <h2>Where your email is stored</h2>
       <p>With our hosting and database providers. We never sell your email.</p>
       {removal_block}
-      {statistics}<h2>Screening only</h2>
+      {statistics}<h2>Pages you send</h2>
+      <p>A page you send with the Chrome extension is kept in your own portfolio until Claude screens it or you remove it.</p>
+      <h2>Screening only</h2>
       <p>Equanta screens business listings from the numbers they state. It is not financial advice.</p>
       <p class="doc__back"><a class="link" href="{home_path()}">Back to Equanta</a></p>
     </div>

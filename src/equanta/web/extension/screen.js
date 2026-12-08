@@ -304,7 +304,7 @@ export function describeQueued(reply, status, cap) {
 
   const lines = [{
     kind: "ok",
-    text: `Saved for Claude. ${count(waiting, "page", "pages")} waiting. In Claude on your Mac, type /tabs.`,
+    text: `Saved for Claude. ${count(waiting, "page", "pages")} waiting. In Claude on your Mac, ask: "Screen my Equanta queue."`,
   }];
   if (body.replaced === true) lines.push({ kind: "note", text: "Already in the queue, saved copy updated." });
   if (body.already_saved === true) {

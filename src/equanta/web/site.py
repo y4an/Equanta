@@ -530,6 +530,7 @@ class _Site:
             (re.compile(rf"/listing/{ints}/addbacks/clear"), {"POST": self.addbacks_clear}, True),
             (re.compile(rf"/listing/{ints}/remove"), {"POST": self.remove}, True),
             (re.compile(rf"/listing/{ints}/restore"), {"POST": self.restore}, True),
+            (re.compile(rf"/queue/{ints}/remove"), {"POST": self.queue_remove}, True),
             (re.compile(r"/settings"), {"GET": self.settings_page}, True),
             (re.compile(r"/settings/cash"), {"POST": self.cash}, True),
             (re.compile(r"/settings/keys"), {"POST": self.create_key}, True),
@@ -1060,6 +1061,11 @@ class _Site:
 
     def _snapshot(self, req: _Req) -> tuple[list, list[tuple[int, str, str]]]:
         """(ranked results, removed listings as (id, name, date))."""
+        results, removed, _ = self._snapshot_queue(req)
+        return results, removed
+
+    def _snapshot_queue(self, req: _Req) -> tuple[list, list[tuple[int, str, str]], list[dict]]:
+        """_snapshot plus the queue summaries (no page text), from the same single read."""
         store = self.stores(req.user[0])
         try:
             data = store.read()
@@ -1070,7 +1076,7 @@ class _Site:
         results = score_all(to_listings(data, self.cfg.sanity, self.today(), self.cfg.outside), self.cfg)
         removed = [(e["id"], (e["fields"].get("name") or "").strip() or "(unnamed)", e.get("removed", ""))
                    for e in data.get("archived", [])]
-        return results, removed
+        return results, removed, portfolio.queue_summaries(data)
 
     # --- pages ---
 
@@ -1173,8 +1179,10 @@ class _Site:
         return out
 
     def home(self, req: _Req) -> _Out:
-        results, _ = self._snapshot(req)
-        return self.html(self.views.home.render(results, self.cfg, self.today(), **self.shown(req), **self._screening()))
+        results, _, queue = self._snapshot_queue(req)
+        extra = {"queue": queue} if queue else {}  # given only when something waits, so a custom page is unaffected
+        return self.html(self.views.home.render(results, self.cfg, self.today(), **self.shown(req), **extra,
+                                                **self._screening()))
 
     def portfolio_page(self, req: _Req) -> _Out:
         results, removed = self._snapshot(req)
@@ -1328,6 +1336,11 @@ class _Site:
             results, removed = self._snapshot(req)
             return self.html(self._portfolio_html(req, results, removed, notice=str(e)), self._action_status(e))
         return self.redirect("/portfolio")
+
+    def queue_remove(self, req: _Req, item_id: str) -> _Out:
+        """Take one page out of the Waiting for Claude list. A page already gone is not an error."""
+        self._actions(req).queue_remove(int(item_id))  # a store failure goes to the error page like any other
+        return self.redirect(DASHBOARD_PATH)
 
     def create_key(self, req: _Req) -> _Out:
         uid = req.user[0]

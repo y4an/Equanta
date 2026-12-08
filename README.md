@@ -160,6 +160,8 @@ The `anthropic` package is only needed once `ANTHROPIC_API_KEY` is set. Adding t
 
 **Chrome extension.** In Chrome, open `chrome://extensions`, turn on Developer mode, click Load unpacked and choose `src/equanta/web/extension`. Open the extension's Options, enter your site address and a personal key (create one in the site's Settings), then save. Chrome asks permission to reach that site. On a listing page, click the Equanta icon and press **Screen this page** (needs screening on the site; see above). It reads only the active tab, and only when you click.
 
+**Send to Equanta.** When the site has no reader key, the extension shows **Send to Equanta** instead of Screen. It saves the page's link, title and text to a queue in your own portfolio (nothing is screened on the site). Where the site does screen, **Send to queue instead** sits under the Screen button. The dashboard lists the waiting pages under "Waiting for Claude", with Open and Remove for each; the page text is never shown there. On your Mac, ask Claude: "Screen my Equanta queue." It reads each saved page, adds the listing and takes the page off the queue. A link sent again replaces its saved copy. How many pages wait, and how much of each page is kept, are the `[queue]` settings in `config.toml`. A queue is part of your portfolio file, so an older site or Mac keeps it safe but does not show it.
+
 ## Input CSV
 
 | Column | Required | Notes |

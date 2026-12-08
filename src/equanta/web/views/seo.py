@@ -43,7 +43,7 @@ ICON_LINKS = "\n".join((
 ))
 
 # Paths no crawler should fetch: signed-in pages, forms, the API and private links.
-DISALLOWED = ("/api/", "/dashboard", "/portfolio", "/listing/", "/settings", "/connect/", "/export", "/signout",
+DISALLOWED = ("/api/", "/dashboard", "/portfolio", "/listing/", "/queue/", "/settings", "/connect/", "/export", "/signout",
               "/signin/", "/auth/", "/unsubscribe/", "/account-deleted", "/early-access")
 
 # Tags this module owns. They are removed from a page before its own block goes in, so the

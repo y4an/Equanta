@@ -112,6 +112,14 @@ def test_popup_has_send_button_and_queue_states():
     assert mode.index("setupProblem") < mode.index("permissions.contains") < mode.index("buildQueueInfoRequest")
 
 
+def test_extension_text_never_names_the_internal_tabs_command():
+    for p in HTML_FILES + [EXT / "popup.css", EXT / "manifest.json"] + JS_FILES:
+        if p.name == "screen.test.mjs":
+            continue
+        assert "/tabs" not in p.read_text(encoding="utf-8"), p.name
+    assert 'Screen my Equanta queue.' in (EXT / "screen.js").read_text(encoding="utf-8")
+
+
 def test_popup_js_puts_server_text_in_only_through_textcontent():
     js = (EXT / "popup.js").read_text(encoding="utf-8")
     assert "popup.js" in {p.name for p in JS_FILES}  # the scan below covers the popup
