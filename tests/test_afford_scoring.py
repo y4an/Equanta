@@ -121,7 +121,8 @@ def test_only_accepted_add_backs_leave_full_picture_unchanged():
 def test_the_red_flag_names_what_is_dropped():
     cats = DEFAULT.addbacks.categories
     r = score_listing(listing(addbacks=rows((50_000, PRO_FORMA), (10_000, "unreported_cash"), (5_000, PRO_FORMA))), DEFAULT)
-    want = f"Lender view drops $65,000 of add-backs ({cats[PRO_FORMA].label}, {cats['unreported_cash'].label})"
+    want = "Lender view drops $65,000 of add-backs (Projected savings, Cash sales not on the tax return)"
+    assert "(" not in want.split("add-backs (")[1].rstrip(")")  # no brackets inside the brackets
     assert want in r.red_flags and r.red_flags.count(want) == 1
     assert want in r.flags  # shown with the rest
 

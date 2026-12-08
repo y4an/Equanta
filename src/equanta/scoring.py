@@ -1,5 +1,6 @@
 """Weighted 0-100 score and red flags for each listing."""
 
+import re
 from dataclasses import replace
 
 from .afford import lender_view, price_limits
@@ -283,7 +284,9 @@ def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
         # Rejected add-backs must never raise Full picture: if the lower SDE escapes a margin cap, the
         # re-run could score higher, so keep the lower of the two (Chairman, CEO decision 2026-12-08).
         start, cash_flow = min(lender_run.total, result.total), lender_run.metrics.cash_flow_for_debt
-        labels = ", ".join(cfg.addbacks.categories[k].label for k in lv.rejected_categories)
+        # the labels without their bracketed part, so the flag has no brackets inside brackets
+        labels = ", ".join(re.sub(r"\s*\([^)]*\)", "", cfg.addbacks.categories[k].label).strip()
+                           for k in lv.rejected_categories)
         result.red_flags.append(f"Lender view drops ${lv.rejected_total:,.0f} of add-backs ({labels})")
     elif lv.flag:  # saved rows that are not used (more than the SDE, or no SDE): said with the other flags
         result.red_flags.append(lv.flag)

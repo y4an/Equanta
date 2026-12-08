@@ -10,6 +10,7 @@ from .afford import cash_limits, highest
 from .config import Config
 from .models import ScoreResult
 from .report import money
+from .scoring import margin_suspect
 
 TITLE = "Can you afford it?"
 NEEDS_CASH = "Add the cash you can put in, in Settings, to see what your cash covers."
@@ -71,11 +72,13 @@ def _ask_line(r: ScoreResult) -> str:
     ask, earn = r.listing.asking_price, r.limits.earnings
     if ask is None or earn is None:
         return ""
+    # earnings at the loan limit were cut to it: the loan limit is then what the asking price meets
+    what = "the most a standard SBA 7(a) loan reaches" if earn >= r.limits.cap else "what the earnings support"
     gap = ask - earn
     if gap == 0:
-        return f"Asking {money(ask)} is right at what the earnings support."
+        return f"Asking {money(ask)} is right at {what}."
     where = "above" if gap > 0 else "below"
-    return f"Asking {money(ask)} is {money(abs(gap))} ({abs(gap) / earn * 100:.0f}%) {where} what the earnings support."
+    return f"Asking {money(ask)} is {money(abs(gap))} ({abs(gap) / earn * 100:.0f}%) {where} {what}."
 
 
 def _notes(r: ScoreResult, cfg: Config) -> list[str]:
@@ -127,6 +130,6 @@ def afford(r: ScoreResult, cfg: Config, cash: float | None = None, where: str = 
         totals = (f"Earnings a lender would count: {money(lv.lender_sde)} (of {money(r.listing.sde)}). "
                   f"Without proof: {money(lv.strict_sde)}.")
     estimate = ESTIMATE if any(f.target == "sde" for f in r.listing.weak_outside) else ""
-    return Afford(headline, MARGIN if r.cap_kind == "margin" else "", limited, _assumes(cfg), _ask_line(r), cash_lines, _notes(r, cfg), rows,
+    return Afford(headline, MARGIN if margin_suspect(r.listing, cfg) else "", limited, _assumes(cfg), _ask_line(r), cash_lines, _notes(r, cfg), rows,
                   r.listing.addbacks_as_of, totals, lv.flag if lv else "", estimate,
                   OWNER_NOTE if rows else "", FOOTER)

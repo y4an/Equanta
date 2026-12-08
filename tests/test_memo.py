@@ -118,3 +118,12 @@ def test_memo_has_the_afford_panel_and_never_the_cash():
 def test_memo_panel_with_no_add_backs_has_no_table():
     text = render_memo(1, 1, score_listing(listing(), CFG), CFG)
     assert "## Can you afford it?" in text and "| Add-back |" not in text
+
+
+def test_memo_table_escapes_a_hostile_label():
+    from equanta.afford import AddBack
+    hostile = '"><script>x</script>|=1+1'
+    text = render_memo(1, 1, score_listing(listing(origin="portfolio #1", addbacks=[AddBack(hostile, 100, "other")]), CFG), CFG)
+    assert "<script>x</script>" not in text and "\\|=1+1" in text
+    row = next(l for l in text.splitlines() if "=1+1" in l)
+    assert row.count("|") - row.count("\\|") == 5  # four cells, nothing split by the label's own bar

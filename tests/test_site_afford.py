@@ -142,7 +142,7 @@ def test_rows_over_the_sde_after_a_change_show_the_flag(env, me):
         stored_entry = next(e for e in data["listings"] if e["id"] == 1)
         stored_entry["fields"]["sde"] = "100000"
     page = me.get("/listing/1").body
-    assert "Your add-backs ($150,000) are more than the listing&#x27;s SDE now ($100,000); check them." in page
+    assert "Your add-backs ($150,000) are more than the listing&#x27;s cash flow (SDE) now ($100,000); check them." in page
     assert "Owner pay" in page  # kept, not applied
 
 
@@ -238,3 +238,97 @@ def test_listing_page_and_settings_render_with_the_real_views():
     for path in ("/listing/1", "/settings", "/portfolio"):
         assert b.get(path).status == 200, path
     assert Env(views=_RealViews()).browser().get("/sample").status == 200
+
+
+# --- second review round ---
+
+import html as _html
+
+
+def posted_back(page: str) -> dict:
+    """The fields a browser would send if the add-back form were submitted as rendered."""
+    form = re.search(r'<form class="abform".*?</form>', page, re.S).group(0)
+    fields = {n: _html.unescape(v) for n, v in re.findall(r'name="([a-z_0-9]+)"[^>]*? value="([^"]*)"', form)}
+    for name, body in re.findall(r'<select[^>]*name="([a-z_0-9]+)">(.*?)</select>', form, re.S):
+        fields[name] = re.search(r'<option value="([^"]*)" selected', body).group(1)
+    fields.pop("csrf", None)
+    return {k: quote(v) for k, v in fields.items()}
+
+
+def rich_listing(env, sde="20000000000"):
+    with env.store_for("alice").change() as data:
+        next(e for e in data["listings"] if e["id"] == 1)["fields"]["sde"] = sde
+
+
+def test_amounts_round_trip_exactly_through_the_form(env, me):
+    rich_listing(env)
+    me.post("/listing/1/addbacks", rows_form(("A", "123456.78", "owner_salary"), ("B", "1234567.5", "owner_salary"),
+                                              ("C", "100", "owner_salary"), ("D", "12345678901", "other")))
+    before = stored(env)["addbacks"]["rows"]
+    assert [r["amount"] for r in before] == [123456.78, 1234567.5, 100, 12345678901]
+    page = me.get("/listing/1").body
+    assert 'value="123456.78"' in page and 'value="1234567.5"' in page and "e+" not in posted_back(page)["amount_2"]
+    assert me.post("/listing/1/addbacks", posted_back(page)).status == 303
+    assert stored(env)["addbacks"]["rows"] == before
+
+
+def test_a_huge_float_amount_has_no_exponent_in_the_form():
+    from equanta.afford import AddBack
+    from equanta.scoring import score_listing
+    from equanta.models import Listing
+    l = Listing(row=1, name="x", asking_price=1, revenue=1, sde=1e17, industry="x", years_in_business=1,
+                reason_for_sale="x", origin="portfolio #1", addbacks=[AddBack("big", 1.5e16, "other")])
+    rows = listing_view.addback_rows(score_listing(l, DEFAULT), DEFAULT)
+    assert rows[0][1] == "15000000000000000"
+
+
+HOSTILE = '"><script>x</script>|=1+1'
+
+
+def test_a_hostile_label_is_escaped_in_the_table_the_input_and_the_memo(env, me):
+    r = me.post("/listing/1/addbacks", rows_form((HOSTILE, "100", "other")))
+    assert r.status == 303
+    page = me.get("/listing/1").body
+    assert "<script>x</script>" not in page and "&lt;script&gt;x&lt;/script&gt;" in page
+    assert f'value="{_html.escape(HOSTILE)}"' in page
+    # a refused save keeps the typed text, escaped
+    bad = me.post("/listing/1/addbacks", rows_form((HOSTILE, "$5", "other")))
+    assert bad.status == 400 and "<script>x</script>" not in bad.body
+    data = env.store_for("alice").read()
+    results = score_all(portfolio.to_listings(data, DEFAULT.sanity, "2026-11-27", DEFAULT.outside), DEFAULT)
+    memo = render_memo(1, len(results), next(x for x in results if x.listing.row == 1), DEFAULT)
+    assert "<script>x</script>" not in memo and "\\|=1+1" in memo and "| " + HOSTILE not in memo
+    from equanta.page import render_page
+    saved = render_page(results, DEFAULT, today="2026-11-27")
+    assert "<script>x</script>" not in saved and "&lt;script&gt;" in saved
+
+
+def test_extra_rows_past_the_limit_are_refused(env, me):
+    n = DEFAULT.addbacks.max_rows
+    form = rows_form(("Owner pay", "100", "owner_salary"))
+    for field in (f"label_{n + 1}", f"amount_{n + 1}", f"category_{n + 1}", "label_9999", "amount_0"):
+        r = me.post("/listing/1/addbacks", {**form, field: "x"})
+        assert r.status == 400 and f"most is {n}" in r.body, field
+        assert "addbacks" not in stored(env)
+    # a field of another name is not a row
+    assert me.post("/listing/1/addbacks", {**form, "label_x": "y"}).status == 303
+
+
+def test_the_edit_form_is_closed_when_rows_are_saved_and_open_when_not(env, me):
+    assert re.search(r'<details class="abedit" open>', me.get("/listing/1").body)
+    me.post("/listing/1/addbacks", GOOD)
+    page = me.get("/listing/1").body
+    assert '<details class="abedit">' in page and "Edit add-backs" in page
+    assert 'action="/listing/1/addbacks/clear"' in page.split('<details class="abedit">')[1]
+    # a refused save opens it again so the error and the typed rows are in view
+    bad = me.post("/listing/1/addbacks", rows_form(("x", "$5", "other")))
+    assert '<details class="abedit" open>' in bad.body
+
+
+def test_the_web_panel_says_cash_flow_not_a_bare_sde(env, me):
+    me.post("/listing/1/addbacks", rows_form(("Owner pay", "150000", "owner_salary")))
+    with env.store_for("alice").change() as data:
+        next(e for e in data["listings"] if e["id"] == 1)["fields"]["sde"] = "100000"
+    page = me.get("/listing/1").body
+    panel = page[page.index('id="afford"'):]
+    assert "listing&#x27;s cash flow (SDE) now ($100,000)" in panel.split("Edit add-backs")[0]

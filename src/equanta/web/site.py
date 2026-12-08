@@ -135,6 +135,7 @@ PLAN_CHOICES = ("gold", "diamond")  # the plan radio on /pricing (not stored: th
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
 _ADDBACKS_PATH = re.compile(r"/listing/[0-9]{1,18}/addbacks")
+_ROW_FIELD = re.compile(r"(?:label|amount|category)_([0-9]{1,9})")  # a field of one add-back row, by its row number
 CASH_SAVED = "Saved. Your cash stays in your own account."
 CASH_CLEARED = "Removed the cash you can put in."
 CASH_BAD = "The cash must be a plain number above 0, like 150000 or 150,000 (no $, k, minus sign or letters)."
@@ -1255,6 +1256,10 @@ class _Site:
     def addbacks(self, req: _Req, listing_id: str) -> _Out:
         """Save the add-backs typed on the listing page. Rows are named by their place on the form."""
         lid, form = int(listing_id), req.form()
+        most = self.cfg.addbacks.max_rows
+        if any(_ROW_FIELD.fullmatch(k) and not 1 <= int(_ROW_FIELD.fullmatch(k).group(1)) <= most for k in form):
+            msg = f"That form has more rows than allowed (the most is {most}). Nothing was saved."
+            return self._listing_out(req, lid, msg, 400, form_error=msg)
         posted = [(form.get(f"label_{i}", ""), form.get(f"amount_{i}", ""), form.get(f"category_{i}", ""))
                   for i in range(1, self.cfg.addbacks.max_rows + 1)]
         while posted and posted[-1] == ("", "", ""):

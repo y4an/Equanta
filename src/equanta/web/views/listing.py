@@ -7,6 +7,7 @@ data says so, or is left out (the price line needs two saved prices).
 
 import datetime
 import re
+from decimal import Decimal
 from urllib.parse import urlsplit
 
 from ...afford_text import COLUMNS as AFFORD_COLUMNS, TITLE as AFFORD_TITLE, WEB, afford
@@ -241,10 +242,16 @@ FORM_NOTE = "Saving replaces the rows saved before. Leave a row empty to skip it
 KIND_PICK = "Choose a kind"
 
 
+def exact_amount(x: float) -> str:
+    """An amount as plain digits for the form: never a rounded value or an exponent (1234567.5, not 1.23457e+06),
+    so posting the form back saves the same figure."""
+    text = format(Decimal(str(x)), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
 def addback_rows(r: ScoreResult, cfg: Config) -> list[tuple[str, str, str]]:
     """The form's rows when nothing was just posted: the saved ones, then empty ones (up to the row limit)."""
-    saved = [(a.label, f"{a.amount:g}" if a.amount != int(a.amount) or a.amount > 1e15 else f"{int(a.amount)}", a.category)
-             for a in r.listing.addbacks]
+    saved = [(a.label, exact_amount(a.amount), a.category) for a in r.listing.addbacks]
     blanks = max(0, min(cfg.addbacks.form_blank_rows, cfg.addbacks.max_rows - len(saved)))
     return saved + [("", "", "")] * blanks
 
@@ -284,10 +291,14 @@ def _addback_form(r: ScoreResult, cfg: Config, csrf: str, form_rows) -> str:
         clear = (f'<form class="abclear" method="post" action="/listing/{int(l.row)}/addbacks/clear">'
                  f'<input type="hidden" name="csrf" value="{e(csrf)}">'
                  '<button class="btn btn--secondary" type="submit">Clear add-backs</button></form>')
-    return (f'<form class="abform" method="post" action="/listing/{int(l.row)}/addbacks">'
+    form = (f'<form class="abform" method="post" action="/listing/{int(l.row)}/addbacks">'
             f'<input type="hidden" name="csrf" value="{e(csrf)}">{body}{as_of}'
             f'<div class="btn-row"><button class="btn" type="submit">Save add-backs</button></div>'
             f'<p class="savednote">{e(FORM_NOTE)}</p></form>{clear}')
+    # with rows already saved the form stays folded so the panel is short; no rows, or a refused save: open
+    opened = "" if l.addbacks and form_rows is None else " open"
+    return (f'<details class="abedit"{opened}><summary>Edit add-backs<span class="chev">{icon("chev")}</span></summary>'
+            f'{form}</details>')
 
 
 def _afford(r: ScoreResult, cfg: Config, csrf: str, cash: float | None, form_rows=None, error: str = "") -> str:
@@ -319,9 +330,9 @@ def _afford(r: ScoreResult, cfg: Config, csrf: str, cash: float | None, form_row
             out.append(f'<p class="measure mt-12"><strong>{e(a.totals)}</strong></p>')
         out.append(f'<p class="small muted">{e(a.owner_note)}</p>')
     if a.flag:
-        out.append(f'<p class="measure afford__flag" role="status">{icon("alert")}<span>{e(a.flag)}</span></p>')
+        out.append(f'<p class="measure afford__flag" role="status">{icon("alert")}<span>{e(gloss(a.flag))}</span></p>')
     if a.estimate:
-        out.append(f'<p class="small muted">{e(a.estimate)}</p>')
+        out.append(f'<p class="small muted">{e(gloss(a.estimate))}</p>')
     if error:
         out.append(f'<p class="measure afford__flag" role="alert">{icon("alert")}<span>{e(error)}</span></p>')
     out.append(_addback_form(r, cfg, csrf, form_rows))

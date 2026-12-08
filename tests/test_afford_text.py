@@ -145,3 +145,36 @@ def test_the_margin_cap_adds_a_caution_next_to_the_price():
     r, a = panel(sde=900_000, revenue=1_000_000, asking_price=1_000_000)
     assert r.cap_kind == "margin" and a.caution == MARGIN
     assert panel()[1].caution == ""
+
+
+# --- second review round ---
+
+def test_the_cap_case_compares_with_the_loan_limit_not_the_clamped_earnings():
+    r, a = panel(sde=10_000_000, revenue=30_000_000, asking_price=6_000_000)
+    gap = 6_000_000 - r.limits.cap
+    assert a.ask == (f"Asking $6,000,000 is {money(gap)} ({gap / r.limits.cap * 100:.0f}%) above the most a standard "
+                     "SBA 7(a) loan reaches.")
+    r, a = panel(sde=10_000_000, revenue=30_000_000, asking_price=4_000_000)
+    gap = r.limits.cap - 4_000_000
+    assert a.ask == (f"Asking $4,000,000 is {money(gap)} ({gap / r.limits.cap * 100:.0f}%) below the most a standard "
+                     "SBA 7(a) loan reaches.")
+    assert "what the earnings support" in panel(asking_price=1_500_000)[1].ask
+
+
+def test_the_caution_follows_the_margin_suspicion_not_which_cap_is_lower():
+    from dataclasses import replace
+    from equanta.actions import Actions
+    from equanta.scoring import margin_suspect
+    from equanta.store import MemoryStore
+    from test_afford_scoring import BASE, QUOTES, URL
+    # an outside revenue estimate lowers the cap below the margin cap, so the cap is "outside"
+    low = replace(DEFAULT, outside=replace(DEFAULT.outside, estimate_cap=DEFAULT.scoring.suspect_sde_cap - 10))
+    a = Actions(MemoryStore(), low, today=lambda: "2026-12-08")
+    a.add_listing({**BASE, "sde": "900k"}, {**QUOTES, "sde": "SDE: 900k"}, URL)
+    figure = {"field": "revenue", "value": "$1,000,000", "kind": "estimate", "quote": "Estimated revenue $1,000,000",
+              "source_title": "ZoomInfo", "as_of": "2026", "source_url": "https://example.com/z"}
+    a.save_outside_figures(1, [figure])
+    r = a.results()[0]
+    assert margin_suspect(r.listing, low) and r.cap_kind == "outside" and r.margin_flag == ""
+    assert afford(r, low).caution == MARGIN
+    assert afford(score_listing(listing(), DEFAULT), DEFAULT).caution == ""

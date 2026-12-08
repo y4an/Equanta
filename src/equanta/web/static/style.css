@@ -486,6 +486,10 @@ textarea.txt { padding: 12px; min-height: 108px; width: 100%; resize: vertical; 
 .abrow { display: grid; grid-template-columns: 4.5rem minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.5fr); gap: 12px; align-items: end; }
 .abrow__n { font-size: .8125rem; color: var(--g600); padding-bottom: 14px; }
 .abrow .txt, .abrow .sel { width: 100%; min-width: 0; }
+.abedit { margin-top: 16px; border-top: 1px solid var(--g200); padding-top: 8px; }
+.abedit > summary { display: flex; justify-content: space-between; align-items: center; min-height: 44px; cursor: pointer; font-weight: 500; list-style: none; }
+.abedit > summary::-webkit-details-marker { display: none; }
+.abedit[open] > summary .chev { transform: rotate(180deg); }
 .abclear { margin-top: 12px; }
 @media (max-width: 759px) { .abrow { grid-template-columns: 1fr; padding-bottom: 16px; border-bottom: 1px solid var(--g200); } .abrow__n { padding-bottom: 0; } }
 .savednote { font-size: .875rem; color: var(--g600); min-height: 1.4em; }
