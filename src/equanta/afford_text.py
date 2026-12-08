@@ -99,9 +99,9 @@ def _cash_lines(cash: float, cfg: Config, top) -> list[str]:
     down = _pct(s.min_equity_injection)
     if top.price is not None and c.at_min_down > top.price:
         # the cash reaches further than the loan allows: say what holds the price down
-        why = "the SBA loan limit" if top.limit == "cap" else "the earnings"
+        why = "the SBA loan limit keeps" if top.limit == "cap" else "the earnings keep"
         first = (f"Your cash covers the {down} down payment on a price up to {money(c.at_min_down)}, "
-                 f"but {why} keep the price to {money(top.price)} in total.")
+                 f"but {why} the price to {money(top.price)} in total.")
     else:
         first = f"Your cash covers up to {money(c.at_min_down)} at {down} down."
     return [first,

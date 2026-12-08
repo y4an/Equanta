@@ -379,4 +379,5 @@ def test_the_panel_intro_and_lede(env, me):
 
 def test_settings_says_what_can_be_changed(me):
     page = me.get("/settings").body
-    assert "Your cash is the only thing you can change here for now." in page and "Read-only for now" not in page
+    assert ("The settings behind every score are read-only for now; your cash, Mac keys and account controls are below."
+            in page) and "only thing you can change" not in page

@@ -190,7 +190,7 @@ def test_cash_above_the_earnings_says_what_holds_the_price_down():
                          f"the price to {money(r.limits.earnings)} in total.")
     r, a = panel(cash=1_000_000, sde=10_000_000, revenue=30_000_000, asking_price=6_000_000)
     assert a.cash[0] == (f"Your cash covers the 10% down payment on a price up to $10,000,000, but the SBA loan limit "
-                         f"keep the price to {money(r.limits.cap)} in total.")
+                         f"keeps the price to {money(r.limits.cap)} in total.")
 
 
 def test_cash_that_binds_keeps_the_short_line():
