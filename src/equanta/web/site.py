@@ -983,11 +983,14 @@ class _Site:
         if isinstance(exc, ActionError):
             if exc.unavailable:
                 return self.message(req, 502, "Portfolio unavailable", UNAVAILABLE)
+            if not exc.conflict:
+                _LOG.error("request failed: %s", _failure(exc))
             return self.message(req, 409 if exc.conflict else 500, "Something went wrong", SERVER_ERROR)
         if isinstance(exc, ConflictError):
             return self.message(req, 409, "Try again", str(exc))
         if isinstance(exc, PortfolioError) and getattr(exc, "unavailable", False):
             return self.message(req, 502, "Portfolio unavailable", UNAVAILABLE)
+        _LOG.error("request failed: %s", _failure(exc))  # the type only: the text could hold anything
         return self.message(req, 500, "Something went wrong", SERVER_ERROR)  # nothing inside is shown
 
     def _last_resort(self, req: _Req) -> _Out:

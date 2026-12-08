@@ -394,3 +394,53 @@ def test_the_clear_button_in_the_render():
     only_date = listing_page(built({"status": "nda", "due": "2026-12-12"}))
     assert "Clear next step" not in none
     assert "Clear next step" in some and "Clear next step" in only_date
+
+
+# --- the real views with the real imported fixtures, signed in (a page that 500s here is a real bug) ---
+
+def fixture_site(**kw):
+    from equanta.ingest import read_listings
+    from equanta.models import FIELDS
+    from equanta.web.site import _RealViews
+
+    env = Env(views=_RealViews(), **kw)
+    store = env.store_for("alice")
+    listings = read_listings(ROOT / "fixtures" / "sample_listings.csv")
+    with store.change() as data:
+        data["listings"].clear()
+        data["next_id"] = 1
+        for i, l in enumerate(listings):
+            portfolio.add(data, {f: l.raw.get(f, "") for f in FIELDS}, source_url=f"https://e.test/{i}", today="2026-11-01")
+        # every stage, with and without a next step and a due date; one marked gone
+        for n in range(1, len(listings) + 1):
+            stage = STAGES[n % len(STAGES)]
+            extra = {"next_action": f"Step {n}", "due": f"2026-11-{20 + n:02d}"} if n % 3 else {}
+            portfolio.set_status(data, n, stage, today="2026-11-10", max_note=1000, pipeline=P, **extra)
+        portfolio.mark_gone(data, 3, True, "2026-11-25")
+    return env, env.signed_in(), len(listings)
+
+
+def test_every_signed_in_page_draws_with_the_real_fixtures_and_all_stages():
+    env, me, n = fixture_site()
+    for path in ("/dashboard", "/portfolio", "/portfolio.csv", "/settings", *[f"/listing/{i}" for i in range(1, n + 1)]):
+        r = me.get(path)
+        assert r.status == 200, (path, r.status)
+    page = me.get("/portfolio").body
+    assert page.count('data-due="') >= 1 and 'class="row' in page
+    assert "Next up" in me.get("/dashboard").body
+
+
+def test_a_page_that_fails_leaves_one_log_line_with_the_error_type_and_nothing_else(caplog):
+    import logging
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("secret-address@example.test")
+
+    env = Env(views=fake_views(portfolio=broken))
+    me = env.signed_in()
+    with caplog.at_level(logging.ERROR):
+        r = me.get("/portfolio")
+    assert r.status == 500
+    lines = [rec.getMessage() for rec in caplog.records if rec.levelno >= logging.ERROR]
+    assert lines == ["request failed: RuntimeError"]
+    assert "secret-address" not in r.body
