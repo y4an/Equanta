@@ -159,11 +159,11 @@ def test_remove_takes_the_page_out_and_goes_to_the_dashboard(env):
     assert "1 page waiting for Claude" in body and "Page 1" not in body
 
 
-def test_removing_the_last_page_drops_the_panel(env):
+def test_removing_the_last_page_leaves_no_panel(env):
     seed_queue(env, 1)
     b = env.signed_in()
     b.post("/queue/1/remove")
-    assert "queue" not in env.store_for("alice").read()
+    assert env.store_for("alice").read()["queue"]["items"] == []  # the empty queue keeps its key, so IDs stay unique
     assert "dash-queue" not in b.get("/dashboard").body
 
 

@@ -485,7 +485,7 @@ test("describeQueued: a link that is already a saved listing says Claude will re
 });
 
 test("describeQueued: full queue shows the server's own words as an error", () => {
-  const msg = "The queue is full (25 pages waiting). In Claude on your Mac, ask: \"Screen my Equanta queue.\", or remove some on your dashboard.";
+  const msg = "The queue is full (25 pages waiting). In Claude on your Mac, ask: \"Screen my Equanta queue.\" Or remove some on your dashboard.";
   const d = describeQueued({ error: msg, disclaimer: "Screening only." }, 400);
   assert.equal(d.error, msg);
   assert.deepEqual(d.lines, []);
