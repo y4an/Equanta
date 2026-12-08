@@ -3,8 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  CANT_READ, KEY_MESSAGE, OFFLINE, SETUP_MESSAGE, SITE_MESSAGE,
-  buildRequest, checkKey, checkSite, cleanSite, describe, pageProblem,
+  BUSY_MESSAGE, CANT_READ, KEY_MESSAGE, OFFLINE, QUEUE_TEXT_DEFAULT, SETUP_MESSAGE, SITE_MESSAGE,
+  buildQueueInfoRequest, buildQueueRequest, buildRequest, describeQueued, pickMode, checkKey, checkSite, cleanSite, describe, pageProblem,
   permissionPattern, planSave, readPage, setupProblem, SITE_CHANGED_MESSAGE,
 } from "./screen.js";
 
@@ -109,9 +109,11 @@ test("readPage returns the visible text and the address of the page", () => {
   globalThis.document = { body: { innerText: "Hello listing" } };
   globalThis.location = { href: "https://example.com/x" };
   try {
-    assert.deepEqual(readPage(), { text: "Hello listing", url: "https://example.com/x" });
+    assert.deepEqual(readPage(), { text: "Hello listing", url: "https://example.com/x", title: "" });
+    globalThis.document = { title: "Plumbing co. for sale", body: { innerText: "Hello listing" } };
+    assert.deepEqual(readPage(), { text: "Hello listing", url: "https://example.com/x", title: "Plumbing co. for sale" });
     globalThis.document = { body: null };
-    assert.deepEqual(readPage(), { text: "", url: "https://example.com/x" });
+    assert.deepEqual(readPage(), { text: "", url: "https://example.com/x", title: "" });
   } finally {
     [globalThis.document, globalThis.location] = saved;
   }
@@ -329,7 +331,187 @@ test("planSave: no key at all asks for one; a bad key or bad site is refused fir
 });
 
 test("the error messages never contain the key", () => {
-  for (const m of [CANT_READ, KEY_MESSAGE, OFFLINE, SETUP_MESSAGE, SITE_MESSAGE]) {
+  for (const m of [CANT_READ, KEY_MESSAGE, OFFLINE, SETUP_MESSAGE, SITE_MESSAGE, BUSY_MESSAGE]) {
     assert.ok(!m.includes(KEY));
   }
+});
+
+// ---- queue mode: send the page to the user's queue instead of screening it ----
+
+const QPAGE = { text: "Plumbing co. for sale,\n\n\n\n  asking   $500,000\t\tcash", url: "https://example.com/l/1", title: "Plumbing co." };
+
+test("buildQueueRequest sends a Bearer key and {url, title, text} to /api/queue", () => {
+  const { url, init } = buildQueueRequest(SITE, KEY, QPAGE);
+  assert.equal(url, "https://equanta.example/api/queue");
+  assert.equal(init.method, "POST");
+  assert.equal(init.headers.Authorization, `Bearer ${KEY}`);
+  assert.equal(init.headers["Content-Type"], "application/json");
+  assert.deepEqual(JSON.parse(init.body), {
+    url: QPAGE.url, title: "Plumbing co.", text: "Plumbing co. for sale,\n\nasking $500,000 cash",
+  });
+  assert.equal(init.redirect, "error");
+  assert.equal(init.credentials, "omit");
+  assert.equal(init.cache, "no-store");
+  assert.ok(!url.includes(KEY));
+});
+
+test("buildQueueRequest cuts the text to the cap, the server's cap or 12000", () => {
+  const long = { text: "a".repeat(QUEUE_TEXT_DEFAULT + 500), url: "https://e.com/", title: "t" };
+  assert.equal(QUEUE_TEXT_DEFAULT, 12000);
+  assert.equal(JSON.parse(buildQueueRequest(SITE, KEY, long).init.body).text.length, 12000);
+  assert.equal(JSON.parse(buildQueueRequest(SITE, KEY, long, 100).init.body).text.length, 100);
+  for (const bad of [0, -5, 1.5, "9", null, NaN]) {
+    assert.equal(JSON.parse(buildQueueRequest(SITE, KEY, long, bad).init.body).text.length, 12000, String(bad));
+  }
+});
+
+test("buildQueueRequest never leaves half a surrogate pair at the cut", () => {
+  const page = { text: "ab" + "\u{1F600}".repeat(4), url: "https://e.com/", title: "" };
+  const text = JSON.parse(buildQueueRequest(SITE, KEY, page, 3).init.body).text;
+  assert.equal(text, "ab"); // the emoji would be split, so it is dropped
+});
+
+test("buildQueueRequest: a missing title is blank; a bad site or key is refused", () => {
+  const body = JSON.parse(buildQueueRequest(SITE, KEY, { text: "t", url: "https://e.com/" }).init.body);
+  assert.equal(body.title, "");
+  assert.throws(() => buildQueueRequest("http://equanta.example", KEY, QPAGE), { message: SITE_MESSAGE });
+  assert.throws(() => buildQueueRequest(SITE, "nope", QPAGE), { message: KEY_MESSAGE });
+});
+
+test("buildQueueInfoRequest is a GET to /api/queue with the same safety settings", () => {
+  const { url, init } = buildQueueInfoRequest(SITE + "/", KEY);
+  assert.equal(url, "https://equanta.example/api/queue");
+  assert.equal(init.method, "GET");
+  assert.equal(init.headers.Authorization, `Bearer ${KEY}`);
+  assert.equal(init.body, undefined);
+  assert.equal(init.redirect, "error");
+  assert.equal(init.credentials, "omit");
+  assert.equal(init.cache, "no-store");
+  assert.throws(() => buildQueueInfoRequest("https://x.example/app", KEY), { message: SITE_MESSAGE });
+  assert.throws(() => buildQueueInfoRequest(SITE, "nope"), { message: KEY_MESSAGE });
+});
+
+const INFO = { items: [], count: 3, max: 25, text_max_chars: 8000, screen_on: false };
+
+test("pickMode: 200 with screen off is one Send to Equanta button", () => {
+  const m = pickMode(INFO, 200);
+  assert.equal(m.mode, "send");
+  assert.equal(m.sendLabel, "Send to Equanta");
+  assert.equal(m.idle, "3 pages waiting for Claude");
+  assert.equal(m.cap, 8000);
+  assert.equal(m.notice, null);
+});
+
+test("pickMode: 200 with screen on is Screen (primary) plus Send to queue instead", () => {
+  const m = pickMode({ ...INFO, screen_on: true, count: 1 }, 200);
+  assert.equal(m.mode, "both");
+  assert.equal(m.sendLabel, "Send to queue instead");
+  assert.equal(m.idle, "1 page waiting for Claude");
+});
+
+test("pickMode: an empty queue says so", () => {
+  assert.equal(pickMode({ ...INFO, count: 0 }, 200).idle, "No pages waiting for Claude");
+});
+
+test("pickMode: an older site (404, 405) keeps today's popup", () => {
+  for (const status of [404, 405]) {
+    const m = pickMode({ error: "Not found." }, status);
+    assert.equal(m.mode, "screen", String(status));
+    assert.equal(m.notice, null);
+    assert.equal(m.idle, "");
+    assert.equal(m.cap, QUEUE_TEXT_DEFAULT);
+  }
+});
+
+test("pickMode: 401 shows the sign-in message and no buttons", () => {
+  const m = pickMode({ error: "Sign in again: the key is missing or not valid." }, 401);
+  assert.equal(m.mode, "blocked");
+  assert.equal(m.notice, "Sign in again: the key is missing or not valid.");
+  assert.equal(pickMode(null, 401).mode, "blocked");
+  assert.ok(pickMode(null, 401).notice.length > 0);
+});
+
+test("pickMode: offline hides Send and keeps Screen, with the offline message", () => {
+  const m = pickMode(null, 0);
+  assert.equal(m.mode, "screen");
+  assert.equal(m.notice, OFFLINE);
+});
+
+test("pickMode: any other answer falls back to today's popup, nothing is trusted", () => {
+  for (const [reply, status] of [[null, 500], [{}, 200], [{ screen_on: "yes", count: 1 }, 200], ["x", 200], [INFO, 302]]) {
+    const m = pickMode(reply, status);
+    assert.equal(m.mode, "screen", `${status} ${JSON.stringify(reply)}`);
+    assert.equal(m.notice, null);
+  }
+});
+
+test("pickMode: odd count or cap values are ignored", () => {
+  const m = pickMode({ screen_on: false, count: -1, text_max_chars: "big" }, 200);
+  assert.equal(m.mode, "send");
+  assert.equal(m.idle, "");
+  assert.equal(m.cap, QUEUE_TEXT_DEFAULT);
+});
+
+const SAVED = { message: "Saved.", count: 3, max: 25, replaced: false, truncated: false, already_saved: false, disclaimer: "Screening only." };
+const allText = (d) => d.lines.map((l) => l.text).join(" | ");
+
+test("describeQueued: a plain save", () => {
+  const d = describeQueued(SAVED, 200);
+  assert.equal(d.error, null);
+  assert.equal(d.title, "");
+  assert.equal(d.lines[0].text, "Saved for Claude. 3 pages waiting. In Claude on your Mac, type /tabs.");
+  assert.equal(d.lines.length, 1);
+  assert.equal(d.disclaimer, "Screening only.");
+});
+
+test("describeQueued: one page waiting is singular", () => {
+  assert.match(describeQueued({ ...SAVED, count: 1 }, 200).lines[0].text, /Saved for Claude\. 1 page waiting\./);
+});
+
+test("describeQueued: replaced adds the saved-copy line", () => {
+  const d = describeQueued({ ...SAVED, replaced: true }, 200);
+  assert.ok(allText(d).includes("Already in the queue, saved copy updated."));
+});
+
+test("describeQueued: truncated names the cap, the server's or 12,000", () => {
+  assert.ok(allText(describeQueued({ ...SAVED, truncated: true }, 200)).includes("Long page, saved the first 12,000 characters."));
+  assert.ok(allText(describeQueued({ ...SAVED, truncated: true }, 200, 8000)).includes("Long page, saved the first 8,000 characters."));
+});
+
+test("describeQueued: a link that is already a saved listing says Claude will re-check it", () => {
+  const d = describeQueued({ ...SAVED, already_saved: true }, 200);
+  assert.ok(allText(d).includes("already saved as a listing"));
+});
+
+test("describeQueued: full queue shows the server's own words as an error", () => {
+  const msg = "The queue is full (25 pages waiting). In Claude on your Mac, type /tabs, or remove some on your dashboard.";
+  const d = describeQueued({ error: msg, disclaimer: "Screening only." }, 400);
+  assert.equal(d.error, msg);
+  assert.deepEqual(d.lines, []);
+  assert.equal(d.disclaimer, "Screening only.");
+});
+
+test("describeQueued: 409 is busy, try again", () => {
+  assert.equal(describeQueued({ error: "Version conflict." }, 409).error, BUSY_MESSAGE);
+  assert.equal(BUSY_MESSAGE, "Busy, try again.");
+});
+
+test("describeQueued: 401 shows the server's sign-in words, with a fallback", () => {
+  assert.equal(describeQueued({ error: "Sign in again." }, 401).error, "Sign in again.");
+  assert.match(describeQueued(null, 401).error, /Sign in again/);
+});
+
+test("describeQueued: 0 is offline", () => {
+  assert.equal(describeQueued(null, 0).error, OFFLINE);
+});
+
+test("describeQueued: too big, a server fault and an empty reply all give a plain error", () => {
+  assert.match(describeQueued(null, 413).error, /too large/);
+  assert.match(describeQueued({}, 500).error, /status 500/);
+  assert.match(describeQueued({ message: "x" }, 200).error, /problem/); // a 200 with no page count is not trusted
+});
+
+test("describeQueued: server text stays plain text, never turned into markup", () => {
+  const d = describeQueued({ error: "<img src=x onerror=alert(1)>" }, 400);
+  assert.equal(d.error, "<img src=x onerror=alert(1)>"); // the popup shows it with textContent only
 });
