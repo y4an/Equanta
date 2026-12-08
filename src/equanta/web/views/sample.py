@@ -8,9 +8,11 @@ the product shows. The red-flag and seller-note sections show only when the list
 to put in them. The row is the one the home-page hero scores, so the two pages agree.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 
+from ...afford import AddBack
+from ...afford_text import COLUMNS as AFFORD_COLUMNS, TITLE as AFFORD_TITLE, afford
 from ...config import Config
 from ...glance import glance, industry_sentence
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
@@ -40,6 +42,15 @@ SAMPLE_ROW = {
     "reason_for_sale": "Relocating out of state",
     "seller_financing_pct": "",
 }
+
+# Made-up add-backs for the made-up listing, like the row above: what a seller's broker might count in the
+# SDE. They add up to less than its SDE. The panel shows how a lender would sort them. Never real figures.
+SAMPLE_ADDBACKS = (
+    AddBack("Owner's salary and payroll tax", 95_000, "owner_salary"),
+    AddBack("Owner's truck and phone", 14_000, "owner_benefits"),
+    AddBack("Website rebuilt last year", 9_000, "one_time"),
+    AddBack("Savings from hiring a dispatcher", 18_000, "pro_forma"),
+)
 
 PLAIN_NAMES = {  # the score's own part names, with the plain words first
     PRICE: "Price vs market (price ÷ yearly earnings)",
@@ -377,6 +388,22 @@ def _top(s: Sample, cfg: Config) -> str:
     </div>"""
 
 
+def _afford(s: Sample, cfg: Config) -> str:
+    """The "Can you afford it?" panel on the sample add-backs. No cash: this page is public."""
+    # only the limits, the lender view and the add-backs of this run are used; the scores above stay as they are
+    r = score_listing(replace(s.listing, addbacks=list(SAMPLE_ADDBACKS)), cfg)
+    a = afford(r, cfg)
+    out = [f'<p class="t-lead">{e(a.headline)}</p>']
+    out += [f"<p>{e(x)}</p>" for x in (a.limited, a.assumes, a.ask) if x]
+    out.append("<ul>" + "".join(f"<li>{e(n)}</li>" for n in a.notes) + "</ul>")
+    rows = [_row(e(x.label), e(x.amount), e(x.treatment), e(x.proof), words=(2, 3)) for x in a.rows]
+    out.append(_table("Add-backs, as lenders usually treat them", [e(c) for c in AFFORD_COLUMNS], rows, words=(2, 3),
+                      kind="addbacks"))
+    out += [f"<p><strong>{e(a.totals)}</strong></p>", f'<p class="sx-note">{e(a.owner_note)}</p>',
+            f'<p class="sx-note">{e(a.footer)}</p>']
+    return "".join(out)
+
+
 def _cta(button: str) -> str:
     """The early-access button, for visitors who are not signed in (signed in, its address would only
     redirect to the dashboard, where the sign-up form is not drawn)."""
@@ -405,6 +432,8 @@ def render(*, nonce: str, cfg: Config, contact: str, analytics: str = "") -> str
       <h2>{e(HAIRCUT_HEADING)}</h2>
       {_haircut(s, cfg)}
       {section("Seller note and bank-only cover", _standby(s, cfg))}
+      <h2>{e(AFFORD_TITLE)}</h2>
+      {_afford(s, cfg)}
       <h2>The score, part by part</h2>
       {_scores(s, cfg)}
       <h2>At a glance</h2>

@@ -314,6 +314,7 @@ class AddbackSettings:
     categories: dict[str, AddbackCategory]
     max_rows: int  # most rows on one listing
     max_label_chars: int  # longest label on one row
+    form_blank_rows: int  # empty rows the web form shows beyond the saved ones
 
 
 @dataclass(frozen=True)
@@ -855,7 +856,7 @@ def _sba(data: dict) -> SbaSettings:
 
 def _addbacks(data: dict) -> AddbackSettings:
     t = _table(data, "addbacks")
-    for key in ("max_rows", "max_label_chars"):
+    for key in ("max_rows", "max_label_chars", "form_blank_rows"):
         v = t.get(key)
         if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
             raise ConfigError(f"addbacks.{key} must be a whole number above 0")
@@ -879,7 +880,7 @@ def _addbacks(data: dict) -> AddbackSettings:
         if not source.startswith(("http://", "https://", "ASSUMPTION")):
             raise ConfigError(f"{where}.source must be a link or start with ASSUMPTION")
         cats[key] = AddbackCategory(key, label, treatment, proof, source)
-    return AddbackSettings(cats, t["max_rows"], t["max_label_chars"])
+    return AddbackSettings(cats, t["max_rows"], t["max_label_chars"], t["form_blank_rows"])
 
 
 def _export(data: dict) -> ExportSettings:

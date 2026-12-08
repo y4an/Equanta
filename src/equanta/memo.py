@@ -14,6 +14,7 @@ from .dossier import (ANSWERS, DESK_VIEW, HEADER as DOSSIER_HEADER, LABEL_WORDS,
 from .glance import glance
 from .haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from .ratings import footnote
+from .afford_text import COLUMNS, TITLE as AFFORD_TITLE, afford
 from .sba import sba_footer, sba_notes
 from .seller_email import EXPLAIN as ASK_EXPLAIN, HEADING as ASK_HEADING, email_body
 from .stress import stress_cell, stress_sentence
@@ -167,6 +168,23 @@ def _sba_lines(result: ScoreResult, cfg: Config) -> list[str]:
              "If you finance this with an SBA 7(a) loan. Display only; it never changes a score.", ""]
     lines += [f"- {marks[n.kind]}{md(n.text)}" for n in sba_notes(result, cfg)]
     return [*lines, "", f"_{md(sba_footer(cfg))}_"]
+
+
+def _afford_lines(result: ScoreResult, cfg: Config) -> list[str]:
+    # "Can you afford it?": display only. A memo is a file people share, so it never holds the buyer's cash.
+    a = afford(result, cfg)
+    if a is None:
+        return []
+    lines = ["", f"## {AFFORD_TITLE}", "", f"**{md(a.headline)}**"]
+    lines += [f"{md(x)}" for x in (a.limited, a.assumes, a.ask, *a.cash) if x]
+    lines += ["", *[f"- {md(n)}" for n in a.notes]]
+    if a.rows:
+        lines += ["", f"| {' | '.join(COLUMNS)} |", "|---|---:|---|---|"]
+        lines += [f"| {md(x.label)} | {x.amount} | {x.treatment} | {md(x.proof)} |" for x in a.rows]
+        lines += ["", md(a.totals or a.flag), "", md(a.owner_note)]
+    if a.estimate:
+        lines += ["", md(a.estimate)]
+    return [*lines, "", f"_{md(a.footer)}_"]
 
 
 def _score_rows(result: ScoreResult) -> list[str]:
@@ -414,6 +432,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         *_score_rows(result),
         *factor_part,
         *_sba_lines(result, cfg),
+        *_afford_lines(result, cfg),
         "",
         "## Red flags to verify",
         "",

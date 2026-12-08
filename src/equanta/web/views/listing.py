@@ -9,6 +9,7 @@ import datetime
 import re
 from urllib.parse import urlsplit
 
+from ...afford_text import COLUMNS as AFFORD_COLUMNS, TITLE as AFFORD_TITLE, WEB, afford
 from ...changes import nice_date, pieces
 from ...config import Config
 from ...dossier import (ANSWERS, DESK_VIEW, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, NOT_ADVICE,
@@ -227,6 +228,103 @@ def _sba(r: ScoreResult, cfg: Config) -> str:
     return (f'<section class="card mt-24" aria-labelledby="sba"><h2 id="sba">SBA 7(a) notes</h2>'
             f'<p class="small muted">If you finance this with an SBA 7(a) loan. Display only; it never changes a score.</p>'
             f'<ul class="notes small">{lis}</ul><p class="small muted">{e(gloss(sba_footer(cfg)))}</p></section>')
+
+
+# --- can you afford it? ------------------------------------------------------------------
+
+ROW_FIELDS = ("label", "amount", "category")  # the three inputs of one add-back row
+ABOUT_ADDBACKS = ("Add the add-backs the seller or broker counts in the SDE. Lenders usually accept some, want "
+                  "proof for others and reject a few. The Full picture score uses the earnings a lender would "
+                  "count; On paper never changes.")
+YOU_ENTERED = "You entered these figures. Equanta has not checked them."
+FORM_NOTE = "Saving replaces the rows saved before. Leave a row empty to skip it."
+KIND_PICK = "Choose a kind"
+
+
+def addback_rows(r: ScoreResult, cfg: Config) -> list[tuple[str, str, str]]:
+    """The form's rows when nothing was just posted: the saved ones, then empty ones (up to the row limit)."""
+    saved = [(a.label, f"{a.amount:g}" if a.amount != int(a.amount) or a.amount > 1e15 else f"{int(a.amount)}", a.category)
+             for a in r.listing.addbacks]
+    blanks = max(0, min(cfg.addbacks.form_blank_rows, cfg.addbacks.max_rows - len(saved)))
+    return saved + [("", "", "")] * blanks
+
+
+def _table_rows(rows) -> str:
+    out = []
+    for x in rows:
+        src = f' {_link(x.source, "Source", "link")}' if x.source else ""
+        out.append(f'<tr><td>{e(x.label)}</td><td class="num">{e(x.amount)}</td><td>{e(x.treatment)}</td>'
+                   f'<td>{e(x.proof)}{src}</td></tr>')
+    return "".join(out)
+
+
+def _form_row(i: int, row: tuple[str, str, str], cfg: Config) -> str:
+    label, amount, cat = row
+    opts = f'<option value=""{" selected" if cat not in cfg.addbacks.categories else ""}>{KIND_PICK}</option>' + "".join(
+        f'<option value="{e(k)}"{" selected" if k == cat else ""}>{e(c.label)}</option>'
+        for k, c in cfg.addbacks.categories.items())
+    return (f'<div class="abrow"><span class="abrow__n">Row {i}</span>'
+            f'<div class="field"><label for="ab-l{i}">Add-back</label><input class="txt" id="ab-l{i}" name="label_{i}" '
+            f'type="text" maxlength="{cfg.addbacks.max_label_chars}" autocomplete="off" value="{e(label)}"></div>'
+            f'<div class="field"><label for="ab-a{i}">Amount (dollars)</label><input class="txt" id="ab-a{i}" name="amount_{i}" '
+            f'type="text" inputmode="decimal" autocomplete="off" value="{e(amount)}"></div>'
+            f'<div class="field"><label for="ab-c{i}">Kind</label><select class="sel" id="ab-c{i}" name="category_{i}">{opts}</select></div>'
+            "</div>")
+
+
+def _addback_form(r: ScoreResult, cfg: Config, csrf: str, form_rows) -> str:
+    l = r.listing
+    rows = form_rows if form_rows is not None else addback_rows(r, cfg)
+    body = "".join(_form_row(i, row, cfg) for i, row in enumerate(rows, 1))
+    as_of = (f'<div class="field"><label for="ab-asof">Where the figures came from (optional)</label>'
+             f'<input class="txt" id="ab-asof" name="as_of" type="text" maxlength="{cfg.addbacks.max_label_chars}" '
+             f'autocomplete="off" value="{e(l.addbacks_as_of)}"></div>')
+    clear = ""
+    if l.addbacks:
+        clear = (f'<form class="abclear" method="post" action="/listing/{int(l.row)}/addbacks/clear">'
+                 f'<input type="hidden" name="csrf" value="{e(csrf)}">'
+                 '<button class="btn btn--secondary" type="submit">Clear add-backs</button></form>')
+    return (f'<form class="abform" method="post" action="/listing/{int(l.row)}/addbacks">'
+            f'<input type="hidden" name="csrf" value="{e(csrf)}">{body}{as_of}'
+            f'<div class="btn-row"><button class="btn" type="submit">Save add-backs</button></div>'
+            f'<p class="savednote">{e(FORM_NOTE)}</p></form>{clear}')
+
+
+def _afford(r: ScoreResult, cfg: Config, csrf: str, cash: float | None, form_rows=None, error: str = "") -> str:
+    # display only: the highest price the earnings (and the buyer's cash) support under SBA 7(a) rules
+    a = afford(r, cfg, cash, WEB)
+    if a is None:
+        return ""
+    lines = [f'<p class="afford__price">{e(a.headline)}</p>']
+    if a.limited:
+        lines.append(f'<p class="measure">{e(a.limited)}</p>')
+    lines.append(f'<p class="measure">{e(a.assumes)}</p>')
+    if a.ask:
+        lines.append(f'<p class="measure">{e(a.ask)}</p>')
+    lines += [f'<p class="measure">{e(c)}</p>' for c in a.cash]
+    notes = "".join(f'<li class="notes__item notes__item--info"><span class="notes__mark"></span><span>{e(n)}</span></li>'
+                    for n in a.notes)
+    out = [f'<h2 id="afford">{e(AFFORD_TITLE)}</h2>', *lines, f'<ul class="notes small">{notes}</ul>',
+           '<h3 class="afford__h">Add-backs</h3>', f'<p class="small muted measure">{e(gloss(ABOUT_ADDBACKS))}</p>']
+    if a.rows:
+        head = "".join(f'<th scope="col"{" class=" + chr(34) + "r" + chr(34) if i == 1 else ""}>{e(c)}</th>'
+                       for i, c in enumerate(AFFORD_COLUMNS))
+        as_of = f" (as of {e(a.as_of)})" if a.as_of else ""
+        out.append(f'<p class="small muted">{e(YOU_ENTERED)}{as_of}</p>')
+        out.append('<div class="tblwrap" tabindex="0" role="region" aria-label="Add-backs table, scrolls sideways">'
+                   f'<table class="tbl"><thead><tr>{head}</tr></thead><tbody>{_table_rows(a.rows)}</tbody></table></div>')
+        if a.totals:
+            out.append(f'<p class="measure mt-12"><strong>{e(a.totals)}</strong></p>')
+        out.append(f'<p class="small muted">{e(a.owner_note)}</p>')
+    if a.flag:
+        out.append(f'<p class="measure afford__flag" role="status">{icon("alert")}<span>{e(a.flag)}</span></p>')
+    if a.estimate:
+        out.append(f'<p class="small muted">{e(a.estimate)}</p>')
+    if error:
+        out.append(f'<p class="measure afford__flag" role="alert">{icon("alert")}<span>{e(error)}</span></p>')
+    out.append(_addback_form(r, cfg, csrf, form_rows))
+    out.append(f'<p class="small muted mt-12">{e(a.footer)}</p>')
+    return f'<section class="card mt-24" aria-labelledby="afford">{"".join(out)}</section>'
 
 
 # --- accordions -------------------------------------------------------------------------
@@ -679,7 +777,8 @@ def _evidence(r: ScoreResult, cfg: Config) -> str:
 # --- the page -------------------------------------------------------------------------------------------
 
 def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, *, notice: str = "",
-           nonce: str, csrf: str, account: str, tag: str = "") -> str:
+           nonce: str, csrf: str, account: str, tag: str = "", cash: float | None = None,
+           form_rows=None, form_error: str = "") -> str:
     """One listing. `rank` of `total` is its place in the ranked list."""
     r, l = result, result.listing
     numbers: dict[str, int] = {}  # source links, numbered in the order they first appear
@@ -714,6 +813,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
       {_haircut(r, cfg)}
       {_questions(r)}
       {_sba(r, cfg)}
+      {_afford(r, cfg, csrf, cash, form_rows, form_error)}
       {_numbers(r)}
       {_why(r, cfg, numbers)}
       {_research(r, numbers)}

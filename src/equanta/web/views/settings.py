@@ -358,6 +358,27 @@ def _connect(keys: list[tuple[str, str, str]], new_key: str | None, csrf: str, s
       </section>"""
 
 
+# --- the buyer's cash ----------------------------------------------------------------------------------
+
+def _cash(cash: float | None, csrf: str, error: str, text: str | None) -> str:
+    shown = text if text is not None else ("" if cash is None else f"{cash:,.0f}")
+    saved = (f'<p class="small">Saved: <strong>{money(cash)}</strong></p>' if cash is not None
+             else '<p class="small muted">Nothing saved yet.</p>')
+    err = f'<p class="small" role="alert">{icon("alert")}{e(error)}</p>' if error else ""
+    clear = ('<button class="btn btn--secondary" type="submit" name="clear" value="1" formnovalidate>Remove it</button>'
+             if cash is not None else "")
+    return f"""<section class="block" id="cash" aria-labelledby="cash-h">
+        <h2 id="cash-h">Cash you can put in.</h2>
+        <p class="lead">Each saved listing's "Can you afford it?" panel uses it to show what your cash covers. It stays in your own account. It never appears in a memo, an export or the public sample.</p>
+        {saved}{err}
+        <form class="keyform" method="post" action="/settings/cash">
+          <input type="hidden" name="csrf" value="{e(csrf)}">
+          <div class="field"><label for="cash-in">Cash you can put in (dollars)</label><input class="txt" id="cash-in" name="cash" type="text" inputmode="decimal" autocomplete="off" value="{e(shown)}"></div>
+          <div class="btn-row"><button class="btn" type="submit">Save cash</button>{clear}</div>
+        </form>
+      </section>"""
+
+
 # --- data and account ------------------------------------------------------------------------------------
 
 def _data(csrf: str, cfg: Config, owner: bool) -> str:
@@ -401,7 +422,8 @@ def _account(account: str, csrf: str, cfg: Config) -> str:
 
 def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *, notes: Notes | None = None,
            notice: str = "", nonce: str, csrf: str, account: str, tag: str = "", owner: bool = False,
-           screening: bool = True) -> str:
+           screening: bool = True, cash: float | None = None, cash_error: str = "",
+           cash_text: str | None = None) -> str:
     """Settings. `keys` is (key id, name, created date); `new_key` is shown once. `owner` adds the early-access download and the Usage link."""
     body = f"""<section class="phead" data-enter aria-labelledby="s-h">
   <div class="wrap">
@@ -415,9 +437,10 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
 
 <section class="section pt-0">
   <div class="wrap settings">
-    <nav class="sidenav" aria-label="On this page"><a href="#assumptions">Assumptions</a><a href="#connect">Connect</a><a href="#data">Your data</a><a href="#account">Account</a></nav>
+    <nav class="sidenav" aria-label="On this page"><a href="#assumptions">Assumptions</a><a href="#cash">Your cash</a><a href="#connect">Connect</a><a href="#data">Your data</a><a href="#account">Account</a></nav>
     <div>
       {_assumptions(cfg, notes)}
+      {_cash(cash, csrf, cash_error, cash_text)}
       {_connect(keys, new_key, csrf, screening)}
       {_data(csrf, cfg, owner)}
       {_account(account, csrf, cfg)}

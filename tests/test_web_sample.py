@@ -115,8 +115,8 @@ def test_is_clearly_labelled_as_made_up(doc, shown):
 def test_has_every_section_of_a_memo(doc):
     heads = re.findall(r"<h2>([^<]+)</h2>", doc)
     assert heads == ["The listing's numbers", "Every figure and its formula", "Can the business cover the loan?",
-                     "If earnings are lower (add-back haircut)", "The score, part by part", "At a glance",
-                     "What to ask the seller"]  # the seller-note and red-flag sections show only with content
+                     "If earnings are lower (add-back haircut)", "Can you afford it?", "The score, part by part",
+                     "At a glance", "What to ask the seller"]  # the seller-note and red-flag sections show only with content
 
 
 def test_no_internal_names(doc):
@@ -219,9 +219,9 @@ def test_a_listing_with_a_note_and_a_flag_keeps_both_sections(monkeypatch):
     out = sample.render(nonce="n", cfg=DEFAULT, contact="a@b.co")
     page = text(out)
     assert s.result.red_flags and m.seller_financing > 0
-    assert re.findall(r"<h2>([^<]+)</h2>", out)[4:] == ["Seller note and bank-only cover", "The score, part by part",
-                                                       "At a glance", "Red flags to verify", "What to ask the seller"]
-    section = out[out.index("<h2>Seller note and bank-only cover</h2>"):out.index("<h2>The score, part by part</h2>")]
+    assert re.findall(r"<h2>([^<]+)</h2>", out)[4:] == ["Seller note and bank-only cover", "Can you afford it?",
+                                                       "The score, part by part", "At a glance", "Red flags to verify", "What to ask the seller"]
+    section = out[out.index("<h2>Seller note and bank-only cover</h2>"):out.index("<h2>Can you afford it?</h2>")]
     assert "<table" in section
     for figure in (ratio(m.dscr_bank_only), ratio(m.dscr), money(m.seller_financing), money(m.loan),
                    money(m.annual_debt_service), money(m.seller_annual_debt_service)):
@@ -409,3 +409,26 @@ def test_the_front_page_honours_a_custom_config():
     assert "10, 25 or 40% lower" in t and "If earnings are 40% lower" in t  # the front page follows the site's cuts
     base = text(Env(views=_RealViews()).browser().get("/").body)
     assert "10, 20 or 30% lower" in base and "If earnings are 20% lower" in base
+
+
+# --- Can you afford it? ---
+
+def test_the_sample_shows_the_panel_on_made_up_add_backs(doc, shown):
+    for line in ("Can you afford it?", "Highest price the earnings support: $",
+                 "This assumes the SBA minimum: 10% down, a 10-year loan, no seller payments during the loan.",
+                 "Screening only, not financial advice."):
+        assert line in shown, line
+    total = sum(a.amount for a in sample.SAMPLE_ADDBACKS)
+    assert total <= parse_row(1, sample.SAMPLE_ROW).sde  # an add-back is part of the SDE
+    for a in sample.SAMPLE_ADDBACKS:
+        assert a.label in shown and money(a.amount) in shown
+    assert "reject" in shown and "need proof" in shown and "accept" in shown
+    assert "Earnings a lender would count: $142,000 (of $160,000). Without proof: $119,000." in shown
+
+
+def test_the_sample_panel_has_no_cash_and_leaves_the_scores_alone():
+    s = sample.build(DEFAULT)
+    plain = score_listing(s.listing, DEFAULT)
+    assert s.result.total == plain.total and not s.listing.addbacks
+    html = text(Env(views=_RealViews()).browser().get("/sample").body)
+    assert "Your cash covers" not in html and "Add the cash you can put in" not in html

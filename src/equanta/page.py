@@ -13,6 +13,7 @@ from pathlib import Path
 from html import escape
 from urllib.parse import quote
 
+from .afford_text import FILE, LOCAL, TITLE as AFFORD_TITLE, afford
 from .changes import badges, history_lines
 from .config import Config
 from .models import FIELD_NAMES, ScoreResult
@@ -263,6 +264,22 @@ def _stress(r: ScoreResult, cfg: Config) -> str:
     return f'<h4>Earnings cushion</h4><p>{e(s)} <small class="quiet">(SDE cushion; not scored)</small></p>'
 
 
+def _afford(r: ScoreResult, cfg: Config, cash: float | None, where: str) -> str:
+    # "Can you afford it?": display only. The buyer's cash shows only on the page served on this Mac.
+    a = afford(r, cfg, cash, where)
+    if a is None:
+        return ""
+    lines = [a.headline, a.limited, a.assumes, a.ask, *a.cash, *a.notes]
+    out = [f"<h4>{e(AFFORD_TITLE)}</h4>", "".join(f"<p>{e(x)}</p>" for x in lines if x)]
+    if a.rows:
+        items = "".join(f"<li>{e(x.label)}: {e(x.amount)}, lenders usually {e(x.treatment)}"
+                        f"{(' (' + e(x.proof) + ')') if x.proof else ''}</li>" for x in a.rows)
+        out.append(f'<ul class="flags">{items}</ul><p>{e(a.totals or a.flag)}</p><p class="quiet">{e(a.owner_note)}</p>')
+    if a.estimate:
+        out.append(f'<p class="quiet">{e(a.estimate)}</p>')
+    return "".join(out) + f'<p class="quiet">{e(a.footer)}</p>'
+
+
 def _flags(r: ScoreResult) -> str:
     flags = r.shown_flags
     if not flags:
@@ -441,7 +458,7 @@ def _changes(l) -> str:
 
 
 def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Config,
-         app: bool = False, today: str = "") -> str:
+         app: bool = False, today: str = "", cash: float | None = None) -> str:
     l, m = r.listing, r.metrics
     numbers: dict[str, int] = {}  # source links, numbered in the order they first appear
     glance_html = _glance(r, cfg, numbers)
@@ -483,7 +500,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     <div class="body">
       {glance_html}
       <section><h4>Why this score</h4>{'<h4 class="sub">On paper</h4>' if r.factors else ''}{_parts(r)}{factors_html}{research_html}</section>
-      <section>{_note(l)}{_stress(r, cfg)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}{_outside(r, cfg)}
+      <section>{_note(l)}{_stress(r, cfg)}{_afford(r, cfg, cash, LOCAL if app else FILE)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}{_outside(r, cfg)}
         <p class="links">{''.join(links)}</p></section>
     </div>
   </details>
@@ -499,6 +516,7 @@ def render_page(
     ids: list[int] | None = None,
     today: str = "",
     app: dict | None = None,  # set only by `equanta open` (see app.py)
+    cash: float | None = None,  # the buyer's cash; shown only on that page, never in a saved file
 ) -> str:
     today = today or datetime.date.today().isoformat()
     clean = [(i, r) for i, r in enumerate(results, 1) if not r.has_data_issues]
@@ -506,7 +524,7 @@ def render_page(
 
     def rows(items):
         return "".join(
-            _row(i, r, memo_names[i - 1] if memo_names else None, ids[i - 1] if ids else None, cfg, bool(app), today)
+            _row(i, r, memo_names[i - 1] if memo_names else None, ids[i - 1] if ids else None, cfg, bool(app), today, cash)
             for i, r in items
         )
 

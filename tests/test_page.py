@@ -221,3 +221,33 @@ def test_scale_offsets_share_one_lane_step_with_the_track_height():
                 assert circle_bottom - _px(pin["bottom"], vars_, lane - 1, lanes) == step
             assert circle_bottom + 36 <= height  # even the biggest (lead) circle fits
     assert _px(stem["height"], vars_, 0, 1) > 0  # lane 0 keeps a short stem
+
+
+# --- Can you afford it? ---
+
+def test_the_saved_page_never_holds_the_cash_but_the_local_page_does():
+    from html import escape
+    from equanta.afford_text import NEEDS_CASH_FILE
+    results = score_all(read_listings(FIXTURE), DEFAULT)
+    saved = render_page(results, DEFAULT, today="2026-11-26", cash=123_456)  # `equanta report`: a file people share
+    assert "Can you afford it?" in saved and escape(NEEDS_CASH_FILE) in saved and "123,456" not in saved
+    local = render_page(results, DEFAULT, today="2026-11-26", cash=1_500_000,
+                        app={"nonce": "n", "token": "t", "confirm_seconds": 7, "removed": []})
+    assert "Your cash covers up to $15,000,000 at 10% down." in local
+    assert "Highest price" in local and "Screening only, not financial advice." in local
+
+
+def test_the_local_server_reads_the_cash_from_the_portfolio(tmp_path):
+    from equanta.app import AppServer
+    from equanta.portfolio import FILE_NAME, add, empty, save, set_cash
+    folder = tmp_path / "e"
+    data = empty()
+    add(data, {"name": "Alpha", "asking_price": "600000", "revenue": "1500000", "sde": "200000",
+               "industry": "HVAC", "years_in_business": "10", "reason_for_sale": "Retiring"}, today="2026-11-26")
+    set_cash(data, 150_000)
+    save(folder / FILE_NAME, data)
+    srv = AppServer(folder, DEFAULT)
+    try:
+        assert "Your cash covers up to $1,500,000 at 10% down." in srv.render()
+    finally:
+        srv.server_close()

@@ -40,6 +40,7 @@ from . import assets
 from .allowed import AllowedUsers
 from .auth import _TOKEN, Auth, AuthError, Session, session_id_of
 from .nextpath import decode_cookie, encode_cookie
+from .views.listing import ROW_FIELDS as ADDBACK_ROW_FIELDS
 from .views.common import DELETE_ACCOUNT_PHRASE, Chrome, mailto, plural, reset_chrome, use_chrome
 from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyAccessFull, MemoryDoNotEmail,
                            MemoryEarlyAccess, tag_ok, unsubscribe_key)
@@ -133,6 +134,10 @@ PLAN_FORMS = ("pricing",)  # the one on /pricing; the others are on the front pa
 PLAN_CHOICES = ("gold", "diamond")  # the plan radio on /pricing (not stored: the list keeps addresses only)
 MAC_COPY = "A copy on your Mac, if you have one, is not touched."
 SAVED = "Saved."
+_ADDBACKS_PATH = re.compile(r"/listing/[0-9]{1,18}/addbacks")
+CASH_SAVED = "Saved. Your cash stays in your own account."
+CASH_CLEARED = "Removed the cash you can put in."
+CASH_BAD = "The cash must be a plain number above 0, like 150000 or 150,000 (no $, k, minus sign or letters)."
 BAD_CONNECT_HEAD = "This connect link isn't complete or isn't valid."
 BAD_CONNECT = "On your Mac, run `equanta login` again to get a new one."
 ALREADY_APPROVED = "Already approved. Run `equanta login` again."
@@ -141,6 +146,8 @@ CONNECT_DOWN = "Connecting is unavailable right now. Nothing was approved. Try a
 SETTINGS_DONE = {
     "revoked": "Key revoked. Anything using it stops working.",
     "mac": "This Mac is connected.",
+    "cash": CASH_SAVED,
+    "cleared": CASH_CLEARED,
     "deleted": f"Your saved listings are deleted and your online portfolio is now empty. Your account, keys and sign-in are still here. {MAC_COPY}",
 }
 ACCOUNT_DELETE_DOWN = ("We couldn't finish deleting your account just now. Some of your data may already be gone. "
@@ -394,8 +401,10 @@ class _Req:
             raise _Stop(site.message(self, 413, "That form is too large", "Shorten it and try again."))
         raw = self.environ["wsgi.input"].read(length) if length else b""
         try:
-            pairs = urllib.parse.parse_qs(raw.decode("utf-8"), keep_blank_values=True,
-                                          max_num_fields=site.cfg.site.form_max_fields)
+            fields = site.cfg.site.form_max_fields
+            if _ADDBACKS_PATH.fullmatch(self.path):  # the add-back form has a row of fields per add-back
+                fields += site.cfg.addbacks.max_rows * len(ADDBACK_ROW_FIELDS)
+            pairs = urllib.parse.parse_qs(raw.decode("utf-8"), keep_blank_values=True, max_num_fields=fields)
         except (ValueError, UnicodeDecodeError):
             raise _Stop(site.message(self, 400, "That form was not understood", FORM_BAD)) from None
         self._form = {k: v[0] for k, v in pairs.items()}
@@ -516,9 +525,12 @@ class _Site:
             (re.compile(r"/portfolio\.csv"), {"GET": self.portfolio_csv}, True),
             (re.compile(rf"/listing/{ints}"), {"GET": self.listing_page}, True),
             (re.compile(rf"/listing/{ints}/status"), {"POST": self.status}, True),
+            (re.compile(rf"/listing/{ints}/addbacks"), {"POST": self.addbacks}, True),
+            (re.compile(rf"/listing/{ints}/addbacks/clear"), {"POST": self.addbacks_clear}, True),
             (re.compile(rf"/listing/{ints}/remove"), {"POST": self.remove}, True),
             (re.compile(rf"/listing/{ints}/restore"), {"POST": self.restore}, True),
             (re.compile(r"/settings"), {"GET": self.settings_page}, True),
+            (re.compile(r"/settings/cash"), {"POST": self.cash}, True),
             (re.compile(r"/settings/keys"), {"POST": self.create_key}, True),
             (re.compile(r"/settings/keys/([0-9a-f]{16})/revoke"), {"POST": self.revoke_key}, True),
             (re.compile(r"/settings/delete-all"), {"POST": self.delete_all}, True),
@@ -1179,12 +1191,19 @@ class _Site:
             page = page.replace('<main id="top">', '<main id="top">' + banner, 1)
         return page
 
-    def _listing_out(self, req: _Req, listing_id: int, notice: str = "", status: int = 200) -> _Out:
+    def _listing_out(self, req: _Req, listing_id: int, notice: str = "", status: int = 200,
+                     form_rows=None, form_error: str = "") -> _Out:
         results, _ = self._snapshot(req)
         for rank, r in enumerate(results, 1):
             if r.listing.row == listing_id:
-                page = self.views.listing.render(rank, len(results), r, self.cfg, self.today(),
-                                                 notice=notice, **self.shown(req))
+                try:
+                    cash = self._actions(req).buyer_cash()
+                except ActionError:  # the cash is optional; the page still draws without it
+                    cash = None
+                # given to the page only when set, so a custom page function is unaffected otherwise
+                extra = {k: v for k, v in (("cash", cash), ("form_rows", form_rows), ("form_error", form_error)) if v}
+                page = self.views.listing.render(rank, len(results), r, self.cfg, self.today(), notice=notice,
+                                                 **extra, **self.shown(req))
                 return self.html(page, status)
         return self.not_found(req)
 
@@ -1194,10 +1213,16 @@ class _Site:
         return self._listing_out(req, int(listing_id), notice)
 
     def _settings_out(self, req: _Req, new_key_text: str | None = None, notice: str = "", status: int = 200,
-                      extra_key: tuple[str, str, str] | None = None) -> _Out:
+                      extra_key: tuple[str, str, str] | None = None, cash_error: str = "",
+                      cash_text: str | None = None) -> _Out:
         notes = self._settings_notes()
         keys = self.keys.list(req.user[0]) + ([extra_key] if extra_key else [])
-        page = self.views.settings.render(self.cfg, keys, new_key_text,
+        try:
+            cash = self._actions(req).buyer_cash()
+        except ActionError:
+            cash = None
+        extra = {k: v for k, v in (("cash", cash), ("cash_error", cash_error), ("cash_text", cash_text)) if v}
+        page = self.views.settings.render(self.cfg, keys, new_key_text, **extra,
                                           notes=notes, notice=notice, owner=self.is_owner(*req.user), **self.shown(req),
                                           **self._screening())
         return self.html(page, status)
@@ -1226,6 +1251,46 @@ class _Site:
         except ActionError as e:
             return self._listing_out(req, lid, str(e), self._action_status(e))
         return self.redirect(f"/listing/{lid}?saved=1")
+
+    def addbacks(self, req: _Req, listing_id: str) -> _Out:
+        """Save the add-backs typed on the listing page. Rows are named by their place on the form."""
+        lid, form = int(listing_id), req.form()
+        posted = [(form.get(f"label_{i}", ""), form.get(f"amount_{i}", ""), form.get(f"category_{i}", ""))
+                  for i in range(1, self.cfg.addbacks.max_rows + 1)]
+        while posted and posted[-1] == ("", "", ""):
+            posted.pop()  # the empty rows at the bottom of the form
+        kept = [i for i, (label, amount, _) in enumerate(posted, 1) if label.strip() or amount.strip()]
+        rows = [dict(zip(ADDBACK_ROW_FIELDS, posted[i - 1])) for i in kept]
+        try:
+            self._actions(req).save_addbacks(lid, rows, form.get("as_of", ""))
+        except ActionError as e:
+            # the store counts the rows it was given; name them as the form does
+            msg = re.sub(r"\brow (\d+)\b", lambda m: f"row {kept[int(m.group(1)) - 1]}"
+                         if 0 < int(m.group(1)) <= len(kept) else m.group(0), str(e))
+            return self._listing_out(req, lid, msg, self._action_status(e), form_rows=posted or None, form_error=msg)
+        return self.redirect(f"/listing/{lid}?saved=1#afford")
+
+    def addbacks_clear(self, req: _Req, listing_id: str) -> _Out:
+        lid = int(listing_id)
+        try:
+            self._actions(req).clear_addbacks(lid)
+        except ActionError as e:
+            return self._listing_out(req, lid, str(e), self._action_status(e))
+        return self.redirect(f"/listing/{lid}?saved=1#afford")
+
+    def cash(self, req: _Req) -> _Out:
+        """Save or remove the cash the buyer can put in (Settings). It stays in their own account."""
+        form = req.form()
+        text = form.get("cash", "")
+        clearing = "clear" in form
+        amount = None if clearing else portfolio.plain_amount(text)
+        if not clearing and amount is None:
+            return self._settings_out(req, status=400, cash_text=text, cash_error=CASH_BAD)
+        try:
+            self._actions(req).set_buyer_cash(amount)
+        except ActionError as e:
+            return self._settings_out(req, status=self._action_status(e), cash_error=str(e), cash_text=text)
+        return self.redirect("/settings?done=cleared" if clearing else "/settings?done=cash")
 
     def remove(self, req: _Req, listing_id: str) -> _Out:
         lid = int(listing_id)

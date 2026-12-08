@@ -87,7 +87,7 @@ def test_settings_has_a_section_nav_to_real_ids_and_shows_the_account_email():
     out = _settings()
     nav = re.search(r'<nav class="sidenav" aria-label="On this page">(.*?)</nav>', out, re.S).group(1)
     targets = re.findall(r'href="#([^"]+)"', nav)
-    assert targets == ["assumptions", "connect", "data", "account"]
+    assert targets == ["assumptions", "cash", "connect", "data", "account"]
     for t in targets:
         assert f'id="{t}"' in out
     assert out.index("sidenav") < out.index('id="assumptions"')

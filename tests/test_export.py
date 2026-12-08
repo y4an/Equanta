@@ -50,7 +50,8 @@ def export(data, cfg=DEFAULT):
 def test_header_is_the_plain_column_names():
     assert COLUMNS == ("rank", "id", "name", "verdict", "full_picture", "on_paper", "data_issues",
                        "asking_price", "revenue", "sde", "industry", "years_in_business", "multiple",
-                       "price_to_revenue", "dscr", "cash_return", "red_flags", "status", "gone", "note",
+                       "price_to_revenue", "dscr", "cash_return", "max_price_earnings", "lender_view_sde", "red_flags", "status",
+                       "gone", "note",
                        "link", "date_added", "figures_from", "dossier")
     assert export(build()).splitlines()[0] == ",".join(COLUMNS)
 
@@ -377,3 +378,23 @@ def test_csv_download_headers_and_head():
     assert h.status == 200 and h.raw == b"" and h.header("Content-Length") == r.header("Content-Length")
     assert h.header("Content-Disposition") == r.header("Content-Disposition")
     assert h.header("Cache-Control") == "no-store"
+
+
+# --- Can you afford it? ---
+
+def test_the_new_columns_hold_the_highest_price_and_the_lenders_earnings():
+    data = build()
+    [row] = parse(export(data))
+    r = score_all(portfolio.to_listings(data), DEFAULT)[0]
+    assert row["max_price_earnings"] == str(int(r.limits.earnings)) and row["lender_view_sde"] == ""
+    portfolio.set_addbacks(data, 1, [{"label": "Savings", "amount": 50_000, "category": "pro_forma"}], "", DEFAULT,
+                           "2026-11-27")
+    [row] = parse(export(data))
+    assert row["lender_view_sde"] == "150000" and int(row["max_price_earnings"]) < int(r.limits.earnings)
+
+
+def test_the_export_never_holds_the_cash():
+    data = build()
+    portfolio.set_cash(data, 123_456)
+    text = export(data)
+    assert "123456" not in text and "cash" not in text.splitlines()[0].replace("cash_return", "")

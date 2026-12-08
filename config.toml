@@ -198,6 +198,9 @@ max_limited_equity_share = 0.5  # SBA: a limited source of equity (seller debt o
 max_rows = 30             # ASSUMPTION: most add-back rows saved on one listing; sized so a long list
                           # fits on one screen without becoming a second spreadsheet
 max_label_chars = 80      # ASSUMPTION: longest label on one add-back row; one line on the page
+form_blank_rows = 5       # ASSUMPTION: empty rows the add-back form shows beyond the saved ones (fewer when it
+                          # would pass max_rows); five covers a typical listing, and a form without
+                          # JavaScript cannot add more
 
 [addbacks.categories.owner_salary]
 label = "Owner's salary and payroll tax"

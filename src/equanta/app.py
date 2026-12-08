@@ -21,7 +21,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from .config import Config
 from .page import render_page
-from .portfolio import FILE_NAME, DuplicateError, PortfolioError, load, locked, remove, restore, save, to_listings
+from .portfolio import (FILE_NAME, DuplicateError, PortfolioError, get_cash, load, locked, remove, restore, save,
+                        to_listings)
 from .scoring import score_all
 
 HOST = "127.0.0.1"
@@ -311,7 +312,7 @@ class AppServer(ThreadingHTTPServer):
             "removed": [(e["id"], _listing_name(e), e.get("removed", "")) for e in data.get("archived", [])],
         }
         return render_page(results, self.cfg, ids=[r.listing.row for r in results],
-                           today=datetime.date.today().isoformat(), app=app)
+                           today=datetime.date.today().isoformat(), app=app, cash=get_cash(data))
 
     def change(self, action, listing_id: int) -> tuple[int, bool, str]:
         """Archive or restore one listing. Returns (status, ok, message)."""

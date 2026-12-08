@@ -95,3 +95,26 @@ def test_memos_carry_marker_and_old_marked_memos_are_cleared(tmp_path):
     assert not (out / "98-old.md").exists()
     first = sorted(out.glob("01-*.md"))[0].read_text().splitlines()[0]
     assert first == MEMO_MARKER
+
+
+# --- Can you afford it? ---
+
+def test_memo_has_the_afford_panel_and_never_the_cash():
+    from equanta.afford import AddBack
+    l = listing(origin="portfolio #1", addbacks=[AddBack("Owner pay", 50_000, "owner_salary"),
+                                                  AddBack("Projected savings", 30_000, "pro_forma")])
+    text = render_memo(1, 1, score_listing(l, CFG), CFG)
+    assert "## Can you afford it?" in text
+    assert "**Highest price the earnings support: $" in text
+    assert "This assumes the SBA minimum: 10% down, a 10-year loan, no seller payments during the loan." in text
+    assert 'Add your cash on the website or with "equanta profile --cash" to see what your cash covers.' in text
+    assert "Your cash covers" not in text and "Add the cash you can put in" not in text
+    assert "| Add-back | Amount | Lenders usually | Proof |" in text
+    assert "| Projected savings | $30,000 | reject |" in text
+    assert "Earnings a lender would count: $170,000 (of $200,000). Without proof: $170,000." in text
+    assert "Screening only, not financial advice." in text
+
+
+def test_memo_panel_with_no_add_backs_has_no_table():
+    text = render_memo(1, 1, score_listing(listing(), CFG), CFG)
+    assert "## Can you afford it?" in text and "| Add-back |" not in text
