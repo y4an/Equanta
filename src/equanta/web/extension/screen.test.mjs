@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  BUSY_MESSAGE, CANT_READ, KEY_MESSAGE, OFFLINE, QUEUE_TEXT_DEFAULT, SETUP_MESSAGE, SITE_MESSAGE,
+  BUSY_MESSAGE, CANT_READ, KEY_MESSAGE, OFFLINE, QUEUE_TEXT_DEFAULT, QUEUE_TITLE_MAX, SETUP_MESSAGE, SITE_MESSAGE,
   buildQueueInfoRequest, buildQueueRequest, buildRequest, describeQueued, pickMode, checkKey, checkSite, cleanSite, describe, pageProblem,
   permissionPattern, planSave, readPage, setupProblem, SITE_CHANGED_MESSAGE,
 } from "./screen.js";
@@ -477,6 +477,40 @@ test("describeQueued: replaced adds the saved-copy line", () => {
 test("describeQueued: truncated names the cap, the server's or 12,000", () => {
   assert.ok(allText(describeQueued({ ...SAVED, truncated: true }, 200)).includes("Long page, saved the first 12,000 characters."));
   assert.ok(allText(describeQueued({ ...SAVED, truncated: true }, 200, 8000)).includes("Long page, saved the first 8,000 characters."));
+});
+
+test("describeQueued: the notice shows when the extension cut the page, even if the server says truncated:false", () => {
+  // the real path: a long page, the request built, a server reply for the (already cut) text
+  const long = { text: "a".repeat(QUEUE_TEXT_DEFAULT + 1), url: "https://e.com/", title: "t" };
+  const built = buildQueueRequest(SITE, KEY, long, 8000);
+  assert.equal(built.cut, true);
+  assert.equal(JSON.parse(built.init.body).text.length, 8000);
+  const reply = { ...SAVED, truncated: false };
+  const d = describeQueued(reply, 200, 8000, built.cut);
+  assert.ok(allText(d).includes("Long page, saved the first 8,000 characters."));
+});
+
+test("describeQueued: no cut and truncated:false shows no long-page notice", () => {
+  const built = buildQueueRequest(SITE, KEY, { text: "short page", url: "https://e.com/", title: "t" }, 8000);
+  assert.equal(built.cut, false);
+  assert.ok(!allText(describeQueued({ ...SAVED, truncated: false }, 200, 8000, built.cut)).includes("Long page"));
+  assert.ok(!allText(describeQueued({ ...SAVED, truncated: false }, 200)).includes("Long page")); // cut left out
+});
+
+test("buildQueueRequest: text exactly at the cap is not a cut", () => {
+  const built = buildQueueRequest(SITE, KEY, { text: "a".repeat(100), url: "https://e.com/", title: "" }, 100);
+  assert.equal(built.cut, false);
+});
+
+test("buildQueueRequest cuts a huge title to 200 characters, never mid-emoji", () => {
+  assert.equal(QUEUE_TITLE_MAX, 200);
+  const plain = { text: "t", url: "https://e.com/", title: "T".repeat(100000) };
+  assert.equal(JSON.parse(buildQueueRequest(SITE, KEY, plain).init.body).title.length, 200);
+  const emoji = { text: "t", url: "https://e.com/", title: "x".repeat(199) + "\u{1F600}".repeat(3) };
+  const title = JSON.parse(buildQueueRequest(SITE, KEY, emoji).init.body).title;
+  assert.equal(title, "x".repeat(199)); // the emoji would be split, so it is dropped
+  const exact = { text: "t", url: "https://e.com/", title: "y".repeat(200) };
+  assert.equal(JSON.parse(buildQueueRequest(SITE, KEY, exact).init.body).title.length, 200);
 });
 
 test("describeQueued: a link that is already a saved listing says Claude will re-check it", () => {
