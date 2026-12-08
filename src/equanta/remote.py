@@ -212,6 +212,24 @@ class RemoteActions:
     def restore(self, listing_id: int) -> str:
         return self._write(f"/api/listings/{int(listing_id)}/restore", {})
 
+    # the queue: pages saved from the browser. Reads go to their own routes, so the page text is
+    # fetched only when asked for and is never put in the backup copy.
+
+    def queue_list(self) -> list[dict]:
+        items = self.client.get("/api/queue").get("items")
+        if not isinstance(items, list) or any(not isinstance(i, dict) for i in items):
+            raise ActionError(UNEXPECTED, unavailable=True)
+        return items
+
+    def queue_item(self, item_id: int) -> dict:
+        item = self.client.get(f"/api/queue/{int(item_id)}").get("item")
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+            raise ActionError(UNEXPECTED, unavailable=True)
+        return item
+
+    def queue_remove(self, item_id: int) -> str:
+        return self._write(f"/api/queue/{int(item_id)}/remove", {})
+
     # reads: fetch it all, keep a backup, score here
 
     def _local_view(self) -> Actions:
@@ -220,6 +238,7 @@ class RemoteActions:
             doc = validate(reply.get("portfolio"), self.cfg)
         except PortfolioError:
             raise ActionError(UNREADABLE, unavailable=True) from None
+        doc.pop("queue", None)  # waiting pages are untrusted page text: not scored, not kept in the backup
         try:
             self._keep_backup(doc)  # private; only after the reply checked out
         except OSError as e:

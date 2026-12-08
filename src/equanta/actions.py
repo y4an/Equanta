@@ -17,7 +17,8 @@ from .evidence import check_quotes
 from .memo import render_memo
 from .models import FIELDS
 from .portfolio import (
-    STATUSES, PortfolioError, clear_addbacks, clear_fields, clear_next_action, get_cash, mark_gone, remove, restore, save_listing,
+    STATUSES, PortfolioError, QueueFull, clear_addbacks, clear_fields, clear_next_action, get_cash, mark_gone,
+    queue_add, queue_item, queue_remove, queue_summaries, remove, restore, save_listing,
     set_addbacks, set_cash, set_status, to_listings,
 )
 from .dossier import ANSWERS, one_line_summary, set_dossier
@@ -47,6 +48,17 @@ class ActionError(Exception):
 class Saved:
     listing_id: int
     text: str
+
+
+@dataclass(frozen=True)
+class Queued:
+    """What saving a page to the queue did. The message never holds the page's title or text."""
+
+    message: str
+    count: int  # pages waiting now
+    replaced: bool  # the link was already waiting; its saved copy was updated
+    truncated: bool  # the text was cut at queue.text_max_chars
+    already_saved: bool  # the link is also a saved listing
 
 
 def _today() -> str:
@@ -313,3 +325,46 @@ class Actions:
         with self._changing() as data:
             entry = restore(data, listing_id)
         return f"Restored ID {listing_id}: {short(entry['fields'].get('name') or '(unnamed)')}."
+
+    # --- the queue: pages saved from the browser, waiting for Claude to screen ---
+
+    def _read(self) -> dict:
+        try:
+            return self.store.read()
+        except PortfolioError as e:
+            raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
+        except OSError as e:
+            raise ActionError(f"can't read the portfolio: {e.strerror}") from None
+
+    def queue_add(self, url: str, title: str, text: str) -> Queued:
+        with self._changing("Not saved: ") as data:
+            try:
+                r = queue_add(data, url, title, text, self.today(), self.cfg.queue)
+            except QueueFull as e:
+                raise ActionError(str(e)) from None  # a full message with no prefix; nothing is saved
+            count = len(data["queue"]["items"])
+        n = f"{count} page{'' if count == 1 else 's'}"
+        parts = [f"Saved for Claude. {n} waiting."]
+        if r.replaced:
+            parts.append("It was already in the queue, so the saved copy was updated.")
+        if r.truncated:
+            parts.append(f"Long page: only the first {self.cfg.queue.text_max_chars:,} characters were saved.")
+        if r.saved_as is not None:
+            parts.append(f"Already saved as #{r.saved_as}, Claude will re-check it.")
+        return Queued(" ".join(parts), count, r.replaced, r.truncated, r.saved_as is not None)
+
+    def queue_list(self) -> list[dict]:
+        """Every waiting page, oldest first, without its text."""
+        return queue_summaries(self._read())
+
+    def queue_item(self, item_id: int) -> dict:
+        """One waiting page, with its text."""
+        try:
+            return queue_item(self._read(), item_id)
+        except PortfolioError as e:
+            raise ActionError(str(e)) from None
+
+    def queue_remove(self, item_id: int) -> str:
+        with self._changing("Not changed: ") as data:
+            gone = queue_remove(data, item_id)
+        return f"Removed queued page {item_id}." if gone else f"Queued page {item_id} was already removed."

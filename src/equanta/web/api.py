@@ -34,6 +34,7 @@ SCREEN_OFF = ("Screening on the site isn't switched on yet. Screen this tab with
 LIMIT_ERROR = "Monthly limit reached. Screen with Claude on your Mac (the Equanta connector)."
 TOO_LARGE = "That request is too large."
 IMPORT_TOO_LARGE = "The portfolio is too large to upload in one go."
+QUEUE_TOO_LARGE = "That page is too large to save."
 NOT_JSON = "The request body must be JSON."
 SERVER_ERROR = (
     "Something went wrong on our side. It may not have been saved; "
@@ -156,6 +157,9 @@ class _App:
             (re.compile(rf"/api/listings/{ints}/clear"), {"POST": self.clear}),
             (re.compile(rf"/api/listings/{ints}/remove"), {"POST": self.remove}),
             (re.compile(rf"/api/listings/{ints}/restore"), {"POST": self.restore}),
+            (re.compile(r"/api/queue"), {"POST": self.queue_save, "GET": self.queue_list}),
+            (re.compile(rf"/api/queue/{ints}"), {"GET": self.queue_one}),
+            (re.compile(rf"/api/queue/{ints}/remove"), {"POST": self.queue_remove}),
             (re.compile(r"/api/export"), {"GET": self.export}),
             (re.compile(r"/api/import"), {"POST": self.upload}),
         ]
@@ -226,6 +230,8 @@ class _App:
             if method == "POST":
                 if handler == self.upload:  # a whole portfolio gets a bigger limit
                     body = self._body(environ, self.cfg.online.import_max_bytes, IMPORT_TOO_LARGE)
+                elif handler == self.queue_save:  # a saved page has its own, smaller limit
+                    body = self._body(environ, self.cfg.queue.body_max_bytes, QUEUE_TOO_LARGE)
                 else:
                     body = self._body(environ, self.cfg.online.max_body_bytes, TOO_LARGE)
             actions = Actions(self.stores(user), self.cfg)
@@ -393,6 +399,26 @@ class _App:
 
     def restore(self, actions, user, body, listing_id):
         return {"message": actions.restore(listing_id)}
+
+    # the queue: pages the extension saves for Claude on the Mac. Replies never hold a page's title or text,
+    # except the one route that gives a page back to its owner. Nothing here is logged.
+
+    def queue_save(self, actions, user, body):
+        saved = actions.queue_add(_text(body, "url", required=True), _text(body, "title"),
+                                  _text(body, "text", required=True))
+        return {"message": saved.message, "count": saved.count, "max": self.cfg.queue.items_max,
+                "replaced": saved.replaced, "truncated": saved.truncated, "already_saved": saved.already_saved}
+
+    def queue_list(self, actions, user, body):
+        items = actions.queue_list()
+        return {"items": items, "count": len(items), "max": self.cfg.queue.items_max,
+                "text_max_chars": self.cfg.queue.text_max_chars, "screen_on": self.client is not None}
+
+    def queue_one(self, actions, user, body, item_id):
+        return {"item": actions.queue_item(item_id)}
+
+    def queue_remove(self, actions, user, body, item_id):
+        return {"message": actions.queue_remove(item_id)}
 
     def export(self, actions, user, body):
         return {"portfolio": actions.store.read()}
