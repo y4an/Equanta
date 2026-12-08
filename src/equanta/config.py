@@ -337,6 +337,16 @@ class PipelineSettings:
 
 
 @dataclass(frozen=True)
+class OutreachSettings:
+    """The broker outreach kit: first message and call script limits."""
+
+    message_asks: int  # most "points I'd like to understand" in the first message
+    script_max: int  # most questions in the call script
+    follow_up_days: int  # Mark as Contacted: the follow-up is due this many days later
+    mailto_max_chars: int  # longest mailto link; a longer one is left out
+
+
+@dataclass(frozen=True)
 class VerdictSettings:
     """Score cut-offs for the action verdict."""
 
@@ -382,6 +392,7 @@ class Config:
     addbacks: AddbackSettings
     afford: AffordSettings
     pipeline: PipelineSettings
+    outreach: OutreachSettings
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -686,6 +697,7 @@ def parse_config(data: dict) -> Config:
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
         _sba(data), _export(data), _chart(data), _outside(data), _dossier(data), _companies_house(data),
         _plans(data), _addbacks(data), _afford(data), _pipeline(data),
+        _outreach(data),
     )
 
 
@@ -897,6 +909,17 @@ def _pipeline(data: dict) -> PipelineSettings:
     if values["due_min_year"] >= values["due_max_year"]:
         raise ConfigError("pipeline.due_min_year must be below due_max_year")
     return PipelineSettings(**values)
+
+
+def _outreach(data: dict) -> OutreachSettings:
+    t = _table(data, "outreach")
+    values = {}
+    for key in OutreachSettings.__dataclass_fields__:
+        v = t.get(key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"outreach.{key} must be a whole number above 0")
+        values[key] = v
+    return OutreachSettings(**values)
 
 
 def _addbacks(data: dict) -> AddbackSettings:
