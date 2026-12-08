@@ -56,7 +56,8 @@ def test_save_list_read_remove_round_trip():
     status, resp, _ = w.post("/api/queue/1/remove", {})
     assert status == 200 and resp["message"] == "Removed queued page 1."
     assert w.post("/api/queue/1/remove", {})[1]["message"] == "Queued page 1 was already removed."
-    assert w.get("/api/queue")[1]["items"] == [] and "queue" not in doc_of(w)
+    assert w.get("/api/queue")[1]["items"] == []
+    assert doc_of(w)["queue"] == {"next_id": 2, "items": []}  # the key stays, so no ID is used twice
 
 
 def test_save_reply_never_echoes_the_title_or_text():
@@ -97,8 +98,8 @@ def test_full_queue_is_400_with_the_plain_message_and_replace_still_works():
     send(w, url="https://example.com/b")
     status, resp, _ = send(w, url="https://example.com/c")
     assert status == 400
-    assert resp["error"] == ("The queue is full (2 pages waiting). In Claude on your Mac, type /tabs, "
-                             "or remove some on your dashboard.")
+    assert resp["error"] == ('The queue is full (2 pages waiting). In Claude on your Mac, ask: '
+                             '"Screen my Equanta queue." Or remove some on your dashboard.')
     assert send(w, url="https://example.com/a", text="again")[0] == 200
 
 
