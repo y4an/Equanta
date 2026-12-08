@@ -346,6 +346,22 @@ def _status(l) -> str:
             f'{e(STATUSES[l.status])}</span>')
 
 
+def _due(l, today: str) -> str:
+    # the next step's due date; Overdue is judged on this Mac's own date (`today`)
+    due = l.next_action_due
+    try:
+        day = datetime.date.fromisoformat(due)
+        now = datetime.date.fromisoformat(today)
+    except ValueError:
+        return ""
+    if len(due) != 10:
+        return ""
+    text = f"{day.day} {day.strftime('%b')}" + ("" if day.year == now.year else f" {day.year}")
+    late = day < now
+    return (f'<span class="chg due{" overdue" if late else ""}" title="Your next step">'
+            f'{"Overdue, was due" if late else "Due"} {e(text)}</span>')
+
+
 def _research(l, pid: int | None, numbers: dict[str, int]) -> str:
     # Claude's sourced research; background only, never part of the score
     if not l.status:
@@ -438,9 +454,12 @@ def _dossier(l, verdict_label: str) -> str:
 
 
 def _note(l) -> str:
-    if not l.note:
-        return ""
-    return f'<h4>Your note</h4><p class="note">{e(l.note)}</p>'
+    out = ""
+    if l.next_action:
+        out += f'<h4>Your next step</h4><p class="note">{e(l.next_action)}</p>'
+    if l.note:
+        out += f'<h4>Your note</h4><p class="note">{e(l.note)}</p>'
+    return out
 
 
 def _badges(l, today: str, cfg: Config) -> str:
@@ -490,7 +509,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
   <details>
     <summary>
       <span class="rank">{rank}</span>
-      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{_outside_chips(r)}{_badges(l, today, cfg)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
+      <span class="who"><span class="name">{e(l.label)}</span>{_status(l)}{_due(l, today)}{_outside_chips(r)}{_badges(l, today, cfg)}{'<span class="researched">Researched</span>' if (l.research or {}).get('deep') else ''}<span class="meta">{_meta(r)}</span></span>
       <span class="score"><b>{_big(r):.1f}</b>{score_note}<small class="badge {_verdict_class(vd.label)}">{e(vd.label)}</small></span>
       <span class="fig"><span>Multiple</span><b>{ratio(m.multiple, '×')}</b></span>
       <span class="fig"><span>Price to revenue</span><b>{ratio(m.price_to_revenue)}</b></span>
@@ -708,6 +727,13 @@ summary:hover .name { text-decoration: underline; text-decoration-color: var(--b
 .status.contacted { color: var(--sage); }
 .status.nda { color: var(--brass-text); }
 .status.nda::before { border-radius: 1px; transform: rotate(45deg); }
+.status.cim { color: var(--brass-text); }
+.status.cim::before { border-radius: 1px; }
+.status.loi { color: var(--ochre); }
+.status.loi::before { border-radius: 1px; transform: rotate(45deg); }
+.status.diligence { color: var(--ochre); }
+.status.diligence::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+.status.closed { color: var(--sage); }
 .status.passed::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
 .is-passed summary, .is-gone summary { opacity: .55; }
 .is-passed summary:hover, .is-passed details[open] summary, .is-passed summary:focus-visible,
@@ -717,6 +743,8 @@ summary:hover .name { text-decoration: underline; text-decoration-color: var(--b
 .chg.down { color: var(--sage); border-color: currentColor; }
 .chg.up, .chg.gone { color: var(--garnet); border-color: currentColor; }
 .chg.new { color: var(--brass-text); border-color: currentColor; }
+.chg.due { color: var(--ink); border-color: currentColor; }
+.chg.overdue { color: var(--garnet); font-weight: 600; }
 .chglist { margin: 0 0 18px; padding-left: 18px; overflow-wrap: anywhere; }
 .researched { font: 500 14px/1 var(--text); color: var(--soft); position: relative; top: -2px; }
 .researched::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px;

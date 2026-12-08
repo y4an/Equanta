@@ -13,7 +13,7 @@ from ...outside import label as outside_label
 from ...portfolio import STATUSES
 from ...report import dscr_text, ratio
 from ...verdict import CALL, MOVE, PASS, WATCH, verdict
-from .common import (NEXT_STEP_LABEL, NEXT_STEP_PATH, badge_chip, e, fill, flag_count, icon, listing_id, next_step,
+from .common import (NEXT_STEP_LABEL, NEXT_STEP_PATH, badge_chip, due_tag, e, fill, flag_count, icon, listing_id, next_step,
                      plural, score_text, status_label, verdict_chip, verdict_key)
 from .layout import page
 
@@ -170,6 +170,7 @@ def _row(rank: int, r: ScoreResult, cfg: Config, today: str) -> str:
     cut = cfg.outside.chip_title_max_chars
     chips += "".join(f'<span class="chip chip--data" title="Found outside the listing: {e(f.chip)}">{OUTSIDE_MARK} '
                      f'{e(outside_label(f.target))}: {e(f.short_chip(cut))}</span>' for f in l.outside_used.values())
+    chips += due_tag(l.next_action_due, today)  # app.js says Overdue or Due today from the visitor's own date
     industry = f"<span>{e(l.industry)}</span>" if l.industry else ""
     full = r.full_total
 

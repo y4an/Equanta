@@ -226,7 +226,7 @@ def test_gone_listing_says_no_longer_listed(results):
 
 def test_status_and_note_form(results):
     out, _, r = page(results, "A")
-    form = next(b for a, b in forms(out) if f'action="/listing/{r.listing.row}/status"' in a)
+    form = next(b for a, b in forms(out) if f'action="/listing/{r.listing.row}/status#pipeline"' in a)
     assert f'<input type="hidden" name="csrf" value="{CSRF}">' in form
     assert 'name="status"' in form and 'name="note"' in form
     for k, label in STATUSES.items():
@@ -620,7 +620,7 @@ def test_every_page_has_the_disclaimer_and_no_inline_style_or_script(results):
 
 
 def test_every_form_has_csrf_and_a_known_action(results):
-    ok = re.compile(r"^/(listing/\d+/(status|remove|restore|addbacks#afford|addbacks/clear#afford)|settings/(keys|cash#cash)|settings/keys|settings/keys/[^/]+/revoke|settings/delete-all|settings/delete-account|signout)$")
+    ok = re.compile(r"^/(listing/\d+/(status#pipeline|remove|restore|addbacks#afford|addbacks/clear#afford)|settings/(keys|cash#cash)|settings/keys|settings/keys/[^/]+/revoke|settings/delete-all|settings/delete-account|signout)$")
     for name, out in all_pages(results).items():
         for attrs, body in forms(out):
             assert 'method="post"' in attrs, (name, attrs)

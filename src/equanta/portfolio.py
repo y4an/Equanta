@@ -30,6 +30,10 @@ STATUSES = {
     "new": "New", "contacted": "Contacted", "nda": "Under NDA", "cim": "CIM received",
     "loi": "LOI sent", "diligence": "In diligence", "closed": "Bought", "passed": "Passed",
 }
+# the stages a deal is still moving through (the dashboard counts these); Bought and Passed are over
+ACTIVE_STAGES = ("new", "contacted", "nda", "cim", "loi", "diligence")
+# the stages that get the "no deep dive yet" nudge: a buyer past the NDA is deep in a deal
+NDA_NUDGE_STAGES = ("nda", "cim", "loi", "diligence")
 # other ways to type a stage (besides its key and its label)
 STATUS_ALIASES = {"loi": "loi", "bought": "closed", "diligence": "diligence", "cim": "cim", "nda": "nda"}
 
@@ -525,7 +529,7 @@ def _status_key(text: str) -> str:
 
 def _one_line(text: str) -> str:
     # one line, no control characters
-    return " ".join(re.sub(r"[\x00-\x1f\x7f\x85  ]+", " ", text).split())
+    return " ".join(re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]+", " ", text).split())
 
 
 def _clean_note(note: str, max_note: int) -> str:
@@ -552,10 +556,9 @@ def clean_due(text, min_year: int, max_year: int) -> str:
     """A due date as saved: YYYY-MM-DD, a real calendar day, in the allowed years. Blank clears it."""
     if not isinstance(text, str):
         raise PortfolioError("the due date must be text like 2026-12-31")
-    text = text.strip()
-    if not text:
+    if not text.strip():
         return ""
-    shown = short(text, 40)
+    shown = short(text, 40)  # not stripped: " 2026-12-20" is refused, like any other text that is not a date
     if not DATE_SHAPE.fullmatch(text):
         raise PortfolioError(f'due date "{shown}" must be written YYYY-MM-DD, like 2026-12-31')
     try:

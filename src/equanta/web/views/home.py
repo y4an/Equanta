@@ -11,9 +11,10 @@ from ...changes import nice_date
 from ...config import Config
 from ...glance import glance
 from ...models import ScoreResult, friendly, gloss, pct_text
+from ...portfolio import ACTIVE_STAGES, NDA_NUDGE_STAGES, STATUSES
 from ...report import assumptions_line
 from ...verdict import CALL, MOVE, verdict
-from .common import (NEXT_STEP_LABEL, NEXT_STEP_PATH, badge_chip, count_words, e, fill, flag_count, headline,
+from .common import (NEXT_STEP_LABEL, NEXT_STEP_PATH, _day, badge_chip, count_words, due_tag, e, fill, flag_count, headline,
                      is_active, listing_id, next_step, plural, recent_badges, score_text, sentence_case, verdict_chip)
 from .layout import page
 
@@ -147,8 +148,9 @@ def _todo_items(shortlist: list[ScoreResult], active: list[ScoreResult], cfg: Co
         if checking:
             items.append((r, _stop(friendly(checking[0].text))))
     for r in active:
-        if r.listing.status == "nda" and not (r.listing.research or {}).get("deep"):
-            items.append((r, "Under NDA, no deep dive yet. Ask Claude to research this listing before you go further."))
+        if r.listing.status in NDA_NUDGE_STAGES and not (r.listing.research or {}).get("deep"):
+            items.append((r, f"{STATUSES[r.listing.status]}, no deep dive yet. "
+                             "Ask Claude to research this listing before you go further."))
     return items
 
 
@@ -173,6 +175,44 @@ def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config, hero_h
         '<aside class="todo" aria-labelledby="todo-h">'
         f'<div class="todo__head"><h3 id="todo-h">To do</h3><span class="tag">{tag}</span></div>'
         f"{body}{counts}</aside>"
+    )
+
+
+# --- next up: what is due, and the active deals by stage ----------------------------
+
+def _next_up(results: list[ScoreResult], cfg: Config, today: str) -> str:
+    """The Next up panel. The server lists every next step due up to a day past the window (it cannot know the
+    visitor's own date); app.js then marks Overdue or Due today and hides what is past the window by the
+    visitor's local date. Without JavaScript the list shows as the server drew it, oldest due date first."""
+    soon = cfg.pipeline.due_soon_days
+    now = _day(today) or datetime.date.today()
+    last = (now + datetime.timedelta(days=soon + 1)).isoformat()
+    due = sorted(((r.listing.next_action_due, i, r) for i, r in enumerate(results) if is_active(r)
+                  and _day(r.listing.next_action_due) and r.listing.next_action_due <= last),
+                 key=lambda t: t[:2])
+    items = "".join(
+        f'<li data-day="{e(day)}"><a class="item" href="/listing/{listing_id(r)}"><div>'
+        f'<div class="item__name">{e(_name(r, cfg))}</div>'
+        f'<div class="item__sub"><span>{e(r.listing.next_action) if r.listing.next_action else "No action written"}</span>'
+        f'{due_tag(day, today)}</div></div>'
+        f'<div class="item__end"><span class="chip chip--src">{e(STATUSES.get(r.listing.status, ""))}</span></div></a></li>'
+        for day, _, r in due)
+    counts = {k: 0 for k in ACTIVE_STAGES}
+    for r in results:
+        if is_active(r) and (r.listing.status or "new") in counts:
+            counts[r.listing.status or "new"] += 1
+    row = "".join(f'<li><b>{n}</b><span>{e(STATUSES[k])}</span></li>' for k, n in counts.items())
+    empty = ('<div class="nextup__empty" data-nextup-empty{hidden}><p>Nothing is due in the next '
+             f'{plural(soon, "day")}. Set a next step on any listing to see it here.</p>'
+             '<p><a class="btn btn--secondary" href="/portfolio">Open your portfolio</a></p></div>')
+    return (
+        '<section class="section dash-next" aria-labelledby="next-h"><div class="wrap">'
+        f'<div class="win" data-nextup data-soon-days="{soon}">'
+        f'<div class="win__bar"><h2 id="next-h">Next up</h2><span>due in {plural(soon, "day")}, or overdue</span></div>'
+        + (f'<ul class="items" data-nextup-list>{items}</ul>' if items else "")
+        + empty.replace("{hidden}", " hidden" if items else "")
+        + f'<ul class="stagecounts" aria-label="Active deals by stage">{row}</ul>'
+        '</div></div></section>'
     )
 
 
@@ -298,6 +338,7 @@ def render(results: list[ScoreResult], cfg: Config, today: str, *, nonce: str, c
              "is the public front page.</p></div></section>")
 
     body = f"""{head}
+{_next_up(results, cfg, today) if results else ""}
 {main}
 {_window(results, cfg, today, shortlist)}
 {_assumptions(cfg) if results else ""}

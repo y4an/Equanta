@@ -124,6 +124,8 @@ status_history_max = 50   # most stage changes kept per listing, oldest dropped.
                           # than one deal ever has (8 stages), small enough to keep the file light
 due_min_year = 2000       # earliest year a due date may have. ASSUMPTION: catches a typo like 1999
 due_max_year = 2100       # latest year a due date may have. ASSUMPTION: catches a typo like 2101
+due_soon_days = 7         # the dashboard's Next up panel lists next steps due within this many days. ASSUMPTION
+                          # (Chairman-approved design, 2026-12-08): a week ahead
 
 [app]                     # the local page opened with `equanta open`
 confirm_seconds = 3       # wait before "Yes, remove" works. ASSUMPTION: long

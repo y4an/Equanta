@@ -387,6 +387,30 @@
     timer = setInterval(tick, TICK_MS);
   });
 
+  /* ---- next steps: every [data-due] tag and the Next up panel are judged on the visitor's own date, so a day
+          never shifts near midnight. The server only writes the ISO date and a plain "Due 12 Dec" fallback. ---- */
+  const dayText = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const nowDay = new Date();
+  const todayIso = dayText(nowDay);
+  $$('[data-due]').forEach((el) => {
+    const due = el.dataset.due, was = el.dataset.was || due;
+    if (due < todayIso) { el.textContent = 'Overdue'; el.title = `Was due ${was}`; el.classList.add('is-overdue'); }
+    else if (due === todayIso) el.textContent = 'Due today';
+  });
+  $$('[data-nextup]').forEach((box) => {
+    const days = Number(box.dataset.soonDays) || 0;
+    const last = dayText(new Date(nowDay.getFullYear(), nowDay.getMonth(), nowDay.getDate() + days));
+    const list = $('[data-nextup-list]', box), none = $('[data-nextup-empty]', box);
+    let shown = 0;
+    $$('li[data-day]', list || box).forEach((li) => {
+      const past = li.dataset.day > last;
+      li.hidden = past;
+      if (!past) shown += 1;
+    });
+    if (list) list.hidden = shown === 0;
+    if (none) none.hidden = shown !== 0;
+  });
+
   /* ---- show password: a real button beside the field. aria-pressed says whether the password is shown.
           It goes back to hidden when the form is sent and when the page is shown again from the browser's
           back/forward cache. ---- */

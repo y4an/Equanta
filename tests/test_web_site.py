@@ -57,7 +57,8 @@ def results_names(results):
     return [(r.listing.row, r.listing.label, "") for r in results]
 
 
-def _listing(rank, total, result, cfg, today, *, notice="", nonce, csrf, account, tag=""):
+def _listing(rank, total, result, cfg, today, *, notice="", nonce, csrf, account, tag="", stage_form=None,
+             stage_error=""):
     return _page("listing", nonce, csrf, account,
                  f"<p>id={result.listing.row} rank={rank}/{total} status={result.listing.status} "
                  f"note={result.listing.note}</p><p class='notice'>{notice}</p>")

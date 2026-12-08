@@ -85,8 +85,8 @@ what the user tells you. Never estimate, compute or guess an add-back or an amou
 user's cash in anything that is shared. They change the Full picture score and the highest price the \
 earnings support, never On paper.
 
-Only set a listing's status or note when the user asks. It is the user's own tracking \
-and never changes the score.
+Only set a listing's stage (new, contacted, nda, cim, loi, diligence, closed, passed), note, next step or \
+its due date when the user asks. It is the user's own deal tracking and never changes the score.
 
 Scores are always recalculated from the saved listing text with the current settings."""
 
@@ -194,7 +194,7 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
             return actions().get_memo(listing_id)
 
     @server.tool(
-        title="Set your status or note on an Equanta listing",
+        title="Set your stage, note or next step on an Equanta listing",
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
     )
     def set_listing_status(listing_id: int, status: str = "", note: str | None = None,

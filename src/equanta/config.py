@@ -333,6 +333,7 @@ class PipelineSettings:
     status_history_max: int  # most stage changes kept per listing
     due_min_year: int  # earliest year a due date may have
     due_max_year: int  # latest year a due date may have
+    due_soon_days: int  # the dashboard lists next steps due within this many days
 
 
 @dataclass(frozen=True)

@@ -31,9 +31,8 @@ from ...research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_la
 from ...seller_email import EXPLAIN as ASK_EXPLAIN, HEADING as ASK_HEADING, email_body
 from ...stress import cushion_pct, stress_cell, stress_sentence
 from ...verdict import verdict, verdict_sources
-from .common import (badge_chip, e, exact, icon, notice as notice_html, plural, recent_badges, score_text,
-                     sentence_case,
-                     status_label, verdict_key)
+from .common import (badge_chip, due_tag, e, exact, icon, notice as notice_html, plural, recent_badges,
+                     score_text, sentence_case, stage_days, status_label, verdict_key)
 from .layout import page
 
 # The chart is drawn in these units and scaled by CSS.
@@ -142,22 +141,51 @@ def _scores(r: ScoreResult) -> str:
     return f'<div class="bigscores fade">{boxes}</div>{note}{line}'
 
 
-def _controls(r: ScoreResult, cfg: Config, csrf: str) -> str:
+def _now_line(r: ScoreResult, today: str) -> str:
+    """Where the deal stands: the stage, how long it has been there, and the next step with its due date."""
+    l = r.listing
+    days = stage_days(l, today)
+    stage = f"<b>{e(STATUSES.get(l.status, STATUSES['new']))}</b>"
+    if days is not None:
+        stage += " · " + ("Moved to this stage today" if days == 0 else f"In this stage for about {plural(days, 'day')}")
+    if l.next_action or l.next_action_due:
+        text = e(l.next_action) if l.next_action else "No action written"
+        step = f"Next step: {text} {due_tag(l.next_action_due, today)}"
+    else:
+        step = "No next step set yet."
+    return f'<p class="pipe__now"><span>{stage}</span><span>{step}</span></p>'
+
+
+def _controls(r: ScoreResult, cfg: Config, csrf: str, today: str = "", form: dict | None = None,
+              error: str = "") -> str:
     l = r.listing
     pid = l.row
-    current = l.status if l.status in STATUSES else "new"
+    p = cfg.pipeline
+    posted = form or {}  # what was typed when a save was refused: shown again, so nothing is lost
+    current = posted.get("status") if posted.get("status") in STATUSES else (l.status if l.status in STATUSES else "new")
     opts = "".join(f'<option value="{e(k)}"{" selected" if k == current else ""}>{e(v)}</option>'
                    for k, v in STATUSES.items())
+    note = posted["note"] if "note" in posted else l.note
+    action = posted["next_action"] if "next_action" in posted else l.next_action
+    due = posted["next_action_due"] if "next_action_due" in posted else l.next_action_due
     original = ""
     if l.source_url and safe_url(l.source_url):
         original = (f'<a class="btn btn--secondary" href="{e(l.source_url)}" rel="noopener noreferrer" '
                     f'target="_blank">Open original listing{icon("go", "go")}</a>')
-    return f"""<form class="controls fade" method="post" action="/listing/{int(pid)}/status">
+    clear = ""
+    if l.next_action or l.next_action_due:
+        clear = '<button class="btn btn--secondary" type="submit" name="clear_next" value="1">Clear next step</button>'
+    alert = f'<p class="afford__flag pipe__flag" role="alert">{icon("alert")}<span>{e(error)}</span></p>' if error else ""
+    return f"""<form class="controls fade" id="pipeline" method="post" action="/listing/{int(pid)}/status#pipeline">
       <input type="hidden" name="csrf" value="{e(csrf)}">
-      <div class="field"><label for="st">Your status</label><select class="sel" id="st" name="status">{opts}</select></div>
-      <div class="field"><label for="nt">Your note</label><textarea class="txt" id="nt" name="note" rows="2" maxlength="{cfg.note_max_chars}">{e(l.note)}</textarea></div>
-      <div class="btn-row"><button class="btn" type="submit">Save status and note</button>{original}</div>
-      <p class="savednote">Status and note are yours. They never change a score.</p>
+      {_now_line(r, today)}
+      {alert}
+      <div class="field"><label for="st">Your stage</label><select class="sel" id="st" name="status">{opts}</select></div>
+      <div class="field"><label for="na">Next step</label><input class="txt" type="text" id="na" name="next_action" maxlength="{p.next_action_max_chars}" autocomplete="off" placeholder="For example: call the broker about the lease" value="{e(action)}"></div>
+      <div class="field"><label for="nd">Due date</label><input class="txt" type="date" id="nd" name="next_action_due" min="{p.due_min_year:04d}-01-01" max="{p.due_max_year:04d}-12-31" value="{e(due)}"></div>
+      <div class="field"><label for="nt">Your note</label><textarea class="txt" id="nt" name="note" rows="2" maxlength="{cfg.note_max_chars}">{e(note)}</textarea></div>
+      <div class="btn-row"><button class="btn" type="submit">Save stage, next step and note</button>{clear}{original}</div>
+      <p class="savednote">Your stage, next step and note are yours. They never change a score.</p>
     </form>"""
 
 
@@ -795,7 +823,7 @@ def _evidence(r: ScoreResult, cfg: Config) -> str:
 
 def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, *, notice: str = "",
            nonce: str, csrf: str, account: str, tag: str = "", cash: float | None = None,
-           form_rows=None, form_error: str = "") -> str:
+           form_rows=None, form_error: str = "", stage_form: dict | None = None, stage_error: str = "") -> str:
     """One listing. `rank` of `total` is its place in the ranked list."""
     r, l = result, result.listing
     numbers: dict[str, int] = {}  # source links, numbered in the order they first appear
@@ -817,7 +845,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
     <h1 class="h1-page" id="l-h" data-split>{e(l.label)}</h1>
     {verdict_html}
     {_scores(r)}
-    {_controls(r, cfg, csrf)}
+    {_controls(r, cfg, csrf, today, stage_form, stage_error)}
   </div>
 </section>
 

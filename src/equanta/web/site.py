@@ -1193,7 +1193,7 @@ class _Site:
         return page
 
     def _listing_out(self, req: _Req, listing_id: int, notice: str = "", status: int = 200,
-                     form_rows=None, form_error: str = "") -> _Out:
+                     form_rows=None, form_error: str = "", stage_form=None, stage_error: str = "") -> _Out:
         results, _ = self._snapshot(req)
         for rank, r in enumerate(results, 1):
             if r.listing.row == listing_id:
@@ -1202,7 +1202,8 @@ class _Site:
                 except ActionError:  # the cash is optional; the page still draws without it
                     cash = None
                 # given to the page only when set, so a custom page function is unaffected otherwise
-                extra = {k: v for k, v in (("cash", cash), ("form_rows", form_rows), ("form_error", form_error)) if v}
+                extra = {k: v for k, v in (("cash", cash), ("form_rows", form_rows), ("form_error", form_error),
+                                                  ("stage_form", stage_form), ("stage_error", stage_error)) if v}
                 page = self.views.listing.render(rank, len(results), r, self.cfg, self.today(), notice=notice,
                                                  **extra, **self.shown(req))
                 return self.html(page, status)
@@ -1247,10 +1248,16 @@ class _Site:
 
     def status(self, req: _Req, listing_id: str) -> _Out:
         lid, form = int(listing_id), req.form()
+        clear = "clear_next" in form  # the Clear next step button: whatever was typed there is dropped
         try:
-            self._actions(req).set_status(lid, form.get("status", ""), form["note"] if "note" in form else None)
+            self._actions(req).set_status(
+                lid, form.get("status", ""), form["note"] if "note" in form else None,
+                form["next_action"] if "next_action" in form and not clear else None,
+                form["next_action_due"] if "next_action_due" in form and not clear else None, clear)
         except ActionError as e:
-            return self._listing_out(req, lid, str(e), self._action_status(e))
+            # the refusal shows at the form, with what was typed
+            typed = {k: form[k] for k in ("status", "note", "next_action", "next_action_due") if k in form}
+            return self._listing_out(req, lid, str(e), self._action_status(e), stage_form=typed, stage_error=str(e))
         return self.redirect(f"/listing/{lid}?saved=1")
 
     def addbacks(self, req: _Req, listing_id: str) -> _Out:

@@ -199,3 +199,40 @@ def recent_badges(r: ScoreResult, today: str, cfg: Config) -> list[Badge]:
                 continue
         out.append(b)
     return out
+
+
+# --- the deal pipeline: due dates and time in a stage ----------------------------------------------
+
+def _day(iso) -> datetime.date | None:
+    try:
+        return datetime.date.fromisoformat(iso) if isinstance(iso, str) and len(iso) == 10 else None
+    except ValueError:
+        return None
+
+
+def due_text(iso: str, today: str) -> str:
+    """A due date as "12 Dec", with the year when it is not this year; '' if it is not a real date."""
+    d, now = _day(iso), _day(today)
+    if d is None:
+        return ""
+    short = f"{d.day} {d.strftime('%b')}"
+    return short if now is None or d.year == now.year else f"{short} {d.year}"
+
+
+def due_tag(iso: str, today: str) -> str:
+    """The "Due 12 Dec" tag. app.js turns it into Overdue or Due today with the visitor's own date, so the
+    server never decides (it cannot know the visitor's day); without JavaScript it stays "Due 12 Dec"."""
+    text = due_text(iso, today)
+    if not text:
+        return ""
+    return f'<span class="chip chip--src chip--due" data-due="{e(iso)}" data-was="{e(text)}">Due {e(text)}</span>'
+
+
+def stage_days(l, today: str) -> int | None:
+    """Whole days in the current stage: from the last history entry for it, else when the status last
+    changed. None when there is no usable date (a listing that was never moved)."""
+    since = next((h["date"] for h in reversed(l.status_history) if h.get("status") == l.status), "")
+    start, now = _day(since) or _day(l.status_changed), _day(today)
+    if start is None or now is None:
+        return None
+    return max(0, (now - start).days)
