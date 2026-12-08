@@ -28,30 +28,39 @@ def real():
     return Env(views=_RealViews())
 
 
-# --- / : the front page, or a redirect to the dashboard ---
+# --- / : the front page for everyone; "Sign in" leads a signed-in visitor to the dashboard ---
 
 def test_signed_out_root_is_the_front_page(env):
     r = env.browser().get("/")
     assert r.status == 200 and "<h1>marketing</h1>" in r.body
 
 
-def test_signed_in_root_redirects_to_the_dashboard(env):
-    b = env.signed_in()
-    r = b.get("/")
-    assert r.status == 303 and r.location == "/dashboard" and r.body == ""
+def test_signed_in_root_is_the_front_page_not_a_redirect(env):
+    r = env.signed_in().get("/")
+    assert r.status == 200 and r.location is None and "<h1>marketing</h1>" in r.body
 
 
-def test_an_old_bookmark_to_root_still_lands_on_the_dashboard(env):
+def test_signed_in_signin_still_goes_to_the_dashboard(env):
     b = env.signed_in()
-    r = b.follow(b.get("/"))
-    assert r.status == 200 and "<h1>home</h1>" in r.body and "n=" in r.body
+    r = b.get("/signin")
+    assert (r.status, r.location) == (303, "/dashboard")
+    assert "<h1>home</h1>" in b.follow(r).body
+
+
+def test_the_front_page_has_the_same_markup_signed_in_and_out(real):
+    def plain(body):  # drop the per-request tokens
+        body = re.sub(r'name="csrf" value="[^"]*"', 'name="csrf" value="C"', body)
+        return re.sub(r'nonce="[^"]*"', 'nonce="N"', body)
+    out, inn = real.browser().get("/"), real.signed_in().get("/")
+    assert inn.status == 200 and plain(inn.body) == plain(out.body)
+    assert 'href="/signin"' in inn.body
 
 
 @pytest.mark.parametrize("signed_in", [False, True])
 def test_root_is_never_cached_and_varies_by_cookie(env, signed_in):
     b = env.signed_in() if signed_in else env.browser()
     r = b.get("/")
-    assert r.status == (303 if signed_in else 200)
+    assert r.status == 200
     assert r.header("Cache-Control") == "private, no-store"
     assert "Cookie" in r.header("Vary")
 

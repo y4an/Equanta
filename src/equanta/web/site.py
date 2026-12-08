@@ -1075,18 +1075,23 @@ class _Site:
     # --- pages ---
 
     def root(self, req: _Req) -> _Out:
-        """The public front page; a signed-in visitor is sent on to their dashboard. The reply depends on the
-        cookies, so it is never stored (a shared cache must not hand one person's redirect to another)."""
+        """The public front page, the same for everyone: a signed-in visitor sees it too and reaches the dashboard
+        through "Sign in" (/signin sends a signed-in visitor on). Only an ended sign-in goes to the sign-in page.
+        The reply is still never stored, as the cookies decide whether the sign-in ended."""
         try:
-            user = self.session(req) if (req.cookie("at") or req.cookie("rt")) else None
+            if req.cookie("at") or req.cookie("rt"):
+                self.session(req)  # only to notice an ended sign-in (sets req.ended); the page does not use it
         except (AuthError, _Busy):  # the public page must not depend on sign-in being up, or on the limit
-            user = None
+            pass
         if req.ended:  # a sign-in that just ended says so on the sign-in page, not on the front page
             out = self._to_signin(req, "GET")
-        elif user is not None:
-            out = self.redirect(DASHBOARD_PATH)
         else:
-            out = self._marketing(req, state="done" if req.query().get("requested") == "1" else "")
+            # drawn with the signed-out shell, so a signed-in visitor gets the same markup (the "Sign in" link, no menu)
+            token = use_chrome(Chrome(contact=self.cfg.site.contact_email))
+            try:
+                out = self._marketing(req, state="done" if req.query().get("requested") == "1" else "")
+            finally:
+                reset_chrome(token)
         out.headers.append(("Vary", "Cookie"))
         out.cache = "private, no-store"
         return out

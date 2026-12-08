@@ -89,11 +89,11 @@ def test_the_public_page_is_never_cached_and_varies_by_cookie():
     assert r.header("Vary") == "Cookie"
 
 
-def test_signed_in_home_is_the_dashboard_and_the_redirect_varies():
+def test_signed_in_home_is_the_front_page_and_the_reply_varies():
     env, _ = make()
     b = env.signed_in()
     r = b.get("/")
-    assert (r.status, r.location) == (303, "/dashboard")
+    assert r.status == 200 and "<h1>marketing</h1>" in r.body
     assert r.header("Cache-Control") == "private, no-store" and r.header("Vary") == "Cookie"
     r = b.get("/dashboard")
     assert r.status == 200 and "<h1>home</h1>" in r.body and "marketing" not in r.body

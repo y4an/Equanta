@@ -493,9 +493,9 @@ def test_the_privacy_page_csrf_lifetime_comes_from_the_config():
     assert "lasts 30 days" not in " ".join(doc.split())  # no number is written into the page itself
 
 
-def test_a_signed_in_head_request_to_the_front_page_is_the_same_redirect_without_a_body():
+def test_a_signed_in_head_request_to_the_front_page_is_the_front_page_without_a_body():
     env, _ = make()
     b = sign_in(env, "1")
     r = b.request("HEAD", "/")
-    assert (r.status, r.location) == (303, "/dashboard")
+    assert (r.status, r.location) == (200, None)
     assert r.body == "" and r.header("Cache-Control") == "private, no-store" and r.header("Vary") == "Cookie"
