@@ -480,3 +480,84 @@ def test_shipped_config_names_no_internal_board_ids():
     # config.toml is a public file: sources stay, internal board numbers go
     text = (Path(__file__).resolve().parents[1] / "config.toml").read_text(encoding="utf-8")
     assert not re.findall(r"\bB\d{2}\b", text)
+
+
+# --- SBA loan cap, seller-note equity share and add-back categories ---
+
+def test_sba_max_loan_and_limited_share():
+    cfg = load_config(ROOT / "config.toml")
+    assert cfg.sba.max_loan == 5_000_000
+    assert cfg.sba.max_limited_equity_share == 0.5
+
+
+def test_addback_categories_loaded():
+    cats = load_config(ROOT / "config.toml").addbacks.categories
+    assert list(cats) == ["owner_salary", "owner_benefits", "personal_expenses", "depreciation_amortization",
+                          "interest", "one_time", "family_payroll", "pro_forma", "unreported_cash", "other"]
+    accepted = {"owner_salary", "depreciation_amortization", "interest"}
+    rejected = {"pro_forma", "unreported_cash"}
+    for key, c in cats.items():
+        want = "accepted" if key in accepted else "rejected" if key in rejected else "needs_proof"
+        assert (c.key, c.treatment) == (key, want)
+        assert c.label.strip()
+        assert c.proof.strip() or c.treatment == "accepted"
+        assert c.source.startswith(("http", "ASSUMPTION")), key
+
+
+def test_addback_bad_treatment_refused():
+    data = base_data()
+    data["addbacks"]["categories"]["one_time"]["treatment"] = "maybe"
+    with pytest.raises(ConfigError, match="addbacks.categories.one_time.treatment"):
+        parse_config(data)
+
+
+def test_addback_limits():
+    a = load_config(ROOT / "config.toml").addbacks
+    assert (a.max_rows, a.max_label_chars) == (30, 80)
+
+
+@pytest.mark.parametrize("key,bad", [("max_loan", 0), ("max_loan", "5000000"), ("max_limited_equity_share", 0),
+                                     ("max_limited_equity_share", 1.5)])
+def test_bad_new_sba_values_refused(key, bad):
+    data = base_data()
+    data["sba"][key] = bad
+    with pytest.raises(ConfigError, match=f"sba.{key}"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("key", ["max_loan", "max_limited_equity_share"])
+def test_missing_new_sba_key_refused(key):
+    data = base_data()
+    del data["sba"][key]
+    with pytest.raises(ConfigError, match=f"sba.{key}"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("key,bad", [("max_rows", 0), ("max_rows", 2.5), ("max_label_chars", -1)])
+def test_bad_addback_limits_refused(key, bad):
+    data = base_data()
+    data["addbacks"][key] = bad
+    with pytest.raises(ConfigError, match=f"addbacks.{key}"):
+        parse_config(data)
+
+
+@pytest.mark.parametrize("field,bad", [("label", ""), ("source", "somewhere"), ("source", "")])
+def test_bad_addback_category_text_refused(field, bad):
+    data = base_data()
+    data["addbacks"]["categories"]["pro_forma"][field] = bad
+    with pytest.raises(ConfigError, match=f"addbacks.categories.pro_forma.{field}"):
+        parse_config(data)
+
+
+def test_non_accepted_category_needs_proof_text():
+    data = base_data()
+    data["addbacks"]["categories"]["one_time"]["proof"] = ""
+    with pytest.raises(ConfigError, match="addbacks.categories.one_time.proof"):
+        parse_config(data)
+
+
+def test_addbacks_section_required():
+    data = base_data()
+    del data["addbacks"]
+    with pytest.raises(ConfigError, match="addbacks"):
+        parse_config(data)

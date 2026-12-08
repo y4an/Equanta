@@ -291,6 +291,29 @@ class SbaSettings:
     appraisal_price_threshold: float  # price above which an independent valuation is required
     max_term_years_business: float  # longest loan term for the business part of a purchase
     seller_consultant_max_months: int  # longest the seller may consult after the sale
+    max_loan: float  # biggest Standard 7(a) loan
+    max_limited_equity_share: float  # most of the equity injection a limited source (seller note) may cover
+
+
+ADDBACK_TREATMENTS = ("accepted", "needs_proof", "rejected")  # how lenders usually treat an add-back
+
+
+@dataclass(frozen=True)
+class AddbackCategory:
+    key: str
+    label: str  # shown to the buyer
+    treatment: str  # one of ADDBACK_TREATMENTS
+    proof: str  # what a lender asks to see ("" when accepted without proof)
+    source: str  # a link, or ASSUMPTION
+
+
+@dataclass(frozen=True)
+class AddbackSettings:
+    """Add-backs a buyer may enter against a listing's SDE. Display and the lender view only."""
+
+    categories: dict[str, AddbackCategory]
+    max_rows: int  # most rows on one listing
+    max_label_chars: int  # longest label on one row
 
 
 @dataclass(frozen=True)
@@ -336,6 +359,7 @@ class Config:
     dossier: DossierLimits
     companies_house: CompaniesHouseSettings
     plans: "PlansSettings"
+    addbacks: AddbackSettings
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -639,7 +663,7 @@ def parse_config(data: dict) -> Config:
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
         _sba(data), _export(data), _chart(data), _outside(data), _dossier(data), _companies_house(data),
-        _plans(data),
+        _plans(data), _addbacks(data),
     )
 
 
@@ -812,18 +836,50 @@ def _sba(data: dict) -> SbaSettings:
     if not isinstance(eff, datetime.date) or isinstance(eff, datetime.datetime):
         raise ConfigError("sba.effective must be a date like 2026-10-01")
     for key in ("min_equity_injection", "min_dscr", "qoe_price_threshold", "appraisal_price_threshold",
-                "max_term_years_business"):
+                "max_term_years_business", "max_loan", "max_limited_equity_share"):
         if not _is_number(t[key]) or t[key] <= 0:
             raise ConfigError(f"sba.{key} must be a number above 0")
     if t["min_equity_injection"] > 1:
         raise ConfigError("sba.min_equity_injection must be a share between 0 and 1")
+    if t["max_limited_equity_share"] > 1:
+        raise ConfigError("sba.max_limited_equity_share must be a share between 0 and 1")
     months = t["seller_consultant_max_months"]
     if not (isinstance(months, int) and not isinstance(months, bool) and months > 0):
         raise ConfigError("sba.seller_consultant_max_months must be a whole number above 0")
     if t["appraisal_price_threshold"] >= t["qoe_price_threshold"]:
         raise ConfigError("sba.appraisal_price_threshold must be below sba.qoe_price_threshold")
     return SbaSettings(sop.strip(), eff, t["min_equity_injection"], t["min_dscr"], t["qoe_price_threshold"],
-                       t["appraisal_price_threshold"], t["max_term_years_business"], months)
+                       t["appraisal_price_threshold"], t["max_term_years_business"], months,
+                       t["max_loan"], t["max_limited_equity_share"])
+
+
+def _addbacks(data: dict) -> AddbackSettings:
+    t = _table(data, "addbacks")
+    for key in ("max_rows", "max_label_chars"):
+        v = t.get(key)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"addbacks.{key} must be a whole number above 0")
+    raw = t.get("categories")
+    if not isinstance(raw, dict) or not raw:
+        raise ConfigError("missing [addbacks.categories.*] sections")
+    cats = {}
+    for key, c in raw.items():
+        where = f"addbacks.categories.{key}"
+        if not isinstance(c, dict):
+            raise ConfigError(f"{where} must be a table")
+        for field in ("label", "treatment", "proof", "source"):
+            if not isinstance(c.get(field), str):
+                raise ConfigError(f"{where}.{field} must be text")
+        label, treatment, proof, source = (c[f].strip() for f in ("label", "treatment", "proof", "source"))
+        if not label:
+            raise ConfigError(f"{where}.label cannot be empty")
+        _choice(f"{where}.treatment", treatment, ADDBACK_TREATMENTS)
+        if treatment != "accepted" and not proof:
+            raise ConfigError(f"{where}.proof cannot be empty unless the treatment is accepted")
+        if not source.startswith(("http://", "https://", "ASSUMPTION")):
+            raise ConfigError(f"{where}.source must be a link or start with ASSUMPTION")
+        cats[key] = AddbackCategory(key, label, treatment, proof, source)
+    return AddbackSettings(cats, t["max_rows"], t["max_label_chars"])
 
 
 def _export(data: dict) -> ExportSettings:

@@ -184,6 +184,80 @@ max_term_years_business = 10  # SBA: a change of ownership must not amortize ove
                           # real estate part (SOP 50 10 8.1, Appendix 15, Loan Maturities)
 seller_consultant_max_months = 24  # SBA: an outgoing seller may consult for up to 24 months in total
                           # (SOP 50 10 8.1, Appendix 15, A.1)
+max_loan = 5000000        # SBA: "The maximum loan amount for any one Standard 7(a) loan is $5,000,000"
+                          # (SOP 50 10 8.1, Standard 7(a) Maximum Loan Amount)
+max_limited_equity_share = 0.5  # SBA: a limited source of equity (seller debt on full standby) "may
+                          # provide no more than half of the required Equity Injection" (SOP 50 10 8.1,
+                          # Appendix 15, Equity Requirements)
+
+[addbacks]                # what the buyer may type in as add-backs to a listing's SDE, and how lenders
+                          # usually treat each kind. "Lenders usually" is accepted, needs_proof or
+                          # rejected. Lenders underwrite on tax-return figures and drop add-backs they
+                          # cannot support (SBA SOP 50 10 8.1, Appendix 15, Credit Standards). Each
+                          # category names its source; the treatment is a usual practice, not an SBA rule
+max_rows = 30             # ASSUMPTION: most add-back rows saved on one listing; sized so a long list
+                          # fits on one screen without becoming a second spreadsheet
+max_label_chars = 80      # ASSUMPTION: longest label on one add-back row; one line on the page
+
+[addbacks.categories.owner_salary]
+label = "Owner's salary and payroll tax"
+treatment = "accepted"    # the buyer's replacement salary comes out, which Equanta already does
+proof = ""
+source = "https://gosbaloans.com/buy-a-business/sde-and-add-backs/"
+
+[addbacks.categories.owner_benefits]
+label = "Owner's health insurance and benefits"
+treatment = "needs_proof" # accepted unless the buyer needs the same cover
+proof = "Insurance and payroll records"
+source = "https://gosbaloans.com/buy-a-business/sde-and-add-backs/"
+
+[addbacks.categories.personal_expenses]
+label = "Personal car, phone or travel"
+treatment = "needs_proof" # accepted for the personal share only
+proof = "Mileage log and receipts"
+source = "https://searchfunder.com/post/allowed-cash-flow-add-backs-in-sba-lending"
+
+[addbacks.categories.depreciation_amortization]
+label = "Depreciation and amortization"
+treatment = "accepted"
+proof = ""
+source = "https://gosbaloans.com/buy-a-business/sde-and-add-backs/"
+
+[addbacks.categories.interest]
+label = "Interest on existing loans"
+treatment = "accepted"
+proof = ""
+source = "https://gosbaloans.com/buy-a-business/sde-and-add-backs/"
+
+[addbacks.categories.one_time]
+label = "One-time cost (legal, repair)"
+treatment = "needs_proof" # rejected if it comes back every year
+proof = "Invoices, and why it will not happen again"
+source = "https://searchfunder.com/post/allowed-cash-flow-add-backs-in-sba-lending"
+
+[addbacks.categories.family_payroll]
+label = "Family member on payroll"
+treatment = "needs_proof" # decided case by case
+proof = "Job duties and payroll records"
+source = "https://searchfunder.com/post/allowed-cash-flow-add-backs-in-sba-lending"
+
+[addbacks.categories.pro_forma]
+label = "Projected savings (pro forma)"
+treatment = "rejected"    # usually rejected: it has not happened yet
+proof = "Lenders count only what the tax returns show"
+source = "https://gosbaloans.com/buy-a-business/sde-and-add-backs/"
+
+[addbacks.categories.unreported_cash]
+label = "Cash sales not on the tax return"
+treatment = "rejected"    # cannot be checked against IRS transcripts
+proof = "Lenders count only what the tax returns show"
+source = "https://searchfunder.com/post/allowed-cash-flow-add-backs-in-sba-lending"
+
+[addbacks.categories.other]
+label = "Other (charity, inventory write-up, owner-owned rent)"
+treatment = "needs_proof"
+proof = "Documents that show the cost is not part of running the business"
+source = "ASSUMPTION: no source found for charity, inventory write-ups or owner-owned rent; treated as needs proof"
 
 [verdict]                 # the action label on each listing. All ASSUMPTION
 move_at = 75              # Strong on paper: score at or above this (and clean)
