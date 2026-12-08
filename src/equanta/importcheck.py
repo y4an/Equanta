@@ -13,7 +13,10 @@ import math
 from .config import Config
 from .links import norm_url
 from .models import FIELDS, OUTSIDE_FIELDS
-from .portfolio import PortfolioError, _addback_row, _one_line, clean_due, clean_next_action, safe_url
+from .portfolio import (
+    PortfolioError, _addback_row, _one_line, _queue_text, _queue_title, checked_link, clean_due,
+    clean_next_action, safe_url,
+)
 from . import dossier as dossier_mod
 from .outside import STORED_KEYS as OUTSIDE_KEYS, clean_saved, filed_link, label as outside_label
 from .ratings import RATED_FACTORS, _clean as _clean_rating, _evidence_pool
@@ -33,14 +36,17 @@ TOO_LONG_OR_BAD_FIGURE = "An outside figure is not allowed (its source, kind, va
 BAD_DOSSIER = "A buyer's dossier is not allowed (its sources, labels, size or text, or personal data)."
 BAD_ADDBACKS = "A listing's add-backs are not allowed (a category, a label, too many rows, or text it can't hold)."
 BAD_PIPELINE = "A listing's next action, due date or stage history is not allowed (text, a date, or too many entries)."
+BAD_QUEUE = "A queued page is not allowed (its link, title, text, date or number, or too many pages)."
 TOO_LONG = "A note, rating reason, finding or source title is longer than allowed."
 
 # the keys each part of portfolio.json may hold: what portfolio.py, research.py and ratings.py write
-TOP_KEYS = {"version", "next_id", "listings", "archived", "profile"}
+TOP_KEYS = {"version", "next_id", "listings", "archived", "profile", "queue"}
 LISTING_KEYS = {"id", "added", "source_url", "fields", "quotes", "status", "note", "status_changed",
                 "next_action", "next_action_due", "status_history",
                 "removed", "history", "gone", "last_checked", "research", "ratings", "outside", "dossier", "addbacks"}
 PROFILE_KEYS = {"cash"}
+QUEUE_KEYS = {"next_id", "items"}
+QUEUE_ITEM_KEYS = {"id", "url", "title", "text", "saved_at"}
 ADDBACKS_KEYS = {"rows", "as_of", "saved"}
 ADDBACK_ROW_KEYS = {"label", "amount", "category"}
 HISTORY_KEYS = {"date", "changes", "quotes"}
@@ -78,6 +84,9 @@ def _check_dossier_keys(d: dict) -> None:
 def _check_keys(doc: dict) -> None:
     _only(doc, TOP_KEYS)
     _only(doc.get("profile", {}), PROFILE_KEYS)
+    _only(doc.get("queue", {}), QUEUE_KEYS)
+    for page in doc.get("queue", {}).get("items", []):
+        _only(page, QUEUE_ITEM_KEYS)
     for e in doc["listings"] + doc.get("archived", []):
         _only(e, LISTING_KEYS)
         _only(e.get("fields", {}), FIELDS)
@@ -277,6 +286,29 @@ def _check_pipeline(doc: dict, cfg: Config) -> None:
             raise PortfolioError(BAD_PIPELINE)
 
 
+def _check_queue(doc: dict, cfg: Config) -> None:
+    # the limits queue_add holds a new page to, applied to every waiting page; a page it would change
+    # (a control character, a line break in the title, text or link too long) is not clean
+    q, waiting = cfg.queue, doc.get("queue", {}).get("items", [])
+    top = 10 ** (MAX_ID_DIGITS - 1)
+    seen = set()
+    ok = len(waiting) <= q.items_max and doc.get("queue", {}).get("next_id", 1) <= top
+    for page in waiting:
+        if not ok:
+            break
+        url, title, text = page["url"], page.get("title", ""), page["text"]
+        try:
+            ok = (page["id"] <= top and checked_link(url) == url and len(url) <= q.url_max_chars
+                  and _queue_title(title, q.title_max_chars) == title
+                  and text != "" and _queue_text(text) == text and len(text) <= q.text_max_chars
+                  and _is_date(page.get("saved_at", "")) and norm_url(url) not in seen)
+        except PortfolioError:
+            ok = False
+        seen.add(norm_url(url))
+    if not ok:
+        raise PortfolioError(BAD_QUEUE)
+
+
 def check_import(doc: dict, cfg: Config) -> dict:
     """Refuse an uploaded portfolio that is not strictly clean. Call after portfolio.validate."""
     _check_keys(doc)
@@ -290,4 +322,5 @@ def check_import(doc: dict, cfg: Config) -> dict:
     _check_dossiers(doc, cfg)
     _check_addbacks(doc, cfg)
     _check_pipeline(doc, cfg)
+    _check_queue(doc, cfg)
     return doc
