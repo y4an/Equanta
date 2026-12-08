@@ -124,15 +124,17 @@ async function sendThisPage() {
   setStatus("Saving this page for Claude.", false);
   let status = 0;
   let reply = null;
+  let cut = false; // true when this popup cut the page text itself
   try {
-    const { url, init } = buildQueueRequest(read.site, read.key, read.page, queueCap);
-    const res = await fetch(url, init);
+    const built = buildQueueRequest(read.site, read.key, read.page, queueCap);
+    cut = built.cut;
+    const res = await fetch(built.url, built.init);
     status = res.status;
     reply = await res.json().catch(() => null);
   } catch {
     status = 0; // no answer at all
   }
-  return describeQueued(reply, status, queueCap);
+  return describeQueued(reply, status, queueCap, cut);
 }
 
 // Run one of the two actions with both buttons switched off meanwhile.

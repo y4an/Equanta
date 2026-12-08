@@ -201,7 +201,17 @@ function wholeNumber(v) {
   return Number.isInteger(v) && v >= 0 ? v : null;
 }
 
-/** Page text for the queue: tidy spaces and blank lines, then cut to cap (never mid-character). */
+// ASSUMPTION: same as queue.title_max_chars in the site's config.toml (200); the server cuts again if it differs.
+export const QUEUE_TITLE_MAX = 200;
+
+/** Cut s to at most limit characters (UTF-16 units), never leaving half an emoji. */
+function cutTo(s, limit) {
+  const out = s.slice(0, limit);
+  const last = out.charCodeAt(out.length - 1);
+  return s.length > limit && last >= 0xd800 && last <= 0xdbff ? out.slice(0, -1) : out;
+}
+
+/** Page text for the queue: tidy spaces and blank lines, then cut to cap. {text, cut}: cut says it was cut here. */
 function queueText(raw, cap) {
   const limit = Number.isInteger(cap) && cap > 0 ? cap : QUEUE_TEXT_DEFAULT;
   const tidy = String(raw)
@@ -209,18 +219,21 @@ function queueText(raw, cap) {
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  let text = tidy.slice(0, limit);
-  const last = text.charCodeAt(text.length - 1);
-  if (tidy.length > limit && last >= 0xd800 && last <= 0xdbff) text = text.slice(0, -1); // half an emoji
-  return text;
+  return { text: cutTo(tidy, limit), cut: tidy.length > limit };
 }
 
-/** The request that saves a page to the queue: {url, init} for fetch. Refuses a bad site or key. */
+/**
+ * The request that saves a page to the queue: {url, init, cut} for fetch. cut is true when the page
+ * text was cut here (the server then sees a text that fits, so it never says "truncated").
+ * Refuses a bad site or key.
+ */
 export function buildQueueRequest(site, key, page, cap) {
   const origin = cleanSite(site);
   if (origin === null) throw new Error(SITE_MESSAGE);
   if (checkKey(key) !== null) throw new Error(KEY_MESSAGE);
+  const body = queueText(page.text, cap);
   return {
+    cut: body.cut,
     url: `${origin}/api/queue`,
     init: {
       method: "POST",
@@ -230,8 +243,8 @@ export function buildQueueRequest(site, key, page, cap) {
       },
       body: JSON.stringify({
         url: page.url,
-        title: typeof page.title === "string" ? page.title : "",
-        text: queueText(page.text, cap),
+        title: typeof page.title === "string" ? cutTo(page.title, QUEUE_TITLE_MAX) : "",
+        text: body.text,
       }),
       redirect: "error", // never carry the key to another address
       credentials: "omit", // no cookies
@@ -287,9 +300,10 @@ export function pickMode(reply, status) {
 /**
  * Turn the reply to POST /api/queue into what the popup shows:
  * {title, lines: [{kind, text}], link, error, disclaimer}. status 0 means no answer.
- * cap is the text cap the request used, for the "long page" line.
+ * cap is the text cap the request used, for the "long page" line. cut is buildQueueRequest's cut:
+ * the line shows when the extension cut the page or the server says it did.
  */
-export function describeQueued(reply, status, cap) {
+export function describeQueued(reply, status, cap, cut) {
   const body = isObject(reply) ? reply : {};
   const disclaimer = typeof body.disclaimer === "string" && body.disclaimer ? body.disclaimer : null;
   if (status === 0) return failure(OFFLINE, disclaimer);
@@ -310,7 +324,7 @@ export function describeQueued(reply, status, cap) {
   if (body.already_saved === true) {
     lines.push({ kind: "note", text: "This link is already saved as a listing. Claude will re-check it." });
   }
-  if (body.truncated === true) {
+  if (body.truncated === true || cut === true) {
     const shownCap = Number.isInteger(cap) && cap > 0 ? cap : QUEUE_TEXT_DEFAULT;
     lines.push({ kind: "note", text: `Long page, saved the first ${shownCap.toLocaleString("en-US")} characters.` });
   }
