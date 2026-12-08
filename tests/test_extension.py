@@ -91,6 +91,41 @@ def test_popup_shows_what_the_plan_asks_for():
     assert '"_blank"' in js and "noopener" in js  # the link opens in a new tab
 
 
+def test_manifest_is_version_0_4_0_and_names_both_modes():
+    m = manifest()
+    assert m["version"] == "0.4.0"
+    for text in (m["description"], m["action"]["default_title"]):
+        assert "Screen" in text and "send" in text.lower(), text
+
+
+def test_popup_has_send_button_and_queue_states():
+    html = (EXT / "popup.html").read_text(encoding="utf-8")
+    assert 'id="send"' in html and 'id="screen"' in html
+    js = (EXT / "popup.js").read_text(encoding="utf-8")
+    screen_js = (EXT / "screen.js").read_text(encoding="utf-8")
+    assert "Saving this page for Claude." in js
+    assert "Send to Equanta" in screen_js and "Send to queue instead" in screen_js
+    for helper in ("buildQueueRequest", "buildQueueInfoRequest", "describeQueued", "pickMode"):
+        assert helper in js, helper
+    # the info request runs after the setup and permission checks, so no network before them
+    mode = js[js.index("async function chooseMode"):]
+    assert mode.index("setupProblem") < mode.index("permissions.contains") < mode.index("buildQueueInfoRequest")
+
+
+def test_popup_js_puts_server_text_in_only_through_textcontent():
+    js = (EXT / "popup.js").read_text(encoding="utf-8")
+    assert "popup.js" in {p.name for p in JS_FILES}  # the scan below covers the popup
+    # no markup-parsing or attribute sinks fed from the page
+    assert not re.search(r"\.(innerHTML|outerHTML|srcdoc|src|onclick|onload)\s*=", js)
+    assert not re.search(r"\b(createContextualFragment|DOMParser|insertAdjacent\w*|document\.write)\b", js)
+    # the only attribute set from a server value is the listing link, and that is built by listingLink
+    assert len(re.findall(r"\.href\s*=", js)) == 1 and "d.link" in js
+    # the popup never logs: no key, no page text
+    assert "console." not in js
+    # every place a line of server text is shown goes via textContent
+    assert js.count("textContent") >= 4
+
+
 def test_js_modules_are_marked_as_modules_for_node():
     pkg = json.loads((EXT / "package.json").read_text(encoding="utf-8"))
     assert pkg["type"] == "module"

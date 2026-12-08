@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Equanta",
-  "version": "0.3.0",
-  "description": "Screen the listing on this page with Equanta. Reads the tab only when you click. Screening only, not financial advice.",
+  "version": "0.4.0",
+  "description": "Screen the listing on this page with Equanta, or send it to your queue for Claude to screen. Reads the tab only when you click. Screening only, not financial advice.",
   "action": {
-    "default_title": "Screen with Equanta",
+    "default_title": "Screen or send to Equanta",
     "default_popup": "popup.html"
   },
   "options_ui": {
