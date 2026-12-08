@@ -16,6 +16,7 @@ from .haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cel
 from .ratings import footnote
 from .afford_text import COLUMNS, TITLE as AFFORD_TITLE, afford
 from .sba import sba_footer, sba_notes
+from .outreach import EXPLAIN as OUTREACH_EXPLAIN, HEADING as OUTREACH_HEADING, call_script, first_message, offered
 from .seller_email import EXPLAIN as ASK_EXPLAIN, HEADING as ASK_HEADING, email_body
 from .stress import stress_cell, stress_sentence
 from .verdict import verdict, verdict_sources
@@ -159,6 +160,16 @@ def _seller_lines(result: ScoreResult) -> list[str]:
     # the same email text the website copies, as a quote
     body = [("> " + md(x) + "  ") if x else ">" for x in email_body(result).split("\n")]
     return ["", f"## {ASK_HEADING}", "", ASK_EXPLAIN, "", *body]
+
+
+def _outreach_lines(result: ScoreResult, cfg: Config) -> list[str]:
+    # the first message as a quote and the call script as a list; left out when the deal is over
+    if not offered(result.listing):
+        return []
+    body = [("> " + md(x) + "  ") if x else ">" for x in first_message(result, cfg).split("\n")]
+    script = [f"{i}. {md(a.text)}  \n   Why: {md(a.why)}" for i, a in enumerate(call_script(result, cfg), 1)]
+    return ["", f"## {OUTREACH_HEADING}", "", OUTREACH_EXPLAIN, "", "**First message**", "", *body,
+            "", "**Call script**", "", *script]
 
 
 def _sba_lines(result: ScoreResult, cfg: Config) -> list[str]:
@@ -450,6 +461,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         lines.append("- None found by screening. That does not mean there are none.")
     lines += _outside_lines(result, cfg)
     lines += _seller_lines(result)
+    lines += _outreach_lines(result, cfg)
     lines += _changes_lines(l)
     lines += _research_lines(l)
     lines += _dossier_lines(l, vd.label)

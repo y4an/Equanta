@@ -138,6 +138,17 @@ url_max_chars = 2000      # longest page link accepted. ASSUMPTION: the common b
 body_max_bytes = 100000   # biggest request body POST /api/queue accepts, checked before reading it.
                           # ASSUMPTION: 12,000 characters of text, JSON-escaped, stay well under 100 KB
 
+[outreach]                # the broker outreach kit: a short first message and a call script per listing
+message_asks = 3          # most points the first message asks the broker to explain. ASSUMPTION: a broker
+                          # answers three pointed asks; more reads like an interrogation before a first call
+script_max = 12           # most questions in the call script. ASSUMPTION: the question bank has 12 entries
+                          # and a first call rarely runs past a dozen
+follow_up_days = 3        # Mark as Contacted sets the next step to follow up with the broker, due this many
+                          # days later, when the listing has none. ASSUMPTION: a few working days is the
+                          # usual wait before a polite nudge
+mailto_max_chars = 1800   # longest Open in your email app link; a longer one is left out and Copy stays.
+                          # ASSUMPTION: some mail apps and browsers cut links near 2,000 characters
+
 [app]                     # the local page opened with `equanta open`
 confirm_seconds = 3       # wait before "Yes, remove" works. ASSUMPTION: long
                           # enough to stop a slip, short enough not to annoy

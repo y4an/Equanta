@@ -999,3 +999,6 @@ body:has(.errpage) > main { flex: 1 0 auto; }
   /* a printed page cannot be clicked: show where a source link goes */
   main a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 9pt; overflow-wrap: anywhere; }
 }
+.script { margin: 12px 0 0 1.25rem; padding: 0; list-style: decimal; }
+.script li { margin-bottom: 12px; padding-left: 4px; overflow-wrap: anywhere; }
+.script .why { display: block; }
