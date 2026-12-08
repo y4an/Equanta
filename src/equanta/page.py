@@ -293,7 +293,7 @@ def _diligence(r: ScoreResult, cfg: Config) -> str:
     d = diligence(r, cfg)
     items = "".join(f"<li><b>{e(t.title)}.</b> {e(t.text)}</li>" for t in d.items)
     return (f'<h4>{e(DILIGENCE_HEADING)}</h4><p class="quiet">{e(DILIGENCE_INTRO)}</p>'
-            + (f'<ul class="diligence">{items}</ul>' if items else "")
+            + (f'<ul class="dd-list">{items}</ul>' if items else "")
             + (f'<p class="quiet">{e(d.not_stated)}</p>' if d.not_stated else "")
             + f'<p class="quiet">{e(d.checklist)}</p>')
 
@@ -844,9 +844,9 @@ h4 { font: 600 15px/1.3 var(--text); margin: 0 0 12px; }
 .flags li { position: relative; padding: 0 0 10px 20px; }
 .flags li::before { content: ""; position: absolute; left: 2px; top: .6em; width: 8px; height: 8px;
   background: var(--garnet); transform: rotate(45deg); }
-.diligence { margin: 0 0 18px; padding: 0; list-style: none; }
-.diligence li { position: relative; padding: 0 0 10px 20px; }
-.diligence li::before { content: ""; position: absolute; left: 2px; top: .6em; width: 8px; height: 8px;
+.dd-list { margin: 0 0 18px; padding: 0; list-style: none; }
+.dd-list li { position: relative; padding: 0 0 10px 20px; }
+.dd-list li::before { content: ""; position: absolute; left: 2px; top: .6em; width: 8px; height: 8px;
   background: var(--soft); transform: rotate(45deg); }
 .quotes { margin: 0 0 18px; }
 .quotes div { padding: 6px 0; border-bottom: 1px solid var(--rule); }

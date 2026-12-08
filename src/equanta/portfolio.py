@@ -20,7 +20,7 @@ from .afford import AddBack
 from .changes import MONEY_FIELDS, short
 from .ingest import parse_row, to_number
 from .links import clean_link, same_link
-from .models import FIELDS, Listing
+from .models import DILIGENCE_FIELDS, FIELDS, Listing
 
 VERSION = 1
 FILE_NAME = "portfolio.json"
@@ -316,6 +316,12 @@ def _same(a: dict[str, str], b: dict[str, str]) -> bool:
     return all(norm(a.get(f, "")) == norm(b.get(f, "")) for f in FIELDS)
 
 
+def _stored(fields: dict[str, str]) -> dict[str, str]:
+    """The fields as saved: the optional diligence fields only when filled, so a file with none of them
+    keeps the key set older versions read."""
+    return {f: v for f, v in fields.items() if f not in DILIGENCE_FIELDS or v.strip()}
+
+
 def _clean(values: dict[str, str], what: str) -> dict[str, str]:
     unknown = sorted(set(values) - set(FIELDS))
     if unknown:
@@ -341,7 +347,7 @@ def add(
 ) -> dict:
     """Add one listing. Missing fields are stored blank (flagged on scoring)."""
     given = _clean(fields, "fields")
-    entry_fields = {f: given.get(f, "") for f in FIELDS}
+    entry_fields = _stored({f: given.get(f, "") for f in FIELDS})
     quotes = _clean(quotes or {}, "quotes")
     source_url = checked_link(source_url)  # no tracking parameters, no plain #anchor
     _check_duplicate(data, source_url, entry_fields)
@@ -413,7 +419,7 @@ def update(
                if norm(old.get(f, "")) != norm(new_fields[f]) and not same_money(f)}
     result = Update(entry, changes, entry.get("last_checked") or entry.get("added", ""),
                     bool(entry.get("gone")))
-    entry["fields"] = new_fields
+    entry["fields"] = _stored(new_fields)
     entry["quotes"] = new_quotes
     if changes:
         entry.setdefault("history", []).append({"date": today, "changes": changes})
@@ -486,7 +492,7 @@ def clear_fields(data: dict, listing_id: int, fields: list[str], today: str = ""
             raise DuplicateError(
                 f"clearing that would make #{listing_id} the same as #{other['id']}, "
                 "which is already in the portfolio")
-    entry["fields"] = new_fields
+    entry["fields"] = _stored(new_fields)
     old_quotes = entry.get("quotes", {})
     entry["quotes"] = {k: v for k, v in old_quotes.items() if k not in changes}
     record = {"date": today, "changes": changes}

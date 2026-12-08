@@ -7,7 +7,7 @@ input skips that check and is never guessed.
 
 from dataclasses import dataclass
 
-from .config import Config
+from .config import HOURS_IN_WEEK, Config
 from .ingest import to_number
 from .models import DILIGENCE_FIELDS, ScoreResult
 from .scoring import industry_for, margin_limit, margin_suspect, sde_share
@@ -44,13 +44,24 @@ def _money(x: float) -> str:
     return f"{sign}${abs(x):,.0f}"
 
 
-def _stated(result: ScoreResult, field: str) -> float | None:
-    """A number the listing states in an optional field, or None (blank, text or negative: not stated)."""
+def _read(result: ScoreResult, field: str) -> tuple[float | None, bool]:
+    """(the number the listing states in an optional field, whether the listing wrote something unusable).
+
+    Blank is (None, False). Text, a negative number, or hours above a week is (None, True): never guessed.
+    """
     raw = result.listing.raw.get(field)
     if not isinstance(raw, str) or not raw.strip():
-        return None
+        return None, False
     value = to_number(raw)
-    return value if value is not None and value >= 0 else None
+    if value is None or value < 0:
+        return None, True
+    if field == HOURS_FIELD and not 0 < value <= HOURS_IN_WEEK:
+        return None, True  # no hours, or more than a week has
+    return value, False
+
+
+def _stated(result: ScoreResult, field: str) -> float | None:
+    return _read(result, field)[0]
 
 
 def _qoe_reasons(result: ScoreResult, cfg: Config) -> list[str]:
@@ -82,6 +93,8 @@ def _qoe(result: ScoreResult, cfg: Config) -> Trigger | None:
 
 def _lease(result: ScoreResult, cfg: Config) -> Trigger | None:
     years, term = _stated(result, LEASE_FIELD), cfg.assumptions.term_years
+    if not result.metrics.loan:
+        return None  # no bank loan is modelled, so there is no loan for the lease to cover
     if years is None or years >= term * cfg.diligence.lease_cover_ratio:
         return None  # equal does not fire
     return Trigger("lease", "Lease shorter than the loan",
@@ -107,11 +120,20 @@ def _owner(result: ScoreResult, cfg: Config) -> Trigger | None:
 
 
 def _not_stated(result: ScoreResult) -> str:
-    gone = [name for field, name in MISSING_NAMES.items() if _stated(result, field) is None]
-    if not gone:
+    blank, unusable = [], []
+    for field, name in MISSING_NAMES.items():
+        value, bad = _read(result, field)
+        if value is None:
+            (unusable if bad else blank).append(name)
+    if not blank and not unusable:
         return ""
-    both = "both" if len(gone) == len(MISSING_NAMES) else "it"
-    return f"Not stated in the listing, so not checked: {', '.join(gone)}. Ask the broker for {both}."
+    lines = []
+    if unusable:
+        lines.append(f"Not stated as a usable number in the listing, so not checked: {', '.join(unusable)}.")
+    if blank:
+        lines.append(f"Not stated in the listing, so not checked: {', '.join(blank)}.")
+    both = "both" if len(blank) + len(unusable) == len(MISSING_NAMES) else "it"
+    return f"{' '.join(lines)} Ask the broker for {both}."
 
 
 def diligence(result: ScoreResult, cfg: Config) -> Diligence:

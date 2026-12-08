@@ -122,7 +122,9 @@ def test_csv_rows_score_the_same_with_and_without_the_new_columns():
     withf = [parse_row(l.row, {**l.raw, **STATED}, DEFAULT.sanity) for l in base]
     a, b = score_all(base, DEFAULT), score_all(withf, DEFAULT)
     assert snapshot(a, DEFAULT) == snapshot(b, DEFAULT)
-    assert all({"lease", "owner"} <= {t.key for t in diligence(r, DEFAULT).items} for r in b)
+    # the lease warning needs a modelled bank loan, so rows without a price or loan have only the owner one
+    assert all({"lease", "owner"} <= {t.key for t in diligence(r, DEFAULT).items} for r in b if r.metrics.loan)
+    assert any(r.metrics.loan for r in b)
 
 
 def test_the_listing_with_the_fields_filled_is_scored_equal_to_the_blank_one():
@@ -170,7 +172,7 @@ def test_history_and_clear_know_the_new_fields():
     assert pieces(upd.changes) == ['lease years remaining "9" → "5"']
     assert "lease years remaining" in summary(upd.changes)
     portfolio.clear_fields(data, 1, ["lease-years-remaining"], today="2026-12-06")
-    assert entry["fields"][LEASE_FIELD] == ""
+    assert LEASE_FIELD not in entry["fields"]  # a cleared optional field drops its key
     assert pieces(entry["history"][-1]["changes"]) == ['lease years remaining cleared (was "5")']
 
 
@@ -213,3 +215,35 @@ def test_the_connector_takes_the_new_fields_and_checks_their_quotes(tmp_path):
     with pytest.raises(ToolError):
         asyncio.run(server.call_tool("add_listing", bad))
     assert "lease_years_remaining" in INSTRUCTIONS and "Never work it out" in INSTRUCTIONS
+
+
+# --- saved files stay readable by older code ---
+
+OLD_FIELDS = tuple(f for f in FIELDS if f not in DILIGENCE_FIELDS)
+
+
+def test_a_portfolio_without_the_fields_has_no_such_keys_and_passes_the_old_key_set(monkeypatch):
+    from equanta import importcheck
+    data = saved()
+    for e in data["listings"]:
+        assert set(e["fields"]) == set(OLD_FIELDS)
+    monkeypatch.setattr(importcheck, "FIELDS", OLD_FIELDS)
+    monkeypatch.setattr(portfolio, "FIELDS", OLD_FIELDS)
+    assert check_import(data, DEFAULT) is not None
+
+
+def test_the_keys_are_stored_only_when_filled_and_a_blank_re_add_keeps_them():
+    data = portfolio.empty()
+    base = {f: "" for f in FIELDS}
+    base.update(name="Co", asking_price="500000", revenue="1000000", sde="200000", industry="HVAC",
+                years_in_business="10", reason_for_sale="retiring")
+    e = portfolio.add(data, base, source_url="https://broker.test/l/1", today="2026-12-01")
+    assert LEASE_FIELD not in e["fields"] and HOURS_FIELD not in e["fields"]
+    portfolio.update(data, e, {LEASE_FIELD: "9"}, {LEASE_FIELD: "9 years left"}, today="2026-12-02")
+    assert e["fields"][LEASE_FIELD] == "9" and HOURS_FIELD not in e["fields"]
+    portfolio.update(data, e, {"name": "Co"}, {}, today="2026-12-03")  # blank in a re-add keeps the saved value
+    assert e["fields"][LEASE_FIELD] == "9"
+    portfolio.clear_fields(data, 1, [LEASE_FIELD, HOURS_FIELD], today="2026-12-04")
+    assert LEASE_FIELD not in e["fields"] and HOURS_FIELD not in e["fields"]
+    assert e["history"][-1]["changes"] == {LEASE_FIELD: ["9", ""]}
+    assert to_listings(data)[0].raw[LEASE_FIELD] == ""  # a missing key reads as blank

@@ -301,3 +301,43 @@ def test_web_listing_glosses_the_words_like_the_sba_card():
     html = render_listing(build(fixture_entries()))
     card = html.split('id="dd"')[1].split("</section>")[0]
     assert "(cash flow (SDE))" not in card and "cash flow (SDE) (SDE)" not in card
+
+
+# --- review fixes ---
+
+@pytest.mark.parametrize("raw", ["200", "1k", "1e3", "169", "0", "-3"])
+def test_owner_hours_beyond_a_week_or_not_above_zero_are_not_stated(raw):
+    r, d = run(raw={HOURS_FIELD: raw})
+    assert keys(d) == [] and "owner's weekly hours" in d.not_stated and r.listing.issues == []
+
+
+def test_owner_hours_of_a_full_week_are_stated():
+    assert keys(run(raw={HOURS_FIELD: "168"})[1]) == ["owner"]
+
+
+def test_no_lease_warning_without_a_bank_loan():
+    _, no_price = run(asking_price=None, raw={LEASE_FIELD: "3"})
+    assert "lease" not in keys(no_price)
+    r, no_loan = run(seller_financing_pct=0.9, raw={LEASE_FIELD: "3"})  # the seller note covers it all
+    assert not r.metrics.loan
+    assert keys(no_loan) == [] and no_loan.not_stated.endswith("owner's weekly hours. Ask the broker for it.")
+    assert keys(run(raw={LEASE_FIELD: "3"})[1]) == ["lease"]
+
+
+def test_an_unreadable_value_is_not_called_not_stated():
+    _, d = run(raw={LEASE_FIELD: "forty", HOURS_FIELD: ""})
+    assert d.not_stated == ("Not stated as a usable number in the listing, so not checked: lease term. "
+                            "Not stated in the listing, so not checked: owner's weekly hours. Ask the broker for both.")
+    _, only = run(raw={LEASE_FIELD: "12", HOURS_FIELD: "forty"})
+    assert only.not_stated == ("Not stated as a usable number in the listing, so not checked: owner's weekly hours. "
+                               "Ask the broker for it.")
+    _, blank = run(raw={LEASE_FIELD: "12", HOURS_FIELD: " "})
+    assert blank.not_stated == "Not stated in the listing, so not checked: owner's weekly hours. Ask the broker for it."
+
+
+def test_the_diligence_list_class_leaves_the_status_chip_alone():
+    html = render_page([qoe_listing()], DEFAULT, today="2026-12-08")
+    assert ".status.diligence { color: var(--ochre); }" in html and ".status.diligence::before" in html
+    assert 'class="dd-list"' in html and 'class="diligence"' not in html
+    assert ".dd-list li" in html
+    assert not re.search(r"(?m)^\.diligence\b", html)  # no bare .diligence rule left to clash with the chip
