@@ -482,7 +482,7 @@ textarea.txt { padding: 12px; min-height: 108px; width: 100%; resize: vertical; 
 .controls .btn { white-space: normal; max-width: 100%; text-align: center; line-height: 1.25; padding-block: 10px; }
 .pipe__now { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; margin: 0; overflow-wrap: anywhere; }
 .pipe__flag { margin-top: 0; }
-.chip--due { margin-left: 4px; }
+.afford__flag.pipe__flag { border-color: var(--red); background: var(--red-l); color: var(--red); font-weight: 500; }
 .chip--due.is-overdue { background: var(--red-l); color: var(--red); font-weight: 600; }
 @media (max-width: 759px) { .controls { grid-template-columns: 1fr; } }
 /* Can you afford it? panel and its add-back form */
@@ -756,7 +756,8 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .win .btn--line { --bg: transparent; --fg: var(--ink); }
 .win, .panel, .todo { --ring: var(--blue); }
 .todo__empty { padding: 20px 20px 12px; }
-.win__bar h2 { display: inline-flex; align-items: center; gap: 8px; font: inherit; font-weight: 500; margin: 0; }
+.win__bar { flex-wrap: wrap; row-gap: 4px; }
+.win__bar h2 { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; font: inherit; font-weight: 500; margin: 0; }
 .win__bar h2::before { content: ""; width: 8px; height: 8px; background: var(--blue); }
 .nextup__empty { padding: 20px 16px; }
 .nextup__empty p + p { margin-top: 12px; }
@@ -765,11 +766,18 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .stagecounts li { padding: 12px 16px; }
 .stagecounts li + li { border-left: 1px solid var(--g200); }
 .stagecounts b { display: block; font: 500 1.5rem/1 var(--mono); letter-spacing: -.05em; }
-.stagecounts span { font-size: .8125rem; color: var(--g600); overflow-wrap: anywhere; }
+.stagecounts span { font-size: .8125rem; color: var(--g600); overflow-wrap: normal; word-break: normal; }
 @media (max-width: 759px) {
   .stagecounts { grid-template-columns: repeat(3, 1fr); }
   .stagecounts li:nth-child(n+4) { border-top: 1px solid var(--g200); }
   .stagecounts li:nth-child(4) { border-left: 0; }
+}
+@media (max-width: 360px) {
+  .stagecounts { grid-template-columns: repeat(2, 1fr); }
+  .stagecounts li { padding: 12px; }
+  .stagecounts li:nth-child(n+3) { border-top: 1px solid var(--g200); }
+  .stagecounts li:nth-child(odd) { border-left: 0; }
+  .stagecounts li:nth-child(even) { border-left: 1px solid var(--g200); }
 }
 .dash-next { padding-block: var(--s7) 0; }
 .todo .todo__act { margin: 0; padding: 0 20px 20px; }

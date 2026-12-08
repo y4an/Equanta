@@ -101,7 +101,7 @@ def ranked_table(
         lines.append(f"Source: `{source}`  ")
     lines += [f"Assumptions: {assumptions_line(cfg)}", ""]
     id_head, id_rule = ("ID | ", "---:|") if ids else ("", "")
-    st_head, st_rule = (" Status | Research | Change |", "---|---|---|") if show_status else ("", "")
+    st_head, st_rule = (" Stage | Research | Change |", "---|---|---|") if show_status else ("", "")
     two = any(r.full_total is not None for r in results)
     sc_head, sc_rule = ("Full picture | On paper", "---:|---:") if two else ("Score", "---:")
     sc_head, sc_rule = sc_head + " | Verdict", sc_rule + "|---"

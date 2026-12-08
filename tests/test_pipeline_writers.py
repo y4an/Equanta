@@ -61,7 +61,7 @@ def test_memo_shows_stage_and_next_step_with_due():
     portfolio.set_status(data, 1, "loi", today="2026-12-02", max_note=500,
                          next_action="Send the LOI | draft", due="2026-12-20", pipeline=P)
     memo = memo_for(data)
-    assert "Your status: **LOI sent** (since 2026-12-02)" in memo
+    assert "Your stage: **LOI sent** (since 2026-12-02)" in memo
     assert "Your next step: Send the LOI \\| draft (due 2026-12-20)" in memo
 
 

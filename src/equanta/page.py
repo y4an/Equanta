@@ -342,7 +342,7 @@ def _status(l) -> str:
     if not l.status or l.status == "new" or l.status not in STATUSES:
         return ""
     since = f" since {_date(l.status_changed)}" if l.status_changed else ""
-    return (f'<span class="status {l.status}" title="Your status{since}">'
+    return (f'<span class="status {l.status}" title="Your stage{since}">'
             f'{e(STATUSES[l.status])}</span>')
 
 

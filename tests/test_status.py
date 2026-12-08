@@ -168,8 +168,8 @@ def test_table_shows_status_in_portfolio_mode_only():
     set_status(data, 1, "nda", max_note=1000)
     results = scored(data)
     with_status = ranked_table(results, DEFAULT, ids=[1], show_status=True)
-    assert "| Status |" in with_status and "Under NDA" in with_status
-    assert "Status" not in ranked_table(results, DEFAULT)
+    assert "| Stage |" in with_status and "Under NDA" in with_status
+    assert "Stage" not in ranked_table(results, DEFAULT)
 
 
 def test_page_shows_status_and_escaped_note():
@@ -205,7 +205,7 @@ def test_memo_shows_status_and_note():
     data = one()
     set_status(data, 1, "nda", note="NDA signed | waiting", today="2026-11-26", max_note=1000)
     memo = render_memo(1, 1, scored(data)[0], DEFAULT)
-    assert "Your status: **Under NDA** (since 2026-11-26)" in memo
+    assert "Your stage: **Under NDA** (since 2026-11-26)" in memo
     assert "NDA signed \\| waiting" in memo
 
 

@@ -453,3 +453,30 @@ def test_the_stage_form_can_shrink_to_a_320px_screen():
     rule = next(line for line in css.splitlines() if line.startswith(".controls .btn {"))
     assert "white-space: normal" in rule and "max-width: 100%" in rule
     assert ".controls input.txt { width: 100%; min-width: 0; }" in css
+
+
+# --- visual review polish ---
+
+def memo_text():
+    from equanta.memo import render_memo
+
+    return render_memo(1, 1, built({"status": "nda"})[0], DEFAULT)
+
+
+def test_pipeline_is_called_stage_everywhere_a_user_reads_it():
+    out = portfolio_view.render(built({"status": "nda"}), [], DEFAULT, TODAY, **KW)
+    assert '<label for="f-status">Stage</label>' in out and "All stages" in out
+    assert '<span class="c-status">Stage</span>' in out and "Status" not in re.sub(r"<[^>]*>", "", out)
+    assert 'title="Your stage' in mac(built({"status": "nda"}))
+    assert "Your stage: **" in memo_text()
+
+
+def test_the_polish_rules_are_in_the_stylesheets():
+    css = (ROOT / "src" / "equanta" / "web" / "static" / "style.css").read_text(encoding="utf-8")
+    sx = (ROOT / "src" / "equanta" / "web" / "static" / "mk-site.css").read_text(encoding="utf-8")
+    assert "word-break: normal" in css and "overflow-wrap: normal" in css  # a stage count never breaks a word
+    assert "@media (max-width: 360px)" in css and "repeat(2, 1fr)" in css
+    assert "white-space: nowrap; display: inline-flex" in css  # "Next up" stays on one line
+    assert ".chip--due {" not in css  # no extra left margin
+    assert ".afford__flag.pipe__flag { border-color: var(--red)" in css
+    assert ".sx--addbacks td, .sx--addbacks td.sx-n { flex: 0 0 100%" in sx

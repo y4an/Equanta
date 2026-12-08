@@ -201,7 +201,7 @@ def portfolio_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("open", parents=[common], help="open your portfolio in the browser, with Remove and Undo buttons")
 
-    st = sub.add_parser("status", parents=[common], help="set your own status and note on a listing",
+    st = sub.add_parser("status", parents=[common], help="set your own stage, note and next step on a listing",
                         description="Your own tracking. It never changes the score or the rank.")
     st.add_argument("id")
     st.add_argument("status", nargs="?", default=None, help=f"one of: {', '.join(STATUSES)}")

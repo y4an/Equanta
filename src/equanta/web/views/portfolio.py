@@ -222,7 +222,7 @@ def _filters(results: list[ScoreResult], two: bool) -> str:
     status = ""
     if any(status_label(r) for r in results):
         opts = "".join(f'<option value="{k}">{e(v)}</option>' for k, v in STATUSES.items())
-        status = f'<div class="field"><label for="f-status">Status</label><select class="sel" id="f-status"><option value="all">All statuses</option>{opts}</select></div>'
+        status = f'<div class="field"><label for="f-status">Stage</label><select class="sel" id="f-status"><option value="all">All stages</option>{opts}</select></div>'
     seen: dict[str, str] = {}
     for r in results:
         name = (r.listing.industry or "").strip()
@@ -309,9 +309,9 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
     <p class="csvbar"><a class="btn btn--secondary" href="/portfolio.csv">{icon("dl")}Download CSV</a></p>
     {_filters(results, two)}
     <p class="count" aria-live="polite">Showing {n} of {n}</p>
-    <div class="rows__head" aria-hidden="true"><span>#</span><span>Business</span><span class="c-status">Status</span><span>Full picture</span><span>On paper</span><span>Verdict</span><span class="r">{MULTIPLE_HEAD}</span><span class="r c-pr">{PRICE_SALES_HEAD}</span><span class="r">{LOAN_COVER_HEAD}</span><span class="r">Flags</span></div>
+    <div class="rows__head" aria-hidden="true"><span>#</span><span>Business</span><span class="c-status">Stage</span><span>Full picture</span><span>On paper</span><span>Verdict</span><span class="r">{MULTIPLE_HEAD}</span><span class="r c-pr">{PRICE_SALES_HEAD}</span><span class="r">{LOAN_COVER_HEAD}</span><span class="r">Flags</span></div>
     <div class="rows rows__list">{"".join(rows)}</div>
-    <div class="empty" hidden><h3>Nothing matches those filters.</h3><p class="muted">Try All, or clear the status and industry.</p></div>
+    <div class="empty" hidden><h3>Nothing matches those filters.</h3><p class="muted">Try All, or clear the stage and industry.</p></div>
     <p class="small muted rows__note">{e(legend)}</p>
   </div>
 </section>"""
