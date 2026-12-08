@@ -33,7 +33,7 @@ from .verdict import verdict
 CHANGED = "The listing changed while saving. Check show_portfolio to see where it stands."
 NOT_EMPTY = "The online portfolio already has listings. Upload only works into an empty one."
 NOT_EMPTY_QUEUE = "The online queue already has waiting pages. Upload only works into an empty one."
-MAYBE_SAVED =" It may not have been saved; check the portfolio before trying again."
+MAYBE_SAVED = " It may not have been saved; check the portfolio before trying again."
 
 
 class ActionError(Exception):
