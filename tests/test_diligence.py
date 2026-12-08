@@ -341,3 +341,18 @@ def test_the_diligence_list_class_leaves_the_status_chip_alone():
     assert 'class="dd-list"' in html and 'class="diligence"' not in html
     assert ".dd-list li" in html
     assert not re.search(r"(?m)^\.diligence\b", html)  # no bare .diligence rule left to clash with the chip
+
+
+def test_sba_is_spelled_out_on_first_use():
+    _, d = run(asking_price=3_500_000, sde=900_000, revenue=9_000_000)
+    text = item(d, "qoe").text
+    assert "where SBA (US Small Business Administration) lenders ask for one" in text
+    assert text.count("SBA") == 1
+
+
+def test_the_web_card_keeps_its_paragraphs_apart():
+    css = (ROOT / "src" / "equanta" / "web" / "static" / "style.css").read_text()
+    assert ".diligence p + p { margin-top: 12px; }" in css
+    html = render_listing(build(fixture_entries()))
+    card = html.split('id="dd"')[1].split("</section>")[0]
+    assert 'class="card mt-24 diligence"' in html and card.count("<p ") >= 2  # intro and checklist at least

@@ -586,6 +586,7 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .notes__item--check .notes__mark { background: var(--ink); color: #fff; }
 .notes__item--info .notes__mark::before { content: ""; width: 6px; height: 6px; background: var(--g500); }
 .notes__item > span:last-child { overflow-wrap: anywhere; }
+.diligence p + p { margin-top: 12px; }  /* the intro, not-stated and checklist lines do not run together */
 .diligence__list { margin-block: 12px; }
 .diligence__item { padding: 10px 0; border-top: 1px solid var(--g200); overflow-wrap: anywhere; }
 .diligence__item:last-child { border-bottom: 1px solid var(--g200); }

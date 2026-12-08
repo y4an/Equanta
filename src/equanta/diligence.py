@@ -68,7 +68,7 @@ def _qoe_reasons(result: ScoreResult, cfg: Config) -> list[str]:
     l, reasons = result.listing, []
     threshold = cfg.sba.qoe_price_threshold
     if l.asking_price is not None and l.asking_price >= threshold:
-        reasons.append(f"the price ({_money(l.asking_price)}) is at or above {_money(threshold)}, where SBA lenders ask "
+        reasons.append(f"the price ({_money(l.asking_price)}) is at or above {_money(threshold)}, where SBA (US Small Business Administration) lenders ask "
                        "for one (the real estate part of a price does not count)")
     if margin_suspect(l, cfg) is not None:
         ind = industry_for(l, cfg)
