@@ -32,7 +32,8 @@ from .verdict import verdict
 
 CHANGED = "The listing changed while saving. Check show_portfolio to see where it stands."
 NOT_EMPTY = "The online portfolio already has listings. Upload only works into an empty one."
-MAYBE_SAVED = " It may not have been saved; check the portfolio before trying again."
+NOT_EMPTY_QUEUE = "The online queue already has waiting pages. Upload only works into an empty one."
+MAYBE_SAVED =" It may not have been saved; check the portfolio before trying again."
 
 
 class ActionError(Exception):
@@ -158,9 +159,18 @@ class Actions:
         with self._changing("Not uploaded: ") as data:
             if data.get("listings") or data.get("archived"):
                 raise ActionError(NOT_EMPTY, conflict=True)
+            # waiting pages are not listings, so a store holding only a queue still counts as empty; its
+            # pages and queue next_id are kept. Pages on both sides: refused, nothing is merged.
+            held, sent = data.get("queue"), doc.get("queue")
+            if held and held["items"] and sent and sent["items"]:
+                raise ActionError(NOT_EMPTY_QUEUE, conflict=True)
             new = {**doc, "next_id": max(doc["next_id"], data.get("next_id", 1))}
+            queues = [q for q in (held, sent) if q]
             data.clear()
             data.update(new)
+            if queues:
+                pages = (held["items"] if held and held["items"] else sent["items"] if sent else [])
+                data["queue"] = {"next_id": max(q["next_id"] for q in queues), "items": pages}
 
     def show_portfolio(self) -> str:
         results = self.results()

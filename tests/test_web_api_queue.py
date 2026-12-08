@@ -291,3 +291,78 @@ def test_an_upload_with_a_dirty_queue_is_refused():
     other = World()
     status, _, _ = other.post("/api/import", {"portfolio": doc})
     assert status == 400 and "queue" not in other.stores["alice"].doc
+
+
+# --- an upload never wipes the waiting pages ---
+
+def _upload_doc(**queue):
+    from equanta import portfolio
+    from test_web_api import LISTING_FIELDS
+    doc = portfolio.empty()
+    portfolio.add(doc, LISTING_FIELDS, source_url=URL, today="2026-11-01")
+    if queue:
+        doc["queue"] = queue
+    return doc
+
+
+def _page(n, text="t"):
+    return {"id": n, "url": f"https://example.com/p{n}", "title": "", "text": text, "saved_at": "2026-12-08"}
+
+
+def test_upload_onto_a_store_holding_only_a_queue_keeps_the_pages_and_next_id():
+    w = World()
+    send(w, url="https://example.com/a")
+    send(w, url="https://example.com/b")
+    w.post("/api/queue/1/remove", {})
+    held = doc_of(w)["queue"]
+    assert held["next_id"] == 3 and len(held["items"]) == 1
+    status, resp, _ = w.post("/api/import", {"portfolio": _upload_doc()})
+    assert status == 200, resp
+    after = doc_of(w)
+    assert after["queue"] == held and len(after["listings"]) == 1
+    assert send(w, url="https://example.com/c")[0] == 200
+    assert [i["id"] for i in doc_of(w)["queue"]["items"]] == [2, 3]
+
+
+def test_upload_onto_an_emptied_queue_keeps_the_next_id_even_when_the_upload_has_a_lower_one():
+    w = World()
+    send(w)
+    w.post("/api/queue/1/remove", {})  # the store holds {"next_id": 2, "items": []}
+    status, _, _ = w.post("/api/import", {"portfolio": _upload_doc(next_id=1, items=[])})
+    assert status == 200
+    assert doc_of(w)["queue"] == {"next_id": 2, "items": []}
+    assert send(w, url="https://example.com/z")[0] == 200 and doc_of(w)["queue"]["items"][0]["id"] == 2
+
+
+def test_upload_with_a_queue_onto_a_store_with_none_brings_it_in_and_the_higher_next_id_wins():
+    w = World()
+    status, _, _ = w.post("/api/import", {"portfolio": _upload_doc(next_id=8, items=[_page(7)])})
+    assert status == 200
+    assert doc_of(w)["queue"] == {"next_id": 8, "items": [_page(7)]}
+
+
+def test_upload_with_pages_onto_a_store_with_pages_is_refused_and_nothing_changes():
+    w = World()
+    send(w)
+    before = doc_of(w)
+    status, resp, _ = w.post("/api/import", {"portfolio": _upload_doc(next_id=5, items=[_page(4)])})
+    assert status == 409 and resp["error"] == ("The online queue already has waiting pages. "
+                                               "Upload only works into an empty one.")
+    assert doc_of(w) == before
+
+
+def test_upload_without_a_queue_onto_a_store_with_none_adds_no_queue_key():
+    w = World()
+    assert w.post("/api/import", {"portfolio": _upload_doc()})[0] == 200
+    assert "queue" not in doc_of(w)
+
+
+# --- a link with a lone surrogate is a bad link ---
+
+@pytest.mark.parametrize("url", ["https://example.com/\ud800", "https://example.com/a\udfffb?x=1"])
+def test_a_link_with_a_lone_surrogate_is_the_normal_bad_link_400(url):
+    w = World()
+    raw = json.dumps({"url": url, "text": "x"}).encode()  # ensure_ascii writes the escape, as a browser would
+    status, resp, _ = w.send("POST", "/api/queue", raw=raw)
+    assert status == 400 and "must start with http:// or https://" in resp["error"]
+    assert "queue" not in doc_of(w)

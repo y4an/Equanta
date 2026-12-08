@@ -816,6 +816,8 @@ def queue_add(data: dict, url: str, title: str, text: str, today: str, cfg) -> Q
         raise PortfolioError("the page link, title and text must be text")
     if not url.strip():
         raise PortfolioError("the page link is missing")
+    if _SURROGATES.search(url):  # a lone surrogate can't be written to the file: a bad link like any other
+        raise PortfolioError("source link must start with http:// or https:// and have no spaces or < >")
     link = checked_link(url)
     if len(link) > cfg.url_max_chars:
         raise PortfolioError(f"the page link is too long (the limit is {cfg.url_max_chars} characters)")
