@@ -16,6 +16,7 @@ from ...config import Config
 from ...dossier import (ANSWERS, DESK_VIEW, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, NOT_ADVICE,
                         OPEN_KEY, SEE_DOSSIER, one_line_summary, ordered_sections, source_title, tables_for,
                         toggle_text, verdict_link)
+from ...diligence import HEADING as DILIGENCE_HEADING, INTRO as DILIGENCE_INTRO, diligence
 from ...glance import glance
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
@@ -221,6 +222,17 @@ def _flags(r: ScoreResult) -> str:
     lis = "".join(f'<li>{icon("alert")}<span>{e(gloss(f))}</span></li>' for f in flags)
     return (f'<section class="flagbox" aria-labelledby="rf"><h2 id="rf">Red flags <span class="tag">{plural(len(flags), "flag")}</span></h2>'
             f'<p class="small">Check each one with the seller before going further.</p><ul>{lis}</ul></section>')
+
+
+def _diligence(r: ScoreResult, cfg: Config) -> str:
+    # display only: checks a buyer will need to arrange, never scored and never a red flag
+    d = diligence(r, cfg)
+    lis = "".join(f'<li class="diligence__item"><b>{e(gloss(t.title))}.</b> <span>{e(gloss(t.text))}</span></li>' for t in d.items)
+    return (f'<section class="card mt-24 diligence" aria-labelledby="dd"><h2 id="dd">{e(DILIGENCE_HEADING)}</h2>'
+            f'<p class="small muted">{e(gloss(DILIGENCE_INTRO))}</p>'
+            + (f'<ul class="diligence__list small">{lis}</ul>' if lis else "")
+            + (f'<p class="small muted">{e(gloss(d.not_stated))}</p>' if d.not_stated else "")
+            + f'<p class="small muted">{e(gloss(d.checklist))}</p></section>')
 
 
 def _haircut(r: ScoreResult, cfg: Config) -> str:
@@ -904,6 +916,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
       {glance_html}
       {_dossier(r, cfg)}
       {_flags(r)}
+      {_diligence(r, cfg)}
       {_haircut(r, cfg)}
       {_outreach(r, cfg, csrf, today)}
       {_questions(r)}

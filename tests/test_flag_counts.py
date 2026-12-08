@@ -27,7 +27,7 @@ def csv_results():
 
 
 def memo_items(memo: str) -> list[str]:
-    block = memo.split("## Red flags to verify")[1].split("---")[0]
+    block = memo.split("## Red flags to verify")[1].split("\n## ")[0].split("---")[0]  # ends at the next section
     return [l for l in block.splitlines() if l.startswith("- ")]
 
 

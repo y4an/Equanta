@@ -19,8 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 NOTES = notes_from_toml((ROOT / "config.toml").read_text(encoding="utf-8"))
 
 # a term that stands alone: not "(SDE)" and not followed by its own explanation "(...)"
-BARE = re.compile(r"(?<![\w/])(threshold|haircut|QoE)(?![\w/])|Debt safety\s*\d+\.\d\d", re.IGNORECASE)
+BARE = re.compile(r"(?<![\w/])(threshold|haircut)(?![\w/])|Debt safety\s*\d+\.\d\d", re.IGNORECASE)
 TERM = re.compile(r"(?<![\w/])(SDE|DSCR|P/R|multiple)(?![\w/])", re.IGNORECASE)
+# QoE may be used once its plain name has come first: "Quality of earnings (QoE) review ..." then "A QoE review ..."
+QOE = re.compile(r"(?<![\w/])QoE(?![\w/])", re.IGNORECASE)
+QOE_DEFINED = "quality of earnings (qoe)"
 # "(add-back haircut)" is the table's plain heading with the term in brackets
 OK_HAIRCUT = re.compile(r"\(add-back haircut\)")
 
@@ -29,7 +32,8 @@ def bare_terms(visible: str) -> list[str]:
     """Every jargon term in the text that has no plain words in front of it."""
     found = [m.group(0) for m in TERM.finditer(visible) if _is_bare(visible, m)]
     cleaned = OK_HAIRCUT.sub("", visible)
-    return found + [m.group(0) for m in BARE.finditer(cleaned)]
+    qoe = [m.group(0) for m in QOE.finditer(visible) if QOE_DEFINED not in visible[: m.end() + 1].lower()]
+    return found + [m.group(0) for m in BARE.finditer(cleaned)] + qoe
 
 
 def _is_bare(visible: str, m: re.Match) -> bool:
@@ -58,6 +62,9 @@ def test_checker_flags_bare_terms_and_accepts_glossed_ones():
     assert bare_terms("the DSCR threshold") != []
     assert bare_terms("If earnings are lower (add-back haircut)") == []
     assert bare_terms("a haircut of 10%") == ["haircut"]
+    assert bare_terms("Quality of earnings (QoE) review needed. A QoE review is when") == []
+    assert bare_terms("A QoE review is when") == ["QoE"]
+    assert bare_terms("A QoE review. Quality of earnings (QoE) review needed.") == ["QoE"]
 
 
 def test_gloss_puts_plain_words_first():

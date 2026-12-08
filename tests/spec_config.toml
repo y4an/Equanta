@@ -86,6 +86,16 @@ follow_up_days = 3        # Mark as Contacted sets the next step to follow up wi
 mailto_max_chars = 1800   # longest Open in your email app link; a longer one is left out and Copy stays.
                           # ASSUMPTION: some mail apps and browsers cut links near 2,000 characters
 
+[diligence]               # "Diligence to plan for" warnings in each memo and listing page. Display only;
+                          # they never change a score, rank, verdict or red flag
+lease_cover_ratio = 1.0   # warn when the lease has fewer years left than the loan term x this. Source:
+                          # SBA SOP 50 10 7.1-era rule "The lease term, including renewal options exercisable
+                          # only by the Borrower, must equal or exceed the term of the loan" (see
+                          # starfieldsmith.com/2023/12/best-practices-lease-requirements-under-sop-50-10-7-1-and-the-waiver-process/).
+                          # SOP 50 10 8/8.1 wording not verified; waivers exist
+owner_hours_min = 20      # warn when the owner works at least this many hours a week. ASSUMPTION: no
+                          # source; half a full-time week, enough that a manager would be needed
+
 [app]                     # the local page opened with `equanta open`
 confirm_seconds = 3       # wait before "Yes, remove" works. ASSUMPTION: long
                           # enough to stop a slip, short enough not to annoy

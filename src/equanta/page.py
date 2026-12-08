@@ -16,6 +16,7 @@ from urllib.parse import quote
 from .afford_text import FILE, LOCAL, TITLE as AFFORD_TITLE, afford
 from .changes import badges, history_lines
 from .config import Config
+from .diligence import HEADING as DILIGENCE_HEADING, INTRO as DILIGENCE_INTRO, diligence
 from .models import FIELD_NAMES, ScoreResult
 from .portfolio import ACTIVE_STAGES, STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
@@ -287,6 +288,16 @@ def _flags(r: ScoreResult) -> str:
     return '<ul class="flags">' + "".join(f"<li>{e(f)}</li>" for f in flags) + "</ul>"
 
 
+def _diligence(r: ScoreResult, cfg: Config) -> str:
+    # display only: checks to arrange before closing, never scored and never a red flag
+    d = diligence(r, cfg)
+    items = "".join(f"<li><b>{e(t.title)}.</b> {e(t.text)}</li>" for t in d.items)
+    return (f'<h4>{e(DILIGENCE_HEADING)}</h4><p class="quiet">{e(DILIGENCE_INTRO)}</p>'
+            + (f'<ul class="diligence">{items}</ul>' if items else "")
+            + (f'<p class="quiet">{e(d.not_stated)}</p>' if d.not_stated else "")
+            + f'<p class="quiet">{e(d.checklist)}</p>')
+
+
 def _quotes(r: ScoreResult) -> str:
     q = r.listing.quotes
     if not q:
@@ -521,7 +532,7 @@ def _row(rank: int, r: ScoreResult, memo: str | None, pid: int | None, cfg: Conf
     <div class="body">
       {glance_html}
       <section><h4>Why this score</h4>{'<h4 class="sub">On paper</h4>' if r.factors else ''}{_parts(r)}{factors_html}{research_html}</section>
-      <section>{_note(l)}{_stress(r, cfg)}{_afford(r, cfg, cash, LOCAL if app else FILE)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_quotes(r)}{_outside(r, cfg)}
+      <section>{_note(l)}{_stress(r, cfg)}{_afford(r, cfg, cash, LOCAL if app else FILE)}{_changes(l)}<h4>Check before going further</h4>{_flags(r)}{_diligence(r, cfg)}{_quotes(r)}{_outside(r, cfg)}
         <p class="links">{''.join(links)}</p></section>
     </div>
   </details>
@@ -833,6 +844,10 @@ h4 { font: 600 15px/1.3 var(--text); margin: 0 0 12px; }
 .flags li { position: relative; padding: 0 0 10px 20px; }
 .flags li::before { content: ""; position: absolute; left: 2px; top: .6em; width: 8px; height: 8px;
   background: var(--garnet); transform: rotate(45deg); }
+.diligence { margin: 0 0 18px; padding: 0; list-style: none; }
+.diligence li { position: relative; padding: 0 0 10px 20px; }
+.diligence li::before { content: ""; position: absolute; left: 2px; top: .6em; width: 8px; height: 8px;
+  background: var(--soft); transform: rotate(45deg); }
 .quotes { margin: 0 0 18px; }
 .quotes div { padding: 6px 0; border-bottom: 1px solid var(--rule); }
 .quotes dt { color: var(--soft); font-size: 13px; }

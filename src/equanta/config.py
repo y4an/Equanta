@@ -295,6 +295,17 @@ class SbaSettings:
     max_limited_equity_share: float  # most of the equity injection a limited source (seller note) may cover
 
 
+HOURS_IN_WEEK = 168  # a week has this many hours; the owner-hours setting may not exceed it
+
+
+@dataclass(frozen=True)
+class DiligenceSettings:
+    """Settings for the Diligence to plan for section. Display only; nothing here changes a score."""
+
+    lease_cover_ratio: float  # warn when the lease has fewer years left than loan term x this
+    owner_hours_min: float  # warn when the owner works at least this many hours a week
+
+
 ADDBACK_TREATMENTS = ("accepted", "needs_proof", "rejected")  # how lenders usually treat an add-back
 
 
@@ -405,6 +416,7 @@ class Config:
     pipeline: PipelineSettings
     queue: QueueSettings
     outreach: OutreachSettings
+    diligence: DiligenceSettings
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -709,7 +721,7 @@ def parse_config(data: dict) -> Config:
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
         _sba(data), _export(data), _chart(data), _outside(data), _dossier(data), _companies_house(data),
         _plans(data), _addbacks(data), _afford(data), _pipeline(data), _queue(data),
-        _outreach(data),
+        _outreach(data), _diligence(data),
     )
 
 
@@ -932,6 +944,18 @@ def _queue(data: dict) -> QueueSettings:
             raise ConfigError(f"queue.{key} must be a whole number above 0")
         values[key] = v
     return QueueSettings(**values)
+
+
+def _diligence(data: dict) -> DiligenceSettings:
+    t = _table(data, "diligence")
+    for key in DiligenceSettings.__dataclass_fields__:
+        if key not in t:
+            raise ConfigError(f"missing diligence.{key}")
+        if not _is_number(t[key]) or not math.isfinite(t[key]) or t[key] <= 0:
+            raise ConfigError(f"diligence.{key} must be a number above 0")
+    if t["owner_hours_min"] > HOURS_IN_WEEK:
+        raise ConfigError(f"diligence.owner_hours_min must be at most {HOURS_IN_WEEK} (the hours in a week)")
+    return DiligenceSettings(t["lease_cover_ratio"], t["owner_hours_min"])
 
 
 def _outreach(data: dict) -> OutreachSettings:

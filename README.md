@@ -199,6 +199,7 @@ Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researc
 | `[changes]` | `recent_days`: how long a New or changed badge shows (default 7) |
 | `[research]` | limits on saved research: text length, findings per run, sources per finding, researchers per deep dive |
 | `[industries.<name>]` | `fit` (your view, 0–100), plus an optional `multiple_median` (with `multiple_basis`, "median" or "average", required beside it) and `sde_margin_typical` from sale comps |
+| `[diligence]` | The "Diligence to plan for" section in each memo and listing page (display only, never a score or red flag): `lease_cover_ratio` (warn when the lease has fewer years left than the loan term × this) and `owner_hours_min` (warn when the owner works at least this many hours a week). A quality of earnings review is warned for from `[sba].qoe_price_threshold`, the margin limit and rejected add-backs |
 
 Check `prime_rate` often; rates change. When you update it, update `prime_checked` too; every memo prints that date and the other assumptions it used.
 

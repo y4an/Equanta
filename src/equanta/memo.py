@@ -11,6 +11,7 @@ from .portfolio import STATUSES, safe_url
 from .research import BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .dossier import (ANSWERS, DESK_VIEW, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, NOT_ADVICE,
                       one_line_summary, ordered_sections, source_title, tables_for, verdict_link)
+from .diligence import HEADING as DILIGENCE_HEADING, INTRO as DILIGENCE_INTRO, diligence
 from .glance import glance
 from .haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from .ratings import footnote
@@ -179,6 +180,18 @@ def _sba_lines(result: ScoreResult, cfg: Config) -> list[str]:
              "If you finance this with an SBA 7(a) loan. Display only; it never changes a score.", ""]
     lines += [f"- {marks[n.kind]}{md(n.text)}" for n in sba_notes(result, cfg)]
     return [*lines, "", f"_{md(sba_footer(cfg))}_"]
+
+
+def _diligence_lines(result: ScoreResult, cfg: Config) -> list[str]:
+    # display only: checks to arrange before closing, never scored and never a red flag
+    d = diligence(result, cfg)
+    lines = ["", f"## {DILIGENCE_HEADING}", "", DILIGENCE_INTRO, ""]
+    lines += [f"- **{md(t.title)}.** {md(t.text)}" for t in d.items]
+    if d.items:
+        lines.append("")
+    if d.not_stated:
+        lines += [f"_{md(d.not_stated)}_", ""]
+    return [*lines, md(d.checklist)]
 
 
 def _afford_lines(result: ScoreResult, cfg: Config) -> list[str]:
@@ -459,6 +472,7 @@ def render_memo(rank: int, count: int, result: ScoreResult, cfg: Config, today: 
         lines += [f"- {md(f)}" for f in shown]
     else:
         lines.append("- None found by screening. That does not mean there are none.")
+    lines += _diligence_lines(result, cfg)
     lines += _outside_lines(result, cfg)
     lines += _seller_lines(result)
     lines += _outreach_lines(result, cfg)

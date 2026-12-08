@@ -586,6 +586,9 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .notes__item--check .notes__mark { background: var(--ink); color: #fff; }
 .notes__item--info .notes__mark::before { content: ""; width: 6px; height: 6px; background: var(--g500); }
 .notes__item > span:last-child { overflow-wrap: anywhere; }
+.diligence__list { margin-block: 12px; }
+.diligence__item { padding: 10px 0; border-top: 1px solid var(--g200); overflow-wrap: anywhere; }
+.diligence__item:last-child { border-bottom: 1px solid var(--g200); }
 .subh { font-size: 1.0625rem; font-weight: 500; margin-block: 24px 4px; }
 .side { display: grid; gap: 24px; position: sticky; top: calc(var(--nav) + 24px); }
 @media (max-width: 1023px) { .side { position: static; } }
