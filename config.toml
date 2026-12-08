@@ -128,10 +128,10 @@ due_soon_days = 7         # the dashboard's Next up panel lists next steps due w
                           # (Chairman-approved design, 2026-12-08): a week ahead
 
 [queue]                   # "Send to Equanta": pages the Chrome extension saves for Claude to screen later
-items_max = 25            # most pages waiting at once. ASSUMPTION (CEO-accepted design, 2026-12-08): a
+items_max = 25            # most pages waiting at once. ASSUMPTION (design choice, 2026-12-08): a
                           # day's browsing, and a full queue adds only about 300 KB to the portfolio
 text_max_chars = 12000    # most characters of page text kept per page; the rest is cut. ASSUMPTION
-                          # (CEO-accepted design, 2026-12-08): a listing's facts sit in the first few
+                          # (design choice, 2026-12-08): a listing's facts sit in the first few
                           # thousand characters, and 25 pages of this size stay small
 title_max_chars = 200     # longest page title kept, cut after this. ASSUMPTION: one plain line
 url_max_chars = 2000      # longest page link accepted. ASSUMPTION: the common browser limit
