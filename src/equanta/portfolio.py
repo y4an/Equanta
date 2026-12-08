@@ -36,9 +36,6 @@ class DuplicateError(PortfolioError):
     """The listing is already saved."""
 
 
-# The most cash a buyer can enter (a sanity limit on a typo, not a lending rule).
-MAX_CASH = 1_000_000_000  # ASSUMPTION: the Chairman's plan sets 1e9 (2026-12-08); no source, it only catches typos
-
 # A link we can show safely: http(s), no spaces or angle brackets.
 SAFE_URL = re.compile(r"^https?://[^\s<>\x00-\x1f\x7f]+$", re.IGNORECASE)
 
@@ -96,7 +93,12 @@ def _history_ok(v) -> bool:
 
 def _number_ok(v, top: float) -> bool:
     # a plain finite number above 0 and at most top (a hand-edited file may hold anything)
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and 0 < v <= top
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(v) and 0 < v <= top
+    except OverflowError:  # an integer too big for a float
+        return False
 
 
 def _addbacks_ok(v) -> bool:
@@ -118,8 +120,8 @@ def _addbacks_ok(v) -> bool:
     )
 
 
-def _profile_ok(v) -> bool:
-    return isinstance(v, dict) and set(v) <= {"cash"} and ("cash" not in v or _number_ok(v["cash"], MAX_CASH))
+def _profile_ok(v, max_cash: float) -> bool:
+    return isinstance(v, dict) and set(v) <= {"cash"} and ("cash" not in v or _number_ok(v["cash"], max_cash))
 
 
 def _check_shape(data, cfg=None) -> None:
@@ -136,7 +138,8 @@ def _check_shape(data, cfg=None) -> None:
     archived = data.get("archived", [])
     if not isinstance(archived, list):
         raise bad
-    if not _profile_ok(data.get("profile", {})):
+    # with no settings given, the cash is only checked to be a plain positive number
+    if not _profile_ok(data.get("profile", {}), cfg.afford.max_cash if cfg is not None else math.inf):
         raise bad
     for e in data["listings"] + archived:
         if not (
@@ -613,8 +616,9 @@ def clear_addbacks(data: dict, listing_id: int) -> None:
     entry.pop("addbacks", None)
 
 
-def set_cash(data: dict, amount: float | None) -> None:
-    """Save the cash the buyer can put in (None removes it). It lives in the buyer's own document only."""
+def set_cash(data: dict, amount: float | None, max_cash: float) -> None:
+    """Save the cash the buyer can put in (None removes it; max_cash is afford.max_cash). It lives in the
+    buyer's own document only."""
     if amount is None:
         profile = data.get("profile")
         if isinstance(profile, dict):
@@ -622,14 +626,14 @@ def set_cash(data: dict, amount: float | None) -> None:
             if not profile:
                 data.pop("profile")  # back to the shape of an older file
         return
-    if not _number_ok(amount, MAX_CASH):
-        raise PortfolioError(f"cash must be a number above 0 and at most {_money(MAX_CASH)}")
+    if not _number_ok(amount, max_cash):
+        raise PortfolioError(f"cash must be a number above 0 and at most {_money(max_cash)}")
     data.setdefault("profile", {})["cash"] = amount
 
 
-def get_cash(data: dict) -> float | None:
+def get_cash(data: dict, max_cash: float) -> float | None:
     cash = data.get("profile", {}).get("cash")
-    return cash if _number_ok(cash, MAX_CASH) else None
+    return cash if _number_ok(cash, max_cash) else None
 
 
 def to_listings(data: dict, sanity=None, today: str | None = None, outside=None) -> list[Listing]:

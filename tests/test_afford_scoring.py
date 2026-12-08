@@ -185,7 +185,8 @@ def test_rows_exceed_after_sde_change():
     assert r.lender.applied is False and r.lender.lender_sde is None
     assert r.lender.flag == "Your add-backs ($130,000) are more than the listing's SDE now ($120,000); check them."
     assert r.full_total == plain.full_total and r.total == plain.total
-    assert r.red_flags == plain.red_flags  # no "Lender view drops" while the rows are not used
+    # no "Lender view drops" while the rows are not used; the flag says why they are not
+    assert r.red_flags == [*plain.red_flags, r.lender.flag]
     assert r.limits == price_limits(r.metrics.cash_flow_for_debt, DEFAULT)  # the listing's own SDE
 
 
@@ -289,3 +290,18 @@ def test_rejected_add_backs_never_raise_full_picture_on_any_fixture():
             for share in (0.05, 0.30, 0.60):
                 got = score_listing(replace(base, addbacks=rows((base.sde * share, PRO_FORMA))), cfg)
                 assert got.full_total <= plain.full_total, (base.name, share)
+
+
+# --- review fix: the "not used" flag is a red flag too ---
+
+def test_the_flag_for_unused_rows_is_in_the_red_flags():
+    over = score_listing(listing(addbacks=rows((150_000, OWNER), (60_000, "one_time"))), DEFAULT)
+    want = "Your add-backs ($210,000) are more than the listing's SDE now ($200,000); check them."
+    assert not over.lender.applied and want in over.red_flags and want in over.flags
+    assert over.red_flags.count(want) == 1
+    blank = score_listing(listing(sde=None, addbacks=rows((5_000, OWNER))), DEFAULT)
+    want = "Your add-backs need the listing's SDE; it is blank now."
+    assert want in blank.red_flags and want in blank.flags
+    # used rows add no such flag, and no rows add nothing
+    assert not any(f.startswith("Your add-backs") for f in score_listing(listing(addbacks=rows((5_000, OWNER))), DEFAULT).red_flags)
+    assert score_listing(listing(), DEFAULT).red_flags == score_listing(listing(addbacks=[]), DEFAULT).red_flags

@@ -123,6 +123,12 @@ max_limited_equity_share = 0.5  # SBA: a limited source of equity (seller debt o
                           # provide no more than half of the required Equity Injection" (SOP 50 10 8.1,
                           # Appendix 15, Equity Requirements)
 
+[afford]                  # the "Can you afford it?" panel's own limits
+price_step = 1000         # ASSUMPTION: Chairman-approved design, 2026-12-08: round prices down to
+                          # $1,000 (highest price, cash limits)
+max_cash = 1000000000     # ASSUMPTION: the most cash a buyer may enter; the Chairman's plan sets 1e9
+                          # (2026-12-08). No source: it only catches a typo
+
 [addbacks]                # what the buyer may type in as add-backs to a listing's SDE, and how lenders
                           # usually treat each kind. "Lenders usually" is accepted, needs_proof or
                           # rejected. Lenders underwrite on tax-return figures and drop add-backs they

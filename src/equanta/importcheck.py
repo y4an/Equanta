@@ -13,7 +13,7 @@ import math
 from .config import Config
 from .links import norm_url
 from .models import FIELDS, OUTSIDE_FIELDS
-from .portfolio import PortfolioError, safe_url
+from .portfolio import PortfolioError, _addback_row, _one_line, safe_url
 from . import dossier as dossier_mod
 from .outside import STORED_KEYS as OUTSIDE_KEYS, clean_saved, filed_link, label as outside_label
 from .ratings import RATED_FACTORS, _clean as _clean_rating, _evidence_pool
@@ -225,16 +225,33 @@ def _check_dossiers(doc: dict, cfg: Config) -> None:
                 raise PortfolioError(BAD_DOSSIER) from None  # fixed text: never repeat the document
 
 
+def _is_date(text: str) -> bool:
+    # a saved date is YYYY-MM-DD, or blank
+    if text == "":
+        return True
+    try:
+        return len(text) == 10 and datetime.date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
+
+
 def _check_addbacks(doc: dict, cfg: Config) -> None:
     # the limits set_addbacks holds new rows to, applied to every saved one (the total against the SDE is
     # not re-checked: the SDE can move after a save, and scoring then leaves the rows unused)
     for e in doc["listings"] + doc.get("archived", []):
         saved = e.get("addbacks", {})
-        rows = saved.get("rows", [])
-        if (len(rows) > cfg.addbacks.max_rows
-                or len(saved.get("as_of", "")) > cfg.addbacks.max_label_chars
-                or any(r["category"] not in cfg.addbacks.categories
-                       or not 0 < len(r["label"]) <= cfg.addbacks.max_label_chars for r in rows)):
+        rows, as_of, when = saved.get("rows", []), saved.get("as_of", ""), saved.get("saved", "")
+        try:
+            # the cleaners a save uses; a saved row they would change (a line break, a control character,
+            # a label too long) is not clean
+            clean = [_addback_row(n, r, cfg) for n, r in enumerate(rows, 1)]
+            # an amount past the largest figure Equanta believes (sanity.max_scaled_amount) is a typo
+            ok = (len(rows) <= cfg.addbacks.max_rows and clean == rows and _one_line(as_of) == as_of
+                  and all(r["amount"] <= cfg.sanity.max_scaled_amount for r in rows)
+                  and len(as_of) <= cfg.addbacks.max_label_chars and _is_date(when))
+        except PortfolioError:
+            ok = False
+        if not ok:
             raise PortfolioError(BAD_ADDBACKS)
 
 

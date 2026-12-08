@@ -247,14 +247,14 @@ class Actions:
 
     def set_buyer_cash(self, amount: float | None) -> str:
         with self._changing("Not saved: ") as data:
-            set_cash(data, amount)
+            set_cash(data, amount, self.cfg.afford.max_cash)
         if amount is None:
             return "Removed the cash you can put in."
         return f"Saved the cash you can put in: {money(amount)}. It stays in your own portfolio."
 
     def buyer_cash(self) -> float | None:
         try:
-            return get_cash(self.store.read())
+            return get_cash(self.store.read(), self.cfg.afford.max_cash)
         except PortfolioError as e:
             raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
         except OSError as e:

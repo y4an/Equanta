@@ -134,3 +134,14 @@ def test_a_result_without_limits_has_no_panel():
     r = score_listing(listing(), DEFAULT)
     r.limits = None
     assert afford(r, DEFAULT) is None
+
+
+# --- review fix: a margin-capped listing says its price may be too high ---
+
+MARGIN = "The listing's SDE looks high for its revenue, so this price may be too high."
+
+
+def test_the_margin_cap_adds_a_caution_next_to_the_price():
+    r, a = panel(sde=900_000, revenue=1_000_000, asking_price=1_000_000)
+    assert r.cap_kind == "margin" and a.caution == MARGIN
+    assert panel()[1].caution == ""

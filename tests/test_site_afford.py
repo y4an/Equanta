@@ -194,7 +194,7 @@ def test_settings_cash_save_show_and_clear(env, me):
     assert "Nothing saved yet." in me.get("/settings").body
     r = me.post("/settings/cash", {"cash": "150,000"})
     assert (r.status, r.location) == (303, "/settings?done=cash")
-    assert portfolio.get_cash(env.store_for("alice").read()) == 150_000
+    assert portfolio.get_cash(env.store_for("alice").read(), DEFAULT.afford.max_cash) == 150_000
     page = me.follow(r).body
     assert "Your cash stays in your own account." in page and "$150,000" in page
     listing = me.get("/listing/1").body
@@ -204,7 +204,7 @@ def test_settings_cash_save_show_and_clear(env, me):
             "your cash covers up to $3,000,000.") in listing
     assert NEEDS_CASH not in listing
     r = me.post("/settings/cash", {"clear": "1"})
-    assert r.status == 303 and portfolio.get_cash(env.store_for("alice").read()) is None
+    assert r.status == 303 and portfolio.get_cash(env.store_for("alice").read(), DEFAULT.afford.max_cash) is None
     assert NEEDS_CASH in me.get("/listing/1").body
 
 
@@ -212,7 +212,7 @@ def test_settings_cash_save_show_and_clear(env, me):
 def test_settings_cash_refuses_money_strings(env, me, text):
     r = me.post("/settings/cash", {"cash": quote(text)})
     assert r.status == 400 and 'role="alert"' in r.body
-    assert portfolio.get_cash(env.store_for("alice").read()) is None
+    assert portfolio.get_cash(env.store_for("alice").read(), DEFAULT.afford.max_cash) is None
 
 
 # --- cash stays out of everything that leaves the account ---

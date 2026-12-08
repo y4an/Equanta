@@ -308,6 +308,14 @@ class AddbackCategory:
 
 
 @dataclass(frozen=True)
+class AffordSettings:
+    """Limits of the "Can you afford it?" panel (not lending rules)."""
+
+    price_step: float  # prices and cash limits round down to a multiple of this
+    max_cash: float  # most cash a buyer may enter
+
+
+@dataclass(frozen=True)
 class AddbackSettings:
     """Add-backs a buyer may enter against a listing's SDE. Display and the lender view only."""
 
@@ -361,6 +369,7 @@ class Config:
     companies_house: CompaniesHouseSettings
     plans: "PlansSettings"
     addbacks: AddbackSettings
+    afford: AffordSettings
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -664,7 +673,7 @@ def parse_config(data: dict) -> Config:
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
         _sba(data), _export(data), _chart(data), _outside(data), _dossier(data), _companies_house(data),
-        _plans(data), _addbacks(data),
+        _plans(data), _addbacks(data), _afford(data),
     )
 
 
@@ -840,10 +849,11 @@ def _sba(data: dict) -> SbaSettings:
                 "max_term_years_business", "max_loan", "max_limited_equity_share"):
         if not _is_number(t[key]) or t[key] <= 0:
             raise ConfigError(f"sba.{key} must be a number above 0")
-    if t["min_equity_injection"] > 1:
-        raise ConfigError("sba.min_equity_injection must be a share between 0 and 1")
-    if t["max_limited_equity_share"] > 1:
-        raise ConfigError("sba.max_limited_equity_share must be a share between 0 and 1")
+    # a share of 1 or more would leave no bank loan (or divide by zero), so it must stay below 1
+    if t["min_equity_injection"] >= 1:
+        raise ConfigError("sba.min_equity_injection must be a share above 0 and below 1")
+    if t["max_limited_equity_share"] >= 1:
+        raise ConfigError("sba.max_limited_equity_share must be a share above 0 and below 1")
     months = t["seller_consultant_max_months"]
     if not (isinstance(months, int) and not isinstance(months, bool) and months > 0):
         raise ConfigError("sba.seller_consultant_max_months must be a whole number above 0")
@@ -852,6 +862,16 @@ def _sba(data: dict) -> SbaSettings:
     return SbaSettings(sop.strip(), eff, t["min_equity_injection"], t["min_dscr"], t["qoe_price_threshold"],
                        t["appraisal_price_threshold"], t["max_term_years_business"], months,
                        t["max_loan"], t["max_limited_equity_share"])
+
+
+def _afford(data: dict) -> AffordSettings:
+    t = _table(data, "afford")
+    for key in AffordSettings.__dataclass_fields__:
+        if key not in t:
+            raise ConfigError(f"missing afford.{key}")
+        if not _is_number(t[key]) or t[key] <= 0:
+            raise ConfigError(f"afford.{key} must be a number above 0")
+    return AffordSettings(t["price_step"], t["max_cash"])
 
 
 def _addbacks(data: dict) -> AddbackSettings:

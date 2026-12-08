@@ -244,7 +244,7 @@ def test_the_local_server_reads_the_cash_from_the_portfolio(tmp_path):
     data = empty()
     add(data, {"name": "Alpha", "asking_price": "600000", "revenue": "1500000", "sde": "200000",
                "industry": "HVAC", "years_in_business": "10", "reason_for_sale": "Retiring"}, today="2026-11-26")
-    set_cash(data, 150_000)
+    set_cash(data, 150_000, DEFAULT.afford.max_cash)
     save(folder / FILE_NAME, data)
     srv = AppServer(folder, DEFAULT)
     try:

@@ -395,6 +395,6 @@ def test_the_new_columns_hold_the_highest_price_and_the_lenders_earnings():
 
 def test_the_export_never_holds_the_cash():
     data = build()
-    portfolio.set_cash(data, 123_456)
+    portfolio.set_cash(data, 123_456, DEFAULT.afford.max_cash)
     text = export(data)
     assert "123456" not in text and "cash" not in text.splitlines()[0].replace("cash_return", "")

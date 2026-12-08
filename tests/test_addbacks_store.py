@@ -14,7 +14,7 @@ from equanta.afford import AddBack
 from equanta.cli import main as cli_main
 from equanta.importcheck import check_import
 from equanta.portfolio import (
-    MAX_CASH, PortfolioError, clear_addbacks, get_cash, set_addbacks, set_cash, to_listings, validate,
+    PortfolioError, clear_addbacks, get_cash, set_addbacks, set_cash, to_listings, validate,
 )
 from equanta.store import FileStore, MemoryStore
 
@@ -27,6 +27,9 @@ ROWS = [
     {"label": "Owner pay", "amount": 100_000, "category": "owner_salary"},
     {"label": "Projected savings", "amount": "30,000", "category": "pro_forma"},
 ]
+
+
+MAX_CASH = DEFAULT.afford.max_cash
 
 
 def doc(sde="400k") -> dict:
@@ -193,7 +196,7 @@ def test_old_documents_without_the_new_keys_load():
     validate(data, DEFAULT)
     listing = to_listings(data, DEFAULT.sanity, TODAY, DEFAULT.outside)[0]
     assert listing.addbacks == [] and listing.addbacks_as_of == ""
-    assert get_cash(data) is None
+    assert get_cash(data, MAX_CASH) is None
 
 
 def test_archived_listings_keep_their_rows():
@@ -242,34 +245,34 @@ def test_a_hand_edited_bad_profile_is_refused_on_load(bad):
 
 def test_cash_set_get_clear():
     data = doc()
-    assert get_cash(data) is None
-    set_cash(data, 150_000)
-    assert data["profile"] == {"cash": 150_000} and get_cash(data) == 150_000
+    assert get_cash(data, MAX_CASH) is None
+    set_cash(data, 150_000, MAX_CASH)
+    assert data["profile"] == {"cash": 150_000} and get_cash(data, MAX_CASH) == 150_000
     validate(data, DEFAULT)
-    set_cash(data, 99_500.5)
-    assert get_cash(data) == 99_500.5
-    set_cash(data, None)
-    assert "profile" not in data and get_cash(data) is None
-    set_cash(data, None)  # nothing there: fine
-    set_cash(data, MAX_CASH)
-    assert get_cash(data) == MAX_CASH
+    set_cash(data, 99_500.5, MAX_CASH)
+    assert get_cash(data, MAX_CASH) == 99_500.5
+    set_cash(data, None, MAX_CASH)
+    assert "profile" not in data and get_cash(data, MAX_CASH) is None
+    set_cash(data, None, MAX_CASH)  # nothing there: fine
+    set_cash(data, MAX_CASH, MAX_CASH)
+    assert get_cash(data, MAX_CASH) == MAX_CASH
 
 
 @pytest.mark.parametrize("amount", [0, -1, -0.01, MAX_CASH + 1, 1e12, float("nan"), float("inf"), True, "150000", [5]])
 def test_bad_cash_is_refused(amount):
     data = doc()
     with pytest.raises(PortfolioError, match="cash"):
-        set_cash(data, amount)
+        set_cash(data, amount, MAX_CASH)
     assert "profile" not in data
 
 
 def test_the_cash_limit_is_the_pinned_value():
-    assert MAX_CASH == 1_000_000_000
+    assert MAX_CASH == 1_000_000_000 == DEFAULT.afford.max_cash
 
 
 def test_cash_is_per_document_and_never_in_a_listings_text():
     data = doc()
-    set_cash(data, 150_000)
+    set_cash(data, 150_000, MAX_CASH)
     assert "150000" not in json.dumps(data["listings"])
 
 
@@ -323,7 +326,7 @@ def test_cash_does_not_change_any_score():
 def test_upload_check_accepts_clean_addbacks_and_cash():
     data = doc()
     save(data)
-    set_cash(data, 150_000)
+    set_cash(data, 150_000, MAX_CASH)
     assert check_import(validate(data, DEFAULT), DEFAULT) is data
 
 
@@ -394,3 +397,65 @@ def test_cli_profile_keeps_the_listings(tmp_path):
     saved = json.loads((tmp_path / "portfolio.json").read_text())
     assert saved["profile"] == {"cash": 1_250_000.5} and len(saved["listings"]) == 1
     assert math.isfinite(saved["profile"]["cash"])
+
+
+# --- review fixes: upload checks and huge numbers ---
+
+def _saved_doc():
+    data = doc()
+    set_addbacks(data, 1, [{"label": "Owner pay", "amount": 50_000, "category": "owner_salary"}], "CIM", DEFAULT,
+                 "2026-12-08")
+    return data
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda e: e["rows"][0].update(label="two\nlines"),
+    lambda e: e["rows"][0].update(label="\x1b[31mred"),
+    lambda e: e.update(as_of="a\nb"),
+    lambda e: e.update(saved="x" * 500_000),
+    lambda e: e.update(saved="yesterday"),
+    lambda e: e.update(saved="2026-13-45"),
+    lambda e: e["rows"][0].update(amount=1e300),
+])
+def test_check_import_refuses_unclean_addbacks(mutate):
+    data = _saved_doc()
+    mutate(data["listings"][0]["addbacks"])
+    with pytest.raises(PortfolioError):
+        check_import(validate(data, DEFAULT), DEFAULT)
+
+
+def test_check_import_keeps_clean_addbacks():
+    data = _saved_doc()
+    assert check_import(validate(data, DEFAULT), DEFAULT) is data
+
+
+def test_a_huge_number_is_refused_not_a_crash():
+    from equanta.portfolio import _number_ok
+    assert _number_ok(10 ** 401, 1e9) is False and _number_ok(10 ** 401, float("inf")) is False
+    with pytest.raises(PortfolioError, match="cash"):
+        set_cash(doc(), 10 ** 401, DEFAULT.afford.max_cash)
+    data = doc()
+    data["profile"] = {"cash": 10 ** 401}
+    with pytest.raises(PortfolioError, match="unexpected layout"):
+        validate(data, DEFAULT)
+    data = doc()
+    data["listings"][0]["addbacks"] = {"rows": [{"label": "x", "amount": 10 ** 401, "category": "other"}],
+                                       "as_of": "", "saved": ""}
+    with pytest.raises(PortfolioError, match="unexpected layout"):
+        validate(data, DEFAULT)
+
+
+@pytest.mark.parametrize("where", ["cash", "amount"])
+def test_a_portfolio_file_with_a_huge_number_exits_with_the_bad_input_code(tmp_path, capsys, where):
+    from equanta.cli import main
+    from equanta.portfolio import FILE_NAME
+    data = _saved_doc()
+    if where == "cash":
+        data["profile"] = {"cash": 10 ** 401}
+    else:
+        data["listings"][0]["addbacks"]["rows"][0]["amount"] = 10 ** 401
+    folder = tmp_path / "e"
+    folder.mkdir()
+    (folder / FILE_NAME).write_text(json.dumps(data))
+    assert main(["list", "--dir", str(folder)]) == 2
+    assert "unexpected layout" in capsys.readouterr().err

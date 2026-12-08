@@ -185,3 +185,13 @@ def test_lender_view_counts_a_repeated_category_once():
 def test_lender_view_unknown_category_counts_as_needs_proof():
     lv = lender_view(1_000, [AddBack("x", 100, "no_such_category")], DEFAULT)
     assert lv.applied is True and lv.needs_proof_total == 100 and lv.lender_sde == 1_000 and lv.strict_sde == 900
+
+
+# --- review fix: the price step comes from config ---
+
+def test_the_price_step_is_the_configured_one():
+    from dataclasses import replace
+    cfg = replace(DEFAULT, afford=replace(DEFAULT.afford, price_step=500))
+    assert cash_limits(150_250, cfg).at_min_down == 1_502_500
+    assert price_limits(200_000, cfg).earnings % 500 == 0
+    assert price_limits(200_000, cfg).earnings >= price_limits(200_000, DEFAULT).earnings

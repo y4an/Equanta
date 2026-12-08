@@ -269,7 +269,7 @@ def _afford(r: ScoreResult, cfg: Config, cash: float | None, where: str) -> str:
     a = afford(r, cfg, cash, where)
     if a is None:
         return ""
-    lines = [a.headline, a.limited, a.assumes, a.ask, *a.cash, *a.notes]
+    lines = [a.headline, a.caution, a.limited, a.assumes, a.ask, *a.cash, *a.notes]
     out = [f"<h4>{e(AFFORD_TITLE)}</h4>", "".join(f"<p>{e(x)}</p>" for x in lines if x)]
     if a.rows:
         items = "".join(f"<li>{e(x.label)}: {e(x.amount)}, lenders usually {e(x.treatment)}"

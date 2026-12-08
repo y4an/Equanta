@@ -12,11 +12,6 @@ from dataclasses import dataclass
 from .config import Config
 from .formulas import annual_debt_service, bank_rate, monthly_payment
 
-# Prices and cash limits round DOWN to this step (Chairman's rule for the "Can you afford it?"
-# panel, 2026-12-08); a display rule, not a lending rule.
-PRICE_STEP = 1_000
-
-
 @dataclass(frozen=True)
 class PriceLimits:
     earnings: float | None  # highest price the earnings support (None: not worked out)
@@ -59,13 +54,15 @@ def _money(x: float) -> str:
     return f"${x:,.0f}"
 
 
-def _round_down(x: float) -> float:
-    # round() first so 1,499,999.9999999998 (float noise on an exact thousand) does not drop a step
-    return float(math.floor(round(x, 6) / PRICE_STEP) * PRICE_STEP)
+def _round_down(x: float, cfg: Config) -> float:
+    # round to a multiple of afford.price_step, down. round() first so 1,499,999.9999999998 (float noise
+    # on an exact step) does not drop one
+    step = cfg.afford.price_step
+    return float(math.floor(round(x, 6) / step) * step)
 
 
 def _cap(cfg: Config) -> float:
-    return _round_down(cfg.sba.max_loan / (1 - cfg.sba.min_equity_injection))
+    return _round_down(cfg.sba.max_loan / (1 - cfg.sba.min_equity_injection), cfg)
 
 
 def _debt_service(loan: float, cfg: Config) -> float:
@@ -101,11 +98,11 @@ def price_limits(cash_flow: float | None, cfg: Config) -> PriceLimits:
         # in this tier the debt service is linear in the loan, so the biggest loan the DSCR allows is exact
         per_dollar = annual_debt_service(monthly_payment(1.0, rate, cfg.sba.max_term_years_business))
         loan = min(cash_flow / (cfg.sba.min_dscr * per_dollar), hi, cfg.sba.max_loan)
-        price = min(_round_down(loan / share), cap)
+        price = min(_round_down(loan / share, cfg), cap)
         if price * share <= lo:
             continue  # rounding put the loan in the tier below, which has its own turn
         if not _passes(price, cash_flow, cfg):
-            price -= PRICE_STEP  # float noise right on the limit
+            price -= cfg.afford.price_step  # float noise right on the limit
             if price <= 0 or not _passes(price, cash_flow, cfg):
                 continue
         best = max(best, price)
@@ -118,7 +115,7 @@ def cash_limits(cash: float, cfg: Config) -> CashLimits:
     """Highest price the buyer's cash covers: at the minimum down payment, and with the seller note
     on full standby covering the allowed share of that down payment."""
     down = cfg.sba.min_equity_injection
-    return CashLimits(_round_down(cash / down), _round_down(cash / (down * (1 - cfg.sba.max_limited_equity_share))))
+    return CashLimits(_round_down(cash / down, cfg), _round_down(cash / (down * (1 - cfg.sba.max_limited_equity_share)), cfg))
 
 
 def highest(limits: PriceLimits, cash: CashLimits | None) -> Highest:

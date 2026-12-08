@@ -296,6 +296,8 @@ def _afford(r: ScoreResult, cfg: Config, csrf: str, cash: float | None, form_row
     if a is None:
         return ""
     lines = [f'<p class="afford__price">{e(a.headline)}</p>']
+    if a.caution:
+        lines.append(f'<p class="measure">{e(gloss(a.caution))}</p>')
     if a.limited:
         lines.append(f'<p class="measure">{e(a.limited)}</p>')
     lines.append(f'<p class="measure">{e(a.assumes)}</p>')

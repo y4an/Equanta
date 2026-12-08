@@ -312,7 +312,7 @@ class AppServer(ThreadingHTTPServer):
             "removed": [(e["id"], _listing_name(e), e.get("removed", "")) for e in data.get("archived", [])],
         }
         return render_page(results, self.cfg, ids=[r.listing.row for r in results],
-                           today=datetime.date.today().isoformat(), app=app, cash=get_cash(data))
+                           today=datetime.date.today().isoformat(), app=app, cash=get_cash(data, self.cfg.afford.max_cash))
 
     def change(self, action, listing_id: int) -> tuple[int, bool, str]:
         """Archive or restore one listing. Returns (status, ok, message)."""

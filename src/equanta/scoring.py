@@ -285,6 +285,8 @@ def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
         start, cash_flow = min(lender_run.total, result.total), lender_run.metrics.cash_flow_for_debt
         labels = ", ".join(cfg.addbacks.categories[k].label for k in lv.rejected_categories)
         result.red_flags.append(f"Lender view drops ${lv.rejected_total:,.0f} of add-backs ({labels})")
+    elif lv.flag:  # saved rows that are not used (more than the SDE, or no SDE): said with the other flags
+        result.red_flags.append(lv.flag)
     result.limits = price_limits(cash_flow, cfg)
     # Full picture starts from the capped On paper, so inflated SDE can't lift it
     if listing.origin:  # saved listings only; a CSV has no ratings

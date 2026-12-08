@@ -394,7 +394,7 @@ def _afford(s: Sample, cfg: Config) -> str:
     r = score_listing(replace(s.listing, addbacks=list(SAMPLE_ADDBACKS)), cfg)
     a = afford(r, cfg)
     out = [f'<p class="t-lead">{e(a.headline)}</p>']
-    out += [f"<p>{e(x)}</p>" for x in (a.limited, a.assumes, a.ask) if x]
+    out += [f"<p>{e(x)}</p>" for x in (a.caution, a.limited, a.assumes, a.ask) if x]
     out.append("<ul>" + "".join(f"<li>{e(n)}</li>" for n in a.notes) + "</ul>")
     rows = [_row(e(x.label), e(x.amount), e(x.treatment), e(x.proof), words=(2, 3)) for x in a.rows]
     out.append(_table("Add-backs, as lenders usually treat them", [e(c) for c in AFFORD_COLUMNS], rows, words=(2, 3),

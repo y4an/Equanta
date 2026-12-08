@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import DEFAULT
 from equanta.config import ConfigError, load_config, parse_config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -560,4 +561,37 @@ def test_addbacks_section_required():
     data = base_data()
     del data["addbacks"]
     with pytest.raises(ConfigError, match="addbacks"):
+        parse_config(data)
+
+
+# --- review fix: price step and cash limit live in config ---
+
+def test_afford_limits_are_in_config():
+    assert (DEFAULT.afford.price_step, DEFAULT.afford.max_cash) == (1_000, 1_000_000_000)
+
+
+@pytest.mark.parametrize("key,bad", [("price_step", 0), ("price_step", -1), ("price_step", True), ("max_cash", 0),
+                                     ("max_cash", "1e9"), ("max_cash", -5)])
+def test_bad_afford_limits_refused(key, bad):
+    data = base_data()
+    data["afford"][key] = bad
+    with pytest.raises(ConfigError, match=f"afford.{key}"):
+        parse_config(data)
+
+
+def test_missing_afford_section_refused():
+    data = base_data()
+    del data["afford"]
+    with pytest.raises(ConfigError, match="afford"):
+        parse_config(data)
+
+
+# --- review fix: the SBA shares must stay below 1 ---
+
+@pytest.mark.parametrize("key", ["min_equity_injection", "max_limited_equity_share"])
+@pytest.mark.parametrize("bad", [1, 1.0, 1.5, 0, -0.1])
+def test_sba_shares_must_be_between_0_and_1(key, bad):
+    data = base_data()
+    data["sba"][key] = bad
+    with pytest.raises(ConfigError, match=f"sba.{key}"):
         parse_config(data)

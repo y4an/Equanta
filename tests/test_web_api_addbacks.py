@@ -139,3 +139,9 @@ def test_upload_keeps_addbacks_and_cash():
     assert status == 200, resp
     assert w.stores["alice"].doc["profile"] == {"cash": 150_000}
     assert w.stores["alice"].doc["listings"][0]["addbacks"]["rows"][0]["label"] == "Owner pay"
+
+
+def test_a_huge_cash_number_is_a_400_not_a_crash():
+    w = World()
+    status, resp, _ = w.send("POST", "/api/profile/cash", raw=b'{"cash": ' + b"9" * 401 + b"}")
+    assert status == 400 and "cash" in json.dumps(resp)

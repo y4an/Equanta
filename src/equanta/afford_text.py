@@ -19,6 +19,7 @@ VALUATION = "The loan can't be more than the lender's valuation of the business.
 OWNER_NOTE = ("Equanta already takes out a manager's salary, so keeping the owner's salary add-back "
               "isn't double counting.")
 ESTIMATE = "SDE here is an estimate."
+MARGIN = "The listing's SDE looks high for its revenue, so this price may be too high."
 FOOTER = "Screening only, not financial advice."
 COLUMNS = ("Add-back", "Amount", "Lenders usually", "Proof")
 LIMITS = {"earnings": "the earnings", "cash": "your cash", "cap": "the SBA loan limit"}
@@ -41,6 +42,7 @@ class Row:
 @dataclass(frozen=True)
 class Afford:
     headline: str
+    caution: str  # said next to the price when the listing's SDE looks too high, else ""
     limited: str  # "Limited by: ..." or ""
     assumes: str
     ask: str
@@ -125,6 +127,6 @@ def afford(r: ScoreResult, cfg: Config, cash: float | None = None, where: str = 
         totals = (f"Earnings a lender would count: {money(lv.lender_sde)} (of {money(r.listing.sde)}). "
                   f"Without proof: {money(lv.strict_sde)}.")
     estimate = ESTIMATE if any(f.target == "sde" for f in r.listing.weak_outside) else ""
-    return Afford(headline, limited, _assumes(cfg), _ask_line(r), cash_lines, _notes(r, cfg), rows,
+    return Afford(headline, MARGIN if r.cap_kind == "margin" else "", limited, _assumes(cfg), _ask_line(r), cash_lines, _notes(r, cfg), rows,
                   r.listing.addbacks_as_of, totals, lv.flag if lv else "", estimate,
                   OWNER_NOTE if rows else "", FOOTER)
