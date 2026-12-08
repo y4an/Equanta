@@ -502,7 +502,8 @@ def test_listing_json_shape_and_ranking():
     listings = w.get("/api/listings")[1]["listings"]
     assert [x["rank"] for x in listings] == [1, 2] and listings[0]["name"] == "Harbor Pest Control"
     one = listings[0]
-    assert set(one) == {"id", "rank", "name", "industry", "status", "source_url", "gone", "on_paper",
+    assert set(one) == {"id", "rank", "name", "industry", "status", "next_action", "next_action_due",
+                        "status_history", "source_url", "gone", "on_paper",
                         "full_picture", "capped", "on_paper_capped", "full_picture_capped", "verdict", "flags",
                         "multiple", "dscr", "cash_return"}
     assert one["id"] == 1 and one["source_url"] == URL and one["industry"] == "pest control"

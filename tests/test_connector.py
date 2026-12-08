@@ -186,7 +186,7 @@ def test_set_listing_status(server):
     assert "Your note: NDA signed" in call(server, "get_memo", listing_id=1)
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
     desc = tools["set_listing_status"].description
-    assert "new, contacted, nda, passed" in desc and "Only when the user asks" in desc
+    assert "new, contacted, nda, cim, loi, diligence, closed, passed" in desc and "Only when the user asks" in desc
 
 
 def test_set_listing_status_refuses_bad_input(server):

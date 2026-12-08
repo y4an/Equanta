@@ -158,10 +158,18 @@ class RemoteActions:
             raise ActionError(UNEXPECTED, unavailable=True)
         return Saved(listing_id, _message(reply))
 
-    def set_status(self, listing_id: int, status: str = "", note: str | None = None) -> str:
-        body = {"status": status}
+    def set_status(self, listing_id: int, status: str = "", note: str | None = None,
+                   next_action: str | None = None, next_action_due: str | None = None,
+                   clear_next: bool = False) -> str:
+        body: dict = {"status": status}
         if note is not None:
             body["note"] = note
+        if next_action is not None:
+            body["next_action"] = next_action
+        if next_action_due is not None:
+            body["next_action_due"] = next_action_due
+        if clear_next:
+            body["clear_next"] = True
         return self._write(f"/api/listings/{int(listing_id)}/status", body)
 
     def save_research(self, listing_id: int, depth: str, findings: list[dict],

@@ -197,14 +197,18 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         title="Set your status or note on an Equanta listing",
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
     )
-    def set_listing_status(listing_id: int, status: str = "", note: str | None = None) -> str:
-        """Set the user's own status and/or note on a saved listing. Only when the user asks.
+    def set_listing_status(listing_id: int, status: str = "", note: str | None = None,
+                           next_action: str | None = None, next_action_due: str | None = None) -> str:
+        """Set the user's own stage, note and/or next step on a saved listing. Only when the user asks.
 
-        status is one of: new, contacted, nda, passed (blank keeps it). note replaces the old
-        note; an empty string clears it; leave it out to keep it. Never changes the score.
+        status is one of: new, contacted, nda, cim, loi, diligence, closed, passed (blank keeps it);
+        cim is CIM received, loi is LOI sent, diligence is In diligence, closed is Bought. note replaces
+        the old note; an empty string clears it; leave it out to keep it. next_action is one short line
+        for the next step ("Call the broker about the lease"); next_action_due is its due date as
+        YYYY-MM-DD. For both, an empty string clears it and leaving it out keeps it. Never changes the score.
         """
         with guard():
-            return actions().set_status(listing_id, status, note)
+            return actions().set_status(listing_id, status, note, next_action, next_action_due)
 
     @server.tool(
         title="Save research for an Equanta listing",

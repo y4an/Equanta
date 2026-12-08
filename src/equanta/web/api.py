@@ -77,6 +77,9 @@ def listing_json(r, rank: int, cfg: Config) -> dict:
         "name": r.listing.label,
         "industry": r.listing.industry or "",
         "status": r.listing.status,
+        "next_action": r.listing.next_action,
+        "next_action_due": r.listing.next_action_due,  # YYYY-MM-DD or blank
+        "status_history": r.listing.status_history,
         "source_url": r.listing.source_url,
         "gone": r.listing.gone,  # the date it was marked gone, or blank
         "on_paper": r.total,
@@ -327,7 +330,10 @@ class _App:
         raise ActionError(f"No listing with ID {listing_id}.")
 
     def status(self, actions, user, body, listing_id):
-        return {"message": actions.set_status(listing_id, _text(body, "status"), _text(body, "note", default=None))}
+        return {"message": actions.set_status(
+            listing_id, _text(body, "status"), _text(body, "note", default=None),
+            _text(body, "next_action", default=None), _text(body, "next_action_due", default=None),
+            _flag(body, "clear_next", False))}
 
     def research(self, actions, user, body, listing_id):
         findings = body.get("findings")

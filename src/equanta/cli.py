@@ -36,6 +36,7 @@ from .portfolio import (
     PortfolioError,
     add,
     clear_fields,
+    clear_next_action,
     is_private,
     load,
     locked,
@@ -205,6 +206,11 @@ def portfolio_parser() -> argparse.ArgumentParser:
     st.add_argument("id")
     st.add_argument("status", nargs="?", default=None, help=f"one of: {', '.join(STATUSES)}")
     st.add_argument("--note", default=None, help='your note (replaces the old one; "" clears it)')
+    st.add_argument("--next", dest="next_action", default=None, metavar="TEXT",
+                    help='your next step, one line ("" clears it)')
+    st.add_argument("--due", default=None, metavar="YYYY-MM-DD",
+                    help='when the next step is due ("" clears it)')
+    st.add_argument("--clear-next", action="store_true", help="clear the next step and its due date")
 
     g = sub.add_parser("gone", parents=[common], help="mark a listing as no longer listed",
                        description="Mark a saved listing as no longer for sale. It keeps its rank "
@@ -320,11 +326,25 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
             return _fail(f'listing ID must be a number like 3, got "{args.id}"')
 
     if args.command == "status":
-        entry = set_status(data, listing_id, args.status, args.note, today=today,
-                           max_note=cfg.note_max_chars)
+        if args.clear_next and (args.next_action is not None or args.due is not None):
+            return _fail("use --clear-next on its own, or --next and --due to set them")
+        if args.clear_next and args.status is None and args.note is None:
+            entry = clear_next_action(data, listing_id)
+        else:
+            entry = set_status(data, listing_id, args.status, args.note, today=today,
+                               max_note=cfg.note_max_chars, next_action=args.next_action,
+                               due=args.due, pipeline=cfg.pipeline)
+            if args.clear_next:
+                clear_next_action(data, listing_id)
         save(path, data)
         name = plain(entry["fields"].get("name") or "(unnamed)")
         done = "" if args.note is None else ("; note saved" if entry.get("note") else "; note cleared")
+        if args.clear_next:
+            done += "; next step cleared"
+        elif args.next_action is not None:
+            done += "; next step saved" if entry.get("next_action") else "; next step cleared"
+        if args.due is not None:
+            done += f"; due {entry['next_action_due']}" if entry.get("next_action_due") else "; due date cleared"
         print(f"#{listing_id} {name}: {STATUSES[entry['status']]}{done}.")
         return OK
 
@@ -571,7 +591,8 @@ def _online_main(args, cfg: Config, folder: Path, site: str, services: Services)
                            show_status=True))
         return OK
     if args.command == "status":
-        done = remote.set_status(listing_id, args.status or "", args.note)
+        done = remote.set_status(listing_id, args.status or "", args.note, args.next_action, args.due,
+                                 args.clear_next)
     elif args.command == "gone":
         done = remote.mark_gone(listing_id, not args.undo)
     elif args.command == "clear":

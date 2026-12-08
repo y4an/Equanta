@@ -17,7 +17,7 @@ from .evidence import check_quotes
 from .memo import render_memo
 from .models import FIELDS
 from .portfolio import (
-    STATUSES, PortfolioError, clear_addbacks, clear_fields, get_cash, mark_gone, remove, restore, save_listing,
+    STATUSES, PortfolioError, clear_addbacks, clear_fields, clear_next_action, get_cash, mark_gone, remove, restore, save_listing,
     set_addbacks, set_cash, set_status, to_listings,
 )
 from .dossier import ANSWERS, one_line_summary, set_dossier
@@ -164,13 +164,30 @@ class Actions:
                 return render_memo(rank, len(results), r, self.cfg)
         raise ActionError(f"No listing with ID {listing_id}. Use show_portfolio to see the IDs.")
 
-    def set_status(self, listing_id: int, status: str = "", note: str | None = None) -> str:
+    def set_status(self, listing_id: int, status: str = "", note: str | None = None,
+                   next_action: str | None = None, next_action_due: str | None = None,
+                   clear_next: bool = False) -> str:
+        """None keeps a part; "" empties a note, next action or due date; clear_next empties both of the last two."""
+        if clear_next and (next_action is not None or next_action_due is not None):
+            raise ActionError("Not changed: clear the next action, or set one, not both")
         with self._changing("Not changed: ") as data:
             before = next((x.get("status", "new") for x in data["listings"] if x["id"] == listing_id), "")
-            entry = set_status(data, listing_id, status.strip() or None, note,
-                               today=self.today(), max_note=self.cfg.note_max_chars)
+            stage = status.strip() or None
+            if clear_next and stage is None and note is None:
+                entry = clear_next_action(data, listing_id)
+            else:
+                entry = set_status(data, listing_id, stage, note, today=self.today(),
+                                   max_note=self.cfg.note_max_chars, next_action=next_action,
+                                   due=next_action_due, pipeline=self.cfg.pipeline)
+                if clear_next:
+                    clear_next_action(data, listing_id)
         name = short(entry["fields"].get("name") or "(unnamed)")
         note_text = f' Note: "{short(entry["note"], 200)}".' if entry.get("note") else " No note."
+        if entry.get("next_action"):
+            due = f" (due {entry['next_action_due']})" if entry.get("next_action_due") else ""
+            note_text += f' Next: "{short(entry["next_action"], 200)}"{due}.'
+        elif entry.get("next_action_due"):
+            note_text += f" Next step due {entry['next_action_due']}."
         was = f" (was {STATUSES.get(before, before)})" if before and before != entry["status"] else ""
         tip = (f" A deep dive is available: ask Claude to research ID {listing_id}."
                if entry["status"] == "nda" else "")
