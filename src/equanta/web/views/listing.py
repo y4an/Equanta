@@ -265,7 +265,7 @@ def _table_rows(rows) -> str:
         out.append(f'<tr><th scope="row">{e(x.label)}</th>'
                    f'<td class="num" data-label="{e(AFFORD_COLUMNS[1])}">{e(x.amount)}</td>'
                    f'<td data-label="{e(AFFORD_COLUMNS[2])}">{e(x.treatment)}</td>'
-                   f'<td data-label="{e(AFFORD_COLUMNS[3])}">{e(x.proof)}{src}</td></tr>')
+                   f'<td data-label="{e(AFFORD_COLUMNS[3])}"><span>{e(x.proof)}{src}</span></td></tr>')
     return "".join(out)
 
 
@@ -292,10 +292,10 @@ def _addback_form(r: ScoreResult, cfg: Config, csrf: str, form_rows) -> str:
              f'autocomplete="off" value="{e(l.addbacks_as_of)}"></div>')
     clear = ""
     if l.addbacks:
-        clear = (f'<form class="abclear" method="post" action="/listing/{int(l.row)}/addbacks/clear">'
+        clear = (f'<form class="abclear" method="post" action="/listing/{int(l.row)}/addbacks/clear#afford">'
                  f'<input type="hidden" name="csrf" value="{e(csrf)}">'
                  '<button class="btn btn--secondary" type="submit">Clear add-backs</button></form>')
-    form = (f'<form class="abform" method="post" action="/listing/{int(l.row)}/addbacks">'
+    form = (f'<form class="abform" method="post" action="/listing/{int(l.row)}/addbacks#afford">'
             f'<input type="hidden" name="csrf" value="{e(csrf)}">{body}{as_of}'
             f'<div class="btn-row"><button class="btn" type="submit">Save add-backs</button></div>'
             f'<p class="savednote">{e(FORM_NOTE)}</p></form>{clear}')

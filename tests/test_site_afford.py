@@ -66,7 +66,7 @@ def test_the_form_shows_empty_rows_without_javascript(me):
     page = me.get("/listing/1").body
     blanks = DEFAULT.addbacks.form_blank_rows
     assert len(re.findall(r'name="label_\d+"', page)) == blanks
-    assert f'action="/listing/1/addbacks"' in page
+    assert f'action="/listing/1/addbacks#afford"' in page
     assert "<option" in page and "Owner&#x27;s salary and payroll tax" in page
 
 
@@ -131,10 +131,10 @@ def test_the_form_takes_the_most_rows_allowed(env, me):
 
 def test_clear_removes_the_rows(env, me):
     me.post("/listing/1/addbacks", GOOD)
-    assert 'action="/listing/1/addbacks/clear"' in me.get("/listing/1").body
+    assert 'action="/listing/1/addbacks/clear#afford"' in me.get("/listing/1").body
     r = me.post("/listing/1/addbacks/clear")
     assert r.status == 303 and "addbacks" not in stored(env)
-    assert 'action="/listing/1/addbacks/clear"' not in me.get("/listing/1").body
+    assert 'action="/listing/1/addbacks/clear#afford"' not in me.get("/listing/1").body
 
 
 def test_rows_over_the_sde_after_a_change_show_the_flag(env, me):
@@ -320,7 +320,7 @@ def test_the_edit_form_is_closed_when_rows_are_saved_and_open_when_not(env, me):
     me.post("/listing/1/addbacks", GOOD)
     page = me.get("/listing/1").body
     assert '<details class="abedit">' in page and "Edit add-backs" in page
-    assert 'action="/listing/1/addbacks/clear"' in page.split('<details class="abedit">')[1]
+    assert 'action="/listing/1/addbacks/clear#afford"' in page.split('<details class="abedit">')[1]
     # a refused save opens it again so the error and the typed rows are in view
     bad = me.post("/listing/1/addbacks", rows_form(("x", "$5", "other")))
     assert '<details class="abedit" open>' in bad.body
@@ -345,7 +345,7 @@ def test_the_key_form_is_the_only_keyform_and_creates_a_key_as_rendered(env, me)
     assert r.status == 200 and re.search(r"eq_[A-Za-z0-9_-]{30,}", r.body)
     assert "Your new key is shown once" in r.body and "Work laptop" in r.body
     # the cash form still posts to its own address
-    assert 'class="cashform" method="post" action="/settings/cash"' in page
+    assert 'class="cashform" method="post" action="/settings/cash#cash"' in page
 
 
 # --- visual review round ---
@@ -381,3 +381,33 @@ def test_settings_says_what_can_be_changed(me):
     page = me.get("/settings").body
     assert ("The settings behind every score are read-only for now; your cash, Mac keys and account controls are below."
             in page) and "only thing you can change" not in page
+
+
+# --- last polish round ---
+
+def test_a_refused_save_shows_its_error_inside_the_panel_just_above_the_form(env, me):
+    page = me.get("/listing/1").body
+    assert re.findall(r'<form class="(?:abform|abclear)"[^>]*action="([^"]*)"', page)[0].endswith("#afford")
+    bad = me.post("/listing/1/addbacks", rows_form(("Truck", "$5", "other")))
+    assert bad.status == 400
+    panel = bad.body[bad.body.index('<section class="card mt-24 afford"'):]
+    panel = panel[:panel.index("</section>")]
+    alert = panel.index('role="alert"')
+    assert "row 1" in panel[alert:alert + 600] and alert < panel.index('<form class="abform"')
+    assert 'class="notice"' in bad.body  # the banner at the top stays
+    # the clear form (shown once rows are saved) also lands on the panel
+    me.post("/listing/1/addbacks", GOOD)
+    assert 'action="/listing/1/addbacks/clear#afford"' in me.get("/listing/1").body
+
+
+def test_a_refused_cash_has_its_error_next_to_the_field(me):
+    bad = me.post("/settings/cash", {"cash": quote("$5")})
+    section = bad.body[bad.body.index('id="cash"'):]
+    assert section.index('role="alert"') < section.index('class="cashform"')
+
+
+def test_the_add_backs_intro_lines_have_spacing_and_the_source_link_is_one_inline_run(env, me):
+    assert ".afford .afford__h + p" in STYLE
+    me.post("/listing/1/addbacks", rows_form(("Owner pay", "50000", "owner_salary")))
+    table = re.search(r'<table class="tbl tbl--stack">.*?</table>', me.get("/listing/1").body, re.S).group(0)
+    assert re.search(r'<span>[^<]*<a class="link link--tap"[^>]*>Source</a></span></td>', table)

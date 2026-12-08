@@ -371,7 +371,7 @@ def _cash(cash: float | None, csrf: str, error: str, text: str | None) -> str:
         <h2 id="cash-h">Cash you can put in.</h2>
         <p class="lead">Each saved listing's "Can you afford it?" panel uses it to show what your cash covers. It stays in your own account. It never appears in a memo, an export or the public sample.</p>
         {saved}{err}
-        <form class="cashform" method="post" action="/settings/cash">
+        <form class="cashform" method="post" action="/settings/cash#cash">
           <input type="hidden" name="csrf" value="{e(csrf)}">
           <div class="field"><label for="cash-in">Cash you can put in (dollars)</label><input class="txt" id="cash-in" name="cash" type="text" inputmode="decimal" autocomplete="off" value="{e(shown)}"></div>
           <div class="btn-row"><button class="btn" type="submit">Save cash</button>{clear}</div>

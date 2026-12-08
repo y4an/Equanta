@@ -487,6 +487,7 @@ textarea.txt { padding: 12px; min-height: 108px; width: 100%; resize: vertical; 
 .abrow__n { font-size: .8125rem; color: var(--g600); }
 .abrow .txt, .abrow .sel { width: 100%; min-width: 0; }
 .afford .measure + .measure, .afford .measure + .afford__price, .afford .afford__price + .measure { margin-top: .5rem; }
+.afford .afford__h + p, .afford p + p:not(.mt-12) { margin-top: .5rem; }  /* the add-backs intro lines do not run together */
 .cashform { margin-top: 16px; }
 /* the add-back is the row's name: body text, not a grey column head */
 .tbl--stack tbody th { font-size: inherit; font-weight: 400; color: var(--ink); }

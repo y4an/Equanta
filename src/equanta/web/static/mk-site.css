@@ -233,6 +233,7 @@ main.doc > .doc__page { height: auto; }
 .sx-disc { margin: var(--s-6) 0 0; padding: var(--s-3) var(--s-4); border-left: 4px solid var(--blue); background: var(--blue-t); font-weight: 500; }
 .sx-wrap { overflow-x: auto; margin-top: var(--s-3); border-top: 2px solid var(--ink); }
 .sx-wrap:focus-visible { outline-offset: 4px; }
+.sx-total { margin-top: var(--s-3); }
 .sx { width: 100%; border-collapse: collapse; font-size: 15px; }
 .sx-cap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sx th, .sx td { padding: 10px 14px 10px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--g200); font-weight: 400; }

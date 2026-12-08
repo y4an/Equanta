@@ -400,7 +400,7 @@ def _afford(s: Sample, cfg: Config) -> str:
             for x in a.rows]
     out.append(_table("Add-backs, as lenders usually treat them", [e(c) for c in AFFORD_COLUMNS], rows, words=(2, 3),
                       kind="addbacks"))
-    out += [f"<p><strong>{e(a.totals)}</strong></p>", f'<p class="sx-note">{e(a.owner_note)}</p>',
+    out += [f'<p class="sx-total"><strong>{e(a.totals)}</strong></p>', f'<p class="sx-note">{e(a.owner_note)}</p>',
             f'<p class="sx-note">{e(a.footer)}</p>']
     return "".join(out)
 
