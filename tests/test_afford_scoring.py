@@ -264,3 +264,28 @@ def test_lender_view_is_the_one_from_afford():
     base = listing(addbacks=rows((50_000, PRO_FORMA), (10_000, "owner_benefits")))
     r = score_listing(base, DEFAULT)
     assert r.lender == lender_view(200_000, base.addbacks, DEFAULT)
+
+
+# --- Rejected add-backs never raise Full picture (CEO decision 2026-12-08) ---
+
+def _saved_fixture_listings():
+    fixture = read_listings(ROOT / "fixtures" / "sample_listings.csv", DEFAULT.sanity)
+    return [replace(l, origin=f"portfolio #{l.row}") for l in fixture if l.sde and l.sde > 0]
+
+
+def test_rejected_add_backs_never_raise_full_picture_on_the_gift_shop():
+    gift = next(l for l in _saved_fixture_listings() if "Gift Shop" in l.name)
+    plain = score_listing(gift, DEFAULT)
+    assert plain.cap_kind == "margin"  # the margin cap is what could have let the re-run score higher
+    got = score_listing(replace(gift, addbacks=rows((gift.sde * 0.30, PRO_FORMA))), DEFAULT)
+    assert got.lender.applied and got.lender.rejected_total > 0
+    assert got.full_total <= plain.full_total
+
+
+def test_rejected_add_backs_never_raise_full_picture_on_any_fixture():
+    for cfg in (DEFAULT, SPEC):
+        for base in _saved_fixture_listings():
+            plain = score_listing(base, cfg)
+            for share in (0.05, 0.30, 0.60):
+                got = score_listing(replace(base, addbacks=rows((base.sde * share, PRO_FORMA))), cfg)
+                assert got.full_total <= plain.full_total, (base.name, share)

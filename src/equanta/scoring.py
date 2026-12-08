@@ -280,7 +280,9 @@ def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
         # Full picture starts from On paper run again on the SDE a lender would count. That run is
         # _on_paper on a copy with no add-backs, so it can't come back here: one pass, no recursion.
         lender_run = _on_paper(replace(listing, sde=lv.lender_sde, addbacks=[]), cfg)
-        start, cash_flow = lender_run.total, lender_run.metrics.cash_flow_for_debt
+        # Rejected add-backs must never raise Full picture: if the lower SDE escapes a margin cap, the
+        # re-run could score higher, so keep the lower of the two (Chairman, CEO decision 2026-12-08).
+        start, cash_flow = min(lender_run.total, result.total), lender_run.metrics.cash_flow_for_debt
         labels = ", ".join(cfg.addbacks.categories[k].label for k in lv.rejected_categories)
         result.red_flags.append(f"Lender view drops ${lv.rejected_total:,.0f} of add-backs ({labels})")
     result.limits = price_limits(cash_flow, cfg)
