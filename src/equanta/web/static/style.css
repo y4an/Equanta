@@ -477,6 +477,9 @@ textarea.txt { padding: 12px; min-height: 108px; width: 100%; resize: vertical; 
 .controls { display: grid; grid-template-columns: 220px 1fr; gap: 16px 24px; align-items: start; margin-top: var(--s6); padding: 24px; border: 1px solid var(--ink); border-radius: var(--r-lg); background: var(--g50); }
 .controls .btn-row, .controls .pipe__now, .controls .pipe__flag, .controls .savednote { grid-column: 1 / -1; }
 .controls input.txt { width: 100%; min-width: 0; }
+/* the long Save button may wrap, so the form never grows past a 320px screen */
+.controls > * { min-width: 0; }
+.controls .btn { white-space: normal; max-width: 100%; text-align: center; line-height: 1.25; padding-block: 10px; }
 .pipe__now { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; margin: 0; overflow-wrap: anywhere; }
 .pipe__flag { margin-top: 0; }
 .chip--due { margin-left: 4px; }

@@ -444,3 +444,12 @@ def test_a_page_that_fails_leaves_one_log_line_with_the_error_type_and_nothing_e
     lines = [rec.getMessage() for rec in caplog.records if rec.levelno >= logging.ERROR]
     assert lines == ["request failed: RuntimeError"]
     assert "secret-address" not in r.body
+
+
+def test_the_stage_form_can_shrink_to_a_320px_screen():
+    # the long Save button was the widest thing in the form (327px of content at 320px); it must be able to wrap
+    css = (ROOT / "src" / "equanta" / "web" / "static" / "style.css").read_text(encoding="utf-8")
+    assert ".controls > * { min-width: 0; }" in css
+    rule = next(line for line in css.splitlines() if line.startswith(".controls .btn {"))
+    assert "white-space: normal" in rule and "max-width: 100%" in rule
+    assert ".controls input.txt { width: 100%; min-width: 0; }" in css
