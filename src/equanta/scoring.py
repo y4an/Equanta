@@ -1,5 +1,8 @@
 """Weighted 0-100 score and red flags for each listing."""
 
+from dataclasses import replace
+
+from .afford import lender_view, price_limits
 from .config import Config, Industry
 from .formulas import compute_metrics
 from .ratings import FACTOR_LABELS, NOT_RATED, RATED_FACTORS
@@ -240,7 +243,8 @@ def red_flags(listing: Listing, m: Metrics, risks: list[str], cfg: Config) -> li
     return flags
 
 
-def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
+def _on_paper(listing: Listing, cfg: Config) -> ScoreResult:
+    """On paper from the listing's own numbers, with its caps. No Full picture and no add-backs here."""
     m = compute_metrics(listing, cfg)
     risks = risk_flags(listing, cfg)
     result = ScoreResult(
@@ -264,9 +268,25 @@ def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
         else:
             result.cap_flags = tuple(weak)
             result.cap_reason = f"{'; '.join(weak)}; scores capped at {cap:g}"
+    return result
+
+
+def score_listing(listing: Listing, cfg: Config) -> ScoreResult:
+    result = _on_paper(listing, cfg)  # On paper never reads the buyer's add-backs
+    lv = lender_view(listing.sde, listing.addbacks, cfg)
+    result.lender = lv
+    start, cash_flow = result.total, result.metrics.cash_flow_for_debt
+    if lv.applied and lv.rejected_total > 0:
+        # Full picture starts from On paper run again on the SDE a lender would count. That run is
+        # _on_paper on a copy with no add-backs, so it can't come back here: one pass, no recursion.
+        lender_run = _on_paper(replace(listing, sde=lv.lender_sde, addbacks=[]), cfg)
+        start, cash_flow = lender_run.total, lender_run.metrics.cash_flow_for_debt
+        labels = ", ".join(cfg.addbacks.categories[k].label for k in lv.rejected_categories)
+        result.red_flags.append(f"Lender view drops ${lv.rejected_total:,.0f} of add-backs ({labels})")
+    result.limits = price_limits(cash_flow, cfg)
     # Full picture starts from the capped On paper, so inflated SDE can't lift it
     if listing.origin:  # saved listings only; a CSV has no ratings
-        result.factors = factor_parts(listing, result.total, cfg)
+        result.factors = factor_parts(listing, start, cfg)
     return result
 
 

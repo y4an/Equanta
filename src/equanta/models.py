@@ -2,6 +2,10 @@
 
 import re
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # afford.py imports config and formulas, which import this module
+    from .afford import LenderView, PriceLimits
 
 # Input columns, in CSV order. The last two are optional.
 FIELDS = (
@@ -307,6 +311,8 @@ class ScoreResult:
     cap_flags: tuple = ()  # outside-figure flags the cap reason restates
     cap_kind: str = ""  # "margin" or "outside": what the cap guards against
     factors: list[ScorePart] = field(default_factory=list)  # Full picture; empty for CSV
+    lender: "LenderView | None" = None  # the buyer's add-backs as a lender would count them (see afford.py)
+    limits: "PriceLimits | None" = None  # the highest price the earnings support (lender-view SDE when applied)
 
     @property
     def raw_total(self) -> float:
