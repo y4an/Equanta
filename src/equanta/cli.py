@@ -166,7 +166,8 @@ ADD_FLAGS = {
     "name": "name", "asking-price": "asking_price", "revenue": "revenue",
     "sde": "sde", "industry": "industry", "years": "years_in_business",
     "reason": "reason_for_sale", "seller-financing": "seller_financing_pct",
-    "established-year": "established_year",
+    "established-year": "established_year", "lease-years": "lease_years_remaining",
+    "owner-hours": "owner_hours_per_week",
 }
 
 
@@ -223,7 +224,7 @@ def portfolio_parser() -> argparse.ArgumentParser:
                        "blank keeps the saved value, so use this to empty one. The old text stays in the "
                        "listing's history. A cleared field is flagged as missing, except seller_financing_pct: "
                        "blank there means no seller note (0%), so clearing it adds no flag and makes the "
-                       "bank loan bigger. Clearing established_year adds no flag either (it is optional).")
+                       "bank loan bigger. Clearing established_year, lease_years_remaining or owner_hours_per_week adds no flag either (they are optional).")
     c.add_argument("id")
     c.add_argument("fields", nargs="+", metavar="FIELD", help=f"one or more of: {', '.join(FIELDS)}")
 

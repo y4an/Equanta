@@ -20,7 +20,7 @@ from ...diligence import HEADING as DILIGENCE_HEADING, INTRO as DILIGENCE_INTRO,
 from ...glance import glance
 from ...haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from ...ingest import to_number
-from ...models import FIELDS, OLD_FIGURE, SCORED_FIELDS, Issue, ScoreResult, friendly, gloss, pct_text
+from ...models import DILIGENCE_FIELDS, FIELDS, OLD_FIGURE, SCORED_FIELDS, Issue, ScoreResult, friendly, gloss, pct_text
 from ...outside import display_warning, label as outside_label, why_not_used
 from ...page import FIELD_NAMES
 from ...portfolio import STATUSES, safe_url
@@ -468,6 +468,8 @@ def _quote_rows(r: ScoreResult) -> tuple[str, int]:
         from_outside[fig.target] = from_outside[fig.field] = fig
     rows, flagged = [], 0
     for field in FIELDS:
+        if field in DILIGENCE_FIELDS:
+            continue  # read by the diligence section only; no row here
         if field == "established_year" and field not in issues and l.established_year is None:
             continue  # optional: a row only when the listing gave one
         if field in from_outside:  # filled from outside: say where it came from

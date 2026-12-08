@@ -19,7 +19,7 @@ import re
 from .ingest import YEAR, _to_number, read_year
 
 NUMBER_FIELDS = ("asking_price", "revenue", "sde", "years_in_business", "seller_financing_pct",
-                 "established_year")
+                 "established_year", "lease_years_remaining", "owner_hours_per_week")
 MAX_QUOTE = 500  # characters; a quote should be the one relevant line
 
 # An amount as written in a listing: $1,100,000  1.1M  $380K  2.4 million  10%  -$5,000  ($5,000)

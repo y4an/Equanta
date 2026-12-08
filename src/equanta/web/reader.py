@@ -69,6 +69,11 @@ in business, no EBITDA to SDE, no "financing available" to a percentage.
 gives a range, or says "approximately".
 - established_year is the founding year when the page states one ("Established: \
 2012"). Copy the year exactly. Equanta works out the years in business itself.
+- lease_years_remaining is the years left on the lease only when the page states \
+a number of years ("7 years remaining on the lease"). owner_hours_per_week is \
+the owner's hours a week in the business only when the page states a number \
+("owner works 40 hours a week"). Copy each number exactly. Never work one out \
+from dates, or turn words like "full time" into a number.
 - sde is the Cash Flow or SDE figure, not EBITDA.
 - If the page is not a business-for-sale listing, set is_listing to false and \
 leave every field blank.

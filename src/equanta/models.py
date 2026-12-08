@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # afford.py imports config and formulas, which import this module
     from .afford import LenderView, PriceLimits
 
-# Input columns, in CSV order. The last two are optional.
+# Input columns, in CSV order. The last three are optional; the last two feed only the
+# "Diligence to plan for" section (diligence.py), never a score, a flag or a data issue.
 FIELDS = (
     "name",
     "asking_price",
@@ -18,17 +19,26 @@ FIELDS = (
     "reason_for_sale",
     "seller_financing_pct",
     "established_year",
+    "lease_years_remaining",
+    "owner_hours_per_week",
 )
-REQUIRED_FIELDS = FIELDS[:-2]
+# Spelled out, not sliced, so adding an optional field to FIELDS can never change these.
+REQUIRED_FIELDS = (
+    "name", "asking_price", "revenue", "sde", "industry", "years_in_business", "reason_for_sale",
+)
+# The two optional fields only the diligence section reads. They have no Listing attribute, no
+# ingest check and no row in the "Numbers and quotes" tables; the text lives in listing.raw.
+DILIGENCE_FIELDS = ("lease_years_remaining", "owner_hours_per_week")
 # The 8 fields completeness is counted over. established_year only feeds years_in_business.
-SCORED_FIELDS = FIELDS[:-1]
+SCORED_FIELDS = REQUIRED_FIELDS + ("seller_financing_pct",)
 
 # The fields' names as the pages show them (the "Numbers and quotes" table).
 FIELD_NAMES = {
     "name": "Name", "asking_price": "Asking price", "revenue": "Revenue", "sde": "SDE",
     "industry": "Industry", "years_in_business": "Years in business",
     "reason_for_sale": "Reason for sale", "seller_financing_pct": "Seller financing",
-    "established_year": "Established year",
+    "established_year": "Established year", "lease_years_remaining": "Lease years remaining",
+    "owner_hours_per_week": "Owner hours per week",
 }
 
 # the calculated numbers' names as the memo shows them (flags start with the raw name)

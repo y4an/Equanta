@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from .config import Config
 from .ingest import to_number
-from .models import ScoreResult, pct_text
+from .models import DILIGENCE_FIELDS, ScoreResult, pct_text
 from .scoring import industry_for, margin_limit, margin_suspect, sde_share
 
 HEADING = "Diligence to plan for"
@@ -21,8 +21,7 @@ CHECKLIST = ("After closing, budget for: a manager to replace the owner's work, 
 
 # Optional listing fields. They are read from the listing's own text (listing.raw), never parsed
 # into Listing fields, so a bad value cannot add a data issue or move a score.
-LEASE_FIELD = "lease_years_remaining"
-HOURS_FIELD = "owner_hours_per_week"
+LEASE_FIELD, HOURS_FIELD = DILIGENCE_FIELDS
 MISSING_NAMES = {LEASE_FIELD: "lease term", HOURS_FIELD: "owner's weekly hours"}
 
 
