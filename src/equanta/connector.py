@@ -79,6 +79,12 @@ what changed, and says so in its reply. If a saved listing's page is gone or say
 use mark_listing_gone, and only when the user asks. A blank field in a re-add keeps the saved \
 value; to empty a saved field, use clear_listing_fields, and only when the user asks.
 
+Add-backs and cash: the user's own figures. save_addbacks saves the add-backs the user reads from the \
+seller's information pack for one listing, and set_buyer_cash saves the cash they can put in. Save only \
+what the user tells you. Never estimate, compute or guess an add-back or an amount, and never put the \
+user's cash in anything that is shared. They change the Full picture score and the highest price the \
+earnings support, never On paper.
+
 Only set a listing's status or note when the user asks. It is the user's own tracking \
 and never changes the score.
 
@@ -298,6 +304,52 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         """
         with guard():
             return actions().save_outside_figures(listing_id, figures)
+
+    @server.tool(
+        title="Save the add-backs a buyer entered for an Equanta listing",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
+    )
+    def save_addbacks(listing_id: int, rows: list[dict], as_of: str = "") -> str:
+        """Save the add-backs the user reads from the seller's information pack for one saved listing.
+
+        rows is a list of {"label", "amount", "category"}, up to 30. Only rows the user gives you: never
+        estimate or work out an amount, and never guess a category.
+        - label: what the add-back is, in the user's words, plain text, up to 80 characters.
+        - amount: a plain number above 0 in US dollars per year, like 12500 or "12,500.50". Not "$12,500",
+          "12.5k" or "1e4": those are refused. The rows together can't be more than the listing's SDE, and
+          the listing needs an SDE first.
+        - category: owner_salary, owner_benefits, personal_expenses, depreciation_amortization, interest,
+          one_time, family_payroll, pro_forma, unreported_cash or other. Lenders usually accept the first
+          and the depreciation and interest kinds, ask for proof on owner_benefits, personal_expenses,
+          one_time, family_payroll and other, and reject pro_forma and unreported_cash.
+        as_of is the user's note on where the rows came from, e.g. "CIM 2025". New rows replace the
+        ones saved before. The reply shows the earnings a lender would count. They change the Full picture
+        score and the highest price the earnings support, never On paper. Screening only.
+        """
+        with guard():
+            return actions().save_addbacks(listing_id, rows, as_of)
+
+    @server.tool(
+        title="Clear the add-backs saved on an Equanta listing",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True),
+    )
+    def clear_addbacks(listing_id: int) -> str:
+        """Remove the add-backs saved on a listing. Only do this when the user asks."""
+        with guard():
+            return actions().clear_addbacks(listing_id)
+
+    @server.tool(
+        title="Save the cash a buyer can put into a deal",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
+    )
+    def set_buyer_cash(amount: float | None) -> str:
+        """Save the cash the user says they can put in, in US dollars, or null to remove it.
+
+        Only the number the user gives you. It stays in the user's own portfolio, is used to show what
+        their cash covers, and is never put in a memo, a spreadsheet export or a shared page.
+        """
+        with guard():
+            return actions().set_buyer_cash(amount)
 
     @server.tool(
         title="Look up a UK company's filed accounts at Companies House",

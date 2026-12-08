@@ -7,6 +7,7 @@ and scores again, so a config change rescores everything.
 import contextlib
 import fcntl
 import json
+import math
 import os
 import re
 import tempfile
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from collections.abc import Iterator
 from pathlib import Path
 
+from .afford import AddBack
 from .changes import MONEY_FIELDS, short
 from .ingest import parse_row, to_number
 from .links import clean_link, same_link
@@ -33,6 +35,9 @@ class PortfolioError(Exception):
 class DuplicateError(PortfolioError):
     """The listing is already saved."""
 
+
+# The most cash a buyer can enter (a sanity limit on a typo, not a lending rule).
+MAX_CASH = 1_000_000_000  # ASSUMPTION: the Chairman's plan sets 1e9 (2026-12-08); no source, it only catches typos
 
 # A link we can show safely: http(s), no spaces or angle brackets.
 SAFE_URL = re.compile(r"^https?://[^\s<>\x00-\x1f\x7f]+$", re.IGNORECASE)
@@ -89,6 +94,34 @@ def _history_ok(v) -> bool:
     )
 
 
+def _number_ok(v, top: float) -> bool:
+    # a plain finite number above 0 and at most top (a hand-edited file may hold anything)
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and 0 < v <= top
+
+
+def _addbacks_ok(v) -> bool:
+    # {"rows": [{"label", "amount", "category"}], "as_of": text, "saved": text}
+    return (
+        isinstance(v, dict)
+        and set(v) <= {"rows", "as_of", "saved"}
+        and isinstance(v.get("rows"), list)
+        and isinstance(v.get("as_of", ""), str)
+        and isinstance(v.get("saved", ""), str)
+        and all(
+            isinstance(r, dict)
+            and set(r) == {"label", "amount", "category"}
+            and isinstance(r["label"], str)
+            and isinstance(r["category"], str)
+            and _number_ok(r["amount"], math.inf)
+            for r in v["rows"]
+        )
+    )
+
+
+def _profile_ok(v) -> bool:
+    return isinstance(v, dict) and set(v) <= {"cash"} and ("cash" not in v or _number_ok(v["cash"], MAX_CASH))
+
+
 def _check_shape(data, cfg=None) -> None:
     # The file may have been edited by hand; check before trusting it.
     bad = PortfolioError("portfolio file has an unexpected layout")
@@ -102,6 +135,8 @@ def _check_shape(data, cfg=None) -> None:
     ids = []
     archived = data.get("archived", [])
     if not isinstance(archived, list):
+        raise bad
+    if not _profile_ok(data.get("profile", {})):
         raise bad
     for e in data["listings"] + archived:
         if not (
@@ -119,6 +154,7 @@ def _check_shape(data, cfg=None) -> None:
             and _history_ok(e.get("history", []))
             and isinstance(e.get("gone", ""), str)
             and isinstance(e.get("last_checked", ""), str)
+            and _addbacks_ok(e.get("addbacks", {"rows": []}))
         ):
             raise bad
         from .research import check_research  # research imports this module
@@ -439,10 +475,13 @@ def _status_key(text: str) -> str:
     return key
 
 
-def _clean_note(note: str, max_note: int) -> str:
+def _one_line(text: str) -> str:
     # one line, no control characters
-    note = re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]+", " ", note)
-    note = " ".join(note.split())
+    return " ".join(re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]+", " ", text).split())
+
+
+def _clean_note(note: str, max_note: int) -> str:
+    note = _one_line(note)
     if len(note) > max_note:
         raise PortfolioError(
             f"note is {len(note)} characters; the limit is {max_note} (portfolio.note_max_chars)"
@@ -481,6 +520,118 @@ def set_status(
     return entry
 
 
+# --- the buyer's own figures: add-backs per listing, and the cash they can put in ---
+
+# a plain number: digits, or digits in comma groups of three, then an optional decimal part
+_PLAIN_AMOUNT = re.compile(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?")
+
+
+def plain_amount(v) -> float | None:
+    """The amount if v is a plain positive number (a number, or text like "12500" or "12,500.50"), else None.
+    No $, k, e, minus sign or spaces inside: a money string is never guessed at."""
+    if isinstance(v, bool):
+        return None
+    try:
+        if isinstance(v, (int, float)):
+            x = float(v)
+        elif isinstance(v, str) and _PLAIN_AMOUNT.fullmatch(v.strip()):
+            x = float(v.strip().replace(",", ""))
+        else:
+            return None
+    except OverflowError:
+        return None
+    return x if math.isfinite(x) and x > 0 else None
+
+
+def _money(x: float) -> str:
+    return f"${x:,.0f}"
+
+
+def _addback_row(n: int, row, cfg) -> dict:
+    # one add-back row as stored; a refusal names the row (1 is the first)
+    if not isinstance(row, dict):
+        raise PortfolioError(f"row {n}: each add-back needs a label, an amount and a category")
+    unknown = sorted(str(k) for k in set(row) - {"label", "amount", "category"})
+    if unknown:
+        raise PortfolioError(f"row {n}: unknown key {short(', '.join(unknown), 100)}; "
+                             "use label, amount and category")
+    keys = cfg.addbacks.categories
+    if row.get("category") not in keys:
+        raise PortfolioError(f"row {n}: category must be one of: {', '.join(keys)}")
+    label = row.get("label")
+    label = _one_line(label) if isinstance(label, str) else ""
+    if not label:
+        raise PortfolioError(f"row {n}: label is empty; say what the add-back is")
+    if len(label) > cfg.addbacks.max_label_chars:
+        raise PortfolioError(f"row {n}: label is {len(label)} characters; the limit is "
+                             f"{cfg.addbacks.max_label_chars} (addbacks.max_label_chars)")
+    amount = plain_amount(row.get("amount"))
+    if amount is None:
+        raise PortfolioError(f"row {n}: amount must be a plain number above 0, like 12500 or 12,500.50 "
+                             "(no $, k, minus sign or other letters)")
+    return {"label": label, "amount": int(amount) if amount.is_integer() and amount < 2**53 else amount,
+            "category": row["category"]}
+
+
+def set_addbacks(data: dict, listing_id: int, rows, as_of: str, cfg, today: str) -> dict:
+    """Save the buyer's add-backs on a listing, replacing any saved before. The buyer typed them, so they
+    carry no quote; pages show them as "You entered". Refused (nothing saved) if a row is not allowed, or if
+    the rows add up to more than the listing's SDE, as an add-back is part of the SDE. Returns what is saved."""
+    entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
+    if entry is None:
+        raise PortfolioError(f"no listing #{listing_id} in the portfolio")
+    if not isinstance(rows, list) or not rows:
+        raise PortfolioError("give at least one add-back (rows with a label, an amount and a category); "
+                             "to remove them, clear them")
+    if len(rows) > cfg.addbacks.max_rows:
+        raise PortfolioError(f"{len(rows)} add-back rows; the limit is {cfg.addbacks.max_rows} (addbacks.max_rows)")
+    clean = [_addback_row(n, r, cfg) for n, r in enumerate(rows, 1)]
+    if not isinstance(as_of, str):
+        raise PortfolioError("as of must be text")
+    as_of = _one_line(as_of)
+    if len(as_of) > cfg.addbacks.max_label_chars:  # the same limit as a label
+        raise PortfolioError(f"as of is {len(as_of)} characters; the limit is {cfg.addbacks.max_label_chars} "
+                             "(addbacks.max_label_chars)")
+    # the SDE the score uses: the listing's own, or one filled from an outside figure
+    sde = to_listings({"listings": [entry]}, cfg.sanity, today, cfg.outside)[0].sde
+    if sde is None or sde <= 0:
+        raise PortfolioError(f"#{listing_id} has no SDE yet, so its add-backs can't be checked against it. "
+                             "Add the SDE first")
+    total = sum(float(r["amount"]) for r in clean)  # the same sum afford.lender_view tests
+    if total > sde:
+        raise PortfolioError(f"the add-backs add up to {_money(total)}, more than the listing's SDE of "
+                             f"{_money(sde)}; an add-back is part of the SDE")
+    entry["addbacks"] = {"rows": clean, "as_of": as_of, "saved": today}
+    return entry["addbacks"]
+
+
+def clear_addbacks(data: dict, listing_id: int) -> None:
+    """Remove a listing's saved add-backs. Nothing saved is not an error."""
+    entry = next((e for e in data["listings"] if e["id"] == listing_id), None)
+    if entry is None:
+        raise PortfolioError(f"no listing #{listing_id} in the portfolio")
+    entry.pop("addbacks", None)
+
+
+def set_cash(data: dict, amount: float | None) -> None:
+    """Save the cash the buyer can put in (None removes it). It lives in the buyer's own document only."""
+    if amount is None:
+        profile = data.get("profile")
+        if isinstance(profile, dict):
+            profile.pop("cash", None)
+            if not profile:
+                data.pop("profile")  # back to the shape of an older file
+        return
+    if not _number_ok(amount, MAX_CASH):
+        raise PortfolioError(f"cash must be a number above 0 and at most {_money(MAX_CASH)}")
+    data.setdefault("profile", {})["cash"] = amount
+
+
+def get_cash(data: dict) -> float | None:
+    cash = data.get("profile", {}).get("cash")
+    return cash if _number_ok(cash, MAX_CASH) else None
+
+
 def to_listings(data: dict, sanity=None, today: str | None = None, outside=None) -> list[Listing]:
     """Parse every saved listing the same way as a CSV row (see ingest.parse_row).
     With outside (the [outside] settings and a sanity), saved outside figures fill its blank fields."""
@@ -500,6 +651,9 @@ def to_listings(data: dict, sanity=None, today: str | None = None, outside=None)
         listing.research = dict(e.get("research", {}))
         listing.ratings = dict(e.get("ratings", {}))
         listing.dossier = dict(e.get("dossier", {}))
+        saved = e.get("addbacks", {})
+        listing.addbacks = [AddBack(r["label"], float(r["amount"]), r["category"]) for r in saved.get("rows", [])]
+        listing.addbacks_as_of = saved.get("as_of", "")
         listing.added = e.get("added", "")
         listing.history = list(e.get("history", []))
         listing.gone = e.get("gone", "")

@@ -225,6 +225,8 @@ class Listing:
     gone: str = ""  # date it was marked no longer listed; blank if still listed
     last_checked: str = ""  # date the link was last re-added
     outside: list = field(default_factory=list)  # every saved OutsideFigure; `used` says which filled a blank
+    addbacks: list = field(default_factory=list)  # the buyer's add-backs, as afford.AddBack rows (portfolio only)
+    addbacks_as_of: str = ""  # the buyer's note on where they came from, e.g. "CIM 2025"
 
     @property
     def outside_used(self) -> dict:

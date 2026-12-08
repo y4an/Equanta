@@ -31,12 +31,16 @@ NEXT_ID = "next_id must be above every listing ID."
 DUPLICATE_LINK = "Two listings have the same link."
 TOO_LONG_OR_BAD_FIGURE = "An outside figure is not allowed (its source, kind, value or quote, or too many)."
 BAD_DOSSIER = "A buyer's dossier is not allowed (its sources, labels, size or text, or personal data)."
+BAD_ADDBACKS = "A listing's add-backs are not allowed (a category, a label, too many rows, or text it can't hold)."
 TOO_LONG = "A note, rating reason, finding or source title is longer than allowed."
 
 # the keys each part of portfolio.json may hold: what portfolio.py, research.py and ratings.py write
-TOP_KEYS = {"version", "next_id", "listings", "archived"}
+TOP_KEYS = {"version", "next_id", "listings", "archived", "profile"}
 LISTING_KEYS = {"id", "added", "source_url", "fields", "quotes", "status", "note", "status_changed",
-                "removed", "history", "gone", "last_checked", "research", "ratings", "outside", "dossier"}
+                "removed", "history", "gone", "last_checked", "research", "ratings", "outside", "dossier", "addbacks"}
+PROFILE_KEYS = {"cash"}
+ADDBACKS_KEYS = {"rows", "as_of", "saved"}
+ADDBACK_ROW_KEYS = {"label", "amount", "category"}
 HISTORY_KEYS = {"date", "changes", "quotes"}
 RUN_KEYS = {"date", "researchers", "brand", "findings"}
 FINDING_KEYS = {"topic", "text", "signal", "sources"}
@@ -70,6 +74,7 @@ def _check_dossier_keys(d: dict) -> None:
 
 def _check_keys(doc: dict) -> None:
     _only(doc, TOP_KEYS)
+    _only(doc.get("profile", {}), PROFILE_KEYS)
     for e in doc["listings"] + doc.get("archived", []):
         _only(e, LISTING_KEYS)
         _only(e.get("fields", {}), FIELDS)
@@ -88,6 +93,9 @@ def _check_keys(doc: dict) -> None:
         for fig in e.get("outside", []):
             _only(fig, OUTSIDE_KEYS)
         _check_dossier_keys(e.get("dossier", {}))
+        _only(e.get("addbacks", {}), ADDBACKS_KEYS)
+        for row in e.get("addbacks", {}).get("rows", []):
+            _only(row, ADDBACK_ROW_KEYS)
         _only(e.get("ratings", {}), RATED_FACTORS)
         for r in e.get("ratings", {}).values():
             _only(r, RATING_KEYS)
@@ -217,6 +225,19 @@ def _check_dossiers(doc: dict, cfg: Config) -> None:
                 raise PortfolioError(BAD_DOSSIER) from None  # fixed text: never repeat the document
 
 
+def _check_addbacks(doc: dict, cfg: Config) -> None:
+    # the limits set_addbacks holds new rows to, applied to every saved one (the total against the SDE is
+    # not re-checked: the SDE can move after a save, and scoring then leaves the rows unused)
+    for e in doc["listings"] + doc.get("archived", []):
+        saved = e.get("addbacks", {})
+        rows = saved.get("rows", [])
+        if (len(rows) > cfg.addbacks.max_rows
+                or len(saved.get("as_of", "")) > cfg.addbacks.max_label_chars
+                or any(r["category"] not in cfg.addbacks.categories
+                       or not 0 < len(r["label"]) <= cfg.addbacks.max_label_chars for r in rows)):
+            raise PortfolioError(BAD_ADDBACKS)
+
+
 def check_import(doc: dict, cfg: Config) -> dict:
     """Refuse an uploaded portfolio that is not strictly clean. Call after portfolio.validate."""
     _check_keys(doc)
@@ -228,4 +249,5 @@ def check_import(doc: dict, cfg: Config) -> dict:
     _check_saved_limits(doc, cfg)
     _check_outside(doc, cfg)
     _check_dossiers(doc, cfg)
+    _check_addbacks(doc, cfg)
     return doc

@@ -146,6 +146,8 @@ class _App:
             (re.compile(rf"/api/listings/{ints}/research"), {"POST": self.research}),
             (re.compile(rf"/api/listings/{ints}/ratings"), {"POST": self.ratings}),
             (re.compile(rf"/api/listings/{ints}/outside"), {"POST": self.outside}),
+            (re.compile(rf"/api/listings/{ints}/addbacks"), {"POST": self.addbacks}),
+            (re.compile(r"/api/profile/cash"), {"POST": self.cash}),
             (re.compile(rf"/api/listings/{ints}/dossier"), {"POST": self.dossier}),
             (re.compile(rf"/api/listings/{ints}/gone"), {"POST": self.gone}),
             (re.compile(rf"/api/listings/{ints}/clear"), {"POST": self.clear}),
@@ -348,6 +350,22 @@ class _App:
         if not isinstance(figures, list):
             raise _bad("figures must be a list.")
         return {"message": actions.save_outside_figures(listing_id, figures)}
+
+    def addbacks(self, actions, user, body, listing_id):
+        if _flag(body, "clear", False):
+            return {"message": actions.clear_addbacks(listing_id)}
+        rows = body.get("rows")
+        if not isinstance(rows, list):
+            raise _bad("rows must be a list.")
+        return {"message": actions.save_addbacks(listing_id, rows, _text(body, "as_of"))}
+
+    def cash(self, actions, user, body):
+        if "cash" not in body:
+            raise _bad("cash is required (a number, or null to remove it).")
+        cash = body["cash"]
+        if cash is not None and (isinstance(cash, bool) or not isinstance(cash, (int, float))):
+            raise _bad("cash must be a number, or null to remove it.")
+        return {"message": actions.set_buyer_cash(cash)}
 
     def dossier(self, actions, user, body, listing_id):
         dossier = body.get("dossier")

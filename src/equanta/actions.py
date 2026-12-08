@@ -11,18 +11,19 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from .changes import blank_words, cleared_list, short, summary
+from .afford import lender_view
 from .config import Config
 from .evidence import check_quotes
 from .memo import render_memo
 from .models import FIELDS
 from .portfolio import (
-    STATUSES, PortfolioError, clear_fields, mark_gone, remove, restore, save_listing, set_status,
-    to_listings,
+    STATUSES, PortfolioError, clear_addbacks, clear_fields, get_cash, mark_gone, remove, restore, save_listing,
+    set_addbacks, set_cash, set_status, to_listings,
 )
 from .dossier import ANSWERS, one_line_summary, set_dossier
 from .outside import label as outside_label, set_outside
 from .ratings import set_ratings
-from .report import DISCLAIMER, ranked_table, score_summary
+from .report import DISCLAIMER, money, ranked_table, score_summary
 from .research import run_summary, set_research
 from .scoring import ScoreResult, score_all
 from .store import ConflictError, Store
@@ -216,6 +217,48 @@ class Actions:
     def save_filed_figures(self, listing_id: int, figures: list[dict]) -> str:
         """Save figures built by code from filed accounts (see companies_house.filed_figures)."""
         return self._save_outside(listing_id, figures, True)
+
+    def save_addbacks(self, listing_id: int, rows: list[dict], as_of: str = "") -> str:
+        with self._changing("Not saved: ") as data:
+            saved = set_addbacks(data, listing_id, rows, as_of, self.cfg, self.today())
+        _, r, _ = self._find(listing_id)
+        n = len(saved["rows"])
+        lv = lender_view(r.listing.sde, r.listing.addbacks, self.cfg)
+        lines = [f"Saved {n} add-back{'' if n == 1 else 's'} ({money(sum(x['amount'] for x in saved['rows']))}) "
+                 f"for ID {listing_id}."]
+        if lv.applied:
+            lines.append(f"Earnings a lender would count: {money(lv.lender_sde)} (of {money(r.listing.sde)}).")
+            if lv.rejected_total:
+                lines.append(f"Lenders usually drop {money(lv.rejected_total)} of these.")
+            if lv.needs_proof_total:
+                lines.append(f"Without proof: {money(lv.strict_sde)}.")
+        elif lv.flag:
+            lines.append(lv.flag)
+        lines.append(f"{score_summary(r)}. {_verdict_line(r, self.cfg)}")
+        return " ".join(lines)
+
+    def clear_addbacks(self, listing_id: int) -> str:
+        with self._changing("Not changed: ") as data:
+            had = any(e["id"] == listing_id and e.get("addbacks") for e in data["listings"])
+            clear_addbacks(data, listing_id)
+        if not had:
+            return f"ID {listing_id} has no add-backs saved."
+        return f"Cleared the add-backs on ID {listing_id}."
+
+    def set_buyer_cash(self, amount: float | None) -> str:
+        with self._changing("Not saved: ") as data:
+            set_cash(data, amount)
+        if amount is None:
+            return "Removed the cash you can put in."
+        return f"Saved the cash you can put in: {money(amount)}. It stays in your own portfolio."
+
+    def buyer_cash(self) -> float | None:
+        try:
+            return get_cash(self.store.read())
+        except PortfolioError as e:
+            raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
+        except OSError as e:
+            raise ActionError(f"can't read the portfolio: {e.strerror}") from None
 
     def save_dossier(self, listing_id: int, dossier: dict) -> str:
         with self._changing("Not saved: ") as data:

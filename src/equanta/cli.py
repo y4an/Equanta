@@ -3,6 +3,7 @@
 equanta <csv>          screen a CSV (as in v0.1)
 equanta add|import|list|remove|restore|status|gone|clear|report|export|open   work with your saved portfolio
 equanta login|logout|upload   use the online portfolio from this Mac
+equanta profile        the cash you can put into a deal (kept in your own portfolio only)
 equanta uk-accounts    look up a UK company's filed accounts at Companies House
 """
 
@@ -14,7 +15,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-from .actions import ActionError
+from .actions import ActionError, Actions
 from .changes import blank_words, cleared_list, summary
 from .config import Config, ConfigError, load_config
 from .connection import (
@@ -40,6 +41,7 @@ from .portfolio import (
     locked,
     STATUSES,
     mark_gone,
+    plain_amount,
     remove,
     restore,
     save,
@@ -50,15 +52,16 @@ from .portfolio import (
 from .login import Listener, Services
 from .page import render_page, write_page
 from .remote import SIGN_IN_AGAIN, ApiClient, RemoteActions
-from .report import DISCLAIMER, ranked_table, score_summary
+from .report import DISCLAIMER, money, ranked_table, score_summary
 from .scoring import score_all
+from .store import FileStore
 from .verdict import verdict
 
 # exit codes
 OK, EMPTY, BAD_INPUT = 0, 1, 2
 
 COMMANDS = ("add", "import", "list", "remove", "restore", "status", "gone", "clear", "report", "export", "open",
-            "login", "logout", "upload", "uk-accounts")
+            "login", "logout", "upload", "uk-accounts", "profile")
 
 ONLINE_NOT_HERE = ("This Mac uses your online portfolio. Add listings with the Chrome extension "
                    "or Claude on your Mac (the Equanta connector), and see the report on the website.")
@@ -239,6 +242,14 @@ def portfolio_parser() -> argparse.ArgumentParser:
     sub.add_parser("logout", parents=[common], help="take this Mac back to the local portfolio file",
                    description="Removes this Mac's key from the Keychain and the connection. "
                    "Your online portfolio is not changed.")
+
+    pf = sub.add_parser("profile", parents=[common], help="show or set the cash you can put into a deal",
+                        description="The cash you can put in, to see what it covers on each listing. It is kept "
+                        "in your own portfolio only: never in a memo, a spreadsheet export or a shared page. "
+                        "With no option, shows what is saved.")
+    choice = pf.add_mutually_exclusive_group()
+    choice.add_argument("--cash", default=None, metavar="N", help="the cash, in US dollars, like 150000")
+    choice.add_argument("--clear", action="store_true", help="remove the saved cash")
 
     sub.add_parser("upload", parents=[common], help="move your local portfolio up to the online one, once",
                    description="Sends the local portfolio file to your online portfolio, which must be "
@@ -548,6 +559,8 @@ def _online_main(args, cfg: Config, folder: Path, site: str, services: Services)
     if args.command == "upload":
         return _upload(client, folder / FILE_NAME, cfg)
     remote = RemoteActions(client, cfg, folder)
+    if args.command == "profile":
+        return _profile(args, remote)
 
     if args.command == "list":
         results = remote.results()
@@ -570,6 +583,21 @@ def _online_main(args, cfg: Config, folder: Path, site: str, services: Services)
     else:
         raise AssertionError(args.command)
     print(_terminal(done))
+    return OK
+
+
+def _profile(args, actions) -> int:
+    """equanta profile: show, set (--cash) or remove (--clear) the buyer's cash. Same for file and online."""
+    if args.clear:
+        print(_terminal(actions.set_buyer_cash(None)))
+    elif args.cash is not None:
+        amount = plain_amount(args.cash)
+        if amount is None:
+            return _fail("cash must be a plain number above 0, like 150000 or 150,000 (no $ or letters)")
+        print(_terminal(actions.set_buyer_cash(amount)))
+    else:
+        cash = actions.buyer_cash()
+        print("No cash set." if cash is None else f"Cash you can put in: {money(cash)}.")
     return OK
 
 
@@ -616,6 +644,8 @@ def portfolio_main(argv: list[str], services: Services | None = None) -> int:
         if args.command in ("add", "import", "remove", "restore", "status", "gone", "clear"):
             with locked(folder):  # load, change and save as one step
                 return _change(args, cfg, path, today)
+        if args.command == "profile":  # works with no listings saved
+            return _profile(args, Actions(FileStore(folder, cfg), cfg))
         if args.command == "open":
             from .app import serve  # only needed here
 

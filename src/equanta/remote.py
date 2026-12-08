@@ -183,6 +183,15 @@ class RemoteActions:
     def save_dossier(self, listing_id: int, dossier: dict) -> str:
         return self._write(f"/api/listings/{int(listing_id)}/dossier", {"dossier": dossier})
 
+    def save_addbacks(self, listing_id: int, rows: list[dict], as_of: str = "") -> str:
+        return self._write(f"/api/listings/{int(listing_id)}/addbacks", {"rows": rows, "as_of": as_of})
+
+    def clear_addbacks(self, listing_id: int) -> str:
+        return self._write(f"/api/listings/{int(listing_id)}/addbacks", {"clear": True})
+
+    def set_buyer_cash(self, amount: float | None) -> str:
+        return self._write("/api/profile/cash", {"cash": amount})
+
     def mark_gone(self, listing_id: int, gone: bool = True) -> str:
         return self._write(f"/api/listings/{int(listing_id)}/gone", {"gone": gone})
 
@@ -234,6 +243,9 @@ class RemoteActions:
 
     def get_memo(self, listing_id: int) -> str:
         return self._local_view().get_memo(listing_id)
+
+    def buyer_cash(self) -> float | None:
+        return self._local_view().buyer_cash()
 
     def results(self) -> list[ScoreResult]:
         return self._local_view().results()
