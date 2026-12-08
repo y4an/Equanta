@@ -332,3 +332,16 @@ def test_the_web_panel_says_cash_flow_not_a_bare_sde(env, me):
     page = me.get("/listing/1").body
     panel = page[page.index('id="afford"'):]
     assert "listing&#x27;s cash flow (SDE) now ($100,000)" in panel.split("Edit add-backs")[0]
+
+
+# --- Settings: the key form is still the only `.keyform` (the scale test, and anyone's script, finds it so) ---
+
+def test_the_key_form_is_the_only_keyform_and_creates_a_key_as_rendered(env, me):
+    page = me.get("/settings").body
+    forms = re.findall(r'<form class="keyform"[^>]*action="([^"]*)"', page)
+    assert forms == ["/settings/keys"]  # the cash form must not share the class
+    r = me.post("/settings/keys", {"label": quote("Work laptop")})
+    assert r.status == 200 and re.search(r"eq_[A-Za-z0-9_-]{30,}", r.body)
+    assert "Your new key is shown once" in r.body and "Work laptop" in r.body
+    # the cash form still posts to its own address
+    assert 'class="cashform" method="post" action="/settings/cash"' in page

@@ -695,8 +695,8 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .keyrow__code { white-space: normal !important; overflow-wrap: anywhere; height: auto; padding-block: 10px; }
 .srcnote { color: var(--g600); }
 .setcard--wide { grid-column: 1 / -1; }
-.keyform { display: grid; grid-template-columns: minmax(0, 24rem) auto; gap: 12px; align-items: end; }
-@media (max-width: 639px) { .keyform { grid-template-columns: 1fr; } }
+.keyform, .cashform { display: grid; grid-template-columns: minmax(0, 24rem) auto; gap: 12px; align-items: end; }
+@media (max-width: 639px) { .keyform, .cashform { grid-template-columns: 1fr; } }
 .keylist { border-top: 2px solid var(--ink); }
 .keylist li { display: grid; grid-template-columns: 1fr auto auto; gap: 8px 24px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--g200); }
 .keylist__name { font-weight: 500; overflow-wrap: anywhere; }
