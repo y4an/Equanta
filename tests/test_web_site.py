@@ -61,7 +61,7 @@ def _listing(rank, total, result, cfg, today, *, notice="", nonce, csrf, account
              stage_error=""):
     return _page("listing", nonce, csrf, account,
                  f"<p>id={result.listing.row} rank={rank}/{total} status={result.listing.status} "
-                 f"note={result.listing.note}</p><p class='notice'>{notice}</p>")
+                 f"note={result.listing.note}</p><p class='notice'>{notice}</p><p class='alert'>{stage_error}</p>")
 
 
 def _settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account, tag="", owner=False):
@@ -590,7 +590,8 @@ def test_status_alone_keeps_the_note(env, me):
 def test_bad_status_shows_the_message_as_a_notice(env, me):
     r = me.post("/listing/1/status", {"status": "bogus"})
     assert r.status == 400
-    assert "class='notice'>Not changed:" in r.body
+    assert "class='alert'>Not changed:" in r.body  # shown once, in the form
+    assert "class='notice'></p>" in r.body  # and not again as the top banner
 
 
 def test_status_on_unknown_listing_is_404(env, me):

@@ -55,8 +55,7 @@ globalThis.innerHeight = 800;
 await import('data:text/javascript,' + encodeURIComponent(SRC));
 
 test('a date before the visitor\'s own today is Overdue, today is Due today, later keeps its date', () => {
-  assert.equal(tags[0].textContent, 'Overdue');
-  assert.equal(tags[0].title, 'Was due 11 Dec');
+  assert.equal(tags[0].textContent, 'Overdue, was due 11 Dec');
   assert.ok(tags[0].classes.has('is-overdue'));
   assert.equal(tags[1].textContent, 'Due today');
   assert.ok(!tags[1].classes.has('is-overdue'));

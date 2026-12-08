@@ -82,7 +82,8 @@ def test_save_every_stage_a_next_step_and_a_date_then_reload(me):
     page = me.get("/listing/1").body
     assert f'value="{ACTION}"' in page and 'value="2026-12-20"' in page
     assert '<option value="passed" selected>' in page
-    assert "Next step: " + ACTION in page and 'data-due="2026-12-20"' in page
+    # the last stage is Passed: the step stays as plain text, with no tag for app.js
+    assert f"Next step: {ACTION} (due 20 Dec)" in page and 'data-due="2026-12-20"' not in page
     assert "Clear next step" in page and 'name="clear_next"' in page
 
 
@@ -131,7 +132,7 @@ def test_a_refused_date_lands_at_the_form_with_an_alert_and_keeps_what_was_typed
     alert = f.index('role="alert"')
     assert "due date" in f[alert:alert + 400] and alert < f.index('id="st"')  # the error is above the fields
     assert '<option value="cim" selected>' in f and f'value="{ACTION}"' in f and "my note</textarea>" in f
-    assert 'class="notice"' in r.body  # the banner at the top stays too
+    assert 'class="notice"' not in r.body  # one announcement: the alert in the form, not the top banner too
     assert stored(me) == before  # nothing saved, not even the stage
 
 
@@ -314,3 +315,82 @@ def test_due_tags_and_next_up_script():
     done = subprocess.run(["node", "--test", str(Path(__file__).parent / "app_due.test.mjs")],
                           capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+# --- review round: finished deals, one announcement, hostile text, the clear button ---
+
+@pytest.mark.parametrize("stage", ["closed", "passed"])
+def test_next_up_leaves_out_bought_and_passed_deals_past_and_future(stage):
+    results = built({"name": "Over", "status": stage, "next_action": "Zzold", "due": "2026-11-20"},
+                    {"name": "Soon", "status": stage, "next_action": "Zznew", "due": "2026-11-30"},
+                    {"name": "Open", "status": "nda", "next_action": "Real", "due": "2026-11-30"})
+    panel = next_up(results)
+    assert re.findall(r'<div class="item__name">([^<]*)', panel) == ["Open"]
+    assert "Zzold" not in panel and "Zznew" not in panel
+    counts = re.findall(r"<li><b>(\d+)</b><span>([^<]*)</span></li>", panel)
+    assert ("1", "Under NDA") in counts and all(label not in ("Bought", "Passed") for _, label in counts)
+
+
+@pytest.mark.parametrize("stage", ["closed", "passed"])
+def test_a_finished_deal_has_no_due_tag_on_the_portfolio_row_or_the_mac_page(stage):
+    results = built({"status": stage, "next_action": "Follow up", "due": "2026-11-20"})
+    out = portfolio_view.render(results, [], DEFAULT, TODAY, **KW)
+    assert "data-due" not in out and "Due 20 Nov" not in out
+    html = mac(results)
+    assert 'class="chg due' not in html and "Overdue" not in html
+    assert "<h4>Your next step</h4>" in html  # the saved step itself is still shown
+    open_out = portfolio_view.render(built({"status": "diligence", "next_action": "x", "due": "2026-11-20"}),
+                                     [], DEFAULT, TODAY, **KW)
+    assert 'data-due="2026-11-20"' in open_out and 'class="chg due overdue"' in mac(
+        built({"status": "diligence", "next_action": "x", "due": "2026-11-20"}))
+
+
+@pytest.mark.parametrize("stage", ["closed", "passed"])
+def test_the_listing_page_keeps_a_finished_deals_step_as_plain_text(stage):
+    out = listing_page(built({"status": stage, "next_action": "Follow up", "due": "2026-12-12"}))
+    now = re.search(r'<p class="pipe__now">.*?</p>', out, re.S).group(0)
+    assert "Next step: Follow up (due 12 Dec)" in now
+    assert "data-due" not in out and "chip--due" not in out and "is-overdue" not in out
+
+
+def test_the_listing_page_tags_an_open_deals_step_for_app_js():
+    now = re.search(r'<p class="pipe__now">.*?</p>', listing_page(
+        built({"status": "loi", "next_action": "Send it", "due": "2026-12-12"})), re.S).group(0)
+    assert 'data-due="2026-12-12"' in now and "Due 12 Dec" in now
+
+
+def listing_page(results):
+    return listing_view.render(1, 1, results[0], DEFAULT, TODAY, **KW)
+
+
+def test_a_refused_save_is_announced_once_with_hostile_text_escaped(me):
+    hostile = '"><script>alert(1)</script>'
+    r = me.post("/listing/1/status", form(status="cim", note=hostile, next_action=hostile,
+                                          next_action_due="2026-02-30"))
+    assert r.status == 400
+    f = r.body[r.body.index('<form class="controls'):]
+    f = f[:f.index("</form>")]
+    assert "<script>alert(1)</script>" not in r.body
+    escaped = "&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"
+    assert f'value="{escaped}"' in f  # the next step input
+    assert f"{escaped}</textarea>" in f  # the note
+    assert r.body.count('role="alert"') == 1 and 'class="notice"' not in r.body
+    assert "due date" in f[f.index('role="alert"'):][:400]
+
+
+def test_the_clear_button_shows_only_when_a_next_step_is_saved(me):
+    assert "Clear next step" not in me.get("/listing/1").body
+    me.post("/listing/1/status", form(status="nda", next_action="", next_action_due="2026-12-20"))
+    assert "Clear next step" in me.get("/listing/1").body  # a date alone counts
+    me.post("/listing/1/status", form(status="nda", next_action=ACTION, next_action_due=""))
+    assert 'name="clear_next"' in me.get("/listing/1").body
+    me.post("/listing/1/status", form(status="nda", next_action="", next_action_due=""))
+    assert "Clear next step" not in me.get("/listing/1").body
+
+
+def test_the_clear_button_in_the_render():
+    none = listing_page(built({"status": "nda"}))
+    some = listing_page(built({"status": "nda", "next_action": "x"}))
+    only_date = listing_page(built({"status": "nda", "due": "2026-12-12"}))
+    assert "Clear next step" not in none
+    assert "Clear next step" in some and "Clear next step" in only_date

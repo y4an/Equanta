@@ -14,7 +14,7 @@ from urllib.parse import quote
 from ...changes import Badge, badges
 from ...config import Config
 from ...models import ScoreResult
-from ...portfolio import STATUSES
+from ...portfolio import ACTIVE_STAGES, STATUSES
 from ...verdict import CALL, MOVE, WATCH
 
 # typed to confirm Delete my account on Settings; the server checks the same text
@@ -208,6 +208,12 @@ def _day(iso) -> datetime.date | None:
         return datetime.date.fromisoformat(iso) if isinstance(iso, str) and len(iso) == 10 else None
     except ValueError:
         return None
+
+
+def is_open(l) -> bool:
+    """True while the deal is still moving (New through In diligence). A Bought or Passed deal keeps its
+    saved next step as plain text, but is never counted as due or overdue."""
+    return (l.status or "new") in ACTIVE_STAGES
 
 
 def due_text(iso: str, today: str) -> str:

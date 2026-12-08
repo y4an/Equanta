@@ -31,7 +31,7 @@ from ...research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_la
 from ...seller_email import EXPLAIN as ASK_EXPLAIN, HEADING as ASK_HEADING, email_body
 from ...stress import cushion_pct, stress_cell, stress_sentence
 from ...verdict import verdict, verdict_sources
-from .common import (badge_chip, due_tag, e, exact, icon, notice as notice_html, plural, recent_badges,
+from .common import (badge_chip, due_tag, due_text, e, exact, icon, is_open, notice as notice_html, plural, recent_badges,
                      score_text, sentence_case, stage_days, status_label, verdict_key)
 from .layout import page
 
@@ -150,7 +150,11 @@ def _now_line(r: ScoreResult, today: str) -> str:
         stage += " · " + ("Moved to this stage today" if days == 0 else f"In this stage for about {plural(days, 'day')}")
     if l.next_action or l.next_action_due:
         text = e(l.next_action) if l.next_action else "No action written"
-        step = f"Next step: {text} {due_tag(l.next_action_due, today)}"
+        if is_open(l):
+            step = f"Next step: {text} {due_tag(l.next_action_due, today)}"
+        else:  # a Bought or Passed deal: the saved step as plain text, never overdue
+            when = due_text(l.next_action_due, today)
+            step = f"Next step: {text}" + (f" (due {e(when)})" if when else "")
     else:
         step = "No next step set yet."
     return f'<p class="pipe__now"><span>{stage}</span><span>{step}</span></p>'

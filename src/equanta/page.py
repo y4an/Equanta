@@ -17,7 +17,7 @@ from .afford_text import FILE, LOCAL, TITLE as AFFORD_TITLE, afford
 from .changes import badges, history_lines
 from .config import Config
 from .models import FIELD_NAMES, ScoreResult
-from .portfolio import STATUSES, safe_url
+from .portfolio import ACTIVE_STAGES, STATUSES, safe_url
 from .research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from .dossier import (ANSWERS, DESK_VIEW, HEADER as DOSSIER_HEADER, LABEL_WORDS, MEANING_HEADING, NOT_ADVICE,
                       OPEN_KEY, SEE_DOSSIER, one_line_summary, ordered_sections, source_title, tables_for,
@@ -349,6 +349,8 @@ def _status(l) -> str:
 def _due(l, today: str) -> str:
     # the next step's due date; Overdue is judged on this Mac's own date (`today`)
     due = l.next_action_due
+    if (l.status or "new") not in ACTIVE_STAGES:
+        return ""  # a Bought or Passed deal is over: no due tag, never overdue
     try:
         day = datetime.date.fromisoformat(due)
         now = datetime.date.fromisoformat(today)

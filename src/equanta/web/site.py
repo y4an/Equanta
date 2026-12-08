@@ -1257,7 +1257,8 @@ class _Site:
         except ActionError as e:
             # the refusal shows at the form, with what was typed
             typed = {k: form[k] for k in ("status", "note", "next_action", "next_action_due") if k in form}
-            return self._listing_out(req, lid, str(e), self._action_status(e), stage_form=typed, stage_error=str(e))
+            # one announcement: the alert in the form, not the top banner as well
+            return self._listing_out(req, lid, "", self._action_status(e), stage_form=typed, stage_error=str(e))
         return self.redirect(f"/listing/{lid}?saved=1")
 
     def addbacks(self, req: _Req, listing_id: str) -> _Out:

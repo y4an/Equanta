@@ -15,6 +15,7 @@ from ...portfolio import ACTIVE_STAGES, NDA_NUDGE_STAGES, STATUSES
 from ...report import assumptions_line
 from ...verdict import CALL, MOVE, verdict
 from .common import (NEXT_STEP_LABEL, NEXT_STEP_PATH, _day, badge_chip, count_words, due_tag, e, fill, flag_count, headline,
+                     is_open,
                      is_active, listing_id, next_step, plural, recent_badges, score_text, sentence_case, verdict_chip)
 from .layout import page
 
@@ -182,12 +183,13 @@ def _todo(items: list[tuple[ScoreResult, str]], counts: str, cfg: Config, hero_h
 
 def _next_up(results: list[ScoreResult], cfg: Config, today: str) -> str:
     """The Next up panel. The server lists every next step due up to a day past the window (it cannot know the
-    visitor's own date); app.js then marks Overdue or Due today and hides what is past the window by the
+    visitor's own date). Only open deals (New through In diligence) are listed: a Bought or Passed deal is
+    over, so its leftover next step is not "due". app.js then marks Overdue or Due today and hides what is past the window by the
     visitor's local date. Without JavaScript the list shows as the server drew it, oldest due date first."""
     soon = cfg.pipeline.due_soon_days
     now = _day(today) or datetime.date.today()
     last = (now + datetime.timedelta(days=soon + 1)).isoformat()
-    due = sorted(((r.listing.next_action_due, i, r) for i, r in enumerate(results) if is_active(r)
+    due = sorted(((r.listing.next_action_due, i, r) for i, r in enumerate(results) if is_active(r) and is_open(r.listing)
                   and _day(r.listing.next_action_due) and r.listing.next_action_due <= last),
                  key=lambda t: t[:2])
     items = "".join(

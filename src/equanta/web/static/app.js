@@ -394,7 +394,7 @@
   const todayIso = dayText(nowDay);
   $$('[data-due]').forEach((el) => {
     const due = el.dataset.due, was = el.dataset.was || due;
-    if (due < todayIso) { el.textContent = 'Overdue'; el.title = `Was due ${was}`; el.classList.add('is-overdue'); }
+    if (due < todayIso) { el.textContent = `Overdue, was due ${was}`; el.classList.add('is-overdue'); }
     else if (due === todayIso) el.textContent = 'Due today';
   });
   $$('[data-nextup]').forEach((box) => {
