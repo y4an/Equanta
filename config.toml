@@ -152,10 +152,13 @@ mailto_max_chars = 1800   # longest Open in your email app link; a longer one is
 [diligence]               # "Diligence to plan for" warnings in each memo and listing page. Display only;
                           # they never change a score, rank, verdict or red flag
 lease_cover_ratio = 1.0   # warn when the lease has fewer years left than the loan term x this. Source:
-                          # SBA SOP 50 10 7.1-era rule "The lease term, including renewal options exercisable
-                          # only by the Borrower, must equal or exceed the term of the loan" (see
-                          # starfieldsmith.com/2023/12/best-practices-lease-requirements-under-sop-50-10-7-1-and-the-waiver-process/).
-                          # SOP 50 10 8/8.1 wording not verified; waivers exist
+                          # SBA SOP 50 10 8.1, Ch. 3, "Responsibilities When the Borrower is Leasing Space",
+                          # checked 2026-12-09: for 7(a) loans "the lease term, including renewal options
+                          # exercisable only by the Borrower, should equal or exceed the term of the loan".
+                          # It becomes "must" when the lender can't get an assignment of lease or a
+                          # landlord's waiver. The rule is written for loans where leasehold improvements
+                          # or attached assets reach $500,000 or 30% (whichever is less), so lenders apply
+                          # it as a norm. Waivers exist
 owner_hours_min = 20      # warn when the owner works at least this many hours a week. ASSUMPTION: no
                           # source; half a full-time week, enough that a manager would be needed
 
@@ -209,27 +212,33 @@ what_if_cut = 0.20        # the one cut the front page and its sample quote ("20
 [sba]                     # SBA 7(a) rules behind the "SBA 7(a) notes" in each memo and listing page.
                           # Shown only; they never change a score or add a red flag. Source: SBA SOP
                           # 50 10 8.1, "Lender and Development Company Loan Programs", checked
-                          # 2026-11-30. Appendix 15 ("7(a) Changes of Ownership") governs a purchase
+                          # 2026-12-09. Appendix 15 ("7(a) Changes of Ownership") governs a purchase
 sop = "50 10 8.1"         # the SBA rulebook edition these notes follow (SBA SOP numbering)
 effective = 2026-10-01    # SBA SOP 50 10 8.1 effective date (from its summary page)
 min_equity_injection = 0.10  # SBA: 10% of total project cost, cannot be reduced for an initial
                           # acquisition (SOP 50 10 8.1, Appendix 15, Equity Requirements)
-min_dscr = 1.25           # SBA: historical DSCR of 1.25 for an Initial Acquisition or Owner Buyout
-                          # (SOP 50 10 8.1, Appendix 15, Credit Standards, Underwriting)
+min_dscr = 1.25           # SBA: historical DSCR of 1.25:1 for an Initial Acquisition (SOP 50 10 8.1,
+                          # Appendix 15, C, Credit Standards, Underwriting)
 qoe_price_threshold = 3000000  # SBA: a quality of earnings report is required at a business price of
-                          # $3 million or more (SOP 50 10 8.1, Appendix 15, Financial Due Diligence)
+                          # $3 million or more (SOP 50 10 8.1, Appendix 15, C.1, Quality of Earnings). It
+                          # applies to Business Expansion and Initial Acquisition, with the price measured
+                          # before buyer equity or seller debt. Owner Buyouts are exempt
 appraisal_price_threshold = 350000  # SBA: above a $350,000 business price an independent valuation is
-                          # required; at or below it the lender may do its own (SOP 50 10 8.1,
-                          # Appendix 15, Business Valuation Requirements)
-max_term_years_business = 10  # SBA: a change of ownership must not amortize over 10 years, except the
-                          # real estate part (SOP 50 10 8.1, Appendix 15, Loan Maturities)
-seller_consultant_max_months = 24  # SBA: an outgoing seller may consult for up to 24 months in total
-                          # (SOP 50 10 8.1, Appendix 15, A.1)
+                          # required. SOP 50 10 8.1, Appendix 15, C.1, Business Valuation Requirements:
+                          # "If the Business Purchase Price is $350,000 or less, the Lender may perform
+                          # its own valuation ... unless there is a close relationship between the buyer
+                          # and seller."
+max_term_years_business = 10  # SBA: a change of ownership loan "must not have an amortization that exceeds
+                          # 10 years", except for Special Purpose Properties (SOP 50 10 8.1, Appendix 15)
+seller_consultant_max_months = 24  # SBA: seller consulting "not to exceed 24 months (in aggregate, including
+                          # any extensions)" (SOP 50 10 8.1, Appendix 15, A.1)
 max_loan = 5000000        # SBA: "The maximum loan amount for any one Standard 7(a) loan is $5,000,000"
-                          # (SOP 50 10 8.1, Standard 7(a) Maximum Loan Amount)
-max_limited_equity_share = 0.5  # SBA: a limited source of equity (seller debt on full standby) "may
-                          # provide no more than half of the required Equity Injection" (SOP 50 10 8.1,
-                          # Appendix 15, Equity Requirements)
+                          # (SOP 50 10 8.1, Ch. 1)
+max_limited_equity_share = 0.5  # SBA: limited sources of equity, "whether individually or in the aggregate"
+                          # (seller debt on full standby, other standby debt, etc.), "may provide no more
+                          # than half of the required Equity Injection" (SOP 50 10 8.1, Appendix 15, Equity
+                          # Requirements). Full standby = no payments of principal or interest for the term
+                          # of the 7(a) loan
 lender_match_url = "https://www.sba.gov/funding-programs/loans/lender-match"  # SBA Lender Match: SBA's
                           # free tool that sends your loan request to SBA lenders. Linked from the SBA
                           # notes. Source: that sba.gov page, checked 2026-12-08

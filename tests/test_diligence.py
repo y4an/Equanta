@@ -221,7 +221,7 @@ def test_both_tomls_carry_the_diligence_table():
 
 def test_shipped_comments_name_the_source_and_the_assumption():
     text = (ROOT / "config.toml").read_text().split("[diligence]")[1].split("\n[")[0]
-    assert "SOP 50 10 7.1" in text and "ASSUMPTION" in text
+    assert "SOP 50 10 8.1" in text and "Leasing Space" in text and "ASSUMPTION" in text
 
 
 @pytest.mark.parametrize("key,bad", [
