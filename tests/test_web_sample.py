@@ -120,7 +120,9 @@ def test_has_every_section_of_a_memo(doc):
 
 
 def test_no_internal_names(doc):
-    low = doc.lower().replace(DEFAULT.site.base_url, "")  # the site address is public
+    # the page nonce is random text, so it can hold any short word by chance: drop it before searching
+    page = re.sub(r"""nonce(=["']|-)[A-Za-z0-9_+/=-]*""", "nonce", doc)
+    low = page.lower().replace(DEFAULT.site.base_url, "")  # the site address is public
     for word in ("chairman", "ceo", ".reports", ".claude", "claude.md", "playbook", "/equanta", "/recheck",
                  "internal"):
         assert word not in low, word
