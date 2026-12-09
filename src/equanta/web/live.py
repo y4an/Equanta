@@ -18,6 +18,10 @@ Settings, all read from the environment and never from a file:
   EQUANTA_ALLOWED_USERS      emails that may sign in, comma separated
   EQUANTA_OWNER_EMAILS       emails that may download the early-access list (other people's
                              emails), comma separated; each must also be in EQUANTA_ALLOWED_USERS
+  RESEND_API_KEY             OPTIONAL: the mail provider's key for the weekly email. Left out (or empty), the
+                             weekly email's run says "not configured" and sends nothing
+  CRON_SECRET                OPTIONAL: what the host's scheduler sends to start the weekly email run
+                             (as `Authorization: Bearer <secret>`). Left out, the run answers 401 to everyone
   EQUANTA_CONFIG             optional: another config.toml than the repo's own
 
 `app` is the module-level WSGI entry a host imports. It builds on the first
@@ -45,9 +49,10 @@ from ..store import Store
 from .auth import _TOKEN, SupabaseAdmin, SupabaseAuth
 from .counters import SiteCounters
 from .keys import KeyStore
+from .mail import ResendMailer
 from .server import make_server_app
-from .supabase import (Rest, SupabaseCounters, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKeys, SupabaseStore, SupabaseUsage,
-                       SupabaseUsedOnce)
+from .supabase import (Rest, SupabaseCounters, SupabaseDigest, SupabaseDoNotEmail, SupabaseEarlyAccess, SupabaseKeys,
+                       SupabaseStore, SupabaseUsage, SupabaseUsedOnce)
 
 REPO_CONFIG = Path(__file__).resolve().parents[3] / "config.toml"
 FIXED_REPLY = "The site is not set up yet."  # the only thing a visitor sees when the build fails
@@ -119,6 +124,9 @@ def _settings(env: Mapping[str, str], cfg: Config) -> dict:
     need("EQUANTA_OWNER_EMAILS", _users)
     if _text(env, "ANTHROPIC_API_KEY"):  # optional: absent or empty means no reader; a malformed one is a mistake
         need("ANTHROPIC_API_KEY", token)
+    for name in ("RESEND_API_KEY", "CRON_SECRET"):  # optional too: absent or empty means off, malformed is a mistake
+        if _text(env, name):
+            need(name, token)
     allowed = {u.casefold() for u in got.get("EQUANTA_ALLOWED_USERS", [])}
     if "EQUANTA_OWNER_EMAILS" in got:
         got["EQUANTA_OWNER_EMAILS"] = [u.casefold() for u in got["EQUANTA_OWNER_EMAILS"]]
@@ -153,6 +161,11 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
         return SupabaseStore(rest, user_id, cfg)
 
     keys: KeyStore = SupabaseKeys(rest)
+    try:
+        mailer = ResendMailer(s.get("RESEND_API_KEY"), cfg.digest.api_url, cfg.digest.send_timeout_seconds,
+                              cfg.digest.idempotency_max_chars)
+    except ValueError:  # the key was checked above; this is the configured address, which holds no secret
+        raise LiveConfigError(["EQUANTA_CONFIG"]) from None
     return make_server_app(
         cfg, stores, auth, keys, SupabaseUsage(rest), reader,
         secret=s["EQUANTA_SECRET"], secure_cookies=True, public_origin=s["EQUANTA_PUBLIC_ORIGIN"],
@@ -161,6 +174,8 @@ def build_live_app(env: Mapping[str, str], cfg: Config, config_text: str):
         used_once=SupabaseUsedOnce(rest),
         account_remover=admin,  # deletes the sign-in user last, with the service key
         do_not_email=SupabaseDoNotEmail(rest),  # keys of people who unsubscribed; see the secret note above
+        digest_store=SupabaseDigest(rest, cfg.site.early_access_page_rows),  # the weekly email's switch and sent weeks
+        mailer=mailer, cron_secret=s.get("CRON_SECRET", ""),
         # daily numbers for the Usage page, over their own short-timeout connection
         counters=SiteCounters(SupabaseCounters(Rest(s["SUPABASE_URL"], s["SUPABASE_SERVICE_ROLE_KEY"],
                                                     cfg.usage.timeout_seconds)), cfg.usage.keep_months),

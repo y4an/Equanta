@@ -116,9 +116,29 @@ create table if not exists site_counters (
 );
 alter table site_counters enable row level security;
 
+-- The weekly email. digest_prefs holds one row per account that ever touched the switch (off by default: no
+-- row means off). digest_sent holds one row per account per ISO week that was emailed, written only after the
+-- mail provider accepted the message, so a week is never sent twice. Only ids, a flag and a week label: never
+-- an address or any listing text. Deleting an account removes its rows. Only the server touches these.
+create table if not exists digest_prefs (
+    user_id    text primary key,
+    enabled    boolean not null default false,
+    updated_at timestamptz not null default now()
+);
+alter table digest_prefs enable row level security;
+
+create table if not exists digest_sent (
+    user_id text not null,
+    week    text not null check (week ~ '^[0-9]{4}-W[0-9]{2}$'),   -- "2026-W50"
+    sent_at timestamptz not null default now(),
+    primary key (user_id, week)
+);
+alter table digest_sent enable row level security;
+
 -- Supabase grants new public tables to anon and authenticated by default.
 -- Take that away, so row level security is not the only lock.
-revoke all on table portfolios, api_keys, usage, early_access, connect_used, do_not_email, site_counters from anon, authenticated;
+revoke all on table portfolios, api_keys, usage, early_access, connect_used, do_not_email, site_counters,
+    digest_prefs, digest_sent from anon, authenticated;
 -- Tables made later start locked too.
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 

@@ -515,8 +515,8 @@ def _schema():
 def test_schema_locks_tables():
     sql = _schema().lower()
     tables = re.findall(r"create table (?:if not exists )?(?:public\.)?(\w+)", sql)
-    assert sorted(tables) == ["api_keys", "connect_used", "do_not_email", "early_access", "portfolios", "site_counters",
-                              "usage"]
+    assert sorted(tables) == ["api_keys", "connect_used", "digest_prefs", "digest_sent", "do_not_email",
+                              "early_access", "portfolios", "site_counters", "usage"]
     for t in tables:
         assert re.search(rf"alter table (?:public\.)?{t} enable row level security", sql), t
     assert "create policy" not in sql

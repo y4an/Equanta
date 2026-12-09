@@ -360,6 +360,20 @@ class QueueSettings:
 
 
 @dataclass(frozen=True)
+class DigestSettings:
+    """The weekly email to an account owner about their own portfolio."""
+
+    window_days: int  # a change this many days back or fewer is "this week"
+    max_lines: int  # most lines per section
+    text_max_chars: int  # longest listing name or next step shown in a line
+    max_per_run: int  # most emails one run sends
+    send_timeout_seconds: int  # wait for the mail provider, per email
+    idempotency_max_chars: int  # longest Idempotency-Key the mail provider accepts
+    from_address: str  # the sender
+    api_url: str  # the mail provider's send endpoint
+
+
+@dataclass(frozen=True)
 class OutreachSettings:
     """The broker outreach kit: first message and call script limits."""
 
@@ -418,6 +432,7 @@ class Config:
     queue: QueueSettings
     outreach: OutreachSettings
     diligence: DiligenceSettings
+    digest: DigestSettings
 
 
 EXPORT_MAX_DECIMALS = 6  # the most decimals the export may keep (the owner's range is 0 to 6)
@@ -722,7 +737,7 @@ def parse_config(data: dict) -> Config:
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
         _sba(data), _export(data), _chart(data), _outside(data), _dossier(data), _companies_house(data),
         _plans(data), _addbacks(data), _afford(data), _pipeline(data), _queue(data),
-        _outreach(data), _diligence(data),
+        _outreach(data), _diligence(data), _digest(data),
     )
 
 
@@ -962,6 +977,23 @@ def _queue(data: dict) -> QueueSettings:
             raise ConfigError(f"queue.{key} must be a whole number above 0")
         values[key] = v
     return QueueSettings(**values)
+
+
+_SENDER = re.compile(r"[^@\s<>\"',;]+@[^@\s<>\"',;]+")  # one plain address: nothing that adds a header or a recipient
+
+
+def _digest(data: dict) -> DigestSettings:
+    d = _section(data, "digest", DigestSettings, text=("from_address", "api_url"))
+    for key in DigestSettings.__dataclass_fields__:
+        v = getattr(d, key)
+        if key not in ("from_address", "api_url") and not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            raise ConfigError(f"digest.{key} must be a whole number above 0")
+    if not _SENDER.fullmatch(d.from_address):
+        raise ConfigError("digest.from_address must be one plain email address")
+    parts = urllib.parse.urlsplit(d.api_url)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+        raise ConfigError("digest.api_url must be an https address with no login, query or fragment")
+    return d
 
 
 def _diligence(data: dict) -> DiligenceSettings:

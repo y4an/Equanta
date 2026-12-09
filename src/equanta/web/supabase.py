@@ -1,4 +1,5 @@
-"""Supabase versions of the portfolio store, key store, usage counter, site counters, early-access list and used-once list.
+"""Supabase versions of the portfolio store, key store, usage counter, site counters, early-access list, used-once list
+and the weekly-email switch.
 
 They talk to PostgREST over plain urllib with the server's service key.
 Errors carry the status and PostgREST's error code only: never the key, the
@@ -430,6 +431,51 @@ class SupabaseDoNotEmail:
             return False
         rows = self._rest.request("GET", "do_not_email", {"select": "unsub_key", "unsub_key": f"eq.{key}", "limit": "1"})
         return bool(rows)
+
+
+class SupabaseDigest:
+    """The weekly email: the switch per account in `digest_prefs`, and the weeks already sent in `digest_sent`.
+    Only ids, a flag and a week label are stored here: never an address or any listing text."""
+
+    def __init__(self, rest: Rest, page_rows: int):
+        self._rest = rest
+        self._page = page_rows  # rows asked for per call; the database may send fewer
+
+    def is_on(self, user_id: str) -> bool:
+        rows = self._rest.request("GET", "digest_prefs", {"select": "enabled", "user_id": f"eq.{user_id}", "limit": "1"})
+        return bool(rows) and rows[0].get("enabled") is True
+
+    def set_on(self, user_id: str, on: bool) -> None:
+        self._rest.request("POST", "digest_prefs", {"on_conflict": "user_id"},
+                           body={"user_id": user_id, "enabled": bool(on)},
+                           prefer="resolution=merge-duplicates,return=minimal")
+
+    def _ids(self, table: str, query: dict[str, str]) -> list[str]:
+        # read on until a page comes back empty (the database may cap a reply below the limit asked for)
+        out: list[str] = []
+        while True:
+            rows = self._rest.request("GET", table, {"select": "user_id", "order": "user_id.asc", **query,
+                                                      "limit": str(self._page), "offset": str(len(out))})
+            if not rows:
+                return out
+            ids = [r["user_id"] for r in rows if isinstance(r, dict) and isinstance(r.get("user_id"), str)]
+            if not ids or set(ids) <= set(out):  # the offset was ignored: stop rather than loop for ever
+                raise RestError(None, reason="list did not advance")
+            out += ids
+
+    def due(self, week: str) -> list[str]:
+        sent = set(self._ids("digest_sent", {"week": f"eq.{week}"}))
+        return [u for u in self._ids("digest_prefs", {"enabled": "eq.true"}) if u not in sent]
+
+    def mark_sent(self, user_id: str, week: str) -> None:
+        # ignore-duplicates: a repeat keeps the first record and is not an error
+        self._rest.request("POST", "digest_sent", {"on_conflict": "user_id,week"},
+                           body={"user_id": user_id, "week": week},
+                           prefer="resolution=ignore-duplicates,return=minimal")
+
+    def delete_user(self, user_id: str) -> None:
+        for table in ("digest_prefs", "digest_sent"):  # the filter is always this user's id
+            self._rest.request("DELETE", table, {"user_id": f"eq.{user_id}"}, prefer="return=minimal")
 
 
 class SupabaseUsedOnce:

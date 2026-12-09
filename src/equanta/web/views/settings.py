@@ -379,6 +379,29 @@ def _cash(cash: float | None, csrf: str, error: str, text: str | None) -> str:
       </section>"""
 
 
+# --- the weekly email ----------------------------------------------------------------------------------
+
+def _weekly(on: bool | None, csrf: str, error: str) -> str:
+    # on is None when the switch could not be read; the page then says so and offers no button
+    if on is None:
+        state, form = '<p class="small muted" role="alert">The switch can\'t be read right now. Try again in a moment.</p>', ""
+    else:
+        state = f'<p class="small">The weekly email is <strong>{"on" if on else "off"}</strong>.</p>'
+        button = (('<button class="btn btn--secondary" type="submit" name="weekly" value="off">Turn it off</button>') if on
+                  else '<button class="btn" type="submit" name="weekly" value="on">Turn on the weekly email</button>')
+        form = f"""<form class="weeklyform" method="post" action="/settings/weekly-email#weekly">
+          <input type="hidden" name="csrf" value="{e(csrf)}">
+          <div class="btn-row">{button}</div>
+        </form>"""
+    err = f'<p class="small" role="alert">{icon("alert")}{e(error)}</p>' if error else ""
+    return f"""<section class="block" id="weekly" aria-labelledby="weekly-h">
+        <h2 id="weekly-h">Weekly email.</h2>
+        <p class="lead">One short email a week, to the address you sign in with, about your own portfolio: next steps that are due, price drops, new listings, listings no longer on sale, and pages waiting for Claude. A week with nothing to say sends nothing. Price drops show only when you rechecked the listing on your Mac. It is off until you turn it on, and nobody else gets it.</p>
+        {state}{err}
+        {form}
+      </section>"""
+
+
 # --- data and account ------------------------------------------------------------------------------------
 
 def _data(csrf: str, cfg: Config, owner: bool) -> str:
@@ -423,8 +446,9 @@ def _account(account: str, csrf: str, cfg: Config) -> str:
 def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *, notes: Notes | None = None,
            notice: str = "", nonce: str, csrf: str, account: str, tag: str = "", owner: bool = False,
            screening: bool = True, cash: float | None = None, cash_error: str = "",
-           cash_text: str | None = None) -> str:
-    """Settings. `keys` is (key id, name, created date); `new_key` is shown once. `owner` adds the early-access download and the Usage link."""
+           cash_text: str | None = None, weekly: bool | None = False, weekly_error: str = "") -> str:
+    """Settings. `keys` is (key id, name, created date); `new_key` is shown once. `owner` adds the early-access download and the Usage link.
+    `weekly` is whether the weekly email is on (None: it could not be read)."""
     body = f"""<section class="phead" data-enter aria-labelledby="s-h">
   <div class="wrap">
     {notice_html(notice)}
@@ -437,10 +461,11 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
 
 <section class="section pt-0">
   <div class="wrap settings">
-    <nav class="sidenav" aria-label="On this page"><a href="#assumptions">Assumptions</a><a href="#cash">Your cash</a><a href="#connect">Connect</a><a href="#data">Your data</a><a href="#account">Account</a></nav>
+    <nav class="sidenav" aria-label="On this page"><a href="#assumptions">Assumptions</a><a href="#cash">Your cash</a><a href="#weekly">Weekly email</a><a href="#connect">Connect</a><a href="#data">Your data</a><a href="#account">Account</a></nav>
     <div>
       {_assumptions(cfg, notes)}
       {_cash(cash, csrf, cash_error, cash_text)}
+      {_weekly(weekly, csrf, weekly_error)}
       {_connect(keys, new_key, csrf, screening)}
       {_data(csrf, cfg, owner)}
       {_account(account, csrf, cfg)}

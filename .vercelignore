@@ -9,6 +9,7 @@
 !uv.lock
 !LICENSE
 !.python-version
+!vercel.json
 # the package: code and static files
 !src/
 !src/**

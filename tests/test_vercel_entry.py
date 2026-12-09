@@ -151,7 +151,7 @@ def ignored(path, patterns):
 
 
 # what the live site needs on the host: the entry, the settings, the package and its build files
-DEPLOY_FILES = {"app.py", "config.toml", "pyproject.toml", "uv.lock", "LICENSE", ".python-version"}
+DEPLOY_FILES = {"app.py", "config.toml", "pyproject.toml", "uv.lock", "LICENSE", ".python-version", "vercel.json"}
 
 
 def _vercelignore_lines():
@@ -209,3 +209,11 @@ def test_vercelignore_names_no_internal_folder():
 def test_missing_package_is_its_own_error_not_a_settings_error():
     assert not issubclass(live.MissingPackageError, live.LiveConfigError)
     assert str(live.MissingPackageError()) == live.PACKAGE_MISSING
+
+
+def test_vercel_json_has_the_weekly_cron_for_the_digest_run_and_nothing_else():
+    import json
+    from equanta.web.digest_run import DIGEST_PATH
+    conf = json.loads((ROOT / "vercel.json").read_text())
+    assert conf == {"crons": [{"path": DIGEST_PATH, "schedule": "0 13 * * 1"}]}  # Mondays 13:00 UTC, once a week
+    assert "!vercel.json" in _vercelignore_lines()  # the allow-list lets it through

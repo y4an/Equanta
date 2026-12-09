@@ -1,7 +1,8 @@
-"""Email to the early-access list, built against an interface only.
+"""Email: the early-access list, and the weekly digest to one account.
 
-There is no real provider and no network call here. A `Mailer` is anything with
-`send(message)`; `MemoryMailer` keeps what it was given, for tests.
+A `Mailer` is anything with `send(message, idempotency_key=None)`; `MemoryMailer` keeps what it was given,
+for tests. The only real provider is `ResendMailer`, used by the weekly digest alone: nothing sends to the
+early-access list yet.
 
 The rule that matters most: no email can be built that its recipient cannot
 unsubscribe from. `compose_early_access` refuses without a key, a secure site
@@ -20,13 +21,19 @@ that may take a key off do_not_email.
 Any future cancel, refund or renewal page must say access continues until the end of the paid term and show the end date.
 """
 
+import http.client
+import json
 import re
+import urllib.error
 import urllib.parse
+import urllib.request
 from email.message import EmailMessage
 from typing import NamedTuple, Protocol
 
 from ..config import is_https_origin
+from .auth import _TOKEN
 from .early_access import DoNotEmail, EarlyAccess, is_unsub_key, unsubscribe_tag
+from .supabase import make_opener
 
 REASON = "You're getting this because you asked for Equanta early access."
 _LOCAL_HOSTS = ("127.0.0.1", "localhost")  # plain http is for tests against a local server only
@@ -38,18 +45,22 @@ class MailError(ValueError):
 
 
 class Mailer(Protocol):
-    def send(self, message: EmailMessage) -> None:
-        """Hand one message to a provider."""
+    def send(self, message: EmailMessage, idempotency_key: str | None = None) -> None:
+        """Hand one message to a provider. With an idempotency key, a repeat of the same key is not sent twice."""
 
 
 class MemoryMailer:
-    """Keeps every message it is given, in order. For tests."""
+    """Keeps every message it is given, in order, and the key each came with. For tests."""
+
+    configured = True
 
     def __init__(self) -> None:
         self.sent: list[EmailMessage] = []
+        self.keys: list[str | None] = []
 
-    def send(self, message: EmailMessage) -> None:
+    def send(self, message: EmailMessage, idempotency_key: str | None = None) -> None:
         self.sent.append(message)
+        self.keys.append(idempotency_key)
 
 
 class SendCounts(NamedTuple):
@@ -134,3 +145,68 @@ def send_early_access(store: EarlyAccess, mailer: Mailer, subject: str, text: st
                                          secret_min_bytes=secret_min_bytes))
         sent += 1
     return SendCounts(sent, skipped)
+
+
+def compose_digest(email: str, subject: str, text: str, html: str, *, from_address: str) -> EmailMessage:
+    """The weekly email for one account: plain text with an HTML version. It goes only to the address the
+    account signs in with. It has no unsubscribe header: the way off is the Settings link in the body,
+    behind sign-in. Nothing here logs an address."""
+    if not isinstance(from_address, str) or not _ADDRESS.fullmatch(from_address.strip()):
+        raise MailError("A sender address is required.")
+    if not isinstance(email, str) or not _ADDRESS.fullmatch(email):
+        raise MailError("The recipient is not a plain email address.")
+    if not isinstance(subject, str) or not subject.isprintable():
+        raise MailError("The subject must be one line of printable characters.")
+    msg = EmailMessage()
+    msg["To"] = email
+    msg["From"] = from_address.strip()
+    msg["Subject"] = subject
+    msg.set_content(text)
+    msg.add_alternative(html, subtype="html")
+    return msg
+
+
+class ResendMailer:
+    """Sends through the Resend HTTP API (plain urllib; no new package). The key comes from the caller (the
+    environment), is never logged and never put in an error. Without a key it is "not configured" and sends
+    nothing. Errors say the status only: never the key, the address or the message."""
+
+    USER_AGENT = "equanta-digest"  # a plain client name; the provider's edge turns away an empty one
+
+    def __init__(self, api_key: str | None, api_url: str, timeout: float, idempotency_max_chars: int, opener=None):
+        key = (api_key or "").strip()
+        if key and not _TOKEN.fullmatch(key):
+            raise ValueError("The mail key has odd characters")
+        parts = urllib.parse.urlsplit(api_url)
+        if parts.scheme != "https" or not parts.hostname:
+            raise ValueError("The mail address must start with https://")
+        self._key, self._url, self._timeout = key, api_url, timeout
+        self._max_key = idempotency_max_chars
+        self._opener = opener if opener is not None else make_opener()
+
+    @property
+    def configured(self) -> bool:
+        return bool(self._key)
+
+    def send(self, message: EmailMessage, idempotency_key: str | None = None) -> None:
+        if not self._key:
+            raise MailError("Email is not configured.")
+        text, html = message.get_body(("plain",)), message.get_body(("html",))
+        payload = {"from": message["From"], "to": [message["To"]], "subject": message["Subject"],
+                   "text": text.get_content() if text else "", "html": html.get_content() if html else ""}
+        headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json",
+                   "Accept": "application/json", "User-Agent": self.USER_AGENT}
+        if idempotency_key is not None:
+            ok = idempotency_key.isascii() and idempotency_key.isprintable() and 0 < len(idempotency_key) <= self._max_key
+            if not ok:
+                raise MailError("The idempotency key is not valid.")
+            headers["Idempotency-Key"] = idempotency_key
+        req = urllib.request.Request(self._url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+        try:
+            with self._opener.open(req, timeout=self._timeout) as resp:
+                resp.read()
+        except urllib.error.HTTPError as e:
+            raise MailError(f"The mail provider refused the message (status {e.code}).") from None
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+            # the exception text can hold the address, so only its type is kept
+            raise MailError(f"The mail provider could not be reached ({type(getattr(e, 'reason', e)).__name__}).") from None

@@ -46,6 +46,7 @@ from .early_access import (UNSUB_KEY, UNSUB_TAG, DoNotEmail, EarlyAccess, EarlyA
                            MemoryEarlyAccess, tag_ok, unsubscribe_key)
 from .keys import KeyStore, TooManyKeysError, hash_key, is_key_id, key_id, new_key
 from .counters import MemoryCounterStore, SiteCounters, since_day, summarize
+from .digest_run import DigestStore, MemoryDigestStore
 from .failure import failure_text
 from .usage import Usage
 from .used_once import MemoryUsedOnce, UsedOnce
@@ -149,8 +150,12 @@ SETTINGS_DONE = {
     "mac": "This Mac is connected.",
     "cash": CASH_SAVED,
     "cleared": CASH_CLEARED,
+    "weekly_on": "The weekly email is on. You'll get it once a week, and only in a week with something to say.",
+    "weekly_off": "The weekly email is off.",
     "deleted": f"Your saved listings are deleted and your online portfolio is now empty. Your account, keys and sign-in are still here. {MAC_COPY}",
 }
+WEEKLY_BAD = "That choice could not be read. Use one of the buttons."
+WEEKLY_DOWN = "We couldn't save that just now. Nothing changed. Try again in a moment."
 ACCOUNT_DELETE_DOWN = ("We couldn't finish deleting your account just now. Some of your data may already be gone. "
                        "It is safe to try again, and the second try picks up where this one stopped.")
 ACCOUNT_DELETE_OFF = "Deleting an account is not set up on this site, so nothing was deleted."
@@ -451,7 +456,7 @@ class _Site:
                  today: Callable[[], str], views, public_origin: str, clock: Callable[[], float],
                  early_access: EarlyAccess, used_once: UsedOnce, owners, do_not_email: DoNotEmail,
                  screening: bool = True, usage: Usage | None = None, account_remover=None,
-                 counters: SiteCounters | None = None):
+                 counters: SiteCounters | None = None, digest_store: DigestStore | None = None):
         if not isinstance(secret, bytes) or len(secret) < _MIN_SECRET_BYTES:
             raise ValueError("The site secret must be at least 16 random bytes.")
         if secure_cookies and not public_origin:  # a live site must know its own address
@@ -494,6 +499,8 @@ class _Site:
         # what "Delete my account" needs besides the stores and keys: the usage counts, and a way to remove the
         # sign-in user. A live site must have both; a local one without them refuses the route and deletes nothing.
         self.usage = usage
+        # the weekly email's switch per account (and the weeks already sent); in memory when not given
+        self.digest_store = digest_store if digest_store is not None else MemoryDigestStore()
         # daily site counters (numbers only); a site without a store keeps them in memory, so a test can look
         self.counters = counters or SiteCounters(MemoryCounterStore(), cfg.usage.keep_months, clock)
         self.account_remover = account_remover if account_remover is not None else (
@@ -533,6 +540,7 @@ class _Site:
             (re.compile(rf"/queue/{ints}/remove"), {"POST": self.queue_remove}, True),
             (re.compile(r"/settings"), {"GET": self.settings_page}, True),
             (re.compile(r"/settings/cash"), {"POST": self.cash}, True),
+            (re.compile(r"/settings/weekly-email"), {"POST": self.weekly_email}, True),
             (re.compile(r"/settings/keys"), {"POST": self.create_key}, True),
             (re.compile(r"/settings/keys/([0-9a-f]{16})/revoke"), {"POST": self.revoke_key}, True),
             (re.compile(r"/settings/delete-all"), {"POST": self.delete_all}, True),
@@ -1232,7 +1240,7 @@ class _Site:
 
     def _settings_out(self, req: _Req, new_key_text: str | None = None, notice: str = "", status: int = 200,
                       extra_key: tuple[str, str, str] | None = None, cash_error: str = "",
-                      cash_text: str | None = None) -> _Out:
+                      cash_text: str | None = None, weekly_error: str = "") -> _Out:
         notes = self._settings_notes()
         keys = self.keys.list(req.user[0]) + ([extra_key] if extra_key else [])
         try:
@@ -1240,6 +1248,14 @@ class _Site:
         except ActionError:
             cash = None
         extra = {k: v for k, v in (("cash", cash), ("cash_error", cash_error), ("cash_text", cash_text)) if v}
+        try:
+            if self.digest_store.is_on(req.user[0]):  # off is the page's default, so it is not passed
+                extra["weekly"] = True
+        except Exception as exc:  # the page still opens; the switch says it can't be read
+            _LOG.warning("weekly email switch unreadable: %s", _failure(exc))
+            extra["weekly"] = None
+        if weekly_error:
+            extra["weekly_error"] = weekly_error
         page = self.views.settings.render(self.cfg, keys, new_key_text, **extra,
                                           notes=notes, notice=notice, owner=self.is_owner(*req.user), **self.shown(req),
                                           **self._screening())
@@ -1320,6 +1336,18 @@ class _Site:
         except ActionError as e:
             return self._settings_out(req, status=self._action_status(e), cash_error=str(e), cash_text=text)
         return self.redirect("/settings?done=cleared" if clearing else "/settings?done=cash")
+
+    def weekly_email(self, req: _Req) -> _Out:
+        """Turn the weekly email on or off for this account. Off until turned on; stored on the server."""
+        choice = req.form().get("weekly", "")
+        if choice not in ("on", "off"):
+            return self._settings_out(req, status=400, weekly_error=WEEKLY_BAD)
+        try:
+            self.digest_store.set_on(req.user[0], choice == "on")
+        except Exception as exc:  # the log line has the type, status and code only
+            _LOG.warning("weekly email switch not saved: %s", _failure(exc))
+            return self._settings_out(req, status=502, weekly_error=WEEKLY_DOWN)
+        return self.redirect(f"/settings?done=weekly_{choice}#weekly")
 
     def remove(self, req: _Req, listing_id: str) -> _Out:
         lid = int(listing_id)
@@ -1457,6 +1485,7 @@ class _Site:
             self.keys.delete_user(uid)  # first, so no key can add data back
             self.stores(uid).delete()
             self.usage.delete_user(uid)
+            self.digest_store.delete_user(uid)  # the weekly email's switch and sent weeks
             self.account_remover.delete_user(uid)
         except Exception as exc:  # the log line has the type, status and code only: never an email or a key
             _LOG.warning("account deletion failed: %s", _failure(exc))
@@ -1467,6 +1496,7 @@ class _Site:
             self.keys.delete_user(uid)
             self.stores(uid).delete()
             self.usage.delete_user(uid)
+            self.digest_store.delete_user(uid)
         except Exception as exc:
             _LOG.warning("account deletion sweep failed: %s", _failure(exc))
         self.counters.add("account_deleted")
@@ -1889,7 +1919,8 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
               public_origin: str = "", clock: Callable[[], float] = time.time,
               early_access: EarlyAccess | None = None, used_once: UsedOnce | None = None,
               owners=None, do_not_email: DoNotEmail | None = None, screening: bool = True,
-              usage: Usage | None = None, account_remover=None, counters: SiteCounters | None = None):
+              usage: Usage | None = None, account_remover=None, counters: SiteCounters | None = None,
+              digest_store: DigestStore | None = None):
     """The WSGI app for the pages. stores(user_id) gives that user's own store.
 
     `views` has home, portfolio, listing, settings, signin, connect, marketing and
@@ -1907,10 +1938,12 @@ def make_site(cfg: Config, stores: Callable[[str], Store], auth: Auth, keys: Key
     `usage` and `account_remover`
     (an object with delete_user(user_id); the auth object itself when it has one) let a signed-in user delete their
     account; without them that route refuses and deletes nothing. `counters` keeps the site-wide daily counts
-    (numbers only, shown on the owner's Usage page); in memory when not given.
+    (numbers only, shown on the owner's Usage page); in memory when not given. `digest_store` keeps each
+    account's weekly-email switch (off by default); in memory when not given.
     """
     return _Site(cfg, stores, auth, keys, secret=secret, secure_cookies=secure_cookies,
                  allowed_users=allowed_users, tag=tag, config_text=config_text, today=today,
                  views=views, public_origin=public_origin, clock=clock,
                  early_access=early_access, used_once=used_once, owners=owners, do_not_email=do_not_email,
-                 screening=screening, usage=usage, account_remover=account_remover, counters=counters)
+                 screening=screening, usage=usage, account_remover=account_remover, counters=counters,
+                 digest_store=digest_store)

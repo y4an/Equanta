@@ -433,7 +433,8 @@ def test_the_schema_has_no_other_table_holding_a_user_id():
     from pathlib import Path
     sql = (Path(__file__).resolve().parent.parent / "src" / "equanta" / "web" / "schema.sql").read_text()
     blocks = re.findall(r"create table if not exists (\w+) \((.*?)\n\);", sql, re.S)
-    assert {name for name, body in blocks if "user_id" in body} == {"portfolios", "api_keys", "usage"}
+    assert {name for name, body in blocks if "user_id" in body} == {
+        "portfolios", "api_keys", "usage", "digest_prefs", "digest_sent"}  # the last two: the weekly email, removed with the account
 
 
 # --- the Supabase Auth admin call ---
