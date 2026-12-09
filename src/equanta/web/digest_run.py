@@ -7,8 +7,8 @@ day, an account that is on and has no record for the current ISO week is due: th
 `DigestRunner.run` records the week as 'sent' only after the mail provider accepted the message, and as
 'empty' when there was nothing to say (so an empty account is not looked at again that week). A repeat run
 never sends twice, and a retry reuses the same idempotency key, digest/<user>/<ISO week>.
-What the email covers: items dated after the account's last 'sent' day, up to and including today (with
-no earlier send, the last [digest].window_days days), so nothing repeats and nothing falls in a gap.
+What the email covers: items dated from the account's last 'sent' day up to, but not including, the run day
+(with no earlier send, from [digest].window_days days before it), so each date is in exactly one email.
 
 The recipient is the account's own sign-in address, looked up with the service key, and nothing else:
 no address is stored here, passed in a request or written to a log. The run fetches no listing pages.

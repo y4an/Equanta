@@ -67,9 +67,10 @@ def _day(text: str) -> datetime.date | None:
 
 
 def _within(iso: str, since: datetime.date, today: datetime.date) -> bool:
-    # the window is (since, today]: after the last email's day, up to and including today
+    # the window is [since, today): from the last email's day up to, not including, today. Today's items go in
+    # the next email, whose window starts today, so every date lands in exactly one email
     d = _day(iso)
-    return d is not None and since < d <= today
+    return d is not None and since <= d < today
 
 
 def _clean(text: str, limit: int) -> str:
@@ -213,8 +214,8 @@ def build_digest(doc: dict, today: str, cfg: Config, origin: str, since: str = "
     """The email for one portfolio, or None when there is nothing to say.
     `origin` is the site's own https address (no trailing slash): every link starts with it.
     `since` is the day of the account's last email: new listings, price drops and no-longer-listed marks count
-    when dated after it, up to and including today. Blank (no earlier email): the last [digest].window_days days,
-    today included."""
+    when dated from that day up to, but not including, today. Blank (no earlier email): from window_days days
+    before today up to, but not including, today."""
     day = _day(today)
     if day is None:
         raise ValueError("today must be a date like 2026-12-07")

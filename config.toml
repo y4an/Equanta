@@ -142,9 +142,9 @@ body_max_bytes = 100000   # biggest request body POST /api/queue accepts, checke
                           # Settings. The run is daily (13:00 UTC, set in vercel.json): the first run of a week,
                           # Monday's, sends, and a failed send is retried the next day inside the same week
 window_days = 7           # an account's first email counts a new listing, price drop or "no longer listed" dated
-                          # in the last this-many days (today included). After that, an email covers what is dated
-                          # after the previous email's day, up to today, so nothing repeats or falls in a gap.
-                          # ASSUMPTION (Chairman-approved design, 2026-12-09): the email is weekly, so a week back
+                          # from this many days before the run day up to the day before it. After that, an email
+                          # covers [the previous email's day, the run day), so every date lands in exactly one
+                          # email. ASSUMPTION (Chairman-approved design, 2026-12-09): weekly, so a week back
 max_lines = 10            # most lines per section; the rest are counted, not listed. ASSUMPTION: a short email
 text_max_chars = 80       # longest listing name or next step shown in a line, cut after this. ASSUMPTION:
                           # one short line (Chairman-approved design, 2026-12-09)

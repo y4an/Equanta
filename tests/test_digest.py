@@ -154,8 +154,8 @@ def test_a_drop_on_a_listing_that_is_gone_is_left_out_of_price_drops():
 def test_new_listings_this_week_with_verdict_and_on_paper_score():
     d = doc()
     listing(d, "Fresh Co", added="2026-12-08")
-    listing(d, "Edge Co", added="2026-12-03")  # the window is (Dec 2, Dec 9]: Dec 3 is in
-    listing(d, "Stale Co", added="2026-12-02")  # the day the window starts after is out
+    listing(d, "Edge Co", added="2026-12-02")  # the window is [Dec 2, Dec 9): the first day is in
+    listing(d, "Stale Co", added="2026-12-01")  # the day before it is out
     msg = build(d)
     assert msg.subject == "Equanta: 2 new"
     assert "NEW LISTINGS (2)" in msg.text
@@ -163,10 +163,13 @@ def test_new_listings_this_week_with_verdict_and_on_paper_score():
     assert "Stale Co" not in msg.text
 
 
-def test_a_listing_added_today_counts():
+def test_a_listing_dated_on_the_run_day_waits_for_the_next_email():
     d = doc()
     listing(d, "Today Co", added=TODAY)
-    assert build(d).subject == "Equanta: 1 new"
+    assert build(d) is None
+    listing(d, "Yesterday Co", added="2026-12-08")
+    assert build(d).subject == "Equanta: 1 new" and "Today Co" not in build(d).text
+    assert "Today Co" in build_digest(d, "2026-12-10", CFG, ORIGIN, since=TODAY).text  # the next window starts today
 
 
 # --- no longer listed ---
@@ -225,7 +228,7 @@ def test_subject_counts_each_section_in_the_designed_order():
 
 def test_sections_come_in_the_designed_order():
     d = full_portfolio()
-    portfolio.mark_gone(d, listing(d, "Gone Co")["id"], True, TODAY)
+    portfolio.mark_gone(d, listing(d, "Gone Co")["id"], True, "2026-12-08")
     portfolio.queue_add(d, "https://example.test/p", "P", "text", TODAY, CFG.queue)
     text = build(d).text
     heads = ["NEXT STEPS DUE", "PRICE DROPS", "NEW LISTINGS", "NO LONGER LISTED", "PAGES WAITING"]
@@ -313,7 +316,7 @@ def test_an_unnamed_listing_still_has_a_line():
     assert "(unnamed" in build(d).text
 
 
-# --- the window: after the last email's day, up to and including today ---
+# --- the window: [the last email's day, today) ---
 
 def window_doc():
     d = doc()
@@ -323,43 +326,47 @@ def window_doc():
     return d
 
 
-def test_window_with_a_last_email_is_strictly_after_that_day_through_today():
+def test_window_with_a_last_email_starts_on_that_day_and_stops_before_today():
     msg = build_digest(window_doc(), TODAY, CFG, ORIGIN, since="2026-12-05")
     assert msg.subject == "Equanta: 2 new"
-    assert "Day After Co" in msg.text and "Today Co" in msg.text
-    assert "On Since Co" not in msg.text and "Tomorrow Co" not in msg.text
+    assert "On Since Co" in msg.text and "Day After Co" in msg.text
+    assert "Today Co" not in msg.text and "Tomorrow Co" not in msg.text
+    assert build_digest(window_doc(), TODAY, CFG, ORIGIN, since="2026-12-06").subject == "Equanta: 1 new"
 
 
-def test_window_without_a_last_email_is_the_last_window_days_today_included():
+def test_window_without_a_last_email_is_window_days_back_up_to_before_today():
     d = doc()
-    for name, day in (("Out Co", "2026-12-02"), ("In Co", "2026-12-03"), ("Today Co", TODAY)):
+    for name, day in (("Out Co", "2026-12-01"), ("In Co", "2026-12-02"), ("Today Co", TODAY)):
         listing(d, name, added=day)
     msg = build_digest(d, TODAY, CFG, ORIGIN, since="")
-    assert msg.subject == "Equanta: 2 new" and "Out Co" not in msg.text
+    assert msg.subject == "Equanta: 1 new" and "Out Co" not in msg.text and "Today Co" not in msg.text
     assert build_digest(d, TODAY, CFG, ORIGIN) is not None  # since is optional
     one = replace(CFG, digest=replace(CFG.digest, window_days=1))
-    assert build_digest(d, TODAY, one, ORIGIN).subject == "Equanta: 1 new"  # only today
+    listing(d, "Yesterday Co", added="2026-12-08")
+    assert build_digest(d, TODAY, one, ORIGIN).subject == "Equanta: 1 new"  # [Dec 8, Dec 9): only yesterday
 
 
-def test_nothing_repeats_when_the_last_email_was_today():
+def test_an_email_the_same_day_as_the_last_one_has_an_empty_window():
     assert build_digest(window_doc(), TODAY, CFG, ORIGIN, since=TODAY) is None
 
 
 def test_price_drops_and_gone_marks_follow_the_same_window():
     d = doc()
-    on, after = listing(d, "On Drop Co"), listing(d, "After Drop Co")
+    before, on = listing(d, "Before Drop Co"), listing(d, "On Drop Co")
+    recheck(d, before, "500000", "2026-12-04")
     recheck(d, on, "500000", "2026-12-05")
-    recheck(d, after, "500000", "2026-12-06")
+    portfolio.mark_gone(d, listing(d, "Before Gone Co")["id"], True, "2026-12-04")
     portfolio.mark_gone(d, listing(d, "On Gone Co")["id"], True, "2026-12-05")
-    portfolio.mark_gone(d, listing(d, "After Gone Co")["id"], True, "2026-12-06")
+    today_drop = listing(d, "Today Drop Co")
+    recheck(d, today_drop, "500000", TODAY)
     text = build_digest(d, TODAY, CFG, ORIGIN, since="2026-12-05").text
-    assert "After Drop Co" in text and "After Gone Co" in text
-    assert "On Drop Co" not in text and "On Gone Co" not in text
+    assert "On Drop Co" in text and "On Gone Co" in text
+    assert "Before Drop Co" not in text and "Before Gone Co" not in text and "Today Drop Co" not in text
 
 
 def test_a_bad_since_falls_back_to_the_default_window():
     d = doc()
-    listing(d, "Today Co", added=TODAY)
+    listing(d, "Yesterday Co", added="2026-12-08")
     assert build_digest(d, TODAY, CFG, ORIGIN, since="soon").subject == "Equanta: 1 new"
 
 

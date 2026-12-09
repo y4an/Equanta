@@ -200,21 +200,25 @@ def test_empty_accounts_do_not_hold_cap_slots_after_their_first_look():
     assert w.run().sent == 0 and [m["To"] for m in w.mailer.sent] == ["b@mail.test"]
 
 
-def test_the_next_email_covers_only_what_is_dated_after_the_last_one():
+def test_an_item_dated_on_the_first_send_day_appears_only_in_the_second_email():
     w = World()
     with w.stores["alice"].change() as data:
-        data["listings"][0]["added"] = "2026-12-07"
+        data["listings"][0]["added"] = "2026-12-06"  # Fresh Co: the day before the first send
+        portfolio.add(data, {"name": "Send Day Co", "asking_price": "1"}, source_url="https://example.test/l/2",
+                      today="2026-12-07")  # dated on the first send day
     w.today = "2026-12-07"
     assert w.run().sent == 1 and w.digest.last_sent("alice") == "2026-12-07"
     with w.stores["alice"].change() as data:
-        portfolio.add(data, {"name": "Same Day Co", "asking_price": "1"}, source_url="https://example.test/l/2",
-                      today="2026-12-07")  # dated the day of the last email: already covered
         portfolio.add(data, {"name": "Next Day Co", "asking_price": "2"}, source_url="https://example.test/l/3",
                       today="2026-12-08")
+        portfolio.add(data, {"name": "Second Send Day Co", "asking_price": "3"}, source_url="https://example.test/l/4",
+                      today="2026-12-14")
     w.today = "2026-12-14"
     assert w.run().sent == 1
-    body = w.mailer.sent[-1].get_body(("plain",)).get_content()
-    assert "Next Day Co" in body and "Same Day Co" not in body and "Fresh Co" not in body
+    first, second = (m.get_body(("plain",)).get_content() for m in w.mailer.sent)
+    assert "Fresh Co" in first and "Send Day Co" not in first
+    assert "Send Day Co" in second and "Next Day Co" in second  # each date lands in exactly one email
+    assert "Fresh Co" not in second and "Second Send Day Co" not in second  # today's items wait for the third
 
 
 def test_accounts_are_handled_one_by_one_and_one_bad_account_does_not_stop_the_rest():
