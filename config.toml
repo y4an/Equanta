@@ -139,15 +139,18 @@ body_max_bytes = 100000   # biggest request body POST /api/queue accepts, checke
                           # ASSUMPTION: 12,000 characters of text, JSON-escaped, stay well under 100 KB
 
 [digest]                  # the weekly email: one short note a week to an account that turned it on in
-                          # Settings. The schedule (Mondays, 13:00 UTC) is in vercel.json, not here
-window_days = 7           # a new listing, price drop or "no longer listed" counts if it happened this many
-                          # days back or fewer. ASSUMPTION (Chairman-approved design, 2026-12-09): the email
-                          # is weekly, so a week back. A change dated the day of the last email can show twice
+                          # Settings. The run is daily (13:00 UTC, set in vercel.json): the first run of a week,
+                          # Monday's, sends, and a failed send is retried the next day inside the same week
+window_days = 7           # an account's first email counts a new listing, price drop or "no longer listed" dated
+                          # in the last this-many days (today included). After that, an email covers what is dated
+                          # after the previous email's day, up to today, so nothing repeats or falls in a gap.
+                          # ASSUMPTION (Chairman-approved design, 2026-12-09): the email is weekly, so a week back
 max_lines = 10            # most lines per section; the rest are counted, not listed. ASSUMPTION: a short email
 text_max_chars = 80       # longest listing name or next step shown in a line, cut after this. ASSUMPTION:
                           # one short line (Chairman-approved design, 2026-12-09)
-max_per_run = 50          # most emails one run sends. ASSUMPTION: the mail provider's free tier allows 100 a
-                          # day (Resend pricing page, 2026-12-09); half of it leaves room for retries
+max_per_run = 20          # most emails one run sends. ASSUMPTION: the run must finish inside the host's function
+                          # time limit (each send is one web call, up to send_timeout_seconds), and the mail
+                          # provider's free tier allows 100 a day (Resend pricing page, 2026-12-09)
 send_timeout_seconds = 10 # wait for the mail provider, per email. ASSUMPTION: one small request; a serverless
                           # run must finish all its sends inside the host's time limit
 idempotency_max_chars = 256 # longest Idempotency-Key the mail provider accepts. ASSUMPTION: the limit in the

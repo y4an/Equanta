@@ -434,8 +434,9 @@ class SupabaseDoNotEmail:
 
 
 class SupabaseDigest:
-    """The weekly email: the switch per account in `digest_prefs`, and the weeks already sent in `digest_sent`.
-    Only ids, a flag and a week label are stored here: never an address or any listing text."""
+    """The weekly email: the switch per account in `digest_prefs`, and the weeks handled in `digest_sent` (state
+    'sent' or 'empty', with the date). Only ids, a flag, a week label, a state and a date are stored here: never
+    an address or any listing text."""
 
     def __init__(self, rest: Rest, page_rows: int):
         self._rest = rest
@@ -464,18 +465,29 @@ class SupabaseDigest:
             out += ids
 
     def due(self, week: str) -> list[str]:
-        sent = set(self._ids("digest_sent", {"week": f"eq.{week}"}))
+        sent = set(self._ids("digest_sent", {"week": f"eq.{week}"}))  # sent or empty: either way, done for the week
         return [u for u in self._ids("digest_prefs", {"enabled": "eq.true"}) if u not in sent]
 
-    def mark_sent(self, user_id: str, week: str) -> None:
+    def last_sent(self, user_id: str) -> str:
+        rows = self._rest.request("GET", "digest_sent", {"select": "sent_on", "user_id": f"eq.{user_id}",
+                                                         "state": "eq.sent", "order": "sent_on.desc", "limit": "1"})
+        day = rows[0].get("sent_on") if rows and isinstance(rows[0], dict) else ""
+        return day if isinstance(day, str) else ""
+
+    def record(self, user_id: str, week: str, state: str, day: str) -> None:
         # ignore-duplicates: a repeat keeps the first record and is not an error
         self._rest.request("POST", "digest_sent", {"on_conflict": "user_id,week"},
-                           body={"user_id": user_id, "week": week},
+                           body={"user_id": user_id, "week": week, "state": state, "sent_on": day},
                            prefer="resolution=ignore-duplicates,return=minimal")
 
     def delete_user(self, user_id: str) -> None:
         for table in ("digest_prefs", "digest_sent"):  # the filter is always this user's id
-            self._rest.request("DELETE", table, {"user_id": f"eq.{user_id}"}, prefer="return=minimal")
+            try:
+                self._rest.request("DELETE", table, {"user_id": f"eq.{user_id}"}, prefer="return=minimal")
+            except RestError as e:
+                # a table that is not there (the SQL was not run yet) has nothing to delete
+                if e.status != 404 and e.code != "PGRST205":
+                    raise
 
 
 class SupabaseUsedOnce:

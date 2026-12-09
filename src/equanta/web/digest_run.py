@@ -1,10 +1,14 @@
 """The weekly digest run: which accounts get the email, and the one URL the host's scheduler calls.
 
 `DigestStore` keeps two things per account: whether the weekly email is on (off until the owner of the
-account turns it on in Settings) and which ISO weeks were already sent. `DigestRunner.run` builds and sends
-one email per account that is on and not yet sent this week, and records the week only after the mail
-provider accepted the message, so a failed send is retried by the next run and a repeat run never sends
-twice (the provider is also given an idempotency key, digest/<user>/<ISO week>).
+account turns it on in Settings) and which ISO weeks were handled. The host runs this once a day. On any
+day, an account that is on and has no record for the current ISO week is due: the first run of a week
+(Monday's) normally sends it, and a week whose send failed is tried again the next day, inside the same week.
+`DigestRunner.run` records the week as 'sent' only after the mail provider accepted the message, and as
+'empty' when there was nothing to say (so an empty account is not looked at again that week). A repeat run
+never sends twice, and a retry reuses the same idempotency key, digest/<user>/<ISO week>.
+What the email covers: items dated after the account's last 'sent' day, up to and including today (with
+no earlier send, the last [digest].window_days days), so nothing repeats and nothing falls in a gap.
 
 The recipient is the account's own sign-in address, looked up with the service key, and nothing else:
 no address is stored here, passed in a request or written to a log. The run fetches no listing pages.
@@ -34,6 +38,7 @@ DIGEST_PATH = "/api/digest/run"
 _LOG = logging.getLogger(__name__)
 UNAUTHORIZED = "Not allowed."
 NOT_CONFIGURED = "not configured"
+SENT, EMPTY = "sent", "empty"  # the states a week can be recorded in
 
 
 def iso_week(day: datetime.date) -> str:
@@ -46,8 +51,11 @@ class DigestStore(Protocol):
     def is_on(self, user_id: str) -> bool: ...
     def set_on(self, user_id: str, on: bool) -> None: ...
     def due(self, week: str) -> list[str]:
-        """Account ids with the email on and nothing sent for this week yet."""
-    def mark_sent(self, user_id: str, week: str) -> None: ...
+        """Account ids with the email on and no record (sent or empty) for this ISO week."""
+    def last_sent(self, user_id: str) -> str:
+        """The date (YYYY-MM-DD) of the account's latest 'sent' record, or '' when there is none."""
+    def record(self, user_id: str, week: str, state: str, day: str) -> None:
+        """Record the week as SENT or EMPTY, on this date. A repeat keeps the first record."""
     def delete_user(self, user_id: str) -> None: ...
 
 
@@ -56,7 +64,7 @@ class MemoryDigestStore:
 
     def __init__(self) -> None:
         self._on: set[str] = set()
-        self._sent: set[tuple[str, str]] = set()
+        self._sent: dict[tuple[str, str], tuple[str, str]] = {}  # (user, week) -> (state, date)
         self._lock = threading.Lock()
 
     def is_on(self, user_id: str) -> bool:
@@ -71,14 +79,18 @@ class MemoryDigestStore:
         with self._lock:
             return sorted(u for u in self._on if (u, week) not in self._sent)
 
-    def mark_sent(self, user_id: str, week: str) -> None:
+    def last_sent(self, user_id: str) -> str:
         with self._lock:
-            self._sent.add((user_id, week))
+            return max((d for (u, _), (st, d) in self._sent.items() if u == user_id and st == SENT), default="")
+
+    def record(self, user_id: str, week: str, state: str, day: str) -> None:
+        with self._lock:
+            self._sent.setdefault((user_id, week), (state, day))
 
     def delete_user(self, user_id: str) -> None:
         with self._lock:
             self._on.discard(user_id)
-            self._sent = {p for p in self._sent if p[0] != user_id}
+            self._sent = {k: v for k, v in self._sent.items() if k[0] != user_id}
 
 
 @dataclass
@@ -86,8 +98,8 @@ class RunResult:
     status: str  # "ok", or "not configured" when there is no mail key (nothing was sent)
     week: str = ""
     sent: int = 0
-    skipped: int = 0  # not allowed any more, no address, or nothing to say this week
-    failed: int = 0  # will be tried again by the next run
+    skipped: int = 0  # not allowed any more, no address, or nothing to say (recorded as empty for the week)
+    failed: int = 0  # tried again by the next day's run, inside the same week
     more: int = 0  # accounts left over because of the per-run cap
 
 
@@ -132,20 +144,25 @@ class DigestRunner:
             return "failed"
         if not email:
             return "skipped"
-        digest = build_digest(self.stores(uid).read(), day.isoformat(), self.cfg, self.origin)
-        if digest is None:  # nothing to say: no email, and the week stays open
+        digest = build_digest(self.stores(uid).read(), day.isoformat(), self.cfg, self.origin,
+                              since=self.store.last_sent(uid))
+        if digest is None:  # nothing to say: no email, and the week is recorded as empty so it is not looked at again
+            try:
+                self.store.record(uid, week, EMPTY, day.isoformat())
+            except Exception as exc:  # harmless: tomorrow's run looks again
+                _LOG.warning("weekly email: could not record an empty week (%s)", type(exc).__name__)
             return "skipped"
         message = compose_digest(email, digest.subject, digest.text, digest.html,
                                  from_address=self.cfg.digest.from_address)
         try:
-            self.mailer.send(message, f"digest/{uid}/{week}")
+            self.mailer.send(message, f"digest/{uid}/{week}")  # a retry of this week reuses the same key
         except MailError:
             return "failed"
         try:
-            self.store.mark_sent(uid, week)  # only after the provider accepted it
+            self.store.record(uid, week, SENT, day.isoformat())  # only after the provider accepted it
         except Exception as exc:
             _LOG.warning("weekly email: could not record a sent week (%s)", type(exc).__name__)
-            return "failed"
+            return "failed"  # the next day's run tries again, with the same idempotency key
         return "sent"
 
 

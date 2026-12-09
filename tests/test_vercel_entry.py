@@ -211,9 +211,9 @@ def test_missing_package_is_its_own_error_not_a_settings_error():
     assert str(live.MissingPackageError()) == live.PACKAGE_MISSING
 
 
-def test_vercel_json_has_the_weekly_cron_for_the_digest_run_and_nothing_else():
+def test_vercel_json_has_the_daily_cron_for_the_digest_run_and_nothing_else():
     import json
     from equanta.web.digest_run import DIGEST_PATH
     conf = json.loads((ROOT / "vercel.json").read_text())
-    assert conf == {"crons": [{"path": DIGEST_PATH, "schedule": "0 13 * * 1"}]}  # Mondays 13:00 UTC, once a week
+    assert conf == {"crons": [{"path": DIGEST_PATH, "schedule": "0 13 * * *"}]}  # daily 13:00 UTC: Monday's run sends, a failed week is retried the next day
     assert "!vercel.json" in _vercelignore_lines()  # the allow-list lets it through

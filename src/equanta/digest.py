@@ -66,9 +66,10 @@ def _day(text: str) -> datetime.date | None:
         return None
 
 
-def _within(iso: str, today: datetime.date, days: int) -> bool:
+def _within(iso: str, since: datetime.date, today: datetime.date) -> bool:
+    # the window is (since, today]: after the last email's day, up to and including today
     d = _day(iso)
-    return d is not None and 0 <= (today - d).days <= days
+    return d is not None and since < d <= today
 
 
 def _clean(text: str, limit: int) -> str:
@@ -101,11 +102,11 @@ def _next_steps(results, today, cfg: Config) -> list[tuple[datetime.date, _Line]
     return sorted(found, key=lambda t: (t[0], t[1].label))  # overdue first, then soonest
 
 
-def _price_drop(listing, today, days: int) -> tuple[float, float] | None:
+def _price_drop(listing, since, today) -> tuple[float, float] | None:
     # the first old price and the last new price among this week's changes, when the net move is down
     first = last = None
     for entry in listing.history:
-        if not _within(entry.get("date", ""), today, days):
+        if not _within(entry.get("date", ""), since, today):
             continue
         change = entry.get("changes", {}).get("asking_price")
         if not change or not price_move(*change):
@@ -124,21 +125,21 @@ def _section(key: str, title: str, items: list[_Line], cfg: Config, note: str = 
     return _Section(key, title, items[: cfg.digest.max_lines], len(items), note)
 
 
-def _sections(results, queued: int, today: datetime.date, cfg: Config) -> list[_Section]:
-    d, days = cfg.digest, cfg.digest.window_days
+def _sections(results, queued: int, since: datetime.date, today: datetime.date, cfg: Config) -> list[_Section]:
+    d = cfg.digest
     listed = [r for r in results if not r.listing.gone]
     drops, new, gone = [], [], []
     for r in listed:
         name = _clean(r.listing.label, d.text_max_chars)
-        move = _price_drop(r.listing, today, days)
+        move = _price_drop(r.listing, since, today)
         if move:
             drops.append(_Line(name, f"{_money(move[0])} → {_money(move[1])} (down {_pct((move[1] - move[0]) / move[0] * 100)})",
                                f"/listing/{r.listing.row}"))
-        if _within(r.listing.added, today, days):
+        if _within(r.listing.added, since, today):
             score = f"{r.total:.1f}" + (" capped" if r.capped else "")
             new.append(_Line(name, f"{verdict(r, cfg).label}, On paper {score}", f"/listing/{r.listing.row}"))
     for r in results:
-        if r.listing.gone and _within(r.listing.gone, today, days):
+        if r.listing.gone and _within(r.listing.gone, since, today):
             gone.append(_Line(_clean(r.listing.label, d.text_max_chars),
                               f"marked no longer listed {nice_date(r.listing.gone)}", f"/listing/{r.listing.row}"))
     steps = [line for _, line in _next_steps(results, today, cfg)]
@@ -208,15 +209,21 @@ def _html(sections: list[_Section], origin: str, today: datetime.date, more_path
             "max-width:560px;margin:0 auto;padding:16px\">" + "".join(body) + "</body></html>")
 
 
-def build_digest(doc: dict, today: str, cfg: Config, origin: str) -> Digest | None:
-    """The week's email for one portfolio, or None when there is nothing to say.
-    `origin` is the site's own https address (no trailing slash): every link starts with it."""
+def build_digest(doc: dict, today: str, cfg: Config, origin: str, since: str = "") -> Digest | None:
+    """The email for one portfolio, or None when there is nothing to say.
+    `origin` is the site's own https address (no trailing slash): every link starts with it.
+    `since` is the day of the account's last email: new listings, price drops and no-longer-listed marks count
+    when dated after it, up to and including today. Blank (no earlier email): the last [digest].window_days days,
+    today included."""
     day = _day(today)
     if day is None:
         raise ValueError("today must be a date like 2026-12-07")
+    start = _day(since) if since else None
+    if start is None:
+        start = day - datetime.timedelta(days=cfg.digest.window_days)
     results = score_all(to_listings(doc, cfg.sanity, today, cfg.outside), cfg)
     queued = len(queue_summaries(doc))
-    sections = _sections(results, queued, day, cfg)
+    sections = _sections(results, queued, start, day, cfg)
     if not sections:
         return None
     more = "/portfolio"  # "and N more" opens the portfolio, where every listing is

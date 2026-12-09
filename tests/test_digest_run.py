@@ -112,11 +112,12 @@ def test_once_a_week_a_repeat_run_does_not_send_again():
     assert w.run().sent == 1
     again = w.run()
     assert again.sent == 0 and len(w.mailer.sent) == 1
-    w.today = "2026-12-21"  # two weeks on is a new ISO week, and the listing is no longer new
+    w.today = "2026-12-28"  # a later ISO week (W53): the listing was already in the last email, so nothing is new
     assert w.run().sent == 0
     with w.stores["alice"].change() as data:
-        data["listings"][0]["added"] = "2026-12-20"
-    assert w.run().sent == 1 and w.mailer.keys[-1] == "digest/alice/2026-W52"
+        data["listings"][0]["added"] = "2026-12-27"
+    w.today = "2027-01-04"  # W01 of 2027
+    assert w.run().sent == 1 and w.mailer.keys[-1] == "digest/alice/2027-W01"
 
 
 def test_a_retry_the_same_week_after_a_failed_send_goes_out():
@@ -136,23 +137,84 @@ def test_a_retry_the_same_week_after_a_failed_send_goes_out():
     assert w.run().sent == 1 and w.digest.due(WEEK) == []
 
 
+def test_a_failed_monday_is_retried_on_the_daily_run_inside_the_same_week():
+    class Flaky(MemoryMailer):
+        fail = True
+
+        def send(self, message, idempotency_key=None):
+            if self.fail:
+                raise MailError("The mail provider could not be reached (URLError).")
+            super().send(message, idempotency_key)
+
+    w = World(mailer=Flaky())
+    with w.stores["alice"].change() as data:
+        data["listings"][0]["added"] = "2026-12-06"
+    w.today = "2026-12-07"  # Monday
+    assert (w.run().sent, w.run().failed) == (0, 1)  # two runs the same day: both fail, nothing recorded
+    w.mailer.fail = False
+    w.today = "2026-12-08"  # Tuesday, same ISO week
+    result = w.run()
+    assert (result.week, result.sent) == (WEEK, 1)
+    assert w.mailer.keys == [f"digest/alice/{WEEK}"]
+    w.today = "2026-12-09"
+    assert w.run().sent == 0 and len(w.mailer.sent) == 1  # sent for the week: Wednesday does nothing
+    assert w.digest.last_sent("alice") == "2026-12-08"
+
+
 def test_the_week_is_recorded_only_after_the_send_worked_and_a_record_failure_is_a_failure():
     w = World()
 
-    def boom(uid, week):
+    real = w.digest.record
+
+    def boom(uid, week, state, day):
         raise RestError(500, "XX000")
 
-    w.digest.mark_sent = boom
+    w.digest.record = boom
     result = w.run()
     assert (result.sent, result.failed) == (0, 1)
+    w.digest.record = real
+    w.today = "2026-12-10"  # the next day's run sends again, with the same idempotency key
+    assert w.run().sent == 1
+    assert w.mailer.keys == [f"digest/alice/{WEEK}", f"digest/alice/{WEEK}"]
+    assert w.run().sent == 0 and len(w.mailer.sent) == 2
 
 
-def test_a_week_with_nothing_to_say_sends_nothing_and_keeps_the_week_open():
+def test_a_week_with_nothing_to_say_sends_nothing_and_is_recorded_as_empty():
     quiet = portfolio.empty()
     w = World({"alice": ("alice@mail.test", quiet)})
     result = w.run()
     assert (result.sent, result.skipped) == (0, 1) and w.mailer.sent == []
-    assert w.digest.due(WEEK) == ["alice"]
+    assert w.digest.due(WEEK) == []  # done for the week: not looked at again
+    assert w.digest.last_sent("alice") == ""  # an empty week is not an email, so it does not move the window
+    assert w.run().skipped == 0
+
+
+def test_empty_accounts_do_not_hold_cap_slots_after_their_first_look():
+    from dataclasses import replace
+    cfg = replace(CFG, digest=replace(CFG.digest, max_per_run=1))
+    w = World({"a": ("a@mail.test", portfolio.empty()), "b": ("b@mail.test", fresh_doc("B Co"))}, cfg=cfg)
+    first = w.run()
+    assert (first.skipped, first.sent, first.more) == (1, 0, 1)  # a is empty, b waits for the next run
+    second = w.run()
+    assert (second.sent, second.more) == (1, 0)
+    assert w.run().sent == 0 and [m["To"] for m in w.mailer.sent] == ["b@mail.test"]
+
+
+def test_the_next_email_covers_only_what_is_dated_after_the_last_one():
+    w = World()
+    with w.stores["alice"].change() as data:
+        data["listings"][0]["added"] = "2026-12-07"
+    w.today = "2026-12-07"
+    assert w.run().sent == 1 and w.digest.last_sent("alice") == "2026-12-07"
+    with w.stores["alice"].change() as data:
+        portfolio.add(data, {"name": "Same Day Co", "asking_price": "1"}, source_url="https://example.test/l/2",
+                      today="2026-12-07")  # dated the day of the last email: already covered
+        portfolio.add(data, {"name": "Next Day Co", "asking_price": "2"}, source_url="https://example.test/l/3",
+                      today="2026-12-08")
+    w.today = "2026-12-14"
+    assert w.run().sent == 1
+    body = w.mailer.sent[-1].get_body(("plain",)).get_content()
+    assert "Next Day Co" in body and "Same Day Co" not in body and "Fresh Co" not in body
 
 
 def test_accounts_are_handled_one_by_one_and_one_bad_account_does_not_stop_the_rest():
@@ -523,6 +585,12 @@ class DigestRest(FakeRest):
         return FakeRest._match({k: str(v).lower() if isinstance(v, bool) else v for k, v in row.items()}, query)
 
     def request(self, method, table, query, body=None, prefer=None):
+        if method == "GET" and query.get("order", "").endswith(".desc"):  # the fake only sorts upward
+            self.calls.append((method, table, dict(query), None, prefer))  # as asked, order and limit included
+            col = query["order"].split(".")[0]
+            rest = {k: v for k, v in query.items() if k not in ("order", "limit")}
+            rows = sorted(super().request(method, table, rest, body, prefer), key=lambda r: r.get(col) or "", reverse=True)
+            return rows[: int(query["limit"])] if "limit" in query else rows
         if method == "POST" and table == "digest_prefs" and prefer and "merge-duplicates" in prefer:
             self.calls.append((method, table, dict(query), copy.deepcopy(body), prefer))
             for r in self.tables[table]:
@@ -553,11 +621,29 @@ def test_supabase_due_lists_accounts_that_are_on_and_not_yet_sent_this_week():
     for uid in ("c", "a", "b", "off"):
         db.set_on(uid, uid != "off")
     assert db.due(WEEK) == ["a", "b", "c"]
-    db.mark_sent("b", WEEK)
-    db.mark_sent("b", WEEK)  # a repeat is not an error
-    assert db.due(WEEK) == ["a", "c"]
+    db.record("b", WEEK, "sent", "2026-12-07")
+    db.record("b", WEEK, "sent", "2026-12-09")  # a repeat keeps the first record and is not an error
+    db.record("a", WEEK, "empty", "2026-12-07")
+    assert db.due(WEEK) == ["c"]  # sent or empty: done for the week
     assert db.due("2026-W51") == ["a", "b", "c"]
-    assert len(rest.tables["digest_sent"]) == 1
+    assert [(r["user_id"], r["state"], r["sent_on"]) for r in rest.tables["digest_sent"]] == [
+        ("b", "sent", "2026-12-07"), ("a", "empty", "2026-12-07")]
+
+
+def test_supabase_last_sent_is_the_latest_sent_date_and_ignores_empty_weeks():
+    rest = DigestRest()
+    db = SupabaseDigest(rest, 10)
+    assert db.last_sent("alice") == ""
+    db.record("alice", "2026-W49", "sent", "2026-12-02")
+    db.record("alice", "2026-W50", "sent", "2026-12-07")
+    db.record("alice", "2026-W51", "empty", "2026-12-14")
+    db.record("bob", "2026-W51", "sent", "2026-12-14")
+    assert db.last_sent("alice") == "2026-12-07" and db.last_sent("bob") == "2026-12-14"
+    assert db.last_sent("nobody") == ""
+    get = [c for c in rest.calls if c[0] == "GET" and c[1] == "digest_sent" and "order" in c[2]][-1]
+    assert get[2]["state"] == "eq.sent" and get[2]["order"] == "sent_on.desc" and get[2]["limit"] == "1"
+    post = [c for c in rest.calls if c[0] == "POST" and c[1] == "digest_sent"]
+    assert all(set(c[3]) == {"user_id", "week", "state", "sent_on"} for c in post)  # no address, no listing text
 
 
 def test_supabase_due_reads_every_page_even_when_the_database_caps_replies():
@@ -574,13 +660,36 @@ def test_supabase_delete_user_clears_only_that_account_in_both_tables():
     db = SupabaseDigest(rest, 100)
     for uid in ("alice", "bob"):
         db.set_on(uid, True)
-        db.mark_sent(uid, WEEK)
+        db.record(uid, WEEK, "sent", "2026-12-07")
     rest.calls.clear()
     db.delete_user("alice")
     db.delete_user("alice")  # safe to repeat
     assert [r["user_id"] for r in rest.tables["digest_prefs"]] == ["bob"]
     assert [r["user_id"] for r in rest.tables["digest_sent"]] == ["bob"]
     assert all(c[2] == {"user_id": "eq.alice"} for c in rest.calls if c[0] == "DELETE")
+
+
+@pytest.mark.parametrize("status, code", [(404, "PGRST205"), (404, None), (400, "PGRST205")])
+def test_supabase_delete_user_treats_a_missing_table_as_nothing_to_delete(status, code):
+    class NoTables:
+        calls = []
+
+        def request(self, method, table, query, body=None, prefer=None):
+            self.calls.append(table)
+            raise RestError(status, code)
+
+    rest = NoTables()
+    SupabaseDigest(rest, 10).delete_user("alice")  # no error
+    assert rest.calls == ["digest_prefs", "digest_sent"]  # and the second table was still tried
+
+
+def test_supabase_delete_user_still_raises_for_other_errors():
+    class Down:
+        def request(self, *a, **k):
+            raise RestError(500, "XX000")
+
+    with pytest.raises(RestError):
+        SupabaseDigest(Down(), 10).delete_user("alice")
 
 
 def test_a_database_error_does_not_reveal_anything_but_status_and_code():
@@ -681,7 +790,7 @@ def test_when_the_switch_cannot_be_read_the_settings_page_still_opens():
 def test_delete_my_account_removes_the_switch_and_the_sent_weeks():
     store = MemoryDigestStore()
     store.set_on("alice", True)
-    store.mark_sent("alice", WEEK)
+    store.record("alice", WEEK, "sent", "2026-12-07")
     store.set_on("bob", True)
     env = real_settings_env(digest_store=store)
     me = env.signed_in()
@@ -689,6 +798,20 @@ def test_delete_my_account_removes_the_switch_and_the_sent_weeks():
     assert r.status == 303
     assert not store.is_on("alice") and store.due(WEEK) == ["bob"]
     assert store.is_on("bob")
+
+
+@pytest.mark.parametrize("error", [RestError(404, "PGRST205"), RestError(500, "XX000"), RuntimeError("boom")])
+def test_a_failing_digest_step_never_stops_the_account_from_being_deleted(error):
+    class Broken(MemoryDigestStore):
+        def delete_user(self, user_id):
+            raise error
+
+    env = real_settings_env(digest_store=Broken())
+    me = env.signed_in()
+    r = me.post("/settings/delete-account", {"confirm": "delete+my+account"})
+    assert (r.status, r.location) == (303, "/account-deleted")
+    assert env.auth.password(EMAIL, PASSWORD) is None  # the sign-in user is gone
+    assert env.store_for("alice").read()["listings"] == []
 
 
 def test_the_preview_site_has_the_switch_in_memory_and_no_mail(tmp_path):

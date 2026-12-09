@@ -14,7 +14,7 @@ def test_digest_settings_load_from_both_configs():
         d = cfg.digest
         assert (d.window_days, d.max_lines, d.text_max_chars) == (7, 10, 80)
         assert d.from_address == "digest@equanta.co" and d.api_url == "https://api.resend.com/emails"
-        assert d.max_per_run > 0 and d.send_timeout_seconds > 0 and d.idempotency_max_chars == 256
+        assert d.max_per_run == 20 and d.send_timeout_seconds > 0 and d.idempotency_max_chars == 256
 
 
 def test_every_digest_number_has_a_source_or_an_assumption_marker_in_both_files():

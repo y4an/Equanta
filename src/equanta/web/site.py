@@ -1485,7 +1485,10 @@ class _Site:
             self.keys.delete_user(uid)  # first, so no key can add data back
             self.stores(uid).delete()
             self.usage.delete_user(uid)
-            self.digest_store.delete_user(uid)  # the weekly email's switch and sent weeks
+            try:
+                self.digest_store.delete_user(uid)  # the weekly email's switch and sent weeks
+            except Exception as exc:  # never stops the account from going; the sweep below tries again
+                _LOG.warning("account deletion: weekly email rows not removed: %s", _failure(exc))
             self.account_remover.delete_user(uid)
         except Exception as exc:  # the log line has the type, status and code only: never an email or a key
             _LOG.warning("account deletion failed: %s", _failure(exc))
@@ -1496,9 +1499,12 @@ class _Site:
             self.keys.delete_user(uid)
             self.stores(uid).delete()
             self.usage.delete_user(uid)
-            self.digest_store.delete_user(uid)
         except Exception as exc:
             _LOG.warning("account deletion sweep failed: %s", _failure(exc))
+        try:
+            self.digest_store.delete_user(uid)
+        except Exception as exc:
+            _LOG.warning("account deletion sweep: weekly email rows not removed: %s", _failure(exc))
         self.counters.add("account_deleted")
         self._clear_session(req)
         return self.redirect("/account-deleted")
