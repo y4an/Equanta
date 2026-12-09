@@ -27,7 +27,7 @@ from ...portfolio import STATUSES, safe_url
 from ...ratings import NOT_RATED, footnote
 from ...report import dscr_text, money
 from ...scoring import DEBT
-from ...sba import sba_footer, sba_notes
+from ...sba import lender_match_line, sba_footer, sba_notes
 from ...research import BACKGROUND, BRAND_NOTE, TOPICS, needs_brand_note, run_label, shown_run
 from ...outreach import (EXPLAIN as OUTREACH_EXPLAIN, FOLLOW_UP, HEADING as OUTREACH_HEADING, call_script, first_message,
                          mailto_href, offered, script_text)
@@ -315,9 +315,12 @@ def _sba(r: ScoreResult, cfg: Config) -> str:
     # one mark column for every item, so the text lines up; an info note gets a plain dot from the CSS
     lis = "".join(f'<li class="notes__item {marks[n.kind][0]}"><span class="notes__mark">{marks[n.kind][1]}</span>'
                   f'<span>{e(gloss(n.text))}</span></li>' for n in sba_notes(r, cfg))
+    before, name, url, after = lender_match_line(cfg)
+    lender = f'{e(before)} {_link(url, name)} {e(after)}'
     return (f'<section class="card mt-24" aria-labelledby="sba"><h2 id="sba">SBA 7(a) notes</h2>'
             f'<p class="small muted">If you finance this with an SBA 7(a) loan. Display only; it never changes a score.</p>'
-            f'<ul class="notes small">{lis}</ul><p class="small muted">{e(gloss(sba_footer(cfg)))}</p></section>')
+            f'<ul class="notes small">{lis}</ul><p class="small muted">{e(gloss(sba_footer(cfg)))}</p>'
+            f'<p class="small muted">{lender}</p></section>')
 
 
 # --- can you afford it? ------------------------------------------------------------------

@@ -207,3 +207,68 @@ def test_memo_has_the_section_before_the_red_flags():
 def test_memo_section_for_n_a_price():
     memo = render_memo(1, 1, score_listing(listing(asking_price=None), SPEC), SPEC)
     assert "## SBA 7(a) notes" in memo and "price is missing" in memo
+
+
+# --- Lender Match link ---
+
+LENDER_URL = "https://www.sba.gov/funding-programs/loans/lender-match"
+LENDER_LINE = ("Need a lender? [SBA Lender Match](" + LENDER_URL + ") (free, from SBA) sends your request "
+               "to lenders who make these loans.")
+
+
+def test_lender_match_url_loads_from_config():
+    assert DEFAULT.sba.lender_match_url == LENDER_URL
+    assert SPEC.sba.lender_match_url == LENDER_URL
+
+
+@pytest.mark.parametrize("bad", [
+    "", 5, "http://www.sba.gov/x", "https://example.com/lender-match", "https://sba.gov.evil.com/x",
+    "https://evilsba.gov/x", "https://www.sba.gov@evil.com/x", "https://www.sba.gov:8443/x",
+    "javascript:alert(1)", "www.sba.gov/x", 'https://www.sba.gov/x"onclick="y', "https://www.sba.gov/a b",
+    " https://www.sba.gov/x",
+])
+def test_bad_lender_match_url_is_refused(bad):
+    d = data()
+    d["sba"]["lender_match_url"] = bad
+    with pytest.raises(ConfigError, match="sba.lender_match_url"):
+        parse_config(d)
+
+
+def test_missing_lender_match_url_is_refused():
+    d = data()
+    del d["sba"]["lender_match_url"]
+    with pytest.raises(ConfigError, match="sba.lender_match_url"):
+        parse_config(d)
+
+
+@pytest.mark.parametrize("good", ["https://sba.gov/x", "https://www.sba.gov/a/b?c=1"])
+def test_sba_hosts_are_accepted(good):
+    d = data()
+    d["sba"]["lender_match_url"] = good
+    assert parse_config(d).sba.lender_match_url == good
+
+
+def test_bad_lender_match_url_exits_2(tmp_path, capsys):
+    from equanta.cli import main
+    cfg = tmp_path / "c.toml"
+    cfg.write_text((ROOT / "config.toml").read_text().replace(LENDER_URL, "https://example.com/x"))
+    code = main([str(ROOT / "fixtures" / "sample_listings.csv"), "--config", str(cfg), "--out", str(tmp_path / "o")])
+    assert code == 2
+    assert "sba.lender_match_url" in capsys.readouterr().err
+
+
+def test_memo_has_the_lender_match_line_after_the_footer():
+    memo = render_memo(1, 1, score_listing(listing(), DEFAULT), DEFAULT)
+    assert LENDER_LINE in memo
+    assert memo.index(sba_footer(DEFAULT)) < memo.index(LENDER_LINE)
+    low = memo[memo.index(LENDER_LINE):].split("\n")[0].lower()
+    assert "approv" not in low and "qualif" not in low
+
+
+def test_scores_do_not_depend_on_the_lender_match_link():
+    from dataclasses import replace
+    from equanta.ingest import read_listings
+    other = replace(DEFAULT, sba=replace(DEFAULT.sba, lender_match_url="https://www.sba.gov/other"))
+    for l in read_listings(ROOT / "fixtures" / "sample_listings.csv", DEFAULT.sanity):
+        a, b = score_listing(l, DEFAULT), score_listing(l, other)
+        assert (a.total, a.full_total, a.red_flags) == (b.total, b.full_total, b.red_flags)

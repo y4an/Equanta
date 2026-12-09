@@ -293,6 +293,7 @@ class SbaSettings:
     seller_consultant_max_months: int  # longest the seller may consult after the sale
     max_loan: float  # biggest Standard 7(a) loan
     max_limited_equity_share: float  # most of the equity injection a limited source (seller note) may cover
+    lender_match_url: str  # SBA's free Lender Match page, linked under the SBA notes
 
 
 HOURS_IN_WEEK = 168  # a week has this many hours; the owner-hours setting may not exceed it
@@ -907,9 +908,26 @@ def _sba(data: dict) -> SbaSettings:
         raise ConfigError("sba.seller_consultant_max_months must be a whole number above 0")
     if t["appraisal_price_threshold"] >= t["qoe_price_threshold"]:
         raise ConfigError("sba.appraisal_price_threshold must be below sba.qoe_price_threshold")
+    url = t["lender_match_url"]
+    if not _is_sba_link(url):
+        raise ConfigError("sba.lender_match_url must be an https link on sba.gov, like https://www.sba.gov/page")
     return SbaSettings(sop.strip(), eff, t["min_equity_injection"], t["min_dscr"], t["qoe_price_threshold"],
                        t["appraisal_price_threshold"], t["max_term_years_business"], months,
-                       t["max_loan"], t["max_limited_equity_share"])
+                       t["max_loan"], t["max_limited_equity_share"], url)
+
+
+def _is_sba_link(v) -> bool:
+    """True for an https link whose host is sba.gov or a subdomain of it (no userinfo, no port)."""
+    if not isinstance(v, str) or v != v.strip() or any(c.isspace() or c in '"<>' for c in v):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(v)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return False
+    if parts.scheme != "https" or not host or port is not None or "@" in parts.netloc:
+        return False
+    return host == "sba.gov" or host.endswith(".sba.gov")
 
 
 def _afford(data: dict) -> AffordSettings:

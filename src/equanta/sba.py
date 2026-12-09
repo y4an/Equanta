@@ -30,6 +30,17 @@ def sba_footer(cfg: Config) -> str:
     return f"Rules as of SOP {s.sop} (effective {when}). Confirm with your lender."
 
 
+# the "Need a lender?" line: text before the link, the link's words, text after it
+LENDER_BEFORE = "Need a lender?"
+LENDER_NAME = "SBA Lender Match"
+LENDER_AFTER = "(free, from SBA) sends your request to lenders who make these loans."
+
+
+def lender_match_line(cfg: Config) -> tuple[str, str, str, str]:
+    """The line under the SBA notes as (before, link text, link address, after). Display only."""
+    return LENDER_BEFORE, LENDER_NAME, cfg.sba.lender_match_url, LENDER_AFTER
+
+
 def _down_payment(cfg: Config) -> SbaNote:
     have, need = cfg.assumptions.down_payment, cfg.sba.min_equity_injection
     base = f"SBA wants at least {need:.0%} of the total project cost as equity, which can be more than the price"

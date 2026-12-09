@@ -16,7 +16,7 @@ from .glance import glance
 from .haircut import EXPLAIN as HAIRCUT_EXPLAIN, HEADING as HAIRCUT_HEADING, cells, haircut_table, headers
 from .ratings import footnote
 from .afford_text import COLUMNS, TITLE as AFFORD_TITLE, afford
-from .sba import sba_footer, sba_notes
+from .sba import lender_match_line, sba_footer, sba_notes
 from .outreach import EXPLAIN as OUTREACH_EXPLAIN, HEADING as OUTREACH_HEADING, call_script, first_message, offered
 from .seller_email import EXPLAIN as ASK_EXPLAIN, HEADING as ASK_HEADING, email_body
 from .stress import stress_cell, stress_sentence
@@ -179,7 +179,8 @@ def _sba_lines(result: ScoreResult, cfg: Config) -> list[str]:
     lines = ["", "## SBA 7(a) notes", "",
              "If you finance this with an SBA 7(a) loan. Display only; it never changes a score.", ""]
     lines += [f"- {marks[n.kind]}{md(n.text)}" for n in sba_notes(result, cfg)]
-    return [*lines, "", f"_{md(sba_footer(cfg))}_"]
+    before, name, url, after = lender_match_line(cfg)
+    return [*lines, "", f"_{md(sba_footer(cfg))}_", "", f"{md(before)} [{md(name)}]({url}) {md(after)}"]
 
 
 def _diligence_lines(result: ScoreResult, cfg: Config) -> list[str]:

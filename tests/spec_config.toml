@@ -163,6 +163,9 @@ max_loan = 5000000        # SBA: "The maximum loan amount for any one Standard 7
 max_limited_equity_share = 0.5  # SBA: a limited source of equity (seller debt on full standby) "may
                           # provide no more than half of the required Equity Injection" (SOP 50 10 8.1,
                           # Appendix 15, Equity Requirements)
+lender_match_url = "https://www.sba.gov/funding-programs/loans/lender-match"  # SBA Lender Match: SBA's
+                          # free tool that sends your loan request to SBA lenders. Linked from the SBA
+                          # notes. Source: that sba.gov page, checked 2026-12-08
 
 [afford]                  # the "Can you afford it?" panel's own limits
 price_step = 1000         # ASSUMPTION: Chairman-approved design, 2026-12-08: round prices down to

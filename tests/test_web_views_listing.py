@@ -616,7 +616,8 @@ def test_every_page_has_the_disclaimer_and_no_inline_style_or_script(results):
         assert not re.search(r"\son[a-z]+=", out) and "javascript:" not in out, name
         tags = re.findall(r"<script\b[^>]*>", out)
         assert tags and all(f'nonce="{NONCE}"' in t for t in tags), name
-        assert not re.search(r'(src|href|action)="https?://(?!(broker|source|risk)\.test)', out), name
+        # the only outside link of our own is SBA Lender Match (www.sba.gov)
+        assert not re.search(r'(src|href|action)="https?://(?!(broker|source|risk)\.test|www\.sba\.gov/)', out), name
         for bad in ("Sample", "example.com", "Design preview"):
             assert bad not in out, (name, bad)
 
@@ -1000,6 +1001,30 @@ def test_listing_page_has_sba_notes():
     assert gloss(sba_footer(DEFAULT)) in sec
     for n in sba_notes(r, DEFAULT):
         assert gloss(n.text) in sec
+
+
+def test_listing_page_links_sba_lender_match_safely():
+    from dataclasses import replace
+    fields = {"name": "Big Co", "asking_price": "3500000", "revenue": "4000000", "sde": "1200000",
+              "industry": "HVAC", "years_in_business": "12", "reason_for_sale": "retiring"}
+    r = build([(fields, {})])[0]
+    html = listing.render(1, 1, r, DEFAULT, TODAY, **KW)
+    sec = section(html, "SBA 7(a) notes")
+    link = ('<a class="link link--tap" href="https://www.sba.gov/funding-programs/loans/lender-match" '
+            'rel="noopener noreferrer" target="_blank">SBA Lender Match</a>')
+    line = (f'<p class="small muted">Need a lender? {link} (free, from SBA) sends your request to lenders '
+            'who make these loans.</p>')
+    assert line in sec
+    assert sec.index(gloss(sba_footer_text())) < sec.index(line)
+    # the address is escaped like any other
+    cfg = replace(DEFAULT, sba=replace(DEFAULT.sba, lender_match_url="https://www.sba.gov/x?a=1&b=2"))
+    sec = section(listing.render(1, 1, r, cfg, TODAY, **KW), "SBA 7(a) notes")
+    assert 'href="https://www.sba.gov/x?a=1&amp;b=2"' in sec and "a=1&b=2" not in sec
+
+
+def sba_footer_text():
+    from equanta.sba import sba_footer
+    return sba_footer(DEFAULT)
 
 
 def test_remove_comes_after_the_side_cards_so_phones_see_them_first(results):
