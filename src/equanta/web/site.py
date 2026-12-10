@@ -143,9 +143,9 @@ CASH_CLEARED = "Removed the cash you can put in."
 CASH_BAD = "The cash must be a plain number above 0, like 150000 or 150,000 (no $, k, minus sign or letters)."
 CRITERIA_SAVED = "Saved. Each listing now shows how it fits."
 CRITERIA_CLEARED = "Removed what you're looking for."
-CRITERIA_EMPTY = "Fill in at least one box, or tick an industry. To remove what you saved, use Clear."
+CRITERIA_EMPTY = "Fill in at least one box, or tick an industry. To remove what you saved, use Remove all."
 # the three typed boxes of that form, and the words an error about each uses
-CRITERIA_AMOUNTS = {"max_price": "highest asking price", "min_cash_flow": "least yearly cash flow",
+CRITERIA_AMOUNTS = {"max_price": "highest asking price", "min_cash_flow": "least yearly earnings",
                     "max_owner_hours": "most hours a week the owner works"}
 BAD_CONNECT_HEAD = "This connect link isn't complete or isn't valid."
 BAD_CONNECT = "On your Mac, run `equanta login` again to get a new one."

@@ -74,7 +74,17 @@ def test_settings_has_the_section_with_its_own_form_class(me):
     assert 'class="criteriaform" method="post" action="/settings/criteria#criteria"' in page
     assert re.findall(r'<form class="keyform"[^>]*action="([^"]*)"', page) == ["/settings/keys"]
     assert "Nothing saved yet." in section(page, "criteria")
-    assert "Clear</button>" not in section(page, "criteria")  # nothing to clear yet
+    assert "Remove all</button>" not in section(page, "criteria")  # nothing to clear yet
+
+
+def test_settings_words_buttons_and_checkbox_class(env, me):
+    post_full(me)
+    box = me.get("/settings").body.split('id="criteria"')[1].split("</section>")[0]
+    assert "Save what I&#x27;m looking for</button>" in box and "Remove all</button>" in box
+    assert "Least yearly earnings (as the listing states them)" in box
+    assert "cash flow" not in box.lower().replace("cash flow for debt", "")
+    assert "✓ Meets" not in box and "✓&nbsp;Meets" in box  # a mark never splits from its word
+    assert 'class="pick"' in box and 'class="check"' not in box  # .check is the sign-in box, ink coloured
 
 
 def test_save_round_trip_and_the_form_shows_what_is_saved(env, me):
@@ -85,7 +95,7 @@ def test_save_round_trip_and_the_form_shows_what_is_saved(env, me):
     assert "Saved. Each listing now shows how it fits." in page
     box = section(page, "criteria")
     assert 'value="700,000"' in box and 'value="150,000"' in box and 'value="20"' in box
-    assert 'value="HVAC" checked' in box and "Clear</button>" in box
+    assert 'value="HVAC" checked' in box and "Remove all</button>" in box
     assert "Saved: <strong>highest asking price $700,000" in box
 
 
@@ -184,7 +194,7 @@ def test_clear_keeps_the_saved_cash(env, me):
 
 @pytest.mark.parametrize("field,text,words", [
     ("max_price", "$5", "highest asking price must be a plain number"),
-    ("min_cash_flow", "12k", "least yearly cash flow must be a plain number"),
+    ("min_cash_flow", "12k", "least yearly earnings must be a plain number"),
     ("max_owner_hours", "-3", "most hours a week the owner works must be a plain number"),
     ("max_price", "abc", "plain number above 0"),
     ("max_price", "1e9", "plain number above 0"),
@@ -248,14 +258,16 @@ def test_hostile_industry_text_is_escaped_in_the_settings_boxes(env, me):
 
 def card(me, lid):
     page = me.get(f"/listing/{lid}").body
-    return page, section(page, "fit")[:2500]
+    chunk = page[page.index('id="fit"'):]
+    return page, chunk[:chunk.index("</section>" if chunk.startswith('id="fit" aria-labelledby') else "</p>")]
 
 
 def test_no_criteria_shows_the_invite_line(env, me):
     page, box = card(me, listing_id(env, "Fits Co"))
-    assert "Fits what you&#x27;re looking for" in page or "Fits what you're looking for" in page
     assert "Tell Equanta what you're looking for" in box and 'href="/settings#criteria"' in box
-    assert "fit__item" not in page
+    assert "to see how this listing fits." in page
+    assert "fit__item" not in page and "Fits what you" not in page  # no card, only the one line
+    assert page.index('id="rf"') < page.index('id="fit"')  # below the red flags
 
 
 def test_saved_cash_alone_is_not_criteria_so_no_card_checks_badges_or_filter(env, me):
@@ -263,7 +275,7 @@ def test_saved_cash_alone_is_not_criteria_so_no_card_checks_badges_or_filter(env
     _, box = card(me, listing_id(env, "Fits Co"))
     assert "Tell Equanta what you're looking for" in box and "fit__item" not in box
     page = me.get("/portfolio").body
-    assert "chip--fit" not in page and "Hide listings that miss" not in page
+    assert "chip--fit" not in page and "Hide the" not in page
 
 
 def test_card_fits_all(env, me):
@@ -271,26 +283,26 @@ def test_card_fits_all(env, me):
     page, box = card(me, listing_id(env, "Fits Co"))
     assert "<b>Fits all 4</b>" in box
     assert box.count("fit__item--meets") == 4 and "fit__item--misses" not in box
-    for word in ("Meets", "Asking price", "Yearly cash flow", "Industry", "Owner&#x27;s weekly hours"):
+    for word in ("Meets", "Asking price", "Yearly earnings", "Industry", "Owner&#x27;s weekly hours"):
         assert word in box, word
     assert "✓" in box
-    # right after the glance block, before the dossier and the red flags
-    assert page.index('class="glance"') < page.index('id="fit"') < page.index('id="rf"')
+    # below the red flags
+    assert page.index('class="glance"') < page.index('id="rf"') < page.index('id="fit"')
 
 
 def test_card_misses(env, me):
     post_full(me)
     _, box = card(me, listing_id(env, "Pricey Co"))
     assert "<b>Misses 1 of 4</b>" in box
-    assert box.count("fit__item--misses") == 1 and ">✗</span> Misses<" in box
-    assert "Asking $900,000, over your top of $700,000." in box
+    assert box.count("fit__item--misses") == 1 and ">✗</span> Misses<" in box
+    assert "Asking $900,000, above your maximum of $700,000." in box
 
 
 def test_card_unclear(env, me):
     post_full(me)
     _, box = card(me, listing_id(env, "Quiet Co"))
     assert "<b>Fits so far; 1 not stated</b>" in box
-    assert ">?</span> Not stated<" in box and "Not stated; ask the broker." in box
+    assert ">?</span> Not stated<" in box and "Not stated; ask the broker." in box
 
 
 def test_every_state_has_a_text_label_beside_its_mark(env, me):
@@ -332,7 +344,7 @@ def rows(page):
 
 def test_no_criteria_no_badges_and_no_filter(me):
     page = me.get("/portfolio").body
-    for part in ("chip--fit", "fitbar", "data-fit", "Hide listings that miss", "Show all</a>"):
+    for part in ("chip--fit", "fitbar", "data-fit", "Hide the", "Show all</a>"):
         assert part not in page, part
     assert me.get("/portfolio", query="fit=1").body.count('class="row') == page.count('class="row')
 
@@ -341,10 +353,10 @@ def test_badges_and_the_filter_count(env, me):
     post_full(me)
     page = me.get("/portfolio").body
     assert page.count("chip--fit-") == 3
-    for text in ("Fits</span>", "Misses 1</span>", "1 not stated</span>"):
+    for text in ("Fits</span>", "Misses 1 of 4</span>", "1 of 4 not stated</span>"):
         assert text in page, text
     assert 'data-fit="fits"' in page and 'data-fit="misses"' in page and 'data-fit="unclear"' in page
-    assert "Hide listings that miss (2)" in page and 'href="/portfolio?fit=1"' in page  # the fit and the unclear stay
+    assert "Hide the 1 that misses" in page and 'href="/portfolio?fit=1"' in page  # the fit and the unclear stay
     assert len(rows(page)) == 3
 
 
@@ -353,7 +365,7 @@ def test_the_filter_hides_the_known_misses_and_keeps_fits_and_unclear_with_their
     page = me.get("/portfolio", query="fit=1").body
     kept = {str(listing_id(env, "Fits Co")), str(listing_id(env, "Quiet Co"))}
     assert set(rows(page)) == kept and len(rows(page)) == 2
-    assert "Hiding the listings that miss: showing 2 of 3." in page
+    assert "Hiding the 1 that misses: showing 2 of 3." in page
     assert 'href="/portfolio"' in page and ">Show all<" in page
     assert "Showing 2 of 2" in page
     # the rank shown is its place in the whole list, not in the filtered list
@@ -386,7 +398,7 @@ def test_every_listing_missing_says_so_with_a_way_back(env, me):
     me.post("/settings/criteria", {"max_price": "1000"})
     page = me.get("/portfolio", query="fit=1").body
     assert rows(page) == [] and "Every listing misses something you want." in page and ">Show all<" in page
-    assert "Hide listings that miss (0)" in me.get("/portfolio").body
+    assert "Hide the 3 that miss" in me.get("/portfolio").body
 
 
 def test_the_filter_does_nothing_with_no_criteria(env, me):
@@ -405,8 +417,10 @@ def test_the_listing_page_is_the_same_apart_from_the_fit_card(env, me):
     before = _plain(me.get(f"/listing/{lid}").body)
     post_full(me)
     after = _plain(me.get(f"/listing/{lid}").body)
-    strip = re.compile(r'<section class="card mt-24 fit[^>]*id="fit".*?</section>', re.S)
-    assert strip.search(before) and strip.search(after) and strip.sub("", before) == strip.sub("", after)
+    line = re.compile(r'<p class="fit__line mt-24" id="fit">.*?</p>', re.S)  # the invite line, before
+    card_ = re.compile(r'<section class="card mt-24 fit[^>]*id="fit".*?</section>', re.S)
+    assert line.search(before) and card_.search(after)
+    assert line.sub("", before) == card_.sub("", after)
 
 
 def test_the_portfolio_page_is_the_same_apart_from_badges_and_the_filter(env, me):

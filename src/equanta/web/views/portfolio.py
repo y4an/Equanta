@@ -251,14 +251,14 @@ def _filters(results: list[ScoreResult], two: bool) -> str:
     </div>"""
 
 
-def _fitbar(fits: dict, hiding: bool, n_kept: int, n_shown: int, n_all: int, hrefs: tuple[str, str]) -> str:
+def _fitbar(fits: dict, hiding: bool, n_miss: int, n_shown: int, n_all: int, hrefs: tuple[str, str]) -> str:
     """The filter line for what the buyer is looking for. Nothing without saved criteria."""
     if not fits:
         return ""
     if hiding:
-        return (f'<p class="fitbar" role="status">Hiding the listings that miss: showing {n_shown} of {n_all}. '
+        return (f'<p class="fitbar" role="status">Hiding the {n_miss} that {"misses" if n_miss == 1 else "miss"}: showing {n_shown} of {n_all}. '
                 f'<a class="btn btn--secondary" href="{e(hrefs[1])}">Show all</a></p>')
-    return (f'<p class="fitbar"><a class="btn btn--secondary" href="{e(hrefs[0])}">Hide listings that miss ({n_kept})</a></p>')
+    return (f'<p class="fitbar"><a class="btn btn--secondary" href="{e(hrefs[0])}">Hide the {n_miss} that {"misses" if n_miss == 1 else "miss"}</a></p>')
 
 
 def _none_fit(show_all: str) -> str:
@@ -306,7 +306,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
     two = _two(results)
     fits = fits or {}
     n_all = len(results)
-    n_kept = sum(1 for f in fits.values() if f.status != "misses")  # fits and unclear stay when misses are hidden
+    n_miss = sum(1 for f in fits.values() if f.status == "misses")  # the known misses; fits and unclear stay
     ranks = {r.listing.row: i for i, r in enumerate(results, 1)}  # places in the whole list, even when filtered
     show = [r for r in results if not (hide_misses and fits) or (r.listing.row in fits and fits[r.listing.row].status != "misses")]
     if results:
@@ -343,7 +343,7 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
   <div class="wrap">
     <h2 class="vh" id="list-h">The ranked list</h2>
     <p class="csvbar"><a class="btn btn--secondary" href="/portfolio.csv">{icon("dl")}Download CSV</a></p>
-    {_fitbar(fits, hide_misses, n_kept, n, n_all, fit_hrefs)}
+    {_fitbar(fits, hide_misses, n_miss, n, n_all, fit_hrefs)}
     {_filters(show, two) if show else ""}
     {head}
     <p class="small muted rows__note">{e(legend)}</p>

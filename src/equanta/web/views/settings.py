@@ -386,7 +386,7 @@ def _criteria_saved(c: Criteria | None) -> str:
     if c.max_price is not None:
         parts.append(f"highest asking price {money(c.max_price)}")
     if c.min_cash_flow is not None:
-        parts.append(f"least yearly cash flow {money(c.min_cash_flow)}")
+        parts.append(f"least yearly earnings {money(c.min_cash_flow)}")
     if c.industries:
         parts.append("industries " + ", ".join(c.industries))
     if c.max_owner_hours is not None:
@@ -412,26 +412,26 @@ def _criteria(c: Criteria | None, cash: float | None, csrf: str, error: str, for
     hours = typed["max_owner_hours"] if "max_owner_hours" in typed else _number_text(c.max_owner_hours if c else None)
     ticked = {_key(n) for n in (typed["industries"] if "industries" in typed else (c.industries if c else ()))}
     boxes = "".join(
-        f'<label class="check"><input type="checkbox" name="industries" value="{e(n)}"'
+        f'<label class="pick"><input type="checkbox" name="industries" value="{e(n)}"'
         f'{" checked" if _key(n) in ticked else ""}><span>{e(n)}</span></label>' for n in choices)
     industries = (f'<fieldset class="field criteriaform__industries"><legend>Industries (tick the ones you want)</legend>'
-                  f'<div class="checks">{boxes}</div></fieldset>') if choices else ""
+                  f'<div class="pickgrid">{boxes}</div></fieldset>') if choices else ""
     err = f'<p class="small" role="alert">{icon("alert")}{e(error)}</p>' if error else ""
-    clear = ('<button class="btn btn--secondary" type="submit" name="clear" value="1" formnovalidate>Clear</button>'
+    clear = ('<button class="btn btn--secondary" type="submit" name="clear" value="1" formnovalidate>Remove all</button>'
              if c is not None else "")
     cash_line = (f'<p class="small mt-16">Your cash: <strong>{money(cash)}</strong>. It also counts toward how each listing fits. '
                  f'Change it under <a class="link" href="#cash">Cash you can put in</a>.</p>' if cash is not None else "")
     return f"""<section class="block" id="criteria" aria-labelledby="criteria-h">
         <h2 id="criteria-h">What you&#x27;re looking for.</h2>
-        <p class="lead">Tell Equanta what you want and each listing shows how it fits: <b>✓ Meets</b>, <b>✗ Misses</b> or <b>? Not stated</b>. Every box is optional. It is display only and never changes a score, a verdict or a red flag. It stays in your own account.</p>
+        <p class="lead">Tell Equanta what you want and each listing shows how it fits: <b>✓&nbsp;Meets</b>, <b>✗&nbsp;Misses</b> or <b>?&nbsp;Not stated</b>. Every box is optional. It is display only and never changes a score, a verdict or a red flag. It stays in your own account.</p>
         {_criteria_saved(c)}{err}
         <form class="criteriaform" method="post" action="/settings/criteria#criteria">
           <input type="hidden" name="csrf" value="{e(csrf)}">
           <div class="field"><label for="crit-price">Highest asking price (dollars)</label><input class="txt" id="crit-price" name="max_price" type="text" inputmode="decimal" autocomplete="off" value="{e(price)}"></div>
-          <div class="field"><label for="crit-flow">Least yearly cash flow (dollars)</label><input class="txt" id="crit-flow" name="min_cash_flow" type="text" inputmode="decimal" autocomplete="off" value="{e(flow)}"></div>
+          <div class="field"><label for="crit-flow">Least yearly earnings (as the listing states them)</label><input class="txt" id="crit-flow" name="min_cash_flow" type="text" inputmode="decimal" autocomplete="off" value="{e(flow)}"></div>
           <div class="field"><label for="crit-hours">Most hours a week the owner works now</label><input class="txt" id="crit-hours" name="max_owner_hours" type="text" inputmode="decimal" autocomplete="off" value="{e(hours)}"></div>
           {industries}
-          <div class="btn-row"><button class="btn" type="submit">Save</button>{clear}</div>
+          <div class="btn-row"><button class="btn" type="submit">Save what I&#x27;m looking for</button>{clear}</div>
         </form>
         {cash_line}
       </section>"""

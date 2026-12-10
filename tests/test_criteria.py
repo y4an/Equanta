@@ -90,7 +90,7 @@ def test_price_meets_equal_and_misses():
     assert states(evaluate(listing(), c, None, CFG)) == {"price": "meets"}  # equal is a fit
     assert states(evaluate(listing(asking_price="$600,001"), c, None, CFG)) == {"price": "misses"}
     miss = evaluate(listing(asking_price="1.2M"), Criteria(max_price=1_000_000), None, CFG).checks[0]
-    assert miss.label == "Asking price" and miss.detail == "Asking $1,200,000, over your top of $1,000,000."
+    assert miss.label == "Asking price" and miss.detail == "Asking $1,200,000, above your maximum of $1,000,000."
 
 
 def test_price_unknown_when_missing_or_unreadable():
@@ -106,7 +106,7 @@ def test_cash_flow_meets_misses_unknown():
     assert states(evaluate(listing(sde="399k"), c, None, CFG)) == {"cash_flow": "misses"}
     assert states(evaluate(listing(sde=""), c, None, CFG)) == {"cash_flow": "unknown"}
     text = evaluate(listing(sde="90k"), Criteria(min_cash_flow=150_000), None, CFG).checks[0].detail
-    assert text == "Cash flow $90,000, under your least of $150,000." and "SDE" not in text
+    assert text == "Earnings $90,000 (as listed), below your minimum of $150,000." and "SDE" not in text
 
 
 def test_cash_flow_uses_the_figure_the_listing_page_uses_outside_figure_included():
@@ -143,7 +143,7 @@ def test_owner_hours_meets_misses_unknown():
     for junk in ("abc", "-3", "0", "169"):  # the diligence section treats these as unusable too
         assert states(evaluate(listing(owner_hours_per_week=junk), c, None, CFG)) == {"owner_hours": "unknown"}
     assert evaluate(listing(owner_hours_per_week="12.5"), c, None, CFG).checks[0].detail == \
-        "The owner works 12.5 hours a week; your most is 25."
+        "The owner works 12.5 hours a week; your maximum is 25."
 
 
 def test_hours_missing_from_the_row_entirely_is_unknown():
@@ -282,7 +282,7 @@ def test_parse_whole_floats_become_ints_and_industries_sort():
 @pytest.mark.parametrize("raw,match", [
     ({"max_price": -1}, "highest asking price"),
     ({"max_price": 0}, "above 0"),
-    ({"min_cash_flow": -5}, "least yearly cash flow"),
+    ({"min_cash_flow": -5}, "least yearly earnings"),
     ({"max_owner_hours": -1}, "most owner hours"),
     ({"max_owner_hours": 0}, "above 0"),
     ({"max_price": True}, "must be a number"),

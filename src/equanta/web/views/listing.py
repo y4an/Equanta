@@ -922,9 +922,9 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
   <div class="wrap cols">
     <div>
       {glance_html}
-      {fit_card(fit, fit_unreadable)}
       {_dossier(r, cfg)}
       {_flags(r)}
+      {fit_card(fit, fit_unreadable)}
       {_diligence(r, cfg)}
       {_haircut(r, cfg)}
       {_outreach(r, cfg, csrf, today)}

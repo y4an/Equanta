@@ -17,7 +17,7 @@ from .models import DILIGENCE_FIELDS
 
 OWNER_HOURS_FIELD = DILIGENCE_FIELDS[1]  # owner_hours_per_week: read from the listing's own text
 KEYS = ("max_price", "min_cash_flow", "industries", "max_owner_hours")
-WORDS = {"max_price": "highest asking price", "min_cash_flow": "least yearly cash flow",
+WORDS = {"max_price": "highest asking price", "min_cash_flow": "least yearly earnings",
          "industries": "industries", "max_owner_hours": "most owner hours a week"}
 
 
@@ -113,16 +113,16 @@ def _check(key: str, label: str, ok: bool | None, meets: str, misses: str, unkno
 def _price(listing, c: Criteria) -> Check:
     ask, top = listing.asking_price, c.max_price
     ok = None if ask is None else ask <= top
-    return _check("price", "Asking price", ok, f"Asking {_money(ask or 0)}; your top is {_money(top)}.",
-                  f"Asking {_money(ask or 0)}, over your top of {_money(top)}.", "Asking price not stated.")
+    return _check("price", "Asking price", ok, f"Asking {_money(ask or 0)}; your maximum is {_money(top)}.",
+                  f"Asking {_money(ask or 0)}, above your maximum of {_money(top)}.", "Asking price not stated.")
 
 
 def _cash_flow(listing, c: Criteria) -> Check:
     sde, low = listing.sde, c.min_cash_flow
     ok = None if sde is None else sde >= low
-    return _check("cash_flow", "Yearly cash flow", ok,
-                  f"Cash flow {_money(sde or 0)}; you want at least {_money(low)}.",
-                  f"Cash flow {_money(sde or 0)}, under your least of {_money(low)}.", "Cash flow not stated.")
+    return _check("cash_flow", "Yearly earnings", ok,
+                  f"Earnings {_money(sde or 0)} (as listed); your minimum is {_money(low)}.",
+                  f"Earnings {_money(sde or 0)} (as listed), below your minimum of {_money(low)}.", "Earnings not stated.")
 
 
 def _cash(listing, cash: float, cfg: Config) -> Check:
@@ -136,7 +136,7 @@ def _cash(listing, cash: float, cfg: Config) -> Check:
     top = highest(limits, cash_limits(cash, cfg)).price if limits is not None else None
     if top is None:
         return Check("cash", "Your cash", "unknown",
-                     "The highest price you can reach is not worked out yet; the listing's cash flow is missing "
+                     "The highest price you can reach is not worked out yet; the listing's earnings are missing "
                      "or too small to carry a loan.")
     ok = ask <= top
     return Check("cash", "Your cash", "meets" if ok else "misses",
@@ -160,8 +160,8 @@ def _hours_check(listing, c: Criteria) -> Check:
     hours, top = _owner_hours(listing), c.max_owner_hours
     ok = None if hours is None else hours <= top
     return _check("owner_hours", "Owner's weekly hours", ok,
-                  f"The owner works {_hours(hours or 0)} hours a week; your most is {_hours(top)}.",
-                  f"The owner works {_hours(hours or 0)} hours a week, over your most of {_hours(top)}.",
+                  f"The owner works {_hours(hours or 0)} hours a week; your maximum is {_hours(top)}.",
+                  f"The owner works {_hours(hours or 0)} hours a week, above your maximum of {_hours(top)}.",
                   "Not stated; ask the broker.")
 
 
