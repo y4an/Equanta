@@ -441,9 +441,11 @@ def _criteria(c: Criteria | None, cash: float | None, csrf: str, error: str, for
 
 def _cash(cash: float | None, csrf: str, error: str, text: str | None, unreadable: bool = False) -> str:
     if unreadable:  # not "Nothing saved yet": the saved cash could not be read, so no form that might overwrite it
+        # a message from the save just tried (it may have gone through) still comes first
+        err = f'<p class="small" role="alert">{icon("alert")}{e(error)}</p>' if error else ""
         return f"""<section class="block" id="cash" aria-labelledby="cash-h">
         <h2 id="cash-h">Cash you can put in.</h2>
-        <p class="small" role="alert">{icon("alert")}{e(CASH_UNREADABLE)}</p>
+        {err}<p class="small" role="alert">{icon("alert")}{e(CASH_UNREADABLE)}</p>
       </section>"""
     shown = text if text is not None else ("" if cash is None else f"{cash:,.0f}")
     saved = (f'<p class="small">Saved: <strong>{money(cash)}</strong></p>' if cash is not None

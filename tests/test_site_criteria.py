@@ -192,6 +192,40 @@ def test_no_cash_saved_is_unchanged_when_the_portfolio_reads(env, me):
     assert NEEDS_CASH in listing and "Couldn&#x27;t load your saved cash" not in listing
 
 
+def stored_cash(env):
+    return portfolio.get_cash(env.store_for("alice").doc, DEFAULT.afford.max_cash)  # the document, not the patched read
+
+
+@pytest.mark.parametrize("form", [{"cash": "200000"}, {"clear": "1"}])
+def test_saving_or_removing_cash_while_reads_fail_keeps_the_stored_cash(env, me, form):
+    with env.store_for("alice").change() as data:
+        portfolio.set_cash(data, 150_000, DEFAULT.afford.max_cash)
+    me.get("/settings")
+    fail_reads_after(env, 0)
+    r = me.post("/settings/cash", form)
+    assert r.status == 400  # refused, shown on the page, not a redirect that claims it worked
+    assert stored_cash(env) == 150_000
+
+
+def test_a_failed_save_message_still_shows_beside_the_unreadable_cash_line(env, me):
+    me.get("/settings")
+    fail_reads_after(env, 0)
+    r = me.post("/settings/cash", {"cash": "200000"})
+    box = cash_box(r.body)
+    assert r.status == 400 and CASH_LINE in box and "Not saved: can&#x27;t read the portfolio" in box
+    assert box.index("Not saved") < box.index("Couldn&#x27;t load your saved cash")  # the warning comes first
+    assert "cashform" not in box
+
+
+def test_a_user_with_no_portfolio_sees_nothing_saved_yet_not_a_failure(env, me):
+    env.stores["alice"] = type(env.store_for("alice"))()  # a brand-new, empty portfolio
+    box = cash_box(me.get("/settings").body)
+    assert "Nothing saved yet." in box and CASH_LINE not in box
+    add(env, "First Co")  # a listing, still no profile (no cash, no wishes)
+    page = me.get(f"/listing/{listing_id(env, 'First Co')}").body
+    assert NEEDS_CASH in page and "Couldn&#x27;t load your saved cash" not in page
+
+
 def test_a_brand_new_user_with_no_portfolio_file_is_not_a_failure(tmp_path):
     from equanta.store import FileStore
     assert FileStore(tmp_path / "nobody").read() == portfolio.empty()
