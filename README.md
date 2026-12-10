@@ -9,9 +9,12 @@ Screens small-business listings from a CSV. It writes a ranked shortlist and a o
 Needs [uv](https://docs.astral.sh/uv/). uv fetches Python 3.12 if you don't have it.
 
 ```sh
-cd equanta
+git clone https://github.com/y4an/Equanta.git
+cd Equanta
 uv sync
 ```
+
+Run every command below from this folder: Equanta reads `config.toml` here unless you pass `--config`.
 
 ## Run
 
@@ -21,7 +24,7 @@ uv run equanta fixtures/sample_listings.csv
 
 This writes to `output/`:
 
-- `ranked.md`: the shortlist table, where each name links to its memo.
+- `ranked.md`: the shortlist table (score, verdict, multiple, price/revenue, DSCR, red flags), where each name links to its memo. A CSV run shows one score, On paper (see How a listing is scored).
 - `01-<name>.md`, `02-<name>.md`, ...: one memo per listing, numbered by rank.
 
 Options:
@@ -32,7 +35,7 @@ uv run equanta my_listings.csv --config my_config.toml --out results/
 
 Each run deletes the old memo files in the output folder: files named like `NN-something.md` that Equanta wrote (they contain its disclaimer). Your own files are left alone, even if they're named like a memo.
 
-Exit codes: `0` ok, `1` empty CSV (nothing written), `2` bad input (file not found, missing columns, or bad config).
+Exit codes: `0` ok, `1` no listings: an empty file, or a header with no rows (nothing written), `2` bad input (file not found, missing columns, or bad config).
 
 ## Portfolio: save listings across runs
 
@@ -46,6 +49,7 @@ uv run equanta add --name "Harbor Pest Control" --asking-price '$1.1M' --revenue
 uv run equanta import my_listings.csv     # save every row of a CSV
 uv run equanta list                       # ranked portfolio, with IDs
 uv run equanta status 3 contacted --note "Called the broker"   # your own tracking
+uv run equanta status 3 --next "Send the NDA" --due 2026-12-20   # your next step and when it is due
 uv run equanta gone 3                     # listing #3 is no longer for sale (--undo clears it)
 uv run equanta clear 3 revenue sde        # empty saved fields on listing #3 (old text stays in its history)
 uv run equanta remove 3                   # remove listing #3 (archived, not deleted)
@@ -73,12 +77,12 @@ uv run equanta profile --cash 150000      # the cash you can put in (kept in you
 - `--next "TEXT"` saves your next step in one line (`--next ""` clears it), and `--due YYYY-MM-DD` saves when it is due (`--due ""` clears the date). `--clear-next` clears both, and it can't be combined with `--next` or `--due`. The Next up panel on the signed-in dashboard lists active deals whose next step is overdue or due within 7 days (`due_soon_days` in `config.toml`), oldest first.
 - Your stage, note and next step show in `list`, the memos and the page. None of them changes the score or the rank.
 - `report` writes to `~/Equanta/output/`, including `portfolio.html`: a page ranking every saved business, with each score explained. It works offline and runs no scripts. Open the link `report` prints.
-- `export` writes one CSV row per saved listing, in the same order as `list` (removed listings are left out; no-longer-listed ones stay). It goes to `<folder>/equanta-portfolio-YYYY-MM-DD.csv`; `--out FILE` picks another file and `--out -` prints it. Columns: rank, id, name, verdict, full_picture, on_paper, data_issues (yes/no), asking_price, revenue, sde, industry, years_in_business, multiple, price_to_revenue, dscr, cash_return, max_price_earnings (the highest price the earnings support under SBA 7(a) rules), lender_view_sde (the earnings a lender would count after your add-backs; empty with none), red_flags (a count), status, gone (yes/no), note, link, date_added, figures_from and dossier. Your cash is never in the file. Numbers are plain (no `$` or commas), and an n/a is an empty cell. Scores and ratios are rounded as set in `[export]` in `config.toml` (1 and 2 decimals); money is never rounded. Files and downloads start with a UTF-8 byte order mark so Excel shows accents right; `--out -` prints without it. Text that starts with `=`, `+`, `-`, `@`, a tab, a return or a new line (also after spaces) gets a leading `'`, so a spreadsheet never runs it as a formula. On the website, the portfolio page has a Download CSV link with the same file.
+- `export` writes one CSV row per saved listing, in the same order as `list` (removed listings are left out; no-longer-listed ones stay). It goes to `<folder>/equanta-portfolio-YYYY-MM-DD.csv`; `--out FILE` picks another file and `--out -` prints it. Columns: rank, id, name, verdict, full_picture, on_paper, data_issues (yes/no), asking_price, revenue, sde, industry, years_in_business, multiple, price_to_revenue, dscr, cash_return, max_price_earnings (the highest price the earnings support under SBA 7(a) rules), lender_view_sde (the earnings a lender would count after your add-backs; empty with none), red_flags (a count), status, gone (yes/no), note, next_action, next_action_due, link, date_added, figures_from and dossier. Your cash is never in the file. Numbers are plain (no `$` or commas), and an n/a is an empty cell. Scores and ratios are rounded as set in `[export]` in `config.toml` (1 and 2 decimals); money is never rounded. Files and downloads start with a UTF-8 byte order mark so Excel shows accents right; `--out -` prints without it. Text that starts with `=`, `+`, `-`, `@`, a tab, a return or a new line (also after spaces) gets a leading `'`, so a spreadsheet never runs it as a formula. On the website, the portfolio page has a Download CSV link with the same file.
 - Only `http://` or `https://` links are accepted as a source. Tracking parameters such as `utm_*` (also `gclid`, `fbclid`, `mc_cid`, `mc_eid`, `_hsenc`, `_hsmi` and `mkt_tok`) and the `#part` are removed from saved links, so a link from an alert email matches the listing you already saved. Listing text is escaped in the memos, so it can't create links or HTML.
 - If another user can open the portfolio folder, Equanta warns you but doesn't change it. A folder Equanta creates is private.
 - A CSV file named like a command (`list`, `add`, ...) needs a path: `equanta ./list`.
 
-Exit codes: `0` ok, `1` empty portfolio for `report` or `export` (nothing written), `2` bad input (duplicate, unknown ID (also for `gone` and `clear`), unknown `clear` field, bad `--quote`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
+Exit codes: `0` ok, `1` empty portfolio for `report` or `export` (nothing written), `2` bad input (duplicate, unknown ID (also for `gone` and `clear`), unknown stage, unknown `clear` field, bad `--quote`, `--clear-next` combined with `--next` or `--due`, unreadable portfolio file). A portfolio file that can't be read is never overwritten.
 
 ## Connector: use Equanta from Claude
 
@@ -95,7 +99,7 @@ To add it to Claude Code (run from the project folder):
 claude mcp add equanta -- uv run --directory "$PWD" --extra mcp equanta-mcp --config "$PWD/config.toml"
 ```
 
-Tools: `add_listing` (fields include the optional `established_year`, `lease_years_remaining` and `owner_hours_per_week`), `show_portfolio`, `get_memo`, `set_listing_status`, `save_research`, `save_dossier`, `save_ratings`, `mark_listing_gone`, `clear_listing_fields`, `remove_listing`, `restore_listing`, `write_portfolio_page`, `uk_company_accounts`.
+Tools: `add_listing` (fields include the optional `established_year`, `lease_years_remaining` and `owner_hours_per_week`), `show_portfolio`, `get_memo`, `set_listing_status` (stage, note and next step), `save_research`, `save_dossier`, `save_ratings`, `save_outside_figures`, `save_addbacks`, `clear_addbacks`, `mark_listing_gone`, `clear_listing_fields`, `remove_listing`, `restore_listing`, `write_portfolio_page`, `uk_company_accounts`, `save_uk_company_figures`, `list_queue`, `read_queue_item` and `remove_queue_item`.
 
 **Re-checking.** Calling `add_listing` with a link that's already saved updates that listing (price drops show as "Price down 12%") or replies "No changes since <date>". `mark_listing_gone` marks a saved listing as no longer for sale. A link you removed counts as new: adding it again makes a fresh listing (restore the old one instead if you want its history).
 
@@ -200,6 +204,13 @@ Every number the tool uses lives in `config.toml`. Nothing is hardcoded. Researc
 | `[sanity]` | Limits for numbers that look like typos, and the earliest founding year believed (`min_established_year`) |
 | `[portfolio]` | `dir`: where saved listings and their reports live (default `~/Equanta`). `note_max_chars`: the longest note per listing |
 | `[changes]` | `recent_days`: how long a New or changed badge shows (default 7) |
+| `[verdict]` | The cut-offs for the action labels: Strong on paper, Worth a call, Keep watching (75, 60, 45) |
+| `[stress]` | The earnings stress test: the "If earnings are lower" haircuts and the cushion that counts as a plus or a concern (display only) |
+| `[sba]` | The SBA 7(a) rules behind the "SBA 7(a) notes" (display only, with their source and check date) |
+| `[pipeline]` | Limits for your next step and due date, and how many stage changes are kept |
+| `[afford]`, `[criteria]`, `[addbacks]` | Limits for the "Can you afford it?" panel, the "What you're looking for" wishes, and the add-backs you can enter (they inform and never change a score) |
+| `[queue]`, `[outreach]`, `[dossier]`, `[outside]`, `[fx]`, `[companies_house]` | Limits for the extension queue, the broker message, the buyer's dossier, outside figures (and the exchange rates used for them), and the Companies House lookup |
+| `[export]` | Decimals in the CSV export |
 | `[research]` | limits on saved research: text length, findings per run, sources per finding, researchers per deep dive |
 | `[industries.<name>]` | `fit` (your view, 0–100), plus an optional `multiple_median` (with `multiple_basis`, "median" or "average", required beside it) and `sde_margin_typical` from sale comps |
 | `[diligence]` | The "Diligence to plan for" section in each memo and listing page (display only, never a score or red flag): `lease_cover_ratio` (warn when the lease has fewer years left than the loan term × this) and `owner_hours_min` (warn when the owner works at least this many hours a week). A quality of earnings review is warned for from `[sba].qoe_price_threshold`, the margin limit and rejected add-backs |
