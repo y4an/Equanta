@@ -22,6 +22,7 @@ from .companies_house import HouseError, HouseKeychain, RateLimit, lookup, rende
 from .changes import short
 from .config import ConfigError, load_config
 from .connection import ConnectionError_, Keychain, load_connection
+from .criteria import criteria_to_dict, parse_criteria
 from .memo import memo_filename
 from .page import render_page, write_page
 from .remote import SIGN_IN_AGAIN, ApiClient, RemoteActions
@@ -89,6 +90,10 @@ seller's information pack for one listing, and set_buyer_cash saves the cash the
 what the user tells you. Never estimate, compute or guess an add-back or an amount, and never put the \
 user's cash in anything that is shared. They change the Full picture score and the highest price the \
 earnings support, never On paper.
+
+What you're looking for: set_buyer_criteria saves the buyer's wishes (highest asking price, least yearly cash \
+flow, industries, most owner hours a week). Save only what the user states; never guess a wish. It is display \
+only: it shows how each listing fits and never changes a score, verdict or red flag.
 
 Only set a listing's stage (new, contacted, nda, cim, loi, diligence, closed, passed), note, next step or \
 its due date when the user asks. It is the user's own deal tracking and never changes the score.
@@ -373,6 +378,46 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         """
         with guard():
             return actions().set_buyer_cash(amount)
+
+    @server.tool(
+        title="Save what a buyer is looking for",
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
+    )
+    def set_buyer_criteria(
+        max_price: float | None = None,
+        min_cash_flow: float | None = None,
+        industries: list[str] | None = None,
+        max_owner_hours: float | None = None,
+        clear: bool = False,
+    ) -> str:
+        """Save what the user says they are looking for, so each listing shows how it fits.
+
+        max_price is the highest asking price in US dollars, min_cash_flow the least yearly cash flow
+        (the listing's stated cash flow, SDE) in US dollars, industries a list of industry names, and
+        max_owner_hours the most hours a week the owner may work now. Send only what the user states: a
+        value you leave out keeps what is already saved, and a value you send replaces that one. Use
+        clear=true on its own to remove everything, and only when the user asks. This is display only
+        and never changes a score, verdict or red flag. It stays in the user's own portfolio.
+        """
+        with guard():
+            a = actions()
+            given = {"max_price": max_price, "min_cash_flow": min_cash_flow, "industries": industries,
+                     "max_owner_hours": max_owner_hours}
+            given = {k: v for k, v in given.items() if v is not None}
+            if clear:
+                if given:
+                    raise ToolError("Use clear on its own, with no other values.")
+                return a.set_criteria(None)
+            if not given:
+                raise ToolError("Say what the user is looking for (a price, cash flow, industries or owner "
+                                "hours), or use clear to remove it.")
+            try:
+                parse_criteria(given, a.cfg)  # a refusal names the item before anything is merged
+                saved = a.criteria()
+                merged = {**(criteria_to_dict(saved) if saved is not None else {}), **given}
+                return a.set_criteria(parse_criteria(merged, a.cfg))
+            except ValueError as e:
+                raise ToolError(f"Not saved: {e}") from None
 
     @server.tool(
         title="Look up a UK company's filed accounts at Companies House",

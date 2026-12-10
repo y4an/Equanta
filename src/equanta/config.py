@@ -328,6 +328,15 @@ class AffordSettings:
 
 
 @dataclass(frozen=True)
+class CriteriaSettings:
+    """Limits on the buyer's saved wishes ("What you're looking for")."""
+
+    max_amount: float  # most a price or cash flow wish may be
+    max_hours: float  # most owner hours a week a wish may be
+    max_industries: int  # most industries a wish may list
+
+
+@dataclass(frozen=True)
 class AddbackSettings:
     """Add-backs a buyer may enter against a listing's SDE. Display and the lender view only."""
 
@@ -428,6 +437,7 @@ class Config:
     plans: "PlansSettings"
     addbacks: AddbackSettings
     afford: AffordSettings
+    criteria: CriteriaSettings
     pipeline: PipelineSettings
     queue: QueueSettings
     outreach: OutreachSettings
@@ -736,7 +746,7 @@ def parse_config(data: dict) -> Config:
         port["dir"].strip(), limit, _research(data), _factors(data), _glance(data),
         _verdict(data), _app(data), _recent_days(data), _stress(data), _online(data), _site(data), _usage(data),
         _sba(data), _export(data), _chart(data), _outside(data), _dossier(data), _companies_house(data),
-        _plans(data), _addbacks(data), _afford(data), _pipeline(data), _queue(data),
+        _plans(data), _addbacks(data), _afford(data), _criteria(data), _pipeline(data), _queue(data),
         _outreach(data), _diligence(data), _digest(data),
     )
 
@@ -953,6 +963,20 @@ def _afford(data: dict) -> AffordSettings:
         if not _is_number(t[key]) or t[key] <= 0:
             raise ConfigError(f"afford.{key} must be a number above 0")
     return AffordSettings(t["price_step"], t["max_cash"])
+
+
+def _criteria(data: dict) -> CriteriaSettings:
+    t = _table(data, "criteria")
+    for key in CriteriaSettings.__dataclass_fields__:
+        if key not in t:
+            raise ConfigError(f"missing criteria.{key}")
+        if not _is_number(t[key]) or not math.isfinite(t[key]) or t[key] <= 0:
+            raise ConfigError(f"criteria.{key} must be a number above 0")
+    if not isinstance(t["max_industries"], int):
+        raise ConfigError("criteria.max_industries must be a whole number above 0")
+    if t["max_hours"] > HOURS_IN_WEEK:
+        raise ConfigError(f"criteria.max_hours must be at most {HOURS_IN_WEEK} (the hours in a week)")
+    return CriteriaSettings(t["max_amount"], t["max_hours"], t["max_industries"])
 
 
 def _pipeline(data: dict) -> PipelineSettings:

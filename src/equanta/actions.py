@@ -13,13 +13,14 @@ from dataclasses import dataclass
 from .changes import blank_words, cleared_list, short, summary
 from .afford import lender_view
 from .config import Config
+from .criteria import KEYS as CRITERIA_KEYS, WORDS as CRITERIA_WORDS, Criteria, criteria_to_dict
 from .evidence import check_quotes
 from .memo import render_memo
 from .models import FIELDS
 from .portfolio import (
-    STATUSES, PortfolioError, QueueFull, clear_addbacks, clear_fields, clear_next_action, get_cash, mark_gone,
+    STATUSES, PortfolioError, QueueFull, clear_addbacks, clear_fields, clear_next_action, get_cash, get_criteria, mark_gone,
     queue_add, queue_item, queue_remove, queue_summaries, remove, restore, save_listing,
-    set_addbacks, set_cash, set_status, to_listings,
+    set_addbacks, set_cash, set_criteria, set_status, to_listings,
 )
 from .dossier import ANSWERS, one_line_summary, set_dossier
 from .outside import label as outside_label, set_outside
@@ -294,6 +295,24 @@ class Actions:
     def buyer_cash(self) -> float | None:
         try:
             return get_cash(self.store.read(), self.cfg.afford.max_cash)
+        except PortfolioError as e:
+            raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
+        except OSError as e:
+            raise ActionError(f"can't read the portfolio: {e.strerror}") from None
+
+    def set_criteria(self, c: Criteria | None) -> str:
+        """Save what the buyer is looking for (None or empty removes it). Display only."""
+        with self._changing("Not saved: ") as data:
+            set_criteria(data, c, self.cfg)
+        if c is None or c.empty():
+            return "Removed what you're looking for."
+        parts = ", ".join(CRITERIA_WORDS[k] for k in CRITERIA_KEYS if k in criteria_to_dict(c))
+        return (f"Saved what you're looking for ({parts}). Each listing now shows how it fits. "
+                "It is display only and never changes a score. It stays in your own portfolio.")
+
+    def criteria(self) -> Criteria | None:
+        try:
+            return get_criteria(self.store.read(), self.cfg)
         except PortfolioError as e:
             raise ActionError(str(e), unavailable=getattr(e, "unavailable", False)) from None
         except OSError as e:

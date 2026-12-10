@@ -44,7 +44,7 @@ TOP_KEYS = {"version", "next_id", "listings", "archived", "profile", "queue"}
 LISTING_KEYS = {"id", "added", "source_url", "fields", "quotes", "status", "note", "status_changed",
                 "next_action", "next_action_due", "status_history",
                 "removed", "history", "gone", "last_checked", "research", "ratings", "outside", "dossier", "addbacks"}
-PROFILE_KEYS = {"cash"}
+PROFILE_KEYS = {"cash", "criteria"}
 QUEUE_KEYS = {"next_id", "items"}
 QUEUE_ITEM_KEYS = {"id", "url", "title", "text", "saved_at"}
 ADDBACKS_KEYS = {"rows", "as_of", "saved"}

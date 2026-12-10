@@ -13,6 +13,7 @@ from http import HTTPStatus
 
 from ..actions import MAYBE_SAVED, ActionError, Actions
 from ..config import Config
+from ..criteria import parse_criteria
 from ..importcheck import MAX_ID_DIGITS, check_import
 from ..memo import render_memo
 from ..portfolio import PortfolioError, checked_link, validate
@@ -152,6 +153,7 @@ class _App:
             (re.compile(rf"/api/listings/{ints}/outside"), {"POST": self.outside}),
             (re.compile(rf"/api/listings/{ints}/addbacks"), {"POST": self.addbacks}),
             (re.compile(r"/api/profile/cash"), {"POST": self.cash}),
+            (re.compile(r"/api/profile/criteria"), {"POST": self.criteria}),
             (re.compile(rf"/api/listings/{ints}/dossier"), {"POST": self.dossier}),
             (re.compile(rf"/api/listings/{ints}/gone"), {"POST": self.gone}),
             (re.compile(rf"/api/listings/{ints}/clear"), {"POST": self.clear}),
@@ -378,6 +380,18 @@ class _App:
         if cash is not None and (isinstance(cash, bool) or not isinstance(cash, (int, float))):
             raise _bad("cash must be a number, or null to remove it.")
         return {"message": actions.set_buyer_cash(cash)}
+
+    def criteria(self, actions, user, body):
+        if "criteria" not in body:
+            raise _bad("criteria is required (an object, or null to remove it).")
+        raw = body["criteria"]
+        if raw is None:
+            return {"message": actions.set_criteria(None)}
+        try:
+            c = parse_criteria(raw, self.cfg)
+        except ValueError as e:
+            raise _bad(f"Not saved: {e}") from None
+        return {"message": actions.set_criteria(c)}
 
     def dossier(self, actions, user, body, listing_id):
         dossier = body.get("dossier")
