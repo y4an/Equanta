@@ -118,6 +118,28 @@ def _fail(msg: str, code: int = BAD_INPUT) -> int:
     return code
 
 
+# --- settings file ---------------------------------------------------------
+
+CONFIG_NAME = "config.toml"
+# The config.toml that ships with Equanta: src/equanta/cli.py -> repo folder
+SHIPPED_CONFIG = Path(__file__).resolve().parents[2] / CONFIG_NAME
+CONFIG_HELP = "settings file (default: config.toml here, else the one that ships with Equanta)"
+
+
+def _config_path(arg: Path | None) -> Path:
+    """--config as given; else config.toml in this folder, else the shipped one."""
+    if arg is not None:
+        return arg
+    here = Path(CONFIG_NAME)
+    if here.is_file():
+        return here
+    if SHIPPED_CONFIG.is_file():
+        return SHIPPED_CONFIG
+    raise ConfigError(
+        f"config file not found: looked for {here.resolve()} and {SHIPPED_CONFIG}. "
+        "Pass --config with the path to your settings file")
+
+
 # --- screen a CSV ----------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -128,7 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
         f"Portfolio commands: {', '.join(COMMANDS)} (see equanta <command> -h).",
     )
     p.add_argument("csv", type=Path, help="listings CSV")
-    p.add_argument("--config", type=Path, default=Path("config.toml"), help="settings file (default: config.toml)")
+    p.add_argument("--config", type=Path, default=None, help=CONFIG_HELP)
     p.add_argument("--out", type=Path, default=Path("output"), help="output folder (default: output/)")
     return p
 
@@ -136,7 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
 def csv_main(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
     try:
-        cfg = load_config(args.config)
+        cfg = load_config(_config_path(args.config))
     except ConfigError as e:
         return _fail(str(e))
     try:
@@ -173,7 +195,7 @@ ADD_FLAGS = {
 
 def portfolio_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--config", type=Path, default=Path("config.toml"), help="settings file (default: config.toml)")
+    common.add_argument("--config", type=Path, default=None, help=CONFIG_HELP)
     common.add_argument("--dir", type=Path, help="portfolio folder (default: portfolio.dir in config)")
 
     p = argparse.ArgumentParser(prog="equanta", description="Your saved portfolio. Screening only, not financial advice.")
@@ -643,7 +665,7 @@ def portfolio_main(argv: list[str], services: Services | None = None) -> int:
     args = portfolio_parser().parse_args(argv)
     services = services or Services()
     try:
-        cfg = load_config(args.config)
+        cfg = load_config(_config_path(args.config))
     except ConfigError as e:
         return _fail(str(e))
     folder = (args.dir or Path(cfg.portfolio_dir)).expanduser()
