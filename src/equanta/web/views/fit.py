@@ -14,6 +14,7 @@ INVITE_MORE = " to see how this listing fits."
 FOOT = "Display only: this never changes a score, a verdict or a red flag."
 CHANGE = "Change what you're looking for"
 UNREADABLE = "Couldn't load what you're looking for; try again."
+CASH_UNREADABLE = "Couldn't load your saved cash. Reload the page to try again."
 
 NBSP = "\u00a0"  # keeps a mark with its word on one line
 # the word and the mark for each state of one check

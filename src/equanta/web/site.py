@@ -1230,6 +1230,9 @@ class _Site:
         return portfolio.get_cash(data, self.cfg.afford.max_cash), portfolio.get_criteria(data, self.cfg), True
 
     def _read_quietly(self, req: _Req) -> dict | None:
+        """The buyer's saved portfolio, or None when it can't be read. A new user has an empty portfolio, not None."""
+        if req.user is None:  # these pages are signed-in only; with no user there is nothing to read
+            return None
         try:
             return self.stores(req.user[0]).read()
         except (PortfolioError, OSError):
@@ -1272,6 +1275,7 @@ class _Site:
                 fit = evaluate(r.listing, criteria, cash, self.cfg) if criteria is not None else None
                 # given to the page only when set, so a custom page function is unaffected otherwise
                 extra = {k: v for k, v in (("cash", cash), ("fit", fit), ("fit_unreadable", not readable),
+                                           ("cash_unreadable", not readable),
                                            ("form_rows", form_rows),
                                            ("form_error", form_error), ("stage_form", stage_form),
                                            ("stage_error", stage_error)) if v}
@@ -1299,7 +1303,8 @@ class _Site:
         extra = {k: v for k, v in (("cash", cash), ("cash_error", cash_error), ("cash_text", cash_text),
                                    ("criteria", criteria), ("criteria_error", criteria_error),
                                    ("criteria_form", criteria_form), ("portfolio_industries", industries),
-                                   ("criteria_unreadable", data is None)) if v}
+                                   ("criteria_unreadable", data is None),
+                                   ("cash_unreadable", data is None)) if v}
         try:
             if self.digest_store.is_on(req.user[0]):  # off is the page's default, so it is not passed
                 extra["weekly"] = True

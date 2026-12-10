@@ -16,7 +16,7 @@ from ...ratings import FACTOR_LABELS, RATED_FACTORS
 from ...report import money
 from ...scoring import industry_name
 from .common import DELETE_ACCOUNT_PHRASE, e, icon, notice as notice_html, plural
-from .fit import UNREADABLE
+from .fit import CASH_UNREADABLE, UNREADABLE
 from .layout import page
 
 DELETE_WORD = "delete"  # typed to confirm Delete all data; the server checks the same word
@@ -439,7 +439,12 @@ def _criteria(c: Criteria | None, cash: float | None, csrf: str, error: str, for
 
 # --- the buyer's cash ----------------------------------------------------------------------------------
 
-def _cash(cash: float | None, csrf: str, error: str, text: str | None) -> str:
+def _cash(cash: float | None, csrf: str, error: str, text: str | None, unreadable: bool = False) -> str:
+    if unreadable:  # not "Nothing saved yet": the saved cash could not be read, so no form that might overwrite it
+        return f"""<section class="block" id="cash" aria-labelledby="cash-h">
+        <h2 id="cash-h">Cash you can put in.</h2>
+        <p class="small" role="alert">{icon("alert")}{e(CASH_UNREADABLE)}</p>
+      </section>"""
     shown = text if text is not None else ("" if cash is None else f"{cash:,.0f}")
     saved = (f'<p class="small">Saved: <strong>{money(cash)}</strong></p>' if cash is not None
              else '<p class="small muted">Nothing saved yet.</p>')
@@ -527,7 +532,7 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
            screening: bool = True, cash: float | None = None, cash_error: str = "",
            cash_text: str | None = None, weekly: bool | None = False, weekly_error: str = "",
            criteria: Criteria | None = None, criteria_error: str = "", criteria_form: dict | None = None,
-           portfolio_industries=(), criteria_unreadable: bool = False) -> str:
+           portfolio_industries=(), criteria_unreadable: bool = False, cash_unreadable: bool = False) -> str:
     """Settings. `keys` is (key id, name, created date); `new_key` is shown once. `owner` adds the early-access download and the Usage link.
     `weekly` is whether the weekly email is on (None: it could not be read)."""
     body = f"""<section class="phead" data-enter aria-labelledby="s-h">
@@ -546,7 +551,7 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
     <div>
       {_assumptions(cfg, notes)}
       {_criteria(criteria, cash, csrf, criteria_error, criteria_form, industry_choices(cfg, portfolio_industries, criteria.industries if criteria else ()), criteria_unreadable)}
-      {_cash(cash, csrf, cash_error, cash_text)}
+      {_cash(cash, csrf, cash_error, cash_text, cash_unreadable)}
       {_weekly(weekly, csrf, weekly_error)}
       {_connect(keys, new_key, csrf, screening)}
       {_data(csrf, cfg, owner)}

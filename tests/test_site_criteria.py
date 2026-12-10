@@ -11,6 +11,7 @@ from conftest import DEFAULT
 from test_web_site import Env, fake_views
 
 from equanta import portfolio
+from equanta.afford_text import NEEDS_CASH
 from equanta.criteria import Criteria
 from equanta.web.views import listing as listing_view, portfolio as portfolio_view, settings as settings_view
 
@@ -157,6 +158,43 @@ def test_an_unreadable_portfolio_says_so_on_settings_instead_of_nothing_saved(en
     box = r.body.split('id="criteria"')[1].split("</section>")[0]  # that section only
     assert r.status == 200 and "try again" in box and "Nothing saved yet" not in box
     assert "criteriaform" not in box  # no form that could overwrite what could not be read
+
+
+CASH_LINE = "Couldn&#x27;t load your saved cash. Reload the page to try again."
+
+
+def cash_box(body):
+    return body.split('id="cash"')[1].split("</section>")[0]
+
+
+def test_an_unreadable_portfolio_says_so_where_settings_shows_the_cash(env, me):
+    fail_reads_after(env, 0)
+    r = me.get("/settings")
+    box = cash_box(r.body)
+    assert r.status == 200 and CASH_LINE in box
+    assert "Nothing saved yet" not in box and "cashform" not in box  # no empty form that could overwrite it
+
+
+def test_an_unreadable_portfolio_says_so_in_the_listing_afford_card_not_add_your_cash(env, me):
+    lid = listing_id(env, "Fits Co")
+    fail_reads_after(env, 1)  # the page's own read works; the read for the cash fails
+    r = me.get(f"/listing/{lid}")
+    card = r.body.split('aria-labelledby="afford"')[1].split("</section>")[0]
+    assert r.status == 200 and CASH_LINE in card
+    assert NEEDS_CASH not in card
+
+
+def test_no_cash_saved_is_unchanged_when_the_portfolio_reads(env, me):
+    settings = me.get("/settings").body
+    assert "Nothing saved yet." in cash_box(settings) and "cashform" in cash_box(settings)
+    assert "Couldn&#x27;t load your saved cash" not in settings
+    listing = me.get(f"/listing/{listing_id(env, 'Fits Co')}").body
+    assert NEEDS_CASH in listing and "Couldn&#x27;t load your saved cash" not in listing
+
+
+def test_a_brand_new_user_with_no_portfolio_file_is_not_a_failure(tmp_path):
+    from equanta.store import FileStore
+    assert FileStore(tmp_path / "nobody").read() == portfolio.empty()
 
 
 def test_several_industries_post_as_repeated_fields(env, me):

@@ -110,15 +110,15 @@ def _check(key: str, label: str, ok: bool | None, meets: str, misses: str, unkno
     return Check(key, label, "meets" if ok else "misses", meets if ok else misses)
 
 
-def _price(listing, c: Criteria) -> Check:
-    ask, top = listing.asking_price, c.max_price
+def _price(listing, top: float) -> Check:
+    ask = listing.asking_price
     ok = None if ask is None else ask <= top
     return _check("price", "Asking price", ok, f"Asking {_money(ask or 0)}; your maximum is {_money(top)}.",
                   f"Asking {_money(ask or 0)}, above your maximum of {_money(top)}.", "Asking price not stated.")
 
 
-def _cash_flow(listing, c: Criteria) -> Check:
-    sde, low = listing.sde, c.min_cash_flow
+def _cash_flow(listing, low: float) -> Check:
+    sde = listing.sde
     ok = None if sde is None else sde >= low
     return _check("cash_flow", "Yearly earnings", ok,
                   f"Earnings {_money(sde or 0)} (as listed); your minimum is {_money(low)}.",
@@ -156,8 +156,8 @@ def _industry(listing, c: Criteria) -> Check:
     return Check("industry", "Industry", "misses", f"Industry is {shown}, not one you chose.")
 
 
-def _hours_check(listing, c: Criteria) -> Check:
-    hours, top = _owner_hours(listing), c.max_owner_hours
+def _hours_check(listing, top: float) -> Check:
+    hours = _owner_hours(listing)
     ok = None if hours is None else hours <= top
     return _check("owner_hours", "Owner's weekly hours", ok,
                   f"The owner works {_hours(hours or 0)} hours a week; your maximum is {_hours(top)}.",
@@ -174,15 +174,15 @@ def evaluate(listing, criteria: Criteria | None, cash: float | None, cfg: Config
         return Fit(())
     checks = []
     if c.max_price is not None:
-        checks.append(_price(listing, c))
+        checks.append(_price(listing, c.max_price))
     if c.min_cash_flow is not None:
-        checks.append(_cash_flow(listing, c))
+        checks.append(_cash_flow(listing, c.min_cash_flow))
     if cash is not None:
         checks.append(_cash(listing, cash, cfg))
     if c.industries:
         checks.append(_industry(listing, c))
     if c.max_owner_hours is not None:
-        checks.append(_hours_check(listing, c))
+        checks.append(_hours_check(listing, c.max_owner_hours))
     return Fit(tuple(checks))
 
 

@@ -36,7 +36,7 @@ from ...stress import cushion_pct, stress_cell, stress_sentence
 from ...verdict import verdict, verdict_sources
 from .common import (badge_chip, due_tag, due_text, e, exact, icon, is_open, notice as notice_html, plural, recent_badges,
                      score_text, sentence_case, stage_days, status_label, verdict_key)
-from .fit import card as fit_card
+from .fit import CASH_UNREADABLE, card as fit_card
 from .layout import page
 
 # The chart is drawn in these units and scaled by CSS.
@@ -398,7 +398,8 @@ def _addback_form(r: ScoreResult, cfg: Config, csrf: str, form_rows) -> str:
             f'{form}</details>')
 
 
-def _afford(r: ScoreResult, cfg: Config, csrf: str, cash: float | None, form_rows=None, error: str = "") -> str:
+def _afford(r: ScoreResult, cfg: Config, csrf: str, cash: float | None, form_rows=None, error: str = "",
+            cash_unreadable: bool = False) -> str:
     # display only: the highest price the earnings (and the buyer's cash) support under SBA 7(a) rules
     a = afford(r, cfg, cash, WEB)
     if a is None:
@@ -411,7 +412,10 @@ def _afford(r: ScoreResult, cfg: Config, csrf: str, cash: float | None, form_row
     lines.append(f'<p class="measure">{e(a.assumes)}</p>')
     if a.ask:
         lines.append(f'<p class="measure">{e(a.ask)}</p>')
-    lines += [f'<p class="measure">{e(c)}</p>' for c in a.cash]
+    if cash_unreadable:  # not "add your cash": the saved cash could not be read just now
+        lines.append(f'<p class="measure afford__flag" role="alert">{icon("alert")}<span>{e(CASH_UNREADABLE)}</span></p>')
+    else:
+        lines += [f'<p class="measure">{e(c)}</p>' for c in a.cash]
     notes = "".join(f'<li class="notes__item notes__item--info"><span class="notes__mark"></span><span>{e(n)}</span></li>'
                     for n in a.notes)
     out = [f'<h2 id="afford">{e(AFFORD_TITLE)}</h2>', *lines, f'<ul class="notes small">{notes}</ul>',
@@ -891,7 +895,7 @@ def _evidence(r: ScoreResult, cfg: Config) -> str:
 def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, *, notice: str = "",
            nonce: str, csrf: str, account: str, tag: str = "", cash: float | None = None,
            form_rows=None, form_error: str = "", stage_form: dict | None = None, stage_error: str = "",
-           fit=None, fit_unreadable: bool = False) -> str:
+           fit=None, fit_unreadable: bool = False, cash_unreadable: bool = False) -> str:
     """One listing. `rank` of `total` is its place in the ranked list. `fit` is how it fits what the buyer is
     looking for (criteria.Fit); None when nothing is saved, and the card then invites the buyer to say."""
     r, l = result, result.listing
@@ -930,7 +934,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
       {_outreach(r, cfg, csrf, today)}
       {_questions(r)}
       {_sba(r, cfg)}
-      {_afford(r, cfg, csrf, cash, form_rows, form_error)}
+      {_afford(r, cfg, csrf, cash, form_rows, form_error, cash_unreadable)}
       {_numbers(r)}
       {_why(r, cfg, numbers)}
       {_research(r, numbers)}
