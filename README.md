@@ -2,7 +2,7 @@
 
 Screens small-business listings from a CSV. It writes a ranked shortlist and a one-page memo for each listing, and each memo lists the red flags to verify.
 
-**Screening only, not financial advice.** Verify tax returns, bank statements, and quality of earnings with a lawyer and accountant before any purchase.
+**Not financial advice.** Screening only. Verify tax returns, bank statements, and quality of earnings with a lawyer and accountant before any purchase.
 
 ## Install
 
