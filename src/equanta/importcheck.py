@@ -11,6 +11,7 @@ import datetime
 import math
 
 from .config import Config
+from .criteria import criteria_to_dict, parse_criteria
 from .links import norm_url
 from .models import FIELDS, OUTSIDE_FIELDS
 from .portfolio import (
@@ -36,6 +37,8 @@ TOO_LONG_OR_BAD_FIGURE = "An outside figure is not allowed (its source, kind, va
 BAD_DOSSIER = "A buyer's dossier is not allowed (its sources, labels, size or text, or personal data)."
 BAD_ADDBACKS = "A listing's add-backs are not allowed (a category, a label, too many rows, or text it can't hold)."
 BAD_PIPELINE = "A listing's next action, due date or stage history is not allowed (text, a date, or too many entries)."
+BAD_CRITERIA = ("What you're looking for is not allowed (a figure that is not a number, not above 0 or too big, "
+                "or industries that are too many, too long or not as saved).")
 BAD_QUEUE = "A queued page is not allowed (its link, title, text, date or number, or too many pages)."
 TOO_LONG = "A note, rating reason, finding or source title is longer than allowed."
 
@@ -309,6 +312,20 @@ def _check_queue(doc: dict, cfg: Config) -> None:
         raise PortfolioError(BAD_QUEUE)
 
 
+def _check_criteria(doc: dict, cfg: Config) -> None:
+    # what the buyer is looking for must be clean: every figure inside its limits, industries in the form
+    # criteria.py saves them (a hand-built or older upload is refused, not repaired)
+    raw = doc.get("profile", {}).get("criteria")
+    if raw is None:
+        return
+    try:
+        clean = criteria_to_dict(parse_criteria(raw, cfg))
+    except ValueError:
+        raise PortfolioError(BAD_CRITERIA) from None
+    if clean != raw:
+        raise PortfolioError(BAD_CRITERIA)
+
+
 def check_import(doc: dict, cfg: Config) -> dict:
     """Refuse an uploaded portfolio that is not strictly clean. Call after portfolio.validate."""
     _check_keys(doc)
@@ -323,4 +340,5 @@ def check_import(doc: dict, cfg: Config) -> dict:
     _check_addbacks(doc, cfg)
     _check_pipeline(doc, cfg)
     _check_queue(doc, cfg)
+    _check_criteria(doc, cfg)
     return doc

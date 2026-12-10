@@ -33,7 +33,6 @@ from .report import DISCLAIMER, OUTSIDE_MARK, assumptions_line, dscr_text, money
 LANE_GAP = 7.5  # % of the scale two marks need between them to share a lane
 MAX_LANES = 5
 TIP_CHARS = 30  # longest name in the hover label on the scale
-TIP_EDGE = 15  # % from either end where the label lines up with the edge instead of centring
 
 
 def write_page(path: Path, html: str) -> None:
@@ -129,12 +128,13 @@ def _scale(results: list[ScoreResult]) -> str:
         rank = i + 1
         kind = "issue" if r.has_data_issues else ("lead" if rank == 1 else "")
         label = f"Rank {rank}: {r.listing.label}, {_scores_text(r)}"
-        side = " at-start" if pos < TIP_EDGE else (" at-end" if pos > 100 - TIP_EDGE else "")
         place = f"--x:{pos:.2f}%;--lane:{lane}"
+        # --f is the same place as a 0-1 share: the label slides from left-aligned to right-aligned with it
+        tip_at = f"{place};--f:{pos / 100:.4f}"
         # the stem is its own element, so only the circle can be hovered or clicked
         stems.append(f'<span class="stem" style="{place}"></span>')
         marks.append(
-            f'<a class="pin {kind}{side}" href="#listing-{rank}" style="{place}" '
+            f'<a class="pin {kind}" href="#listing-{rank}" style="{tip_at}" '
             f'aria-label="{e(label)}"><span class="n">{rank}</span>'
             f'<span class="tip" aria-hidden="true"><b>{e(short_name(r.listing.label))}</b>'
             f'{e(_scores_text(r))}</span></a>'
@@ -673,7 +673,7 @@ h1 { font: 500 clamp(36px, 5.6vw, 64px)/1.05 var(--display); letter-spacing: -.0
    top of the rule, and the track is --head taller than its lanes (room for the biggest circle) */
 .scale { margin: 64px 0 24px; padding: 0;
   --step: 40px; --rule-bottom: 30px; --rule-height: 2px; --lift: 10px; --head: 64px; }
-.track { position: relative; height: calc(var(--lanes) * var(--step) + var(--head)); }
+.track { position: relative; container-type: inline-size; height: calc(var(--lanes) * var(--step) + var(--head)); }
 .rule { position: absolute; left: 0; right: 0; bottom: var(--rule-bottom); height: var(--rule-height); background: var(--ink); }
 .rule::before { content: ""; position: absolute; inset: -6px 0 auto; height: 14px;
   background: repeating-linear-gradient(90deg, var(--ink) 0 1px, transparent 1px 10%); opacity: .35; }
@@ -698,18 +698,16 @@ h1 { font: 500 clamp(36px, 5.6vw, 64px)/1.05 var(--display); letter-spacing: -.0
 .pin.lead .n { background: var(--brass-text); color: var(--paper); font-size: 16px; }
 .pin.issue .n { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .pin:hover .n, .pin:focus-visible .n { transform: scale(1.12); }
-.tip { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translate(-50%, 4px);
+/* the label keeps inside the scale: its left edge sits --f of the way along the free space, so it is
+   centred in the middle and lines up with an end at 0 or 100, whatever its width or the screen's */
+.tip { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translate(calc(var(--f) * -100%), 4px);
   display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 6px;
-  width: max-content; max-width: min(280px, calc(100vw - 48px));  /* wraps on a 320px phone, never scrolls the page sideways */
+  width: max-content; max-width: min(280px, 100cqw);  /* never wider than the scale: wraps on a 320px phone */
   background: var(--ink); color: var(--paper); font: 400 13px/1.3 var(--text);
   box-shadow: 0 6px 18px -8px rgba(23, 48, 42, .55);
   opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s ease, transform .15s ease; z-index: 2; }
 .tip b { font: 500 16px/1.2 var(--display); }
-.at-start .tip { left: 0; transform: translate(-6px, 4px); }
-.at-end .tip { left: auto; right: 0; transform: translate(6px, 4px); }
-.pin:hover .tip, .pin:focus-visible .tip { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
-.at-start:hover .tip, .at-start:focus-visible .tip { transform: translate(-6px, 0); }
-.at-end:hover .tip, .at-end:focus-visible .tip { transform: translate(6px, 0); }
+.pin:hover .tip, .pin:focus-visible .tip { opacity: 1; visibility: visible; transform: translate(calc(var(--f) * -100%), 0); }
 .pin:hover, .pin:focus-visible { z-index: 3; }
 .scale figcaption { color: var(--soft); font-size: 15px; margin-top: 18px; max-width: 70ch; }
 

@@ -5,8 +5,9 @@ account turns it on in Settings) and which ISO weeks were handled. The host runs
 day, an account that is on and has no record for the current ISO week is due: the first run of a week
 (Monday's) normally sends it, and a week whose send failed is tried again the next day, inside the same week.
 `DigestRunner.run` records the week as 'sent' only after the mail provider accepted the message, and as
-'empty' when there was nothing to say, or the account is off the allow-list or has no address (so it is
-not looked at again that week). A repeat run
+'empty' when there was nothing to say, or the account is off the allow-list or has a blank address (so it is
+not looked at again that week). An account whose sign-in user no longer exists (a deleted account) is
+skipped and nothing at all is written for it. A repeat run
 never sends twice, and a retry reuses the same idempotency key, digest/<user>/<ISO week>.
 What the email covers: items dated from the account's last 'sent' day up to, but not including, the run day
 (with no earlier send, from [digest].window_days days before it), so each date is in exactly one email.
@@ -138,9 +139,11 @@ class DigestRunner:
 
     def _one(self, uid: str, day: datetime.date, week: str) -> str:
         try:
+            email = self.email_for(uid) if self.email_for else None
+            if self.email_for and email is None:
+                return "skipped"  # no such sign-in user (a deleted account): write nothing for it, not even 'empty'
             if not self.allows(uid):  # off the allow-list: no mail, and the switch stays as it is
                 return self._skip(uid, week, day)
-            email = self.email_for(uid) if self.email_for else None
         except AuthError:
             return "failed"
         if not email:
@@ -164,7 +167,7 @@ class DigestRunner:
 
 
     def _skip(self, uid: str, week: str, day: datetime.date) -> str:
-        """No email this week (nothing to say, not allowed, or no address): record 'empty' so the account
+        """No email this week (nothing to say, not allowed, or a blank address): record 'empty' so the account
         is not looked at, or given a run slot, again before the next week. Only id, week, state and date."""
         try:
             self.store.record(uid, week, EMPTY, day.isoformat())

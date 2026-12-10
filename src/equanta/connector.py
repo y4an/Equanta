@@ -16,13 +16,14 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
+from pydantic import StrictFloat, StrictInt
 
 from .actions import Actions, ActionError
 from .companies_house import HouseError, HouseKeychain, RateLimit, lookup, render, save_lookup
 from .changes import short
 from .config import ConfigError, load_config
 from .connection import ConnectionError_, Keychain, load_connection
-from .criteria import criteria_to_dict, parse_criteria
+from .criteria import KEYS as CRITERIA_KEYS, criteria_to_dict, parse_criteria
 from .memo import memo_filename
 from .page import render_page, write_page
 from .remote import SIGN_IN_AGAIN, ApiClient, RemoteActions
@@ -370,7 +371,7 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         title="Save the cash a buyer can put into a deal",
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
     )
-    def set_buyer_cash(amount: float | None) -> str:
+    def set_buyer_cash(amount: StrictFloat | StrictInt | None) -> str:
         """Save the cash the user says they can put in, in US dollars, or null to remove it.
 
         Only the number the user gives you. It stays in the user's own portfolio, is used to show what
@@ -384,10 +385,11 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True),
     )
     def set_buyer_criteria(
-        max_price: float | None = None,
-        min_cash_flow: float | None = None,
+        max_price: StrictFloat | StrictInt | None = None,
+        min_cash_flow: StrictFloat | StrictInt | None = None,
         industries: list[str] | None = None,
-        max_owner_hours: float | None = None,
+        max_owner_hours: StrictFloat | StrictInt | None = None,
+        remove: list[str] | None = None,
         clear: bool = False,
     ) -> str:
         """Save what the user says they are looking for, so each listing shows how it fits.
@@ -395,26 +397,36 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
         max_price is the highest asking price in US dollars, min_cash_flow the least yearly cash flow
         (the listing's stated cash flow, SDE) in US dollars, industries a list of industry names, and
         max_owner_hours the most hours a week the owner may work now. Send only what the user states: a
-        value you leave out keeps what is already saved, and a value you send replaces that one. Use
-        clear=true on its own to remove everything, and only when the user asks. This is display only
-        and never changes a score, verdict or red flag. It stays in the user's own portfolio.
+        value you leave out keeps what is already saved, and a value you send replaces that one (a new
+        industries list replaces the whole list; industries=[] removes the industries). To remove one
+        wish, name it in remove, e.g. remove=["max_price"] (max_price, min_cash_flow, industries or
+        max_owner_hours). Use clear=true on its own to remove everything. Remove or clear only when the
+        user asks. Numbers must be real numbers, not text. This is display only and never changes a
+        score, verdict or red flag. It stays in the user's own portfolio.
         """
         with guard():
             a = actions()
             given = {"max_price": max_price, "min_cash_flow": min_cash_flow, "industries": industries,
                      "max_owner_hours": max_owner_hours}
             given = {k: v for k, v in given.items() if v is not None}
+            drop = list(remove or [])
             if clear:
-                if given:
+                if given or drop:
                     raise ToolError("Use clear on its own, with no other values.")
                 return a.set_criteria(None)
-            if not given:
+            if not given and not drop:
                 raise ToolError("Say what the user is looking for (a price, cash flow, industries or owner "
-                                "hours), or use clear to remove it.")
+                                "hours), or use remove or clear to take it away.")
+            wrong = [k for k in drop if k not in CRITERIA_KEYS]
+            if wrong or set(drop) & set(given):
+                raise ToolError("Not saved: remove takes only " + ", ".join(CRITERIA_KEYS)
+                                + ", and not one you also send a value for.")
             try:
                 parse_criteria(given, a.cfg)  # a refusal names the item before anything is merged
                 saved = a.criteria()
                 merged = {**(criteria_to_dict(saved) if saved is not None else {}), **given}
+                for key in drop:
+                    merged.pop(key, None)
                 return a.set_criteria(parse_criteria(merged, a.cfg))
             except ValueError as e:
                 raise ToolError(f"Not saved: {e}") from None

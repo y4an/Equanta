@@ -166,9 +166,12 @@ def _hours_check(listing, c: Criteria) -> Check:
 
 
 def evaluate(listing, criteria: Criteria | None, cash: float | None, cfg: Config) -> Fit:
-    """How one listing fits the buyer's wishes. A wish not set makes no check. Order: price, cash flow,
-    cash (only when cash is saved), industry, owner hours."""
-    c = criteria if criteria is not None else Criteria()
+    """How one listing fits the buyer's wishes. A wish not set makes no check. With no wishes saved (None or
+    empty) there are no checks at all, cash or not: the cash check only shows beside saved wishes. Order:
+    price, cash flow, cash (only when cash is saved), industry, owner hours."""
+    c = criteria
+    if c is None or c.empty():
+        return Fit(())
     checks = []
     if c.max_price is not None:
         checks.append(_price(listing, c))
@@ -215,6 +218,9 @@ def _industries(v, cfg: Config) -> tuple[str, ...]:
         name = " ".join(item.split())
         if not name or not name.isprintable():
             raise ValueError("An industry name can't be blank or hold control characters.")
+        if len(name) > cfg.criteria.industry_max_chars:
+            raise ValueError(f"An industry name is {len(name)} characters; the most is "
+                             f"{cfg.criteria.industry_max_chars}.")
         seen.setdefault(_key(name), industry_name(name))
     if len(seen) > cfg.criteria.max_industries:
         raise ValueError(f"Too many industries: {len(seen)}; the most is {cfg.criteria.max_industries}.")

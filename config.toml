@@ -276,6 +276,8 @@ max_amount = 1000000000   # ASSUMPTION (Chairman-approved design, 2026-12-09): t
 max_hours = 168           # ASSUMPTION: the hours in a week (7 x 24): the most owner hours a week a wish may be
 max_industries = 30       # ASSUMPTION (Chairman-approved design, 2026-12-09): most industries one wish may
                           # list; more than the industries in config plus a typical portfolio
+industry_max_chars = 80   # ASSUMPTION (2026-12-09): longest industry name in a wish; one line on
+                          # the page, the same limit as an add-back label (addbacks.max_label_chars)
 
 [addbacks]                # what the buyer may type in as add-backs to a listing's SDE, and how lenders
                           # usually treat each kind. "Lenders usually" is accepted, needs_proof or
