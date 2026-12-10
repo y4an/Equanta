@@ -174,7 +174,7 @@ def test_explicit_missing_config_exits_2(tmp_path, monkeypatch, capsys):
 
 def test_no_config_anywhere_names_both_places(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("equanta.cli.SHIPPED_CONFIG", tmp_path / "gone" / "config.toml")
+    monkeypatch.setattr("equanta.config.SHIPPED_CONFIG", tmp_path / "gone" / "config.toml")
     code = main([str(FIXTURE), "--out", str(tmp_path / "o")])
     err = capsys.readouterr().err
     assert code == 2

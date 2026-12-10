@@ -1348,6 +1348,26 @@ def _research(data: dict) -> ResearchLimits:
     return ResearchLimits(**vals)
 
 
+CONFIG_NAME = "config.toml"
+# The config.toml that ships with Equanta: src/equanta/config.py -> repo folder
+SHIPPED_CONFIG = Path(__file__).resolve().parents[2] / CONFIG_NAME
+CONFIG_HELP = "settings file (default: config.toml here, else the one that ships with Equanta)"
+
+
+def find_config(arg: Path | None) -> Path:
+    """--config as given; else config.toml in this folder, else the shipped one."""
+    if arg is not None:
+        return arg
+    here = Path(CONFIG_NAME)
+    if here.is_file():
+        return here
+    if SHIPPED_CONFIG.is_file():
+        return SHIPPED_CONFIG
+    raise ConfigError(
+        f"config file not found: looked for {here.resolve()} and {SHIPPED_CONFIG}. "
+        "Pass --config with the path to your settings file")
+
+
 def load_config(path: str | Path) -> Config:
     path = Path(path)
     try:

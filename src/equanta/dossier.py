@@ -16,9 +16,8 @@ Shape (what is saved):
 import datetime
 import functools
 import re
-from pathlib import Path
 
-from .config import Config, ConfigError, load_config
+from .config import SHIPPED_CONFIG, Config, ConfigError, load_config
 from .outside import PERSONAL, _personal
 from .portfolio import PortfolioError, safe_url
 from .research import _one_line, check_researchers
@@ -378,9 +377,6 @@ def clean_saved(saved: dict, cfg: Config) -> None:
     raw = {k: v for k, v in saved.items() if k != "date"}
     if clean(raw, cfg) != raw:
         raise PortfolioError("the dossier is not in the form Equanta saves it in")
-
-
-SHIPPED_CONFIG = Path(__file__).resolve().parents[2] / "config.toml"
 
 
 @functools.lru_cache(maxsize=None)

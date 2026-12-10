@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .actions import ActionError, Actions
 from .changes import blank_words, cleared_list, summary
-from .config import Config, ConfigError, load_config
+from .config import CONFIG_HELP, Config, ConfigError, find_config, load_config
 from .connection import (
     ConnectionError_,
     checked_site,
@@ -119,28 +119,6 @@ def _fail(msg: str, code: int = BAD_INPUT) -> int:
     return code
 
 
-# --- settings file ---------------------------------------------------------
-
-CONFIG_NAME = "config.toml"
-# The config.toml that ships with Equanta: src/equanta/cli.py -> repo folder
-SHIPPED_CONFIG = Path(__file__).resolve().parents[2] / CONFIG_NAME
-CONFIG_HELP = "settings file (default: config.toml here, else the one that ships with Equanta)"
-
-
-def _config_path(arg: Path | None) -> Path:
-    """--config as given; else config.toml in this folder, else the shipped one."""
-    if arg is not None:
-        return arg
-    here = Path(CONFIG_NAME)
-    if here.is_file():
-        return here
-    if SHIPPED_CONFIG.is_file():
-        return SHIPPED_CONFIG
-    raise ConfigError(
-        f"config file not found: looked for {here.resolve()} and {SHIPPED_CONFIG}. "
-        "Pass --config with the path to your settings file")
-
-
 # --- screen a CSV ----------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -159,7 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
 def csv_main(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
     try:
-        cfg = load_config(_config_path(args.config))
+        cfg = load_config(find_config(args.config))
     except ConfigError as e:
         return _fail(str(e))
     try:
@@ -683,7 +661,7 @@ def portfolio_main(argv: list[str], services: Services | None = None) -> int:
     args = portfolio_parser().parse_args(argv)
     services = services or Services()
     try:
-        cfg = load_config(_config_path(args.config))
+        cfg = load_config(find_config(args.config))
     except ConfigError as e:
         return _fail(str(e))
     folder = (args.dir or Path(cfg.portfolio_dir)).expanduser()

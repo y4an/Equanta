@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from .config import CompaniesHouseSettings, ConfigError, load_config
+from .config import CONFIG_HELP, CompaniesHouseSettings, ConfigError, find_config, load_config
 from .connection import KEYCHAIN_NOT_FOUND, ConnectionError_, Keychain, _quoted
 from .outside import FILED_NOTE, SCALE_POWER, THOUSANDS_HEADER, scale_phrases
 from .remote import _default_opener
@@ -749,7 +749,7 @@ def cli(argv: list[str], services: HouseServices | None = None) -> int:
         description="Look up a UK company's filed accounts at Companies House (free). Shows candidate "
         "turnover and profit with the exact filed text; saves nothing. Screening only, not financial advice.")
     p.add_argument("company", nargs="?", help="company number (like 01234567) or company name")
-    p.add_argument("--config", type=Path, default=Path("config.toml"), help="settings file (default: config.toml)")
+    p.add_argument("--config", type=Path, default=None, help=CONFIG_HELP)
     p.add_argument("--set-key", action="store_true", help="save your Companies House API key in the macOS Keychain")
     args = p.parse_args(argv)
 
@@ -758,7 +758,7 @@ def cli(argv: list[str], services: HouseServices | None = None) -> int:
         return 2
 
     try:
-        cfg = load_config(args.config).companies_house
+        cfg = load_config(find_config(args.config)).companies_house
     except ConfigError as e:
         return fail(str(e))
     try:

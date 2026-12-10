@@ -448,6 +448,14 @@ def test_main_routes_uk_accounts(capsys):
     assert "FAKEVILLE" in capsys.readouterr().out
 
 
+def test_cli_without_config_flag_uses_shipped_config_from_other_folder(tmp_path, monkeypatch, capsys):
+    # no --config and no config.toml here: the shipped one is found (offline, fake key store)
+    monkeypatch.chdir(tmp_path)
+    house = HouseServices(keychain=FakeKeys(KEY), opener=FakeOpener(routes()))
+    assert ch.cli(["1"], house) == 0
+    assert "FAKEVILLE" in capsys.readouterr().out
+
+
 # --- the connector tool ---
 
 def test_connector_tool_returns_the_answer_and_saves_nothing(tmp_path):
