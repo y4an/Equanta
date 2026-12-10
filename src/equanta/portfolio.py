@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .afford import AddBack
 from .changes import MONEY_FIELDS, short
+from .criteria import KEYS as CRITERIA_KEYS, Criteria, criteria_to_dict, parse_criteria, read_criteria
 from .ingest import parse_row, to_number
 from .links import clean_link, same_link
 from .models import DILIGENCE_FIELDS, FIELDS, Listing
@@ -163,7 +164,10 @@ def _stage_history_ok(v) -> bool:
 
 
 def _profile_ok(v, max_cash: float) -> bool:
-    return isinstance(v, dict) and set(v) <= {"cash"} and ("cash" not in v or _number_ok(v["cash"], max_cash))
+    # the criteria only need their shape here; their limits hold when saved and on read (get_criteria)
+    return (isinstance(v, dict) and set(v) <= {"cash", "criteria"}
+            and ("cash" not in v or _number_ok(v["cash"], max_cash))
+            and ("criteria" not in v or (isinstance(v["criteria"], dict) and set(v["criteria"]) <= set(CRITERIA_KEYS))))
 
 
 def _queue_ok(v) -> bool:
@@ -769,6 +773,28 @@ def set_cash(data: dict, amount: float | None, max_cash: float) -> None:
 def get_cash(data: dict, max_cash: float) -> float | None:
     cash = data.get("profile", {}).get("cash")
     return cash if _number_ok(cash, max_cash) else None
+
+
+def set_criteria(data: dict, c: Criteria | None, cfg) -> None:
+    """Save what the buyer is looking for (None or empty removes it). It lives in the buyer's own document
+    only, next to the cash, and is display only. Refused if a figure is not allowed."""
+    if c is None or c.empty():
+        profile = data.get("profile")
+        if isinstance(profile, dict):
+            profile.pop("criteria", None)
+            if not profile:
+                data.pop("profile")  # back to the shape of an older file
+        return
+    try:
+        clean = parse_criteria(criteria_to_dict(c), cfg)  # a hand-built Criteria is checked too
+    except ValueError as e:
+        raise PortfolioError(str(e)) from None
+    data.setdefault("profile", {})["criteria"] = criteria_to_dict(clean)
+
+
+def get_criteria(data: dict, cfg) -> Criteria | None:
+    """What the buyer is looking for, or None. A saved part that is not valid is ignored."""
+    return read_criteria(data.get("profile", {}).get("criteria"), cfg)
 
 
 # --- the queue: pages saved from the browser for Claude to screen later ---

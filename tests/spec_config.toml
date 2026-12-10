@@ -193,6 +193,14 @@ price_step = 1000         # ASSUMPTION: Chairman-approved design, 2026-12-08: ro
 max_cash = 1000000000     # ASSUMPTION: the most cash a buyer may enter; the Chairman's plan sets 1e9
                           # (2026-12-08). No source: it only catches a typo
 
+[criteria]                # "What you're looking for": the buyer's saved wishes, shown beside each listing.
+                          # Display only: no score, verdict or red flag reads them
+max_amount = 1000000000   # ASSUMPTION (Chairman-approved design, 2026-12-09): the most a price or cash flow
+                          # wish may be; the same 1e9 as afford.max_cash. No source: it only catches a typo
+max_hours = 168           # ASSUMPTION: the hours in a week (7 x 24): the most owner hours a week a wish may be
+max_industries = 30       # ASSUMPTION (Chairman-approved design, 2026-12-09): most industries one wish may
+                          # list; more than the industries in config plus a typical portfolio
+
 [addbacks]                # what the buyer may type in as add-backs to a listing's SDE, and how lenders
                           # usually treat each kind. "Lenders usually" is accepted, needs_proof or
                           # rejected. Lenders underwrite on tax-return figures and drop add-backs they

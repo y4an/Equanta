@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .actions import MAYBE_SAVED, ActionError, Actions, Saved
 from .config import Config
+from .criteria import Criteria, criteria_to_dict
 from .connection import checked_site
 from .portfolio import PortfolioError, load, save, validate
 from .scoring import ScoreResult
@@ -200,6 +201,9 @@ class RemoteActions:
     def set_buyer_cash(self, amount: float | None) -> str:
         return self._write("/api/profile/cash", {"cash": amount})
 
+    def set_criteria(self, c: Criteria | None) -> str:
+        return self._write("/api/profile/criteria", {"criteria": None if c is None or c.empty() else criteria_to_dict(c)})
+
     def mark_gone(self, listing_id: int, gone: bool = True) -> str:
         return self._write(f"/api/listings/{int(listing_id)}/gone", {"gone": gone})
 
@@ -273,6 +277,9 @@ class RemoteActions:
 
     def buyer_cash(self) -> float | None:
         return self._local_view().buyer_cash()
+
+    def criteria(self) -> Criteria | None:
+        return self._local_view().criteria()
 
     def results(self) -> list[ScoreResult]:
         return self._local_view().results()

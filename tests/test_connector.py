@@ -52,7 +52,8 @@ def test_tools_are_listed_with_safety_hints(server):
                           "set_listing_status", "save_research", "save_ratings", "write_portfolio_page",
                           "mark_listing_gone", "clear_listing_fields", "save_outside_figures", "save_dossier",
                           "uk_company_accounts", "save_uk_company_figures", "save_addbacks", "clear_addbacks",
-                          "set_buyer_cash", "list_queue", "read_queue_item", "remove_queue_item"}
+                          "set_buyer_cash", "set_buyer_criteria", "list_queue", "read_queue_item",
+                          "remove_queue_item"}
     assert tools["show_portfolio"].annotations.read_only_hint is True
     assert tools["remove_listing"].annotations.destructive_hint is True
     assert tools["clear_addbacks"].annotations.destructive_hint is True
@@ -165,7 +166,7 @@ def test_real_stdio_handshake(tmp_path):
         send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = reply_to(2)
-        assert len(tools["result"]["tools"]) == 21
+        assert len(tools["result"]["tools"]) == 22
     finally:
         proc.stdin.close()
         proc.terminate()
