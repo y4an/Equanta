@@ -251,6 +251,54 @@ def test_an_account_with_no_address_gets_nothing():
     assert w.run().sent == 0
 
 
+def test_a_skipped_account_gets_one_empty_row_and_is_not_retried_that_week():
+    for kind in ("not allowed", "no address"):
+        w = World(allowed=set()) if kind == "not allowed" else World(email_for=lambda uid: None)
+        assert w.run().skipped == 1
+        assert w.digest._sent == {("alice", WEEK): (digest_run.EMPTY, TODAY)}, kind  # ids, week, state, date only
+        assert w.digest.last_sent("alice") == ""  # an empty row never moves the window
+        assert w.digest.due(WEEK) == []
+        w.allowed = {"alice"}  # even if the account is fixed, it waits for next week
+        w.today = "2026-12-10"
+        assert (w.run().skipped, w.run().sent, w.mailer.sent) == (0, 0, []), kind
+    w.today = "2026-12-14"  # Monday of the next week: looked at again
+    assert w.run().skipped == 1 and w.digest._sent[("alice", "2026-W51")][0] == digest_run.EMPTY
+
+
+def test_a_skipped_account_does_not_move_an_earlier_sent_window():
+    w = World()
+    assert w.run().sent == 1 and w.digest.last_sent("alice") == TODAY
+    w.allowed = set()
+    w.today = "2026-12-14"
+    assert w.run().skipped == 1
+    assert w.digest._sent[("alice", "2026-W51")] == (digest_run.EMPTY, "2026-12-14")
+    assert w.digest.last_sent("alice") == TODAY  # windows count from the latest 'sent' date only
+
+
+def test_skipped_accounts_do_not_hold_cap_slots_after_their_first_look():
+    from dataclasses import replace
+    cfg = replace(CFG, digest=replace(CFG.digest, max_per_run=1))
+    w = World({"a": ("a@mail.test", fresh_doc("A Co")), "b": ("b@mail.test", fresh_doc("B Co"))}, cfg=cfg,
+              allowed={"b"})
+    first = w.run()
+    assert (first.skipped, first.sent, first.more) == (1, 0, 1)  # a is not allowed, b waits
+    second = w.run()
+    assert (second.sent, second.skipped, second.more) == (1, 0, 0)  # a does not take the slot again
+    assert [m["To"] for m in w.mailer.sent] == ["b@mail.test"]
+
+
+def test_a_failed_recording_of_a_skipped_account_is_harmless_and_logs_no_address(caplog):
+    w = World(allowed=set())
+
+    def broken(*args):
+        raise RestError(502, "XX000")
+
+    w.digest.record = broken
+    with caplog.at_level(logging.INFO):
+        assert w.run().skipped == 1
+    assert "alice" not in caplog.text and "@" not in caplog.text
+
+
 def test_a_sign_in_lookup_that_fails_is_a_failure_to_retry_not_a_skip():
     def down(uid):
         raise AuthError(503)

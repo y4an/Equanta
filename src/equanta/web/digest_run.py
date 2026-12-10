@@ -5,7 +5,8 @@ account turns it on in Settings) and which ISO weeks were handled. The host runs
 day, an account that is on and has no record for the current ISO week is due: the first run of a week
 (Monday's) normally sends it, and a week whose send failed is tried again the next day, inside the same week.
 `DigestRunner.run` records the week as 'sent' only after the mail provider accepted the message, and as
-'empty' when there was nothing to say (so an empty account is not looked at again that week). A repeat run
+'empty' when there was nothing to say, or the account is off the allow-list or has no address (so it is
+not looked at again that week). A repeat run
 never sends twice, and a retry reuses the same idempotency key, digest/<user>/<ISO week>.
 What the email covers: items dated from the account's last 'sent' day up to, but not including, the run day
 (with no earlier send, from [digest].window_days days before it), so each date is in exactly one email.
@@ -138,20 +139,16 @@ class DigestRunner:
     def _one(self, uid: str, day: datetime.date, week: str) -> str:
         try:
             if not self.allows(uid):  # off the allow-list: no mail, and the switch stays as it is
-                return "skipped"
+                return self._skip(uid, week, day)
             email = self.email_for(uid) if self.email_for else None
         except AuthError:
             return "failed"
         if not email:
-            return "skipped"
+            return self._skip(uid, week, day)
         digest = build_digest(self.stores(uid).read(), day.isoformat(), self.cfg, self.origin,
                               since=self.store.last_sent(uid))
         if digest is None:  # nothing to say: no email, and the week is recorded as empty so it is not looked at again
-            try:
-                self.store.record(uid, week, EMPTY, day.isoformat())
-            except Exception as exc:  # harmless: tomorrow's run looks again
-                _LOG.warning("weekly email: could not record an empty week (%s)", type(exc).__name__)
-            return "skipped"
+            return self._skip(uid, week, day)
         message = compose_digest(email, digest.subject, digest.text, digest.html,
                                  from_address=self.cfg.digest.from_address)
         try:
@@ -164,6 +161,16 @@ class DigestRunner:
             _LOG.warning("weekly email: could not record a sent week (%s)", type(exc).__name__)
             return "failed"  # the next day's run tries again, with the same idempotency key
         return "sent"
+
+
+    def _skip(self, uid: str, week: str, day: datetime.date) -> str:
+        """No email this week (nothing to say, not allowed, or no address): record 'empty' so the account
+        is not looked at, or given a run slot, again before the next week. Only id, week, state and date."""
+        try:
+            self.store.record(uid, week, EMPTY, day.isoformat())
+        except Exception as exc:  # harmless: tomorrow's run looks again
+            _LOG.warning("weekly email: could not record an empty week (%s)", type(exc).__name__)
+        return "skipped"
 
 
 _STATUS_TEXT = {200: "OK", 401: "Unauthorized", 405: "Method Not Allowed", 502: "Bad Gateway"}
