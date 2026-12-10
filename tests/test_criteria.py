@@ -41,7 +41,7 @@ def states(fit):
 
 def test_criteria_limits_are_in_config():
     s = DEFAULT.criteria
-    assert (s.max_amount, s.max_hours, s.max_industries) == (1_000_000_000, 168, 30)
+    assert (s.max_amount, s.max_hours, s.max_industries, s.industry_max_chars) == (1_000_000_000, 168, 30, 80)
 
 
 def _with(tmp_path, old, new):
@@ -59,6 +59,8 @@ def _with(tmp_path, old, new):
     ("max_hours = 168", "max_hours = -1", "criteria.max_hours"),
     ("max_industries = 30", "max_industries = 2.5", "criteria.max_industries"),
     ("max_industries = 30", "max_industries = 0", "criteria.max_industries"),
+    ("industry_max_chars = 80", "industry_max_chars = 0", "criteria.industry_max_chars"),
+    ("industry_max_chars = 80", "industry_max_chars = 80.5", "criteria.industry_max_chars"),
 ])
 def test_bad_criteria_limits_refused(tmp_path, old, new, match):
     with pytest.raises(ConfigError, match=match):
@@ -150,16 +152,26 @@ def test_hours_missing_from_the_row_entirely_is_unknown():
     assert states(evaluate(l, Criteria(max_owner_hours=10), None, CFG)) == {"owner_hours": "unknown"}
 
 
+def cash_check(l, cash):
+    """The cash check alone: it shows only beside a saved wish, so save a wide-open price wish with it."""
+    fit = evaluate(l, Criteria(max_price=CFG.criteria.max_amount), cash, CFG)
+    return next(c for c in fit.checks if c.key == "cash")
+
+
 def test_order_is_price_cash_flow_cash_industry_hours():
     c = Criteria(max_price=1e6, min_cash_flow=1, industries=("HVAC",), max_owner_hours=30)
     fit = evaluate(listing(), c, 500_000, CFG)
     assert [x.key for x in fit.checks] == ["price", "cash_flow", "cash", "industry", "owner_hours"]
 
 
-def test_cash_alone_makes_a_check_even_with_no_criteria():
-    fit = evaluate(listing(), None, 500_000, CFG)
-    assert [x.key for x in fit.checks] == ["cash"]
-    assert [x.key for x in evaluate(listing(), Criteria(), 500_000, CFG).checks] == ["cash"]
+def test_cash_alone_makes_no_check_without_a_saved_wish():
+    # the cash check only shows beside a saved criterion: no wishes, no Fit, whatever the cash
+    for c in (None, Criteria()):
+        fit = evaluate(listing(), c, 500_000, CFG)
+        assert fit.checks == () and fit.status == "none" and fit.summary() == ""
+    # with one wish saved the cash check joins it
+    fit = evaluate(listing(), Criteria(max_price=1e6), 500_000, CFG)
+    assert [x.key for x in fit.checks] == ["price", "cash"]
 
 
 def test_a_criterion_not_set_makes_no_check():
@@ -181,7 +193,7 @@ def _headline_top(r, cash):
 def test_cash_check_agrees_with_the_listing_pages_highest_price(cash, ask, sde):
     l = listing(asking_price=ask, sde=sde)
     top = _headline_top(score_listing(l, CFG), cash)
-    chk = evaluate(l, None, cash, CFG).checks[0]
+    chk = cash_check(l, cash)
     assert top is not None
     assert chk.state == ("meets" if l.asking_price <= top else "misses")
     assert f"${top:,.0f}" in chk.detail
@@ -192,7 +204,7 @@ def test_cash_check_calls_the_same_afford_function_the_page_uses(monkeypatch):
     real_highest, real_limits = criteria_mod.highest, criteria_mod.cash_limits
     monkeypatch.setattr(criteria_mod, "highest", lambda *a: seen.append("highest") or real_highest(*a))
     monkeypatch.setattr(criteria_mod, "cash_limits", lambda *a: seen.append("cash_limits") or real_limits(*a))
-    evaluate(listing(), None, 100_000, CFG)
+    cash_check(listing(), 100_000)
     assert seen == ["cash_limits", "highest"]
     assert criteria_mod.highest is not None and criteria_mod.cash_limits.__module__ != ""
     # and they are afford.py's own functions, which afford_text uses too
@@ -209,7 +221,7 @@ def test_cash_check_follows_the_page_when_add_backs_lower_the_cash_flow(amount):
     portfolio.set_addbacks(data, 1, rows, "", CFG, TODAY)
     l = to_listings(data, CFG.sanity, TODAY, CFG.outside)[0]
     top = _headline_top(score_listing(l, CFG), 5_000_000)
-    chk = evaluate(l, None, 5_000_000, CFG).checks[0]
+    chk = cash_check(l, 5_000_000)
     if top is None:  # the panel could not work a highest price out: so does the check
         assert chk.state == "unknown"
     else:
@@ -219,10 +231,10 @@ def test_cash_check_follows_the_page_when_add_backs_lower_the_cash_flow(amount):
 
 
 def test_cash_check_unknown_when_the_panel_has_no_price_or_no_ask():
-    assert evaluate(listing(sde="0"), None, 100_000, CFG).checks[0].state == "unknown"
-    assert evaluate(listing(sde=""), None, 100_000, CFG).checks[0].state == "unknown"
-    assert evaluate(listing(asking_price=""), None, 100_000, CFG).checks[0].detail == "Asking price not stated."
-    assert "SDE" not in evaluate(listing(sde="0"), None, 100_000, CFG).checks[0].detail
+    assert cash_check(listing(sde="0"), 100_000).state == "unknown"
+    assert cash_check(listing(sde=""), 100_000).state == "unknown"
+    assert cash_check(listing(asking_price=""), 100_000).detail == "Asking price not stated."
+    assert "SDE" not in cash_check(listing(sde="0"), 100_000).detail
 
 
 # --- Fit status and wording ---
@@ -288,6 +300,8 @@ def test_parse_whole_floats_become_ints_and_industries_sort():
     ({"industries": [None]}, "in text"),
     ({"industries": ["  "]}, "blank"),
     ({"industries": ["a\x00b"]}, "control characters"),
+    ({"industries": ["x" * 81]}, "81 characters; the most is 80"),
+    ({"industries": ["x" * 200_000]}, "most is 80"),
     ({"industries": [f"i{n}" for n in range(31)]}, "Too many industries: 31"),
     ({"colour": 1}, "Unknown item: colour"),
 ])
@@ -303,6 +317,8 @@ def test_parse_refuses_a_non_object():
 
 
 def test_parse_edges_that_are_allowed():
+    assert parse(industries=["x" * 80]).industries == ("x" * 80,)  # exactly the limit is fine
+    assert parse(industries=["  " + "x" * 80 + "  "]).industries == ("x" * 80,)  # measured after tidying spaces
     assert parse(max_owner_hours=168).max_owner_hours == 168
     assert parse(max_price=1_000_000_000).max_price == 1_000_000_000
     assert len(parse(industries=[f"i{n}" for n in range(30)]).industries) == 30
@@ -377,7 +393,7 @@ def test_old_files_with_no_criteria_read_fine():
 
 def test_a_hand_built_bad_criteria_is_refused_and_nothing_saved():
     data = doc()
-    for bad in (Criteria(max_price=-1), Criteria(max_owner_hours=500), Criteria(industries=tuple(str(i) for i in range(31)))):
+    for bad in (Criteria(industries=("x" * 81,)), Criteria(max_price=-1), Criteria(max_owner_hours=500), Criteria(industries=tuple(str(i) for i in range(31)))):
         with pytest.raises(PortfolioError):
             set_criteria(data, bad, CFG)
     assert "profile" not in data
@@ -424,6 +440,13 @@ def test_actions_refuse_a_bad_figure_and_save_nothing():
     a = actions()
     with pytest.raises(ActionError, match="Not saved: .*too big"):
         a.set_criteria(Criteria(max_price=2e9))
+    assert "profile" not in a.store.read()
+
+
+def test_actions_refuse_a_long_industry_name_and_save_nothing():
+    a = actions()
+    with pytest.raises(ActionError, match="Not saved: .*most is 80"):
+        a.set_criteria(Criteria(industries=("x" * 81,)))
     assert "profile" not in a.store.read()
 
 

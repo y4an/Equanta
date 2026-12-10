@@ -253,7 +253,7 @@ def test_an_account_with_no_address_gets_nothing():
 
 def test_a_skipped_account_gets_one_empty_row_and_is_not_retried_that_week():
     for kind in ("not allowed", "no address"):
-        w = World(allowed=set()) if kind == "not allowed" else World(email_for=lambda uid: None)
+        w = World(allowed=set()) if kind == "not allowed" else World(email_for=lambda uid: "")
         assert w.run().skipped == 1
         assert w.digest._sent == {("alice", WEEK): (digest_run.EMPTY, TODAY)}, kind  # ids, week, state, date only
         assert w.digest.last_sent("alice") == ""  # an empty row never moves the window
@@ -263,6 +263,23 @@ def test_a_skipped_account_gets_one_empty_row_and_is_not_retried_that_week():
         assert (w.run().skipped, w.run().sent, w.mailer.sent) == (0, 0, []), kind
     w.today = "2026-12-14"  # Monday of the next week: looked at again
     assert w.run().skipped == 1 and w.digest._sent[("alice", "2026-W51")][0] == digest_run.EMPTY
+
+
+def test_a_deleted_account_is_skipped_and_nothing_is_written_for_it():
+    # email_for says there is no such sign-in user (None): no mail and no digest_sent row, allowed or not
+    for allowed in (None, set()):
+        w = World(email_for=lambda uid: None) if allowed is None else World(email_for=lambda uid: None, allowed=set())
+        result = w.run()
+        assert (result.sent, result.skipped, result.failed) == (0, 1, 0)
+        assert w.digest._sent == {} and w.mailer.sent == []
+
+
+def test_a_deleted_account_does_not_hold_back_the_others_or_write_rows():
+    accounts = {"alice": ("alice@mail.test", fresh_doc()), "ghost": ("ghost@mail.test", fresh_doc())}
+    w = World(accounts=accounts, email_for=lambda uid: accounts[uid][0] if uid == "alice" else None)
+    result = w.run()
+    assert (result.sent, result.skipped) == (1, 1)
+    assert set(k[0] for k in w.digest._sent) == {"alice"}
 
 
 def test_a_skipped_account_does_not_move_an_earlier_sent_window():

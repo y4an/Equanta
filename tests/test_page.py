@@ -156,7 +156,7 @@ def test_scale_stems_are_separate_plain_elements_before_the_pins():
     assert scale.rindex('class="stem"') < scale.index('class="pin')
     # each stem carries its pin's position and lane
     pins = re.findall(r'<a class="pin[^"]*" href="[^"]*" style="([^"]*)"', scale)
-    assert [re.search(r'style="([^"]*)"', s).group(1) for s in stems] == pins
+    assert [re.search(r'style="([^"]*)"', s).group(1) for s in stems] == [p.split(';--f:')[0] for p in pins]
 
 
 def test_scale_pins_still_link_to_their_listing_with_a_label():
@@ -182,7 +182,19 @@ def test_score_tip_is_clamped_to_the_viewport_so_a_320px_phone_does_not_scroll_s
     from equanta.page import CSS
     tip = re.search(r"(?m)^\.tip\s*{([^}]*)}", CSS).group(1)
     assert "white-space: nowrap" not in tip  # nowrap would let a long name widen it past the screen
-    assert re.search(r"max-width:\s*min\([^;]*100vw", tip)
+    assert re.search(r"max-width:\s*min\([^;]*100cqw", tip)  # never wider than the scale itself
+    assert re.search(r"(?m)^\.track\s*{[^}]*container-type:\s*inline-size", CSS)
+    # the label slides with its pin (--f, 0 to 1), so it stays inside the scale at either end
+    assert "translate(calc(var(--f) * -100%), 4px)" in tip
+    assert "at-start" not in CSS and "at-end" not in CSS
+
+
+def test_every_pin_carries_its_share_along_the_scale_for_the_label():
+    _, html = page_for(read_listings(FIXTURE))
+    shares = re.findall(r'class="pin[^"]*"[^>]*style="--x:([\d.]+)%;--lane:\d+;--f:([\d.]+)"', html)
+    assert len(shares) == 10
+    for x, f in shares:
+        assert abs(float(x) / 100 - float(f)) < 1e-3
 
 
 # --- the scale's vertical layout uses one lane step ---------------------------

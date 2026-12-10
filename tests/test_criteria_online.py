@@ -120,6 +120,7 @@ def test_route_normalises_industries():
     {"criteria": {"max_price": 1e12}}, {"criteria": {"max_owner_hours": 169}}, {"criteria": {"max_owner_hours": -2}},
     {"criteria": {"industries": "hvac"}}, {"criteria": {"industries": [1]}}, {"criteria": {"industries": [""]}},
     {"criteria": {"industries": [str(i) for i in range(31)]}}, {"criteria": {"colour": "red"}},
+    {"criteria": {"industries": ["x" * 81]}}, {"criteria": {"industries": ["x" * 200_000]}},
 ])
 def test_route_bad_bodies_are_400_and_save_nothing(body):
     w = ApiWorld()
@@ -186,6 +187,32 @@ def test_upload_keeps_criteria_and_refuses_unknown_profile_keys():
     assert "profile" not in w2.stores["alice"].doc
 
 
+@pytest.mark.parametrize("bad", [
+    {"max_price": "lots"}, {"max_price": -5}, {"max_price": 0}, {"max_price": 1e12}, {"max_price": True},
+    {"min_cash_flow": "150000"}, {"max_owner_hours": 500},
+    {"industries": [str(i) for i in range(5000)]}, {"industries": ["x" * 200_000]}, {"industries": ["x" * 81]},
+    {"industries": "hvac"}, {"industries": [5]}, {"industries": [""]}, {"colour": 1},
+    {"industries": ["hvac"]},  # not as saved: a name is stored as industry_name writes it ("HVAC")
+    {"industries": ["Plumbing", "HVAC"]},  # not sorted
+    {"industries": ["HVAC", "hvac"]},  # not unique
+])
+def test_upload_refuses_bad_criteria_values(bad):
+    w = ApiWorld()
+    d = _local_portfolio()
+    d["profile"] = {"criteria": bad}
+    status, resp, _ = w.post("/api/import", {"portfolio": d})
+    assert status == 400 and resp["error"], resp  # an unknown key is the shape check's, the rest this one's
+    assert "profile" not in w.stores["alice"].doc
+
+
+def test_upload_keeps_a_clean_criteria_exactly():
+    w = ApiWorld()
+    d = _local_portfolio()
+    d["profile"] = {"criteria": {"max_price": 1_000_000.0, "industries": ["x" * 80]}}
+    assert w.post("/api/import", {"portfolio": d})[0] == 200
+    assert w.stores["alice"].doc["profile"]["criteria"]["industries"] == ["x" * 80]
+
+
 # --- the connector tool ---
 
 @pytest.fixture
@@ -216,9 +243,55 @@ def test_tool_refusals_save_nothing(server, tmp_path):
     assert not (tmp_path / "equanta" / "portfolio.json").exists() or "profile" not in file_doc(tmp_path)
 
 
+def test_tool_removes_one_wish_or_the_industries(server, tmp_path):
+    call(server, "set_buyer_criteria", max_price=1_000_000, min_cash_flow=100_000, industries=["hvac"])
+    call(server, "set_buyer_criteria", remove=["max_price"])
+    assert file_doc(tmp_path)["profile"]["criteria"] == {"min_cash_flow": 100_000, "industries": ["HVAC"]}
+    call(server, "set_buyer_criteria", industries=[])  # an empty list removes the industries
+    assert file_doc(tmp_path)["profile"]["criteria"] == {"min_cash_flow": 100_000}
+    call(server, "set_buyer_criteria", max_owner_hours=20, remove=["min_cash_flow"])
+    assert file_doc(tmp_path)["profile"]["criteria"] == {"max_owner_hours": 20}
+    assert "Removed" in call(server, "set_buyer_criteria", remove=["max_owner_hours"])  # nothing left
+    assert "profile" not in file_doc(tmp_path)
+    call(server, "set_buyer_criteria", max_price=5)
+    for args, match in (({"remove": ["colour"]}, "remove takes only"),
+                        ({"remove": ["max_price"], "max_price": 7}, "remove takes only"),
+                        ({"clear": True, "remove": ["max_price"]}, "on its own")):
+        with pytest.raises(ToolError, match=match):
+            asyncio.run(server.call_tool("set_buyer_criteria", args))
+    assert file_doc(tmp_path)["profile"]["criteria"] == {"max_price": 5}
+
+
+@pytest.mark.parametrize("args", [
+    {"max_price": True}, {"min_cash_flow": False}, {"max_owner_hours": True}, {"max_price": "1e3"},
+    {"max_price": "1000"}, {"min_cash_flow": "$5"},
+])
+def test_tool_numbers_are_strict_no_true_no_text(server, tmp_path, args):
+    with pytest.raises(ToolError):
+        asyncio.run(server.call_tool("set_buyer_criteria", args))
+    assert not (tmp_path / "equanta" / "portfolio.json").exists() or "profile" not in file_doc(tmp_path)
+
+
+@pytest.mark.parametrize("amount", [True, False, "1e3", "150000"])
+def test_buyer_cash_is_strict_too(server, tmp_path, amount):
+    with pytest.raises(ToolError):
+        asyncio.run(server.call_tool("set_buyer_cash", {"amount": amount}))
+    assert not (tmp_path / "equanta" / "portfolio.json").exists() or "profile" not in file_doc(tmp_path)
+
+
+def test_tool_still_takes_whole_and_decimal_numbers(server, tmp_path):
+    call(server, "set_buyer_criteria", max_price=900_000, min_cash_flow=150000.5, max_owner_hours=12.5)
+    assert file_doc(tmp_path)["profile"]["criteria"] == {"max_price": 900_000, "min_cash_flow": 150000.5,
+                                                         "max_owner_hours": 12.5}
+    assert "$150,000" in call(server, "set_buyer_cash", amount=150_000)
+    assert "$150,000" in call(server, "set_buyer_cash", amount=150000.0)
+
+
 def test_tool_is_described_as_display_only(server):
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
     t = tools["set_buyer_criteria"]
     assert t.annotations.read_only_hint is False and t.annotations.destructive_hint is False
-    assert "display only" in t.description and "never changes a score" in t.description
+    text = " ".join(t.description.split())
+    assert "display only" in text and "never changes a score" in text
+    assert "industries=[] removes the industries" in text and "remove" in text
     assert "set_buyer_criteria" in INSTRUCTIONS and "display only" in INSTRUCTIONS
