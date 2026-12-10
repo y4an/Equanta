@@ -178,6 +178,13 @@ def test_pin_has_no_stem_inside_it_and_circle_is_the_hit_area():
     assert re.search(r"\.pin \.n\s*{[^}]*pointer-events:\s*none", CSS)
 
 
+def test_score_tip_is_clamped_to_the_viewport_so_a_320px_phone_does_not_scroll_sideways():
+    from equanta.page import CSS
+    tip = re.search(r"(?m)^\.tip\s*{([^}]*)}", CSS).group(1)
+    assert "white-space: nowrap" not in tip  # nowrap would let a long name widen it past the screen
+    assert re.search(r"max-width:\s*min\([^;]*100vw", tip)
+
+
 # --- the scale's vertical layout uses one lane step ---------------------------
 
 def _px(expr, vars_, lane, lanes):

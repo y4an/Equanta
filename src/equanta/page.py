@@ -699,7 +699,8 @@ h1 { font: 500 clamp(36px, 5.6vw, 64px)/1.05 var(--display); letter-spacing: -.0
 .pin.issue .n { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .pin:hover .n, .pin:focus-visible .n { transform: scale(1.12); }
 .tip { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translate(-50%, 4px);
-  display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 6px; white-space: nowrap;
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 6px;
+  width: max-content; max-width: min(280px, calc(100vw - 48px));  /* wraps on a 320px phone, never scrolls the page sideways */
   background: var(--ink); color: var(--paper); font: 400 13px/1.3 var(--text);
   box-shadow: 0 6px 18px -8px rgba(23, 48, 42, .55);
   opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s ease, transform .15s ease; z-index: 2; }
