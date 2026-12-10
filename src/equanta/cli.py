@@ -25,6 +25,7 @@ from .connection import (
     load_connection,
     save_connection,
 )
+from .evidence import NUMBER_FIELDS, check_quotes
 from .export import BOM, ranked_csv
 from .ingest import EmptyCSVError, IngestError, read_listings
 from .memo import MEMO_MARKER, MEMO_NAME, memo_filename, render_memo
@@ -274,6 +275,22 @@ def _parse_quotes(items: list[str]) -> dict[str, str]:
     return quotes
 
 
+def _check_cli_quotes(fields: dict[str, str], quotes: dict[str, str]) -> None:
+    """Refuse a --quote that names an unknown field, has no value, or doesn't hold its number.
+    Same check as the connector, but only for quoted numbers: a hand-typed number may go without a quote."""
+    unknown = sorted(set(quotes) - set(FIELDS))
+    if unknown:
+        raise PortfolioError(f"--quote names an unknown field: {', '.join(unknown)}. Use: {', '.join(FIELDS)}")
+    problems = [f"quote given for {f} but no {f} value" for f in quotes
+                if f in NUMBER_FIELDS and not fields.get(f, "").strip()]
+    if problems:
+        raise PortfolioError("; ".join(problems))
+    numbers = [f for f in NUMBER_FIELDS if f in quotes]
+    problems = check_quotes({f: fields[f] for f in numbers}, {f: quotes[f] for f in numbers})
+    if problems:
+        raise PortfolioError("Not saved. " + " ".join(problems))
+
+
 def _scored(data: dict, cfg: Config, today: str | None = None) -> list[ScoreResult]:
     return score_all(to_listings(data, cfg.sanity, today, cfg.outside), cfg)
 
@@ -285,6 +302,7 @@ def _change(args, cfg: Config, path: Path, today: str) -> int:
         fields = {f: getattr(args, flag.replace("-", "_")) for flag, f in ADD_FLAGS.items()}
         fields = {f: v for f, v in fields.items() if v is not None}
         quotes = _parse_quotes(args.quote)
+        _check_cli_quotes(fields, quotes)
         entry, upd = save_listing(data, fields, source_url=args.source, quotes=quotes, today=today)
         save(path, data)
         result = next(r for r in _scored(data, cfg, today) if r.listing.row == entry["id"])

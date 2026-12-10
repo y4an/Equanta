@@ -270,7 +270,7 @@ HOSTILE = "Evil](https://evil.example) <img src=x> `code`\r\nline two"
 
 def test_hostile_text_cannot_make_links_or_html(tmp_path):
     cli(tmp_path, *add_args(name=HOSTILE), "--source", "https://example.com/ok",
-        "--quote", f"sde={HOSTILE}")
+        "--quote", f"sde={HOSTILE} SDE: 400k")  # still hostile text, but it holds the number now
     cli(tmp_path, "report")
     out = tmp_path / "equanta" / "output"
     for p in out.glob("*.md"):

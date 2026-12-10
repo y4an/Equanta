@@ -82,3 +82,53 @@ def test_capped_score_is_marked(tmp_path):
     gift = next(l for l in text.splitlines() if "Gift Shop" in l and l.startswith("| "))
     assert "| 50.0* |" in gift
     assert "Score capped" in text
+
+
+# --- add --quote is as strict as the connector ---------------------------------
+
+def _add(tmp_path, *extra):
+    d = tmp_path / "folio"
+    args = ["add", "--name", "Test HVAC", "--asking-price", "$1.2M", "--revenue", "2,500,000",
+            "--sde", "400k", "--industry", "HVAC", "--years", "12", "--reason", "Retiring"]
+    return main([*args, *extra, "--dir", str(d), "--config", str(CONFIG)]), d / "portfolio.json"
+
+
+def test_add_matching_quote_saves(tmp_path, capsys):
+    code, path = _add(tmp_path, "--quote", "sde=Cash flow (SDE): $400K")
+    assert code == 0 and path.exists()
+    assert "Added #1" in capsys.readouterr().out
+
+
+def test_add_mismatched_quote_exits_2_and_saves_nothing(tmp_path, capsys):
+    code, path = _add(tmp_path, "--quote", "sde=Cash flow (SDE): $380K")
+    assert code == 2
+    assert not path.exists()
+    assert "sde" in capsys.readouterr().err
+    # an existing portfolio file stays byte for byte the same
+    assert _add(tmp_path)[0] == 0
+    before = path.read_bytes()
+    code, _ = _add(tmp_path, "--name", "Other", "--quote", "sde=SDE: $1")
+    assert code == 2 and path.read_bytes() == before
+
+
+def test_add_quote_for_blank_field_exits_2(tmp_path, capsys):
+    code, path = _add(tmp_path, "--quote", "lease_years_remaining=Lease: 5 years left")
+    assert code == 2 and not path.exists()
+    assert "lease_years_remaining" in capsys.readouterr().err
+
+
+def test_add_quote_for_unknown_field_exits_2(tmp_path, capsys):
+    code, path = _add(tmp_path, "--quote", "ebitda=EBITDA: $400K")
+    assert code == 2 and not path.exists()
+    err = capsys.readouterr().err
+    assert "ebitda" in err and "asking_price" in err
+
+
+def test_add_unquoted_numbers_still_save(tmp_path):
+    code, path = _add(tmp_path)
+    assert code == 0 and path.exists()
+
+
+def test_add_text_field_quote_saves(tmp_path):
+    code, _ = _add(tmp_path, "--quote", "reason_for_sale=Owner is retiring")
+    assert code == 0
