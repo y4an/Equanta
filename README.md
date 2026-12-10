@@ -14,7 +14,7 @@ cd Equanta
 uv sync
 ```
 
-Run every command below from this folder: Equanta reads `config.toml` here unless you pass `--config`.
+Equanta reads `config.toml` from the folder you run it in, else the one that ships with it; pass `--config` to use another file.
 
 ## Run
 

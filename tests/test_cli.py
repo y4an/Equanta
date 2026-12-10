@@ -132,3 +132,58 @@ def test_add_unquoted_numbers_still_save(tmp_path):
 def test_add_text_field_quote_saves(tmp_path):
     code, _ = _add(tmp_path, "--quote", "reason_for_sale=Owner is retiring")
     assert code == 0
+
+
+# --- where the settings file is found ---------------------------------------
+
+def test_no_config_here_uses_shipped_one(tmp_path, monkeypatch, capsys):
+    cwd = tmp_path / "elsewhere"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    code = main([str(FIXTURE), "--out", str(tmp_path / "o")])
+    assert code == 0
+    assert "10 listings, 3 with data issues" in capsys.readouterr().out
+
+
+def test_config_in_cwd_wins(tmp_path, monkeypatch, capsys):
+    cwd = tmp_path / "here"
+    cwd.mkdir()
+    (cwd / "config.toml").write_text("this is not valid toml [[[")
+    monkeypatch.chdir(cwd)
+    # the local file is picked, so its error shows (not the shipped file's success)
+    code = main([str(FIXTURE), "--out", str(tmp_path / "o")])
+    assert code == 2
+    assert "config" in capsys.readouterr().err
+
+
+def test_explicit_config_wins_over_cwd(tmp_path, monkeypatch):
+    cwd = tmp_path / "here"
+    cwd.mkdir()
+    (cwd / "config.toml").write_text("this is not valid toml [[[")
+    monkeypatch.chdir(cwd)
+    code = main([str(FIXTURE), "--config", str(CONFIG), "--out", str(tmp_path / "o")])
+    assert code == 0
+
+
+def test_explicit_missing_config_exits_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    code = main([str(FIXTURE), "--config", str(tmp_path / "nope.toml"), "--out", str(tmp_path / "o")])
+    assert code == 2
+    assert "config file not found" in capsys.readouterr().err
+
+
+def test_no_config_anywhere_names_both_places(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("equanta.cli.SHIPPED_CONFIG", tmp_path / "gone" / "config.toml")
+    code = main([str(FIXTURE), "--out", str(tmp_path / "o")])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert str(tmp_path / "config.toml") in err and "gone" in err and "--config" in err
+
+
+def test_portfolio_command_uses_shipped_config_outside_repo(tmp_path, monkeypatch, capsys):
+    cwd = tmp_path / "elsewhere"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    main(["list", "--dir", str(tmp_path / "pf")])
+    assert "config file not found" not in capsys.readouterr().err
