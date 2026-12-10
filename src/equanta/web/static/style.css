@@ -722,6 +722,26 @@ sup.src a { font-weight: 600; text-decoration: none; padding: 2px 3px; color: va
 .setcard--wide { grid-column: 1 / -1; }
 .keyform, .cashform { display: grid; grid-template-columns: minmax(0, 24rem) auto; gap: 12px; align-items: end; }
 @media (max-width: 639px) { .keyform, .cashform { grid-template-columns: 1fr; } }
+/* what you're looking for: the Settings form, the listing card, the portfolio badge and filter */
+.criteriaform { display: grid; gap: 16px; max-width: 36rem; margin-top: 16px; }
+.criteriaform .txt { width: 100%; min-width: 0; }
+.criteriaform__industries { border: 0; padding: 0; margin: 0; min-width: 0; }
+.criteriaform__industries legend { font-size: .875rem; font-weight: 500; margin-bottom: 8px; padding: 0; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 4px 16px; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+.check input { width: 20px; height: 20px; flex: none; accent-color: var(--blue); }
+.fit__status { font-size: 1.125rem; margin-bottom: 8px; }
+.fit__list { border-top: 2px solid var(--ink); }
+.fit__item { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--g200); }
+.fit__state { font-weight: 600; white-space: nowrap; }
+.fit__item--meets .fit__state { color: var(--blue-d); }
+.fit__item--unknown .fit__state { color: var(--g600); }
+.fit__what { overflow-wrap: anywhere; }
+@media (max-width: 479px) { .fit__item { grid-template-columns: 1fr; } }
+.chip--fit-fits { background: var(--blue-l); color: var(--blue-d); box-shadow: inset 0 0 0 1px var(--blue-m); }
+.chip--fit-misses { background: var(--ink); color: #fff; }
+.chip--fit-unclear { background: var(--g100); color: var(--ink); }
+.fitbar { margin: 16px 0; }
 .keylist { border-top: 2px solid var(--ink); }
 .keylist li { display: grid; grid-template-columns: 1fr auto auto; gap: 8px 24px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--g200); }
 .keylist__name { font-weight: 500; overflow-wrap: anywhere; }

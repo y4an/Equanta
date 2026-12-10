@@ -36,6 +36,7 @@ from ...stress import cushion_pct, stress_cell, stress_sentence
 from ...verdict import verdict, verdict_sources
 from .common import (badge_chip, due_tag, due_text, e, exact, icon, is_open, notice as notice_html, plural, recent_badges,
                      score_text, sentence_case, stage_days, status_label, verdict_key)
+from .fit import card as fit_card
 from .layout import page
 
 # The chart is drawn in these units and scaled by CSS.
@@ -889,8 +890,10 @@ def _evidence(r: ScoreResult, cfg: Config) -> str:
 
 def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, *, notice: str = "",
            nonce: str, csrf: str, account: str, tag: str = "", cash: float | None = None,
-           form_rows=None, form_error: str = "", stage_form: dict | None = None, stage_error: str = "") -> str:
-    """One listing. `rank` of `total` is its place in the ranked list."""
+           form_rows=None, form_error: str = "", stage_form: dict | None = None, stage_error: str = "",
+           fit=None) -> str:
+    """One listing. `rank` of `total` is its place in the ranked list. `fit` is how it fits what the buyer is
+    looking for (criteria.Fit); None when nothing is saved, and the card then invites the buyer to say."""
     r, l = result, result.listing
     numbers: dict[str, int] = {}  # source links, numbered in the order they first appear
     status = status_label(r)
@@ -919,6 +922,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
   <div class="wrap cols">
     <div>
       {glance_html}
+      {fit_card(fit)}
       {_dossier(r, cfg)}
       {_flags(r)}
       {_diligence(r, cfg)}

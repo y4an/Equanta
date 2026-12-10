@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from ...changes import nice_date
 from ...config import Config
+from ...criteria import Criteria
 from ...models import gloss, pct_text
 from ...ratings import FACTOR_LABELS, RATED_FACTORS
 from ...report import money
@@ -358,6 +359,77 @@ def _connect(keys: list[tuple[str, str, str]], new_key: str | None, csrf: str, s
       </section>"""
 
 
+# --- what the buyer is looking for ---------------------------------------------------------------------
+
+def _key(name: str) -> str:
+    return " ".join(name.split()).casefold()
+
+
+def industry_choices(cfg: Config, in_portfolio, saved: tuple[str, ...] = ()) -> list[str]:
+    """The industries to tick: those in the settings file, those already in the portfolio and any already saved.
+    One entry for each name whatever its capitals; sorted."""
+    seen: dict[str, str] = {}
+    limit = getattr(cfg.criteria, "industry_max_chars", None)  # a longer name could not be saved, so it is not offered
+    for name in [*cfg.industries, *(n for n in in_portfolio if isinstance(n, str)), *saved]:
+        shown = _industry(" ".join(name.split()))
+        if shown and shown.isprintable() and (limit is None or len(shown) <= limit):
+            seen.setdefault(_key(shown), shown)
+    return sorted(seen.values(), key=lambda n: (_key(n), n))
+
+
+def _criteria_saved(c: Criteria | None) -> str:
+    if c is None:
+        return '<p class="small muted">Nothing saved yet.</p>'
+    parts = []
+    if c.max_price is not None:
+        parts.append(f"highest asking price {money(c.max_price)}")
+    if c.min_cash_flow is not None:
+        parts.append(f"least yearly cash flow {money(c.min_cash_flow)}")
+    if c.industries:
+        parts.append("industries " + ", ".join(c.industries))
+    if c.max_owner_hours is not None:
+        parts.append(f"most owner hours a week {c.max_owner_hours:g}")
+    return f'<p class="small">Saved: <strong>{e("; ".join(parts))}</strong></p>'
+
+
+def _number_text(x: float | None) -> str:
+    return "" if x is None else (f"{x:,.0f}" if float(x).is_integer() else f"{x:g}")
+
+
+def _criteria(c: Criteria | None, cash: float | None, csrf: str, error: str, form: dict | None,
+              choices: list[str]) -> str:
+    # what was typed comes back on an error; otherwise what is saved
+    typed = form or {}
+    price = typed["max_price"] if "max_price" in typed else _number_text(c.max_price if c else None)
+    flow = typed["min_cash_flow"] if "min_cash_flow" in typed else _number_text(c.min_cash_flow if c else None)
+    hours = typed["max_owner_hours"] if "max_owner_hours" in typed else _number_text(c.max_owner_hours if c else None)
+    ticked = {_key(n) for n in (typed["industries"] if "industries" in typed else (c.industries if c else ()))}
+    boxes = "".join(
+        f'<label class="check"><input type="checkbox" name="industries" value="{e(n)}"'
+        f'{" checked" if _key(n) in ticked else ""}><span>{e(n)}</span></label>' for n in choices)
+    industries = (f'<fieldset class="field criteriaform__industries"><legend>Industries (tick the ones you want)</legend>'
+                  f'<div class="checks">{boxes}</div></fieldset>') if choices else ""
+    err = f'<p class="small" role="alert">{icon("alert")}{e(error)}</p>' if error else ""
+    clear = ('<button class="btn btn--secondary" type="submit" name="clear" value="1" formnovalidate>Clear</button>'
+             if c is not None else "")
+    cash_line = (f'<p class="small mt-16">Your cash: <strong>{money(cash)}</strong>. It also counts toward how each listing fits. '
+                 f'Change it under <a class="link" href="#cash">Cash you can put in</a>.</p>' if cash is not None else "")
+    return f"""<section class="block" id="criteria" aria-labelledby="criteria-h">
+        <h2 id="criteria-h">What you&#x27;re looking for.</h2>
+        <p class="lead">Tell Equanta what you want and each listing shows how it fits: <b>✓ Meets</b>, <b>✗ Misses</b> or <b>? Not stated</b>. Every box is optional. It is display only and never changes a score, a verdict or a red flag. It stays in your own account.</p>
+        {_criteria_saved(c)}{err}
+        <form class="criteriaform" method="post" action="/settings/criteria#criteria">
+          <input type="hidden" name="csrf" value="{e(csrf)}">
+          <div class="field"><label for="crit-price">Highest asking price (dollars)</label><input class="txt" id="crit-price" name="max_price" type="text" inputmode="decimal" autocomplete="off" value="{e(price)}"></div>
+          <div class="field"><label for="crit-flow">Least yearly cash flow (dollars)</label><input class="txt" id="crit-flow" name="min_cash_flow" type="text" inputmode="decimal" autocomplete="off" value="{e(flow)}"></div>
+          <div class="field"><label for="crit-hours">Most hours a week the owner works now</label><input class="txt" id="crit-hours" name="max_owner_hours" type="text" inputmode="decimal" autocomplete="off" value="{e(hours)}"></div>
+          {industries}
+          <div class="btn-row"><button class="btn" type="submit">Save</button>{clear}</div>
+        </form>
+        {cash_line}
+      </section>"""
+
+
 # --- the buyer's cash ----------------------------------------------------------------------------------
 
 def _cash(cash: float | None, csrf: str, error: str, text: str | None) -> str:
@@ -446,7 +518,9 @@ def _account(account: str, csrf: str, cfg: Config) -> str:
 def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *, notes: Notes | None = None,
            notice: str = "", nonce: str, csrf: str, account: str, tag: str = "", owner: bool = False,
            screening: bool = True, cash: float | None = None, cash_error: str = "",
-           cash_text: str | None = None, weekly: bool | None = False, weekly_error: str = "") -> str:
+           cash_text: str | None = None, weekly: bool | None = False, weekly_error: str = "",
+           criteria: Criteria | None = None, criteria_error: str = "", criteria_form: dict | None = None,
+           portfolio_industries=()) -> str:
     """Settings. `keys` is (key id, name, created date); `new_key` is shown once. `owner` adds the early-access download and the Usage link.
     `weekly` is whether the weekly email is on (None: it could not be read)."""
     body = f"""<section class="phead" data-enter aria-labelledby="s-h">
@@ -461,9 +535,10 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
 
 <section class="section pt-0">
   <div class="wrap settings">
-    <nav class="sidenav" aria-label="On this page"><a href="#assumptions">Assumptions</a><a href="#cash">Your cash</a><a href="#weekly">Weekly email</a><a href="#connect">Connect</a><a href="#data">Your data</a><a href="#account">Account</a></nav>
+    <nav class="sidenav" aria-label="On this page"><a href="#assumptions">Assumptions</a><a href="#criteria">What you're looking for</a><a href="#cash">Your cash</a><a href="#weekly">Weekly email</a><a href="#connect">Connect</a><a href="#data">Your data</a><a href="#account">Account</a></nav>
     <div>
       {_assumptions(cfg, notes)}
+      {_criteria(criteria, cash, csrf, criteria_error, criteria_form, industry_choices(cfg, portfolio_industries, criteria.industries if criteria else ()))}
       {_cash(cash, csrf, cash_error, cash_text)}
       {_weekly(weekly, csrf, weekly_error)}
       {_connect(keys, new_key, csrf, screening)}

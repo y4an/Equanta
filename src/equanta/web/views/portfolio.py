@@ -15,6 +15,7 @@ from ...report import dscr_text, ratio
 from ...verdict import CALL, MOVE, PASS, WATCH, verdict
 from .common import (NEXT_STEP_LABEL, NEXT_STEP_PATH, badge_chip, due_tag, e, fill, flag_count, icon, is_open, listing_id, next_step,
                      plural, score_text, status_label, verdict_chip, verdict_key)
+from .fit import badge as fit_badge, STATUS_KEY
 from .layout import page
 
 SCALE_MIN, SCALE_MAX = 0, 100  # scores always run 0 to 100; the chart axis zooms inside that
@@ -93,8 +94,9 @@ def _crow(rank: int, r: ScoreResult, cfg: Config, two: bool, extra: bool) -> str
             f'{scores}<span class="crow__verdict">{e(verdict(r, cfg).label)}</span>{note}</li>')
 
 
-def _chart(results: list[ScoreResult], two: bool, cfg: Config) -> str:
-    """The score chart: one row per business, in the list's order, on an axis zoomed to the scores."""
+def _chart(results: list[ScoreResult], two: bool, cfg: Config, ranks: dict[int, int] | None = None) -> str:
+    """The score chart: one row per business, in the list's order, on an axis zoomed to the scores.
+    `ranks` maps a listing's ID to its place in the whole ranked list, when only some of the list is drawn."""
     chart = cfg.chart
     modes = ("full", "paper") if two else ("paper",)
     shown = modes[0]
@@ -102,7 +104,7 @@ def _chart(results: list[ScoreResult], two: bool, cfg: Config) -> str:
     # Same order as the list below by default. `results` is already in rank order, which is
     # what the Full picture view shows; the On paper view keeps clean rows first, then sorts
     # each group by On paper (app.js does the same when the buttons are used).
-    ranked = list(enumerate(results, 1))
+    ranked = [((ranks or {}).get(r.listing.row, i), r) for i, r in enumerate(results, 1)]
     if shown == "paper":
         ranked.sort(key=lambda t: (t[1].has_data_issues, -t[1].total, t[0]))
     more = len(results) > chart.visible_rows
@@ -156,7 +158,7 @@ def _chart(results: list[ScoreResult], two: bool, cfg: Config) -> str:
     </div>"""
 
 
-def _row(rank: int, r: ScoreResult, cfg: Config, today: str) -> str:
+def _row(rank: int, r: ScoreResult, cfg: Config, today: str, fit=None) -> str:
     l, m = r.listing, r.metrics
     v = verdict(r, cfg)
     i = listing_id(r)
@@ -170,6 +172,7 @@ def _row(rank: int, r: ScoreResult, cfg: Config, today: str) -> str:
     cut = cfg.outside.chip_title_max_chars
     chips += "".join(f'<span class="chip chip--data" title="Found outside the listing: {e(f.chip)}">{OUTSIDE_MARK} '
                      f'{e(outside_label(f.target))}: {e(f.short_chip(cut))}</span>' for f in l.outside_used.values())
+    chips += fit_badge(fit)  # nothing with no criteria saved
     if is_open(l):  # a Bought or Passed deal shows no due tag
         chips += due_tag(l.next_action_due, today)  # app.js says Overdue or Due today from the visitor's own date
     industry = f"<span>{e(l.industry)}</span>" if l.industry else ""
@@ -194,6 +197,8 @@ def _row(rank: int, r: ScoreResult, cfg: Config, today: str) -> str:
         "multiple": _attr(m.multiple), "dscr": "nodebt" if dscr_nodebt else _attr(m.dscr),
         "capfull": "yes" if r.full_capped else "no", "cappaper": "yes" if r.capped else "no",
     }
+    if fit is not None and fit.checks:
+        attrs["fit"] = STATUS_KEY[fit.status]
     data = " ".join(f'data-{k}="{e(val)}"' for k, val in attrs.items())
     cls = "row" + (" is-warn" if r.has_data_issues else "") + (" is-gone" if l.gone else "")
     return f"""<a class="{cls}" href="/listing/{i}" {data}>
@@ -246,6 +251,21 @@ def _filters(results: list[ScoreResult], two: bool) -> str:
     </div>"""
 
 
+def _fitbar(fits: dict, only_fit: bool, n_fit: int, n_shown: int, n_all: int, hrefs: tuple[str, str]) -> str:
+    """The filter line for what the buyer is looking for. Nothing without saved criteria."""
+    if not fits:
+        return ""
+    if only_fit:
+        return (f'<p class="fitbar" role="status">Showing only the listings that fit: {n_shown} of {n_all}. '
+                f'<a class="btn btn--secondary" href="{e(hrefs[1])}">Show all</a></p>')
+    return (f'<p class="fitbar"><a class="btn btn--secondary" href="{e(hrefs[0])}">Only listings that fit ({n_fit})</a></p>')
+
+
+def _none_fit(show_all: str) -> str:
+    return (f'<div class="empty"><h3>None of your listings fit yet.</h3><p class="muted">No saved listing fits every '
+            f'part of what you\'re looking for. <a class="link" href="{e(show_all)}">Show all</a></p></div>')
+
+
 def _removed(removed: list[tuple[int, str, str]], csrf: str) -> str:
     if not removed:
         return ""
@@ -277,22 +297,30 @@ def _toast(undo: tuple[int, str] | None, csrf: str) -> str:
 
 def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg: Config, today: str, *,
            nonce: str, csrf: str, account: str, tag: str = "", undo: tuple[int, str] | None = None,
-           screening: bool = True) -> str:
+           screening: bool = True, fits: dict | None = None, only_fit: bool = False,
+           fit_hrefs: tuple[str, str] = ("", "")) -> str:
     """Portfolio. `results` are in rank order; `removed` is (id, name, date) of archived listings.
-    `undo` is (id, name) of a listing just removed: the Undo toast shows for it."""
+    `undo` is (id, name) of a listing just removed: the Undo toast shows for it.
+    `fits` maps a listing's ID to how it fits what the buyer is looking for (None: nothing saved, so no badges
+    and no filter). `only_fit` draws only the listings that fit; `fit_hrefs` is the (only, all) link pair."""
     two = _two(results)
+    fits = fits or {}
+    n_all = len(results)
+    n_fit = sum(1 for f in fits.values() if f.status == "fits")
+    ranks = {r.listing.row: i for i, r in enumerate(results, 1)}  # places in the whole list, even when filtered
+    show = [r for r in results if not (only_fit and fits) or (r.listing.row in fits and fits[r.listing.row].status == "fits")]
     if results:
-        n = len(results)
-        heading = f"{plural(n, 'business', 'businesses')}, ranked by how well they screen."
-        scale = _chart(results, two, cfg)
+        n = len(show)
+        heading = f"{plural(n_all, 'business', 'businesses')}, ranked by how well they screen."
+        scale = _chart(show, two, cfg, ranks) if show else ""
         rows = []
         warned = False
-        for rank, r in enumerate(results, 1):
+        for r in show:
             if r.has_data_issues and not warned:
                 warned = True
                 rows.append('<div class="rows__divider">Needs better data: the listing is missing or has unreadable '
                             "fields, or rests on an estimate, so its score may still move.</div>")
-            rows.append(_row(rank, r, cfg, today))
+            rows.append(_row(ranks[r.listing.row], r, cfg, today, fits.get(r.listing.row)))
         legend = ""
         if any((r.capped or r.full_capped) and r.cap_kind != "outside" for r in results):
             legend = (f"* Capped at {cfg.scoring.suspect_sde_cap:g}: the listing's margin looks inflated, so both scores "
@@ -303,15 +331,21 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
         legend += "Rows marked ⚠ have data problems and sit after the clean ones."
         if any(r.uses_outside for r in results):
             legend += f" {OUTSIDE_MARK} marks a number found outside the listing; its chip says where from."
+        if fits:
+            legend += " ✓ Fits, ✗ Misses and ? not stated show how a listing fits what you're looking for."
+        head = f"""<p class="count" aria-live="polite">Showing {n} of {n}</p>
+    <div class="rows__head" aria-hidden="true"><span>#</span><span>Business</span><span class="c-status">Stage</span><span>Full picture</span><span>On paper</span><span>Verdict</span><span class="r">{MULTIPLE_HEAD}</span><span class="r c-pr">{PRICE_SALES_HEAD}</span><span class="r">{LOAN_COVER_HEAD}</span><span class="r">Flags</span></div>
+    <div class="rows rows__list">{"".join(rows)}</div>
+    <div class="empty" hidden><h3>Nothing matches those filters.</h3><p class="muted">Try All, or clear the stage and industry.</p></div>"""
+        if not show:  # only_fit and nothing fits: no chart, filters or rows, just the way back
+            head = _none_fit(fit_hrefs[1])
         listing = f"""<section aria-labelledby="list-h">
   <div class="wrap">
     <h2 class="vh" id="list-h">The ranked list</h2>
     <p class="csvbar"><a class="btn btn--secondary" href="/portfolio.csv">{icon("dl")}Download CSV</a></p>
-    {_filters(results, two)}
-    <p class="count" aria-live="polite">Showing {n} of {n}</p>
-    <div class="rows__head" aria-hidden="true"><span>#</span><span>Business</span><span class="c-status">Stage</span><span>Full picture</span><span>On paper</span><span>Verdict</span><span class="r">{MULTIPLE_HEAD}</span><span class="r c-pr">{PRICE_SALES_HEAD}</span><span class="r">{LOAN_COVER_HEAD}</span><span class="r">Flags</span></div>
-    <div class="rows rows__list">{"".join(rows)}</div>
-    <div class="empty" hidden><h3>Nothing matches those filters.</h3><p class="muted">Try All, or clear the stage and industry.</p></div>
+    {_fitbar(fits, only_fit, n_fit, n, n_all, fit_hrefs)}
+    {_filters(show, two) if show else ""}
+    {head}
     <p class="small muted rows__note">{e(legend)}</p>
   </div>
 </section>"""

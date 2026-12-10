@@ -31,6 +31,7 @@ from html import escape
 from .. import portfolio
 from ..actions import ActionError, Actions
 from ..config import Config, analytics_path_ok, is_https_origin
+from ..criteria import Criteria, Fit, evaluate, parse_criteria
 from ..export import BOM, FORMULA_START, ranked_csv
 from ..portfolio import PortfolioError, to_listings
 from ..report import DISCLAIMER
@@ -140,6 +141,12 @@ _ROW_FIELD = re.compile(r"(?:label|amount|category)_([0-9]{1,9})")  # a field of
 CASH_SAVED = "Saved. Your cash stays in your own account."
 CASH_CLEARED = "Removed the cash you can put in."
 CASH_BAD = "The cash must be a plain number above 0, like 150000 or 150,000 (no $, k, minus sign or letters)."
+CRITERIA_SAVED = "Saved. Each listing now shows how it fits."
+CRITERIA_CLEARED = "Removed what you're looking for."
+CRITERIA_EMPTY = "Fill in at least one box, or tick an industry. To remove what you saved, use Clear."
+# the three typed boxes of that form, and the words an error about each uses
+CRITERIA_AMOUNTS = {"max_price": "highest asking price", "min_cash_flow": "least yearly cash flow",
+                    "max_owner_hours": "most hours a week the owner works"}
 BAD_CONNECT_HEAD = "This connect link isn't complete or isn't valid."
 BAD_CONNECT = "On your Mac, run `equanta login` again to get a new one."
 ALREADY_APPROVED = "Already approved. Run `equanta login` again."
@@ -150,6 +157,8 @@ SETTINGS_DONE = {
     "mac": "This Mac is connected.",
     "cash": CASH_SAVED,
     "cleared": CASH_CLEARED,
+    "criteria": CRITERIA_SAVED,
+    "criteria_cleared": CRITERIA_CLEARED,
     "weekly_on": "The weekly email is on. You'll get it once a week, and only in a week with something to say.",
     "weekly_off": "The weekly email is off.",
     "deleted": f"Your saved listings are deleted and your online portfolio is now empty. Your account, keys and sign-in are still here. {MAC_COPY}",
@@ -410,12 +419,19 @@ class _Req:
             fields = site.cfg.site.form_max_fields
             if _ADDBACKS_PATH.fullmatch(self.path):  # the add-back form has a row of fields per add-back
                 fields += site.cfg.addbacks.max_rows * len(ADDBACK_ROW_FIELDS)
+            if self.path == "/settings/criteria":  # one checkbox for each industry that may be ticked
+                fields += site.cfg.criteria.max_industries
             pairs = urllib.parse.parse_qs(raw.decode("utf-8"), keep_blank_values=True, max_num_fields=fields)
         except (ValueError, UnicodeDecodeError):
             raise _Stop(site.message(self, 400, "That form was not understood", FORM_BAD)) from None
         self._form = {k: v[0] for k, v in pairs.items()}
         self._all = pairs
         return self._form
+
+    def form_values(self, name: str) -> list[str]:
+        """Every value sent for one field (a row of checkboxes sends one each), in the order sent."""
+        self.form()
+        return list(self._all.get(name, []))
 
     def keep_choice(self) -> bool:
         """The sign-in box: kept if any `keep` value is "1". A ticked box sends keep=1 then the hidden keep=0;
@@ -540,6 +556,7 @@ class _Site:
             (re.compile(rf"/queue/{ints}/remove"), {"POST": self.queue_remove}, True),
             (re.compile(r"/settings"), {"GET": self.settings_page}, True),
             (re.compile(r"/settings/cash"), {"POST": self.cash}, True),
+            (re.compile(r"/settings/criteria"), {"POST": self.criteria}, True),
             (re.compile(r"/settings/weekly-email"), {"POST": self.weekly_email}, True),
             (re.compile(r"/settings/keys"), {"POST": self.create_key}, True),
             (re.compile(r"/settings/keys/([0-9a-f]{16})/revoke"), {"POST": self.revoke_key}, True),
@@ -1203,12 +1220,40 @@ class _Site:
         return _Out(200, (BOM + ranked_csv(results, self.cfg)).encode("utf-8"), "text/csv; charset=utf-8",
                     headers=[("Content-Disposition", f'attachment; filename="{name}"')])
 
+    def _wishes(self, req: _Req) -> tuple[float | None, Criteria | None]:
+        """(the cash the buyer can put in, what they are looking for) from one read. Both are optional, so a
+        portfolio that can't be read here gives (None, None) and the page draws without them."""
+        data = self._read_quietly(req)
+        if data is None:
+            return None, None
+        return portfolio.get_cash(data, self.cfg.afford.max_cash), portfolio.get_criteria(data, self.cfg)
+
+    def _read_quietly(self, req: _Req) -> dict | None:
+        try:
+            return self.stores(req.user[0]).read()
+        except (PortfolioError, OSError):
+            return None
+
+    def _fits(self, req: _Req, results) -> dict[int, Fit] | None:
+        """How each listing fits what the buyer is looking for, by listing ID; None when nothing is saved."""
+        cash, criteria = self._wishes(req)
+        if criteria is None:
+            return None
+        return {r.listing.row: evaluate(r.listing, criteria, cash, self.cfg) for r in results}
+
     def _portfolio_html(self, req: _Req, results, removed, undo_id: str = "", notice: str = "") -> str:
         extra = {}
         if undo_id.isdecimal() and len(undo_id) <= 18:
             hit = next((r for r in removed if r[0] == int(undo_id)), None)
             if hit:
                 extra["undo"] = (hit[0], hit[1])  # only passed when set
+        fits = self._fits(req, results) if results else None
+        if fits:  # only passed when criteria are saved, so a custom page function is unaffected otherwise
+            query = req.query()
+            only = query.get("fit") == "1"
+            rest = {k: v for k, v in query.items() if k != "fit"}
+            href = lambda q: "/portfolio" + (f"?{urllib.parse.urlencode(q)}" if q else "")  # noqa: E731
+            extra.update(fits=fits, only_fit=only, fit_hrefs=(href({**rest, "fit": "1"}), href(rest)))
         page = self.views.portfolio.render(results, removed, self.cfg, self.today(), **self.shown(req), **extra,
                                             **self._screening())
         if notice:  # the page has no notice slot, so the message goes at the top of the page
@@ -1221,13 +1266,12 @@ class _Site:
         results, _ = self._snapshot(req)
         for rank, r in enumerate(results, 1):
             if r.listing.row == listing_id:
-                try:
-                    cash = self._actions(req).buyer_cash()
-                except ActionError:  # the cash is optional; the page still draws without it
-                    cash = None
+                cash, criteria = self._wishes(req)  # both are optional; the page draws without them
+                fit = evaluate(r.listing, criteria, cash, self.cfg) if criteria is not None else None
                 # given to the page only when set, so a custom page function is unaffected otherwise
-                extra = {k: v for k, v in (("cash", cash), ("form_rows", form_rows), ("form_error", form_error),
-                                                  ("stage_form", stage_form), ("stage_error", stage_error)) if v}
+                extra = {k: v for k, v in (("cash", cash), ("fit", fit), ("form_rows", form_rows),
+                                           ("form_error", form_error), ("stage_form", stage_form),
+                                           ("stage_error", stage_error)) if v}
                 page = self.views.listing.render(rank, len(results), r, self.cfg, self.today(), notice=notice,
                                                  **extra, **self.shown(req))
                 return self.html(page, status)
@@ -1240,14 +1284,18 @@ class _Site:
 
     def _settings_out(self, req: _Req, new_key_text: str | None = None, notice: str = "", status: int = 200,
                       extra_key: tuple[str, str, str] | None = None, cash_error: str = "",
-                      cash_text: str | None = None, weekly_error: str = "") -> _Out:
+                      cash_text: str | None = None, weekly_error: str = "", criteria_error: str = "",
+                      criteria_form: dict | None = None) -> _Out:
         notes = self._settings_notes()
         keys = self.keys.list(req.user[0]) + ([extra_key] if extra_key else [])
-        try:
-            cash = self._actions(req).buyer_cash()
-        except ActionError:
-            cash = None
-        extra = {k: v for k, v in (("cash", cash), ("cash_error", cash_error), ("cash_text", cash_text)) if v}
+        data = self._read_quietly(req)  # one read for the cash, what they are looking for and the industries
+        cash = portfolio.get_cash(data, self.cfg.afford.max_cash) if data is not None else None
+        criteria = portfolio.get_criteria(data, self.cfg) if data is not None else None
+        industries = [e["fields"].get("industry", "") for e in (data or {}).get("listings", [])
+                      if isinstance(e.get("fields"), dict)]
+        extra = {k: v for k, v in (("cash", cash), ("cash_error", cash_error), ("cash_text", cash_text),
+                                   ("criteria", criteria), ("criteria_error", criteria_error),
+                                   ("criteria_form", criteria_form), ("portfolio_industries", industries)) if v}
         try:
             if self.digest_store.is_on(req.user[0]):  # off is the page's default, so it is not passed
                 extra["weekly"] = True
@@ -1336,6 +1384,41 @@ class _Site:
         except ActionError as e:
             return self._settings_out(req, status=self._action_status(e), cash_error=str(e), cash_text=text)
         return self.redirect("/settings?done=cleared" if clearing else "/settings?done=cash")
+
+    def criteria(self, req: _Req) -> _Out:
+        """Save or remove what the buyer is looking for (Settings). Display only; it stays in their account."""
+        form = req.form()
+        if "clear" in form:
+            try:
+                self._actions(req).set_criteria(None)
+            except ActionError as e:
+                return self._settings_out(req, status=self._action_status(e), criteria_error=str(e))
+            return self.redirect("/settings?done=criteria_cleared")
+        typed: dict = {k: form.get(k, "") for k in CRITERIA_AMOUNTS}
+        typed["industries"] = req.form_values("industries")
+        raw: dict = {}
+        for key, words in CRITERIA_AMOUNTS.items():
+            text = typed[key].strip()
+            if not text:
+                continue
+            amount = portfolio.plain_amount(text)
+            if amount is None:  # the same plain-number rule as the cash form
+                bad = f"The {words} must be a plain number above 0, like 150000 or 150,000 (no $, k, minus sign or letters)."
+                return self._settings_out(req, status=400, criteria_error=bad, criteria_form=typed)
+            raw[key] = amount
+        if typed["industries"]:
+            raw["industries"] = typed["industries"]
+        try:
+            wanted = parse_criteria(raw, self.cfg)
+        except ValueError as e:
+            return self._settings_out(req, status=400, criteria_error=str(e), criteria_form=typed)
+        if wanted.empty():
+            return self._settings_out(req, status=400, criteria_error=CRITERIA_EMPTY, criteria_form=typed)
+        try:
+            self._actions(req).set_criteria(wanted)
+        except ActionError as e:
+            return self._settings_out(req, status=self._action_status(e), criteria_error=str(e), criteria_form=typed)
+        return self.redirect("/settings?done=criteria")
 
     def weekly_email(self, req: _Req) -> _Out:
         """Turn the weekly email on or off for this account. Off until turned on; stored on the server."""

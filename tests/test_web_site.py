@@ -64,7 +64,8 @@ def _listing(rank, total, result, cfg, today, *, notice="", nonce, csrf, account
                  f"note={result.listing.note}</p><p class='notice'>{notice}</p><p class='alert'>{stage_error}</p>")
 
 
-def _settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account, tag="", owner=False):
+def _settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account, tag="", owner=False,
+              portfolio_industries=(), **_wishes):  # the industry boxes and the saved wishes: only the real page draws them
     CALLS.append(("settings", {"notes": notes, "owner": owner}))
     rows = ";".join(f"{k}:{label}:{made}" for k, label, made in keys)
     return _page("settings", nonce, csrf, account,
@@ -1756,7 +1757,7 @@ def test_the_pages_get_the_screening_off_flag_only_when_the_site_has_no_reader()
         seen["marketing"] = screening
         return _marketing(csrf=csrf, nonce=nonce)
 
-    def settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account, tag="", owner=False, screening=True):
+    def settings(cfg, keys, new_key, *, notes=None, notice="", nonce, csrf, account, tag="", owner=False, screening=True, **_wishes):
         seen["settings"] = screening
         return _settings(cfg, keys, new_key, nonce=nonce, csrf=csrf, account=account)
 
