@@ -383,3 +383,47 @@ def test_file_mode_unchanged_without_connection(tmp_path):
     assert "Saved as portfolio ID 1" in call(server, "add_listing", **LISTING)
     assert (folder / "portfolio.json").exists()
     assert "Portfolio page written" in call(server, "write_portfolio_page")
+
+
+# --- settings file lookup (P93) ---
+
+def run_main(monkeypatch, argv):
+    from equanta import connector
+    built = []
+
+    class Fake:
+        def run(self):
+            pass
+
+    monkeypatch.setattr(connector, "build_server",
+                        lambda config, folder=None: built.append(config) or Fake())
+    return connector.main(argv), built
+
+
+def test_main_without_config_uses_shipped_file_from_any_folder(tmp_path, monkeypatch):
+    from equanta.config import SHIPPED_CONFIG
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    code, built = run_main(monkeypatch, [])
+    assert code == 0
+    assert built == [SHIPPED_CONFIG.resolve()]
+
+
+def test_main_explicit_missing_config_returns_2(tmp_path, monkeypatch, capsys):
+    missing = tmp_path / "nope.toml"
+    code, built = run_main(monkeypatch, ["--config", str(missing)])
+    assert code == 2 and built == []
+    err = capsys.readouterr().err
+    assert err.startswith("equanta-mcp: ") and "config file not found" in err and str(missing) in err
+
+
+def test_main_both_places_missing_returns_2_naming_both(tmp_path, monkeypatch, capsys):
+    gone = tmp_path / "gone" / "config.toml"
+    monkeypatch.setattr("equanta.config.SHIPPED_CONFIG", gone)
+    monkeypatch.chdir(tmp_path)
+    code, built = run_main(monkeypatch, [])
+    assert code == 2 and built == []
+    err = capsys.readouterr().err
+    assert err.startswith("equanta-mcp: ")
+    assert str(tmp_path.resolve() / "config.toml") in err and str(gone) in err

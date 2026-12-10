@@ -21,7 +21,7 @@ from pydantic import StrictFloat, StrictInt
 from .actions import Actions, ActionError
 from .companies_house import HouseError, HouseKeychain, RateLimit, lookup, render, save_lookup
 from .changes import short
-from .config import ConfigError, load_config
+from .config import ConfigError, find_config, load_config
 from .connection import ConnectionError_, Keychain, load_connection
 from .criteria import KEYS as CRITERIA_KEYS, criteria_to_dict, parse_criteria
 from .memo import memo_filename
@@ -671,11 +671,12 @@ def build_server(config_path: Path, folder: Path | None = None, *, keychain=None
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="equanta-mcp", description="Equanta local MCP connector (stdio).")
-    p.add_argument("--config", type=Path, default=Path("config.toml"))
+    p.add_argument("--config", type=Path, default=None,
+                   help="settings file (default: config.toml here, else the shipped one)")
     p.add_argument("--dir", type=Path, default=None, help="portfolio folder (default: portfolio.dir in config)")
     args = p.parse_args(argv)
-    config = args.config.expanduser().resolve()
     try:
+        config = find_config(args.config).expanduser().resolve()
         load_config(config)  # fail fast on a bad path or bad settings
     except ConfigError as e:
         print(f"equanta-mcp: {e}", file=sys.stderr)
