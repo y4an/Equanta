@@ -105,6 +105,50 @@ def test_an_industry_name_too_long_to_save_is_not_offered(env, me):
     assert long_name not in box and "Y" * DEFAULT.criteria.industry_max_chars in box
 
 
+def test_no_more_industry_boxes_than_may_be_saved_and_all_of_them_can_be_ticked(env, me):
+    n = DEFAULT.criteria.max_industries
+    for i in range(n + 10):
+        add(env, f"Many {i}", industry=f"Kind {i:02d}")
+    whole = me.get("/settings").body.split('id="criteria"')[1].split('id="cash"')[0]
+    values = re.findall(r'name="industries" value="([^"]*)"', whole)
+    assert len(values) == n  # config industries plus 40 more would be over; only the most that can be saved
+    body = f"csrf={me.token()}&" + "&".join(f"industries={quote(v)}" for v in values)
+    r = me.request("POST", "/settings/criteria", raw=body.encode())
+    assert r.status == 303 and len(saved(env).industries) == n
+
+
+def fail_reads_after(env, calls):
+    """The next reads of alice's portfolio work `calls` times, then fail as an unreadable portfolio does."""
+    store = env.store_for("alice")
+    real, seen = store.read, []
+
+    def read():
+        seen.append(1)
+        if len(seen) > calls:
+            raise portfolio.PortfolioError("can't read the portfolio")
+        return real()
+
+    store.read = read
+
+
+def test_an_unreadable_portfolio_says_so_instead_of_the_invite_on_the_listing_card(env, me):
+    lid = listing_id(env, "Fits Co")
+    fail_reads_after(env, 1)  # the page's own read works; the read for what you're looking for fails
+    r = me.get(f"/listing/{lid}")
+    box = section(r.body, "fit")
+    assert r.status == 200 and "Couldn&#x27;t load what you&#x27;re looking for; try again." in box or \
+        "Couldn't load what you're looking for; try again." in box
+    assert "Tell Equanta what you're looking for" not in box
+
+
+def test_an_unreadable_portfolio_says_so_on_settings_instead_of_nothing_saved(env, me):
+    fail_reads_after(env, 0)
+    r = me.get("/settings")
+    box = r.body.split('id="criteria"')[1].split("</section>")[0]  # that section only
+    assert r.status == 200 and "try again" in box and "Nothing saved yet" not in box
+    assert "criteriaform" not in box  # no form that could overwrite what could not be read
+
+
 def test_several_industries_post_as_repeated_fields(env, me):
     me.page = me.get("/settings")
     body = f"csrf={me.token()}&industries=HVAC&industries=Plumbing&industries=Pest%20control".encode()
@@ -219,7 +263,7 @@ def test_saved_cash_alone_is_not_criteria_so_no_card_checks_badges_or_filter(env
     _, box = card(me, listing_id(env, "Fits Co"))
     assert "Tell Equanta what you're looking for" in box and "fit__item" not in box
     page = me.get("/portfolio").body
-    assert "chip--fit" not in page and "Only listings that fit" not in page
+    assert "chip--fit" not in page and "Hide listings that miss" not in page
 
 
 def test_card_fits_all(env, me):
@@ -288,7 +332,7 @@ def rows(page):
 
 def test_no_criteria_no_badges_and_no_filter(me):
     page = me.get("/portfolio").body
-    for part in ("chip--fit", "fitbar", "data-fit", "Only listings that fit", "Show all</a>"):
+    for part in ("chip--fit", "fitbar", "data-fit", "Hide listings that miss", "Show all</a>"):
         assert part not in page, part
     assert me.get("/portfolio", query="fit=1").body.count('class="row') == page.count('class="row')
 
@@ -300,36 +344,49 @@ def test_badges_and_the_filter_count(env, me):
     for text in ("Fits</span>", "Misses 1</span>", "1 not stated</span>"):
         assert text in page, text
     assert 'data-fit="fits"' in page and 'data-fit="misses"' in page and 'data-fit="unclear"' in page
-    assert "Only listings that fit (1)" in page and 'href="/portfolio?fit=1"' in page
+    assert "Hide listings that miss (2)" in page and 'href="/portfolio?fit=1"' in page  # the fit and the unclear stay
     assert len(rows(page)) == 3
 
 
-def test_the_fit_filter_shows_only_the_fits_with_their_real_ranks(env, me):
+def test_the_filter_hides_the_known_misses_and_keeps_fits_and_unclear_with_their_real_ranks(env, me):
     post_full(me)
     page = me.get("/portfolio", query="fit=1").body
-    assert rows(page) == [str(listing_id(env, "Fits Co"))]
-    assert "Showing only the listings that fit: 1 of 3." in page
+    kept = {str(listing_id(env, "Fits Co")), str(listing_id(env, "Quiet Co"))}
+    assert set(rows(page)) == kept and len(rows(page)) == 2
+    assert "Hiding the listings that miss: showing 2 of 3." in page
     assert 'href="/portfolio"' in page and ">Show all<" in page
-    assert "Showing 1 of 1" in page
-    # the rank shown is its place in the whole list, not 1 of the filtered list
+    assert "Showing 2 of 2" in page
+    # the rank shown is its place in the whole list, not in the filtered list
     full = me.get("/portfolio").body
-    rank = re.search(rf'href="/listing/{listing_id(env, "Fits Co")}" [^>]*data-rank="(\d+)"', full).group(1)
-    assert f'data-rank="{rank}"' in page
+    for name in ("Fits Co", "Quiet Co"):
+        rank = re.search(rf'href="/listing/{listing_id(env, name)}" [^>]*data-rank="(\d+)"', full).group(1)
+        assert re.search(rf'href="/listing/{listing_id(env, name)}" [^>]*data-rank="{rank}"', page)
 
 
-def test_the_filter_keeps_other_query_params(env, me):
+def test_the_filter_keeps_other_query_params_but_not_the_undo_toast(env, me):
     post_full(me)
-    page = me.get("/portfolio", query="undo=7").body
-    assert 'href="/portfolio?undo=7&amp;fit=1"' in page
-    both = me.get("/portfolio", query="undo=7&fit=1").body
-    assert 'href="/portfolio?undo=7"' in both
+    page = me.get("/portfolio", query="x=1&undo=7").body
+    assert 'href="/portfolio?x=1&amp;fit=1"' in page and "undo=7" not in re.findall(r'href="(/portfolio[^"]*)"', page).__str__()
+    both = me.get("/portfolio", query="x=1&undo=7&fit=1").body
+    assert 'href="/portfolio?x=1"' in both
+    assert 'href="/portfolio"' in me.get("/portfolio", query="undo=7&fit=1").body  # nothing left to keep
 
 
-def test_nothing_fits_says_so_with_a_way_back(env, me):
+def test_hostile_query_params_are_escaped_in_the_filter_links(env, me):
+    post_full(me)
+    for query in ('x="><script>alert(1)</script>', "x=%22%3E%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E&fit=1"):
+        page = me.get("/portfolio", query=query).body
+        assert "<script>alert(1)</script>" not in page and "<img src=x onerror" not in page
+        hrefs = re.findall(r'href="(/portfolio\?[^"]*)"', page)
+        assert hrefs and all('"' not in h and "<" not in h and ">" not in h for h in hrefs)
+    assert "x=%22%3E%3Cscript%3E" in me.get("/portfolio", query='x="><script>alert(1)</script>').body  # encoded, not raw
+
+
+def test_every_listing_missing_says_so_with_a_way_back(env, me):
     me.post("/settings/criteria", {"max_price": "1000"})
     page = me.get("/portfolio", query="fit=1").body
-    assert rows(page) == [] and "None of your listings fit yet." in page and ">Show all<" in page
-    assert "Only listings that fit (0)" in me.get("/portfolio").body
+    assert rows(page) == [] and "Every listing misses something you want." in page and ">Show all<" in page
+    assert "Hide listings that miss (0)" in me.get("/portfolio").body
 
 
 def test_the_filter_does_nothing_with_no_criteria(env, me):

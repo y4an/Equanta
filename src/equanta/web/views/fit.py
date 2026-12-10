@@ -13,6 +13,7 @@ INVITE = "Tell Equanta what you're looking for"
 INVITE_MORE = " to see how each listing fits: price, cash flow, industry and the owner's hours."
 FOOT = "Display only: this never changes a score, a verdict or a red flag."
 CHANGE = "Change what you're looking for"
+UNREADABLE = "Couldn't load what you're looking for; try again."
 
 # the word and the mark for each state of one check
 WORD = {"meets": "Meets", "misses": "Misses", "unknown": "Not stated"}
@@ -29,8 +30,12 @@ def _item(c: Check) -> str:
             f'<span class="fit__what"><b>{e(c.label)}.</b> {e(c.detail)}</span></li>')
 
 
-def card(fit: Fit | None) -> str:
-    """The card on a listing page. None (nothing saved) is one line that invites the buyer to say."""
+def card(fit: Fit | None, unreadable: bool = False) -> str:
+    """The card on a listing page. None (nothing saved) is one line that invites the buyer to say;
+    `unreadable` (the saved wishes could not be read just now) says so instead of the invite."""
+    if unreadable:
+        return (f'<section class="card mt-24 fit" id="fit" aria-labelledby="fit-h"><h2 id="fit-h">{HEADING}</h2>'
+                f'<p class="measure" role="status">{UNREADABLE}</p></section>')
     if fit is None or not fit.checks:
         return (f'<section class="card mt-24 fit" id="fit" aria-labelledby="fit-h"><h2 id="fit-h">{HEADING}</h2>'
                 f'<p class="measure"><a class="link" href="{SETTINGS_LINK}">{INVITE}</a>{INVITE_MORE}</p></section>')

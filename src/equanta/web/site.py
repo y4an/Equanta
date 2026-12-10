@@ -1220,13 +1220,14 @@ class _Site:
         return _Out(200, (BOM + ranked_csv(results, self.cfg)).encode("utf-8"), "text/csv; charset=utf-8",
                     headers=[("Content-Disposition", f'attachment; filename="{name}"')])
 
-    def _wishes(self, req: _Req) -> tuple[float | None, Criteria | None]:
-        """(the cash the buyer can put in, what they are looking for) from one read. Both are optional, so a
-        portfolio that can't be read here gives (None, None) and the page draws without them."""
+    def _wishes(self, req: _Req) -> tuple[float | None, Criteria | None, bool]:
+        """(the cash the buyer can put in, what they are looking for, whether it could be read) from one read.
+        Both are optional, so a portfolio that can't be read here gives (None, None, False): the page draws
+        without them and says so where it would show what they are looking for."""
         data = self._read_quietly(req)
         if data is None:
-            return None, None
-        return portfolio.get_cash(data, self.cfg.afford.max_cash), portfolio.get_criteria(data, self.cfg)
+            return None, None, False
+        return portfolio.get_cash(data, self.cfg.afford.max_cash), portfolio.get_criteria(data, self.cfg), True
 
     def _read_quietly(self, req: _Req) -> dict | None:
         try:
@@ -1236,7 +1237,7 @@ class _Site:
 
     def _fits(self, req: _Req, results) -> dict[int, Fit] | None:
         """How each listing fits what the buyer is looking for, by listing ID; None when nothing is saved."""
-        cash, criteria = self._wishes(req)
+        cash, criteria, _ = self._wishes(req)
         if criteria is None:
             return None
         return {r.listing.row: evaluate(r.listing, criteria, cash, self.cfg) for r in results}
@@ -1250,10 +1251,11 @@ class _Site:
         fits = self._fits(req, results) if results else None
         if fits:  # only passed when criteria are saved, so a custom page function is unaffected otherwise
             query = req.query()
-            only = query.get("fit") == "1"
-            rest = {k: v for k, v in query.items() if k != "fit"}
+            hide = query.get("fit") == "1"
+            # the Undo toast is a one-time message, so the filter links do not bring it back
+            rest = {k: v for k, v in query.items() if k not in ("fit", "undo")}
             href = lambda q: "/portfolio" + (f"?{urllib.parse.urlencode(q)}" if q else "")  # noqa: E731
-            extra.update(fits=fits, only_fit=only, fit_hrefs=(href({**rest, "fit": "1"}), href(rest)))
+            extra.update(fits=fits, hide_misses=hide, fit_hrefs=(href({**rest, "fit": "1"}), href(rest)))
         page = self.views.portfolio.render(results, removed, self.cfg, self.today(), **self.shown(req), **extra,
                                             **self._screening())
         if notice:  # the page has no notice slot, so the message goes at the top of the page
@@ -1266,10 +1268,11 @@ class _Site:
         results, _ = self._snapshot(req)
         for rank, r in enumerate(results, 1):
             if r.listing.row == listing_id:
-                cash, criteria = self._wishes(req)  # both are optional; the page draws without them
+                cash, criteria, readable = self._wishes(req)  # both are optional; the page draws without them
                 fit = evaluate(r.listing, criteria, cash, self.cfg) if criteria is not None else None
                 # given to the page only when set, so a custom page function is unaffected otherwise
-                extra = {k: v for k, v in (("cash", cash), ("fit", fit), ("form_rows", form_rows),
+                extra = {k: v for k, v in (("cash", cash), ("fit", fit), ("fit_unreadable", not readable),
+                                           ("form_rows", form_rows),
                                            ("form_error", form_error), ("stage_form", stage_form),
                                            ("stage_error", stage_error)) if v}
                 page = self.views.listing.render(rank, len(results), r, self.cfg, self.today(), notice=notice,
@@ -1295,7 +1298,8 @@ class _Site:
                       if isinstance(e.get("fields"), dict)]
         extra = {k: v for k, v in (("cash", cash), ("cash_error", cash_error), ("cash_text", cash_text),
                                    ("criteria", criteria), ("criteria_error", criteria_error),
-                                   ("criteria_form", criteria_form), ("portfolio_industries", industries)) if v}
+                                   ("criteria_form", criteria_form), ("portfolio_industries", industries),
+                                   ("criteria_unreadable", data is None)) if v}
         try:
             if self.digest_store.is_on(req.user[0]):  # off is the page's default, so it is not passed
                 extra["weekly"] = True

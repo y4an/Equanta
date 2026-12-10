@@ -251,19 +251,19 @@ def _filters(results: list[ScoreResult], two: bool) -> str:
     </div>"""
 
 
-def _fitbar(fits: dict, only_fit: bool, n_fit: int, n_shown: int, n_all: int, hrefs: tuple[str, str]) -> str:
+def _fitbar(fits: dict, hiding: bool, n_kept: int, n_shown: int, n_all: int, hrefs: tuple[str, str]) -> str:
     """The filter line for what the buyer is looking for. Nothing without saved criteria."""
     if not fits:
         return ""
-    if only_fit:
-        return (f'<p class="fitbar" role="status">Showing only the listings that fit: {n_shown} of {n_all}. '
+    if hiding:
+        return (f'<p class="fitbar" role="status">Hiding the listings that miss: showing {n_shown} of {n_all}. '
                 f'<a class="btn btn--secondary" href="{e(hrefs[1])}">Show all</a></p>')
-    return (f'<p class="fitbar"><a class="btn btn--secondary" href="{e(hrefs[0])}">Only listings that fit ({n_fit})</a></p>')
+    return (f'<p class="fitbar"><a class="btn btn--secondary" href="{e(hrefs[0])}">Hide listings that miss ({n_kept})</a></p>')
 
 
 def _none_fit(show_all: str) -> str:
-    return (f'<div class="empty"><h3>None of your listings fit yet.</h3><p class="muted">No saved listing fits every '
-            f'part of what you\'re looking for. <a class="link" href="{e(show_all)}">Show all</a></p></div>')
+    return (f'<div class="empty"><h3>Every listing misses something you want.</h3><p class="muted">Each saved listing misses at least one part '
+            f'of what you\'re looking for. <a class="link" href="{e(show_all)}">Show all</a></p></div>')
 
 
 def _removed(removed: list[tuple[int, str, str]], csrf: str) -> str:
@@ -297,18 +297,18 @@ def _toast(undo: tuple[int, str] | None, csrf: str) -> str:
 
 def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg: Config, today: str, *,
            nonce: str, csrf: str, account: str, tag: str = "", undo: tuple[int, str] | None = None,
-           screening: bool = True, fits: dict | None = None, only_fit: bool = False,
+           screening: bool = True, fits: dict | None = None, hide_misses: bool = False,
            fit_hrefs: tuple[str, str] = ("", "")) -> str:
     """Portfolio. `results` are in rank order; `removed` is (id, name, date) of archived listings.
     `undo` is (id, name) of a listing just removed: the Undo toast shows for it.
     `fits` maps a listing's ID to how it fits what the buyer is looking for (None: nothing saved, so no badges
-    and no filter). `only_fit` draws only the listings that fit; `fit_hrefs` is the (only, all) link pair."""
+    and no filter). `hide_misses` leaves out the listings with a known miss; `fit_hrefs` is the (hide, all) link pair."""
     two = _two(results)
     fits = fits or {}
     n_all = len(results)
-    n_fit = sum(1 for f in fits.values() if f.status == "fits")
+    n_kept = sum(1 for f in fits.values() if f.status != "misses")  # fits and unclear stay when misses are hidden
     ranks = {r.listing.row: i for i, r in enumerate(results, 1)}  # places in the whole list, even when filtered
-    show = [r for r in results if not (only_fit and fits) or (r.listing.row in fits and fits[r.listing.row].status == "fits")]
+    show = [r for r in results if not (hide_misses and fits) or (r.listing.row in fits and fits[r.listing.row].status != "misses")]
     if results:
         n = len(show)
         heading = f"{plural(n_all, 'business', 'businesses')}, ranked by how well they screen."
@@ -337,13 +337,13 @@ def render(results: list[ScoreResult], removed: list[tuple[int, str, str]], cfg:
     <div class="rows__head" aria-hidden="true"><span>#</span><span>Business</span><span class="c-status">Stage</span><span>Full picture</span><span>On paper</span><span>Verdict</span><span class="r">{MULTIPLE_HEAD}</span><span class="r c-pr">{PRICE_SALES_HEAD}</span><span class="r">{LOAN_COVER_HEAD}</span><span class="r">Flags</span></div>
     <div class="rows rows__list">{"".join(rows)}</div>
     <div class="empty" hidden><h3>Nothing matches those filters.</h3><p class="muted">Try All, or clear the stage and industry.</p></div>"""
-        if not show:  # only_fit and nothing fits: no chart, filters or rows, just the way back
+        if not show:  # misses hidden and none are left: no chart, filters or rows, just the way back
             head = _none_fit(fit_hrefs[1])
         listing = f"""<section aria-labelledby="list-h">
   <div class="wrap">
     <h2 class="vh" id="list-h">The ranked list</h2>
     <p class="csvbar"><a class="btn btn--secondary" href="/portfolio.csv">{icon("dl")}Download CSV</a></p>
-    {_fitbar(fits, only_fit, n_fit, n, n_all, fit_hrefs)}
+    {_fitbar(fits, hide_misses, n_kept, n, n_all, fit_hrefs)}
     {_filters(show, two) if show else ""}
     {head}
     <p class="small muted rows__note">{e(legend)}</p>

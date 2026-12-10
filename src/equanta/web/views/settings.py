@@ -16,6 +16,7 @@ from ...ratings import FACTOR_LABELS, RATED_FACTORS
 from ...report import money
 from ...scoring import industry_name
 from .common import DELETE_ACCOUNT_PHRASE, e, icon, notice as notice_html, plural
+from .fit import UNREADABLE
 from .layout import page
 
 DELETE_WORD = "delete"  # typed to confirm Delete all data; the server checks the same word
@@ -367,12 +368,13 @@ def _key(name: str) -> str:
 
 def industry_choices(cfg: Config, in_portfolio, saved: tuple[str, ...] = ()) -> list[str]:
     """The industries to tick: those in the settings file, those already in the portfolio and any already saved.
-    One entry for each name whatever its capitals; sorted."""
+    One entry for each name whatever its capitals; sorted. At most `max_industries` are offered (saved ones
+    first, then the settings file's, then the portfolio's), so a buyer can never tick more than may be saved."""
     seen: dict[str, str] = {}
     limit = cfg.criteria.industry_max_chars  # a longer name could not be saved, so it is not offered
-    for name in [*cfg.industries, *(n for n in in_portfolio if isinstance(n, str)), *saved]:
+    for name in [*saved, *cfg.industries, *(n for n in in_portfolio if isinstance(n, str))]:
         shown = _industry(" ".join(name.split()))
-        if shown and shown.isprintable() and len(shown) <= limit:
+        if shown and shown.isprintable() and len(shown) <= limit and len(seen) < cfg.criteria.max_industries:
             seen.setdefault(_key(shown), shown)
     return sorted(seen.values(), key=lambda n: (_key(n), n))
 
@@ -397,7 +399,12 @@ def _number_text(x: float | None) -> str:
 
 
 def _criteria(c: Criteria | None, cash: float | None, csrf: str, error: str, form: dict | None,
-              choices: list[str]) -> str:
+              choices: list[str], unreadable: bool = False) -> str:
+    if unreadable:  # not "Nothing saved yet": the saved wishes could not be read, so no form that might overwrite them
+        return f"""<section class="block" id="criteria" aria-labelledby="criteria-h">
+        <h2 id="criteria-h">What you&#x27;re looking for.</h2>
+        <p class="small" role="alert">{icon("alert")}{e(UNREADABLE)}</p>
+      </section>"""
     # what was typed comes back on an error; otherwise what is saved
     typed = form or {}
     price = typed["max_price"] if "max_price" in typed else _number_text(c.max_price if c else None)
@@ -520,7 +527,7 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
            screening: bool = True, cash: float | None = None, cash_error: str = "",
            cash_text: str | None = None, weekly: bool | None = False, weekly_error: str = "",
            criteria: Criteria | None = None, criteria_error: str = "", criteria_form: dict | None = None,
-           portfolio_industries=()) -> str:
+           portfolio_industries=(), criteria_unreadable: bool = False) -> str:
     """Settings. `keys` is (key id, name, created date); `new_key` is shown once. `owner` adds the early-access download and the Usage link.
     `weekly` is whether the weekly email is on (None: it could not be read)."""
     body = f"""<section class="phead" data-enter aria-labelledby="s-h">
@@ -538,7 +545,7 @@ def render(cfg: Config, keys: list[tuple[str, str, str]], new_key: str | None, *
     <nav class="sidenav" aria-label="On this page"><a href="#assumptions">Assumptions</a><a href="#criteria">What you're looking for</a><a href="#cash">Your cash</a><a href="#weekly">Weekly email</a><a href="#connect">Connect</a><a href="#data">Your data</a><a href="#account">Account</a></nav>
     <div>
       {_assumptions(cfg, notes)}
-      {_criteria(criteria, cash, csrf, criteria_error, criteria_form, industry_choices(cfg, portfolio_industries, criteria.industries if criteria else ()))}
+      {_criteria(criteria, cash, csrf, criteria_error, criteria_form, industry_choices(cfg, portfolio_industries, criteria.industries if criteria else ()), criteria_unreadable)}
       {_cash(cash, csrf, cash_error, cash_text)}
       {_weekly(weekly, csrf, weekly_error)}
       {_connect(keys, new_key, csrf, screening)}

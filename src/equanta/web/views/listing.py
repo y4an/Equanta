@@ -891,7 +891,7 @@ def _evidence(r: ScoreResult, cfg: Config) -> str:
 def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, *, notice: str = "",
            nonce: str, csrf: str, account: str, tag: str = "", cash: float | None = None,
            form_rows=None, form_error: str = "", stage_form: dict | None = None, stage_error: str = "",
-           fit=None) -> str:
+           fit=None, fit_unreadable: bool = False) -> str:
     """One listing. `rank` of `total` is its place in the ranked list. `fit` is how it fits what the buyer is
     looking for (criteria.Fit); None when nothing is saved, and the card then invites the buyer to say."""
     r, l = result, result.listing
@@ -922,7 +922,7 @@ def render(rank: int, total: int, result: ScoreResult, cfg: Config, today: str, 
   <div class="wrap cols">
     <div>
       {glance_html}
-      {fit_card(fit)}
+      {fit_card(fit, fit_unreadable)}
       {_dossier(r, cfg)}
       {_flags(r)}
       {_diligence(r, cfg)}
