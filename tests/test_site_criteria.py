@@ -97,6 +97,14 @@ def test_the_industry_boxes_list_config_and_portfolio_industries(env, me):
     assert box.count('value="HVAC"') == 1  # the listing's and the settings file's HVAC are one box
 
 
+def test_an_industry_name_too_long_to_save_is_not_offered(env, me):
+    long_name = "Z" * (DEFAULT.criteria.industry_max_chars + 1)
+    add(env, "Long Co", industry=long_name)
+    add(env, "Edge Co", industry="Y" * DEFAULT.criteria.industry_max_chars)
+    box = section(me.get("/settings").body, "criteria")
+    assert long_name not in box and "Y" * DEFAULT.criteria.industry_max_chars in box
+
+
 def test_several_industries_post_as_repeated_fields(env, me):
     me.page = me.get("/settings")
     body = f"csrf={me.token()}&industries=HVAC&industries=Plumbing&industries=Pest%20control".encode()
@@ -204,6 +212,14 @@ def test_no_criteria_shows_the_invite_line(env, me):
     assert "Fits what you&#x27;re looking for" in page or "Fits what you're looking for" in page
     assert "Tell Equanta what you're looking for" in box and 'href="/settings#criteria"' in box
     assert "fit__item" not in page
+
+
+def test_saved_cash_alone_is_not_criteria_so_no_card_checks_badges_or_filter(env, me):
+    me.post("/settings/cash", {"cash": "150000"})
+    _, box = card(me, listing_id(env, "Fits Co"))
+    assert "Tell Equanta what you're looking for" in box and "fit__item" not in box
+    page = me.get("/portfolio").body
+    assert "chip--fit" not in page and "Only listings that fit" not in page
 
 
 def test_card_fits_all(env, me):

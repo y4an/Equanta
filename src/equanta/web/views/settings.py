@@ -369,10 +369,10 @@ def industry_choices(cfg: Config, in_portfolio, saved: tuple[str, ...] = ()) -> 
     """The industries to tick: those in the settings file, those already in the portfolio and any already saved.
     One entry for each name whatever its capitals; sorted."""
     seen: dict[str, str] = {}
-    limit = getattr(cfg.criteria, "industry_max_chars", None)  # a longer name could not be saved, so it is not offered
+    limit = cfg.criteria.industry_max_chars  # a longer name could not be saved, so it is not offered
     for name in [*cfg.industries, *(n for n in in_portfolio if isinstance(n, str)), *saved]:
         shown = _industry(" ".join(name.split()))
-        if shown and shown.isprintable() and (limit is None or len(shown) <= limit):
+        if shown and shown.isprintable() and len(shown) <= limit:
             seen.setdefault(_key(shown), shown)
     return sorted(seen.values(), key=lambda n: (_key(n), n))
 
